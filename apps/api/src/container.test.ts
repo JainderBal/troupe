@@ -4,6 +4,7 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  createBriefWriter,
   createContainer,
   createEmailSender,
   createIdentityProvider,
@@ -11,6 +12,7 @@ import {
   httpSettings,
   runsJobs,
 } from './container.js';
+import { ClaudeBriefWriter } from './infra/claude-brief-writer.js';
 import { ClerkIdentityProvider } from './infra/clerk-identity.js';
 import { ClerkWebhookReceiver } from './infra/clerk-webhooks.js';
 import { ConsoleEmailSender } from './infra/console-email.js';
@@ -18,6 +20,9 @@ import { DevIdentityProvider } from './infra/dev-identity.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { startHttpServer } from './http/server.js';
 import { ResendEmailSender } from './infra/resend-email.js';
+import { TemplateBriefWriter } from './infra/template-brief-writer.js';
+import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
+import { MemoryStore } from './repositories/memory/store.js';
 import { markup } from './services/email/templates.js';
 import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
 import { testConfig } from './testing/config.js';
@@ -84,6 +89,7 @@ describe('createContainer', () => {
         ['maintenance.purge-expired', { cron: '*/10 * * * *', payload: {} }],
         ['invitations.expire', { cron: '*/15 * * * *', payload: {} }],
         ['assets.clean-up', { cron: '*/15 * * * *', payload: {} }],
+        ['brief.sweep', { cron: '*/15 * * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});
@@ -728,6 +734,17 @@ describe('createContainer', () => {
     expect(createEmailSender(testConfig(), logger)).toBeInstanceOf(ConsoleEmailSender);
     const withKey = testConfig({ RESEND_API_KEY: `re_${randomUUID().replaceAll('-', '')}` });
     expect(createEmailSender(withKey, logger)).toBeInstanceOf(ResendEmailSender);
+  });
+
+  it('words briefs with Claude when an Anthropic key is configured, and the template otherwise', () => {
+    const logger = new MemoryLogger();
+    const unitOfWork = new MemoryUnitOfWork(new MemoryStore(), logger);
+    const brief = (env: Record<string, string>) =>
+      createBriefWriter(testConfig(env), unitOfWork, logger);
+    expect(brief({})).toBeInstanceOf(TemplateBriefWriter);
+    // Made up for the test: building the writer calls nobody.
+    const key = `sk-ant-${randomUUID().replaceAll('-', '')}`;
+    expect(brief({ ANTHROPIC_API_KEY: key })).toBeInstanceOf(ClaudeBriefWriter);
   });
 
   it('sends email queued in a committed unit through a job, with memory data', async () => {

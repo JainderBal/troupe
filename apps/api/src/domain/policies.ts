@@ -72,6 +72,9 @@ export const POLICY = {
   // anything. Attaching one to a task is changing the task (`task.update`); to a message, posting.
   'asset.add': { owner: 'yes', member: 'yes', kind: 'write' },
   'asset.delete': { owner: 'yes', member: 'own', kind: 'write' },
+  // Briefs (#31): every member reads them (`project.read`); owners ask for one beyond the daily
+  // brief, within the project's daily quota. Agents may not: a brief may cost Troupe a model call.
+  'brief.create': { owner: 'yes', member: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

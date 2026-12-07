@@ -791,7 +791,8 @@
                 "message.delete",
                 "chat.mark_read",
                 "asset.add",
-                "asset.delete"
+                "asset.delete",
+                "brief.create"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -828,7 +829,8 @@
                 "message.delete",
                 "chat.mark_read",
                 "asset.add",
-                "asset.delete"
+                "asset.delete",
+                "brief.create"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",

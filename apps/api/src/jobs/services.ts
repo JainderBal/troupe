@@ -1,6 +1,7 @@
 import type { ActivityService } from '../services/activity.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AssetService } from '../services/assets.js';
+import type { BriefService } from '../services/briefs.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { InvitationService } from '../services/invitations.js';
@@ -19,4 +20,5 @@ export interface JobServices {
   readonly assets: AssetService;
   readonly notifications: NotificationService;
   readonly agentTokens: AgentTokenService;
+  readonly briefs: BriefService;
 }
