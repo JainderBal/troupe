@@ -6,27 +6,42 @@ import type { AppEnv, HttpSettings } from './http/types.js';
 import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
+import { PostgresListener } from './infra/db/listener.js';
+import {
+  OUTBOX_CHANNEL,
+  PostgresOutboxRepository,
+  PostgresProcessedEventRepository,
+} from './infra/db/outbox-repository.js';
 import { PostgresRateLimitStore } from './infra/db/rate-limit-store.js';
 import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
 import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
 import { createPinoLogger } from './infra/pino-logger.js';
+import { PollingLoop } from './infra/polling-loop.js';
 import { systemClock } from './infra/system-clock.js';
 import { UuidV7Generator } from './infra/uuid-v7.js';
 import { registerJobs } from './jobs/definition.js';
-import { JOB_SPECS, JOBS } from './jobs/index.js';
+import { type EventConsumer, subscriptionOf } from './jobs/consumers.js';
+import { EVENT_CONSUMERS, jobsWith, queueSpecs } from './jobs/index.js';
 import type { Clock } from './ports/clock.js';
 import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
 import type { IdGenerator } from './ports/ids.js';
-import type { JobQueue } from './ports/jobs.js';
+import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
+import {
+  MemoryOutboxRepository,
+  MemoryProcessedEventRepository,
+} from './repositories/memory/outbox.js';
 import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
+import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
+import { EventConsumption, EventRecorder } from './services/events.js';
 import { MaintenanceService } from './services/maintenance.js';
+import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
 
 /**
@@ -43,10 +58,13 @@ export interface Container {
   readonly unitOfWork: UnitOfWork;
   readonly readiness: ReadinessService;
   readonly jobs: JobQueue;
+  /** Records domain events in the current unit of work (the transactional outbox). */
+  readonly events: EventRecorder;
   readonly app: OpenAPIHono<AppEnv>;
   /**
    * Starts the job queue, and where this process runs jobs (see `runsJobs`) registers their
-   * handlers and schedules. Call it once, before serving. Calling it again does nothing.
+   * handlers and schedules and starts the outbox relay. Call it once, before serving. Calling it
+   * again does nothing.
    */
   start(): Promise<void>;
   /** Releases resources (database pools, queues) in reverse order of creation. */
@@ -67,6 +85,8 @@ export interface ContainerOverrides {
   readonly role?: ProcessRole;
   /** How often an idle Postgres worker looks for jobs (default 2 seconds), for tests. */
   readonly jobPollingIntervalSeconds?: number;
+  /** Replaces the event consumers in `EVENT_CONSUMERS`, for tests. */
+  readonly eventConsumers?: readonly EventConsumer[];
 }
 
 /**
@@ -127,6 +147,26 @@ function createRequestSafetyStores(persistence: Persistence): RequestSafetyStore
   };
 }
 
+interface EventStores {
+  readonly outbox: OutboxRepository;
+  readonly processed: ProcessedEventRepository;
+}
+
+/** The outbox and the processed-event records, in the unit of work's database. */
+function createEventStores(persistence: Persistence): EventStores {
+  if (persistence.kind === 'postgres') {
+    return {
+      outbox: new PostgresOutboxRepository(persistence.unitOfWork),
+      processed: new PostgresProcessedEventRepository(persistence.unitOfWork),
+    };
+  }
+  const { store, unitOfWork } = persistence;
+  return {
+    outbox: new MemoryOutboxRepository(store, unitOfWork),
+    processed: new MemoryProcessedEventRepository(store, unitOfWork),
+  };
+}
+
 /** A job queue the container starts and stops. */
 interface ManagedJobQueue extends JobQueue {
   start(): Promise<void>;
@@ -137,6 +177,7 @@ interface ManagedJobQueue extends JobQueue {
 function createJobQueue(
   config: Config,
   role: ProcessRole,
+  queues: readonly QueueSpec[],
   deps: { readonly clock: Clock; readonly ids: IdGenerator; readonly logger: Logger },
   pollingIntervalSeconds: number | undefined,
 ): ManagedJobQueue {
@@ -144,12 +185,12 @@ function createJobQueue(
     return new PgBossJobQueue({
       url: config.data.directUrl.reveal(),
       logger: deps.logger,
-      queues: JOB_SPECS,
+      queues,
       role,
       pollingIntervalSeconds,
     });
   }
-  return new MemoryJobQueue({ ...deps, queues: JOB_SPECS });
+  return new MemoryJobQueue({ ...deps, queues });
 }
 
 function createPersistence(config: Config, logger: Logger): Persistence {
@@ -182,14 +223,67 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const { idempotencyStore, rateLimitStore } = createRequestSafetyStores(persistence);
 
   // Closers run in reverse, so the queue stops (and running jobs finish) before the pool closes.
+  const consumers = overrides.eventConsumers ?? EVENT_CONSUMERS;
+  const jobList = jobsWith(consumers);
   const jobs = createJobQueue(
     config,
     role,
+    queueSpecs(jobList),
     { clock, ids, logger },
     overrides.jobPollingIntervalSeconds,
   );
   closers.push(() => jobs.stop());
-  const maintenance = new MaintenanceService({ clock, idempotencyStore, rateLimitStore, logger });
+
+  const { unitOfWork } = persistence;
+  const { outbox, processed } = createEventStores(persistence);
+  const events = new EventRecorder({ outbox, ids, clock });
+  const consumption = new EventConsumption({ unitOfWork, outbox, processed, clock, logger });
+  const maintenance = new MaintenanceService({
+    clock,
+    idempotencyStore,
+    rateLimitStore,
+    outbox,
+    processed,
+    logger,
+  });
+
+  // The relay runs where jobs run. It polls, and is woken early by Postgres notifications from
+  // committed appends (or, in memory, by every append; it then waits for the unit to finish).
+  const relay = new OutboxRelay({
+    unitOfWork,
+    outbox,
+    jobs,
+    clock,
+    logger,
+    subscriptions: consumers.map(subscriptionOf),
+  });
+  const relayLoop = new PollingLoop({
+    name: 'outbox relay',
+    run: () => relay.relayOnce(),
+    idleMs: persistence.kind === 'postgres' ? 5_000 : 1_000,
+    failureBackoffMs: 5_000,
+    logger,
+  });
+  let listener: PostgresListener | undefined;
+  if (config.data.driver === 'postgres') {
+    listener = new PostgresListener({
+      url: config.data.directUrl.reveal(),
+      channel: OUTBOX_CHANNEL,
+      logger,
+      onNotify: () => {
+        relayLoop.wake();
+      },
+    });
+  } else if (outbox instanceof MemoryOutboxRepository) {
+    outbox.onAppend(() => {
+      relayLoop.wake();
+    });
+  }
+  // The relay stops first, since it enqueues jobs; then its listener; then the queue.
+  closers.push(async () => {
+    await listener?.stop();
+  });
+  closers.push(() => relayLoop.stop());
 
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
@@ -210,14 +304,18 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     ids,
     logger,
-    unitOfWork: persistence.unitOfWork,
+    unitOfWork,
     readiness,
     jobs,
+    events,
     app,
     start() {
       started ??= (async () => {
         await jobs.start();
-        if (runsJobs(config, role)) await registerJobs(jobs, JOBS, { maintenance });
+        if (!runsJobs(config, role)) return;
+        await registerJobs(jobs, jobList, { maintenance, events: consumption });
+        await listener?.start();
+        relayLoop.start();
       })();
       return started;
     },

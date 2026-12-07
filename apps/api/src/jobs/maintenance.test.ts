@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { EventConsumption } from '../services/events.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import { purgeExpiredJob } from './maintenance.js';
 
@@ -14,7 +15,7 @@ describe('purgeExpiredJob', () => {
     };
 
     expect(purgeExpiredJob.cron).toBe('*/10 * * * *');
-    await purgeExpiredJob.handle({}, context, { maintenance });
+    await purgeExpiredJob.handle({}, context, { maintenance, events: {} as EventConsumption });
     expect(purgeExpired).toHaveBeenCalledOnce();
   });
 });

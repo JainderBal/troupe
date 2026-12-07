@@ -494,9 +494,10 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                  |
-| --------------------------- | ------------- | ------------------------------------------------------------- |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys and ended rate-limit windows |
+| Job                         | Schedule      | What it does                                                                                                                 |
+| --------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, and events relayed (and processed records made) over 30 days ago |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                              |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -504,7 +505,83 @@ unrecoverable one fails at once, `startAfter` holds, schedules are stored in UTC
 waits for a running job. `test/worker.pg.test.ts` starts the real worker process, checks its
 schedule and sends SIGTERM.
 
-## 10. Conventions
+## 10. Domain events and the outbox (#8)
+
+Features react to each other through domain events: the activity feed, realtime updates and
+notifications all follow what happened in a project. An event must reach them only if its change
+committed, never twice in effect, and only for the people allowed to see it.
+
+### Events
+
+- A `DomainEvent` has an id, a type (`task.created`), the project (or none), the actor, an
+  audience, a small payload of ids and facts (never secrets), and the time.
+- The audience is every member of the project, its owners only, or named users (the two sides of
+  a private lane). `canSee(event, viewer)` decides; every consumer filters with it.
+- Services record events with `EventRecorder.record(...)` inside their unit of work. The events
+  are appended to the outbox in the same transaction as the change, so a rolled-back change
+  leaves no event behind.
+
+### Streams and numbering
+
+Each event is numbered in its streams: `project:<id>` when it has a project, and `user:<id>` for
+each named user. Numbers start at 1 and have no gaps, and a reader that saw number N never finds
+a new event numbered below N later. That is what lets a realtime client (#23) resume from the
+last number it saw.
+
+Numbers are given out by the relay, not at insert time, because insert order is not commit
+order: a unit can insert first and commit last.
+[ADR 0006](adr/0006-outbox-numbering-at-relay-time.md) explains the choice.
+
+```mermaid
+sequenceDiagram
+  participant S as Service (API)
+  participant DB as Postgres
+  participant L as Listener (worker)
+  participant R as Relay (worker)
+  participant Q as pg-boss
+  participant C as Consumer job
+  S->>DB: unit of work: change + insert outbox_events + pg_notify(ids)
+  DB-->>L: NOTIFY, sent only on commit
+  L->>R: wake (else it polls every 5 s)
+  R->>DB: advisory lock, read unrelayed events in insert order, number them per stream
+  R->>Q: one job per interested consumer, key = event id
+  R->>DB: mark events relayed
+  Q->>C: run events.<consumer> with { eventId }
+  C->>DB: unit of work: record (consumer, event) as processed + the consumer's writes
+  Note over C,DB: A redelivery finds the record and does nothing
+```
+
+- **Numbering.** A pass takes a transaction-level advisory lock, so relays on several workers
+  take turns. Under read committed it then sees every event committed so far, and numbers the
+  ones without numbers in insert order. A stream counter row (`outbox_streams`) gives the next
+  number. It is updated in the same transaction, so a failed pass gives no numbers away.
+- **Delivery.** Each consumer has its own queue, `events.<name>`, so one that fails or falls
+  behind holds up no other. The job payload is the event id only. If a pass dies after numbering,
+  the next pass finds the same events: they keep their numbers, and the job keys refuse
+  duplicates.
+- **Exactly-once effects.** `EventConsumption.consume` runs the consumer in one unit of work that
+  first inserts `(consumer, event id)` into `processed_events`. The consumer's writes and that
+  row commit together. Overlapping deliveries wait on the primary key, and all but one find the
+  row and skip. Consumers do database work only; anything external goes to a job of its own.
+- **Where it runs.** The relay runs where jobs run (§9): in the worker with Postgres, and in the
+  API with memory data, where every append wakes it. Memory units run one at a time, so the
+  relay's unit starts only after the appending unit has committed or rolled back.
+- **Retention.** Relayed events and processed records are deleted after 30 days. Stream counters
+  stay, so numbers never repeat.
+
+No feature consumes events yet. Activity (#18), realtime (#23) and notifications (#25) add their
+consumers to `EVENT_CONSUMERS`.
+
+`test/outbox.pg.test.ts` checks the acceptance criteria against Postgres:
+
+- a rolled-back unit's event is never notified, numbered or delivered
+- an event inserted first but committed last gets the later number
+- 40 concurrent units on two pools, relayed by two relays at once, leave every stream numbered
+  1..n
+- a chain of dependent units is numbered in chain order
+- three overlapping deliveries apply a side effect once
+
+## 11. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -512,7 +589,7 @@ schedule and sends SIGTERM.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 11. Decision records
+## 12. Decision records
 
 | ADR                                                       | Decision                                  |
 | --------------------------------------------------------- | ----------------------------------------- |
@@ -521,3 +598,4 @@ schedule and sends SIGTERM.
 | [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests           |
 | [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after |
 | [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss  |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time        |
