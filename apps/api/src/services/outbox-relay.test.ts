@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DomainEvent } from '../domain/events.js';
 import { MemoryJobQueue } from '../infra/memory-job-queue.js';
+import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
 import type { EnqueueOptions, JobPayload, QueueSpec } from '../ports/jobs.js';
 import { MemoryOutboxRepository } from '../repositories/memory/outbox.js';
 import { MemoryStore } from '../repositories/memory/store.js';
@@ -30,12 +31,16 @@ function setup(subscriptions: readonly EventSubscription[], batchSize?: number) 
     logger,
     queues: subscriptions.map((subscription) => spec(subscription.queue)),
   });
+  const hub = new MemoryRealtimeHub(logger);
+  const hints: string[][] = [];
+  hub.subscribe((streams) => hints.push([...streams]));
   const relay = new OutboxRelay({
     unitOfWork: uow,
     outbox,
     jobs,
     clock,
     logger,
+    hub,
     subscriptions,
     batchSize,
   });
@@ -50,7 +55,7 @@ function setup(subscriptions: readonly EventSubscription[], batchSize?: number) 
     occurredAt: clock.now(),
   });
   const append = (...events: DomainEvent[]) => uow.run(() => outbox.append(events));
-  return { uow, outbox, jobs, relay, event, append, logger };
+  return { uow, outbox, jobs, relay, event, append, logger, hub, hints };
 }
 
 describe('OutboxRelay', () => {
@@ -117,6 +122,35 @@ describe('OutboxRelay', () => {
     expect(await relay.relayOnce()).toBe(1);
     expect(jobs.jobs).toHaveLength(1);
     expect(logger.find('outbox events relayed')?.fields).toEqual({ events: 1, jobs: 0 });
+  });
+
+  it('tells the realtime hub which streams have new events, once a pass has numbered them', async () => {
+    const { relay, event, append, hints } = setup([{ queue: 'events.activity', types: '*' }]);
+    const lane: DomainEvent = { ...event(), audience: { kind: 'users', userIds: ['user-7'] } };
+    await append(event(), lane, event());
+
+    expect(hints).toEqual([]);
+    await relay.relayOnce();
+    expect(hints).toEqual([['project:00000000-0000-7000-8000-0000000000aa', 'user:user-7']]);
+    await relay.relayOnce();
+    expect(hints).toHaveLength(1);
+  });
+
+  it('relays on when the hint cannot be sent: streams catch up at their heartbeat', async () => {
+    const { relay, jobs, outbox, event, append, hub, logger } = setup([
+      { queue: 'events.activity', types: '*' },
+    ]);
+    hub.publish = () => Promise.reject(new Error('database gone'));
+    const created = event();
+    await append(created);
+
+    expect(await relay.relayOnce()).toBe(1);
+    expect(jobs.jobs).toHaveLength(1);
+    expect((await outbox.get(created.id))?.relayedAt).not.toBeNull();
+    expect(logger.find('realtime hint not sent')).toMatchObject({
+      level: 'warn',
+      fields: { streams: 1, err: 'database gone' },
+    });
   });
 
   it('relays at most a batch per pass', async () => {

@@ -11,6 +11,7 @@ import {
 } from '../src/infra/db/outbox-repository.js';
 import { PostgresUnitOfWork } from '../src/infra/db/unit-of-work.js';
 import { MemoryJobQueue } from '../src/infra/memory-job-queue.js';
+import { MemoryRealtimeHub } from '../src/infra/memory-realtime-hub.js';
 import { EventConsumption } from '../src/services/events.js';
 import { OutboxRelay } from '../src/services/outbox-relay.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
@@ -39,6 +40,7 @@ function instance(database: PostgresDatabase) {
     jobs: new MemoryJobQueue({ clock, ids: new SequentialIds(), logger: silentLogger, queues: [] }),
     clock,
     logger: silentLogger,
+    hub: new MemoryRealtimeHub(silentLogger),
     subscriptions: [],
     batchSize: 7,
   });
