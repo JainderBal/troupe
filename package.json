@@ -10,10 +10,11 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",
+    "arch": "cd apps/api && node --run arch",
     "typecheck": "tsc -p apps/api/tsconfig.json && tsc -p packages/client/tsconfig.json",
     "test": "cd apps/api && node --run test",
     "build": "cd apps/api && node --run build",
-    "verify": "node --run format:check && node --run lint && node --run typecheck && node --run test && node --run build"
+    "verify": "node --run format:check && node --run lint && node --run arch && node --run typecheck && node --run test && node --run build"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
