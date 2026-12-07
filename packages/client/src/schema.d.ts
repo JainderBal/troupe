@@ -4111,6 +4111,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's activity
+         * @description What happened in the project, newest first, as far as you may see it: owners also see invitations; private entries show only to the people they are for. Entries appear a moment after the change, once the event is relayed.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description Only this type (`terms.proposed`), or every type of a subject (`terms`). */
+                    type?: string;
+                    /** @description Only what this person did. */
+                    actorId?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of activity. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ActivityPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/clerk": {
         parameters: {
             query?: never;
@@ -4820,6 +4924,65 @@ export interface components {
                 /** Format: date-time */
                 acceptedAt: string;
             }[];
+        };
+        ActivityPage: {
+            items: components["schemas"]["Activity"][];
+            nextCursor: string | null;
+        };
+        Activity: {
+            /**
+             * Format: uuid
+             * @description The id of the event it records.
+             */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * @description What happened, `<subject>.<verb>`: `project.created`, `invitation.sent`, `member.joined`, `terms.proposed`, `agreement.created`, `project.activated` and more.
+             * @example terms.proposed
+             */
+            type: string;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, or `system` when Troupe did it for them (an invitation expiring, an account deleted).
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /** @description What it is about, to link to; null when it names nothing. */
+            object: {
+                /**
+                 * @description `project`, `membership`, `invitation`, `proposal` or `agreement`.
+                 * @example proposal
+                 */
+                kind: string;
+                /** Format: uuid */
+                id: string;
+            } | null;
+            /**
+             * @description The event's facts, by type: ids, a title, a version, the fields that changed. Never secrets.
+             * @example {
+             *       "proposalId": "0190b5c4-7f5e-7a3c-9d2e-6c1f0a8b4e21",
+             *       "version": 2
+             *     }
+             */
+            data: {
+                [key: string]: unknown;
+            };
+            audience: components["schemas"]["Audience"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Who sees it: every member, the owners only, or the people named (a member who left and the members who stayed, for example). */
+        Audience: {
+            /** @enum {string} */
+            kind: "members";
+        } | {
+            /** @enum {string} */
+            kind: "owners";
+        } | {
+            /** @enum {string} */
+            kind: "users";
+            userIds: string[];
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];
