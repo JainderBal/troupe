@@ -141,9 +141,12 @@ error means.
 | `RateLimited`        | `rate_limited`        | 429  |
 | `Quota`              | `quota`               | 429  |
 | `ExternalService`    | `external_service`    | 502  |
+| `Unavailable`        | `unavailable`         | 503  |
 
 Every error has a stable `code` (for example `project_not_found`); `Validation` carries field
-errors addressed by path (for example `shares.2.bps`).
+errors addressed by path (for example `shares.2.bps`). `ExternalService` means a dependency failed
+and a retry may work; `Unavailable` means this server is not set up for the request, such as an
+upload without file storage (§26), so retrying will not help until its operator sets it up.
 
 ### Money and splits
 
@@ -269,6 +272,7 @@ Invalid configuration. Fix these environment variables:
 | `AUTH_MODE=dev` is refused                                 | It skips real sign-in.                     |
 | `DATA_DRIVER=memory` is refused                            | Data would be lost on restart.             |
 | `STORAGE_DRIVER=local` is refused                          | The disk is wiped on redeploy.             |
+| `EMAIL_MODE=log` is refused                                | Addresses and links would go to the log.   |
 | `EMAIL_FROM` on a real domain, plus `RESEND_API_KEY`       | Mail must come from a verified sender.     |
 | `WEB_ORIGIN` and `PUBLIC_API_URL` are required, https      | CORS and links must point at the real app. |
 | `STRIPE_SECRET_KEY` must start with `sk_test_`, **always** | Troupe never touches live money.           |
@@ -276,6 +280,11 @@ Invalid configuration. Fix these environment variables:
 
 Resend refuses senders on unverified domains, so a production `EMAIL_FROM` must be on a domain
 verified there; config rejects local and example domains outright.
+
+A deployment may turn email and file storage off on purpose until a sending domain and a bucket
+are set up: `EMAIL_MODE=disabled` and `STORAGE_DRIVER=none` stand in for the email and storage
+guards above. The API logs a warning at start for each feature turned off; the worker does not
+repeat it (§34).
 
 ### Composition root
 
@@ -393,7 +402,10 @@ succeeds, deadlock victims are retried, and concurrent `getForUpdate` increments
   next SQL migration. Migrations are reviewed like code.
 - The server applies pending migrations before it listens. It uses `DATABASE_URL_DIRECT` and a
   Postgres advisory lock, so instances starting together migrate once. A failure stops the
-  process. `node --run db:migrate` does the same by hand.
+  process. `node --run db:migrate` does the same by hand. `test/migrate-at-start.pg.test.ts`
+  starts two API processes at once on an empty database: both migrate before they listen, one
+  applies every migration while the other waits on the lock and applies none, and each migration
+  is recorded once.
 - `docker compose up -d` starts a local Postgres 16 for development.
 
 ## 8. Request safety (#6)
@@ -528,6 +540,11 @@ flowchart LR
 | -------- | ------------------------------------------------- | --------------------------------------- |
 | Postgres | Enqueues only                                     | Runs jobs, fires schedules, maintenance |
 | Memory   | Enqueues and runs jobs on a 1-second timer itself | Logs that it is not needed, exits 0     |
+
+With `RUN_WORKER=true`, the API process does the worker's part too, with Postgres: it registers
+every job and schedule when it starts and logs `jobs run in this process` with their names. It
+is for hosts with no worker service, such as Render's free plan (§34). Without it, run
+`worker.ts` next to the API.
 
 - `worker.ts` runs migrations (under the same advisory lock as the API), starts the queue,
   registers every job and its schedule, and logs `worker started`. On SIGTERM it stops taking
@@ -698,9 +715,14 @@ sequenceDiagram
 - `email.send` (6 attempts, 30 seconds doubling, 60-second timeout) calls
   `EmailService.deliver`, outside any unit. An email that is missing or no longer `queued` is
   left alone, so a repeated job does nothing.
-- With `RESEND_API_KEY`, `ResendEmailSender` posts to Resend's API with the email id as the
-  `Idempotency-Key`, so a retry after a lost response does not send twice. Without a key (allowed
-  outside production only, see §6) `ConsoleEmailSender` writes each email to the log.
+- `EMAIL_MODE` picks how email goes. With `resend`, the default with a `RESEND_API_KEY` and in
+  production, `ResendEmailSender` posts to Resend's API with the email id as the
+  `Idempotency-Key`, so a retry after a lost response does not send twice. With `log`, the default
+  otherwise and refused in production (§6), `ConsoleEmailSender` writes each email to the log.
+- With `disabled`, until a sending domain is verified, nothing is sent: `queue` keeps nothing and
+  returns `{ queued: false, reason: 'disabled' }`, and an email queued before is finished as
+  `skipped`. Each skip is logged at `info`. Owners then get each invitation's link to pass on
+  (§17), and in-app notifications still work (§27).
 - Errors are told apart by HTTP status: network failures, 408, 409, 429 and 5xx are retried;
   any other refusal is `EmailRejected`, which marks the email `failed` and fails the job at once.
   A failure on the last attempt also marks it `failed`. Messages carry the status and Resend's
@@ -1167,6 +1189,13 @@ sequenceDiagram
 
 The issue named `GET` routes with the token in the path; they became `POST` bodies to keep tokens
 out of logs.
+
+While email is off (`EMAIL_MODE=disabled`, §11), sending an invitation by email (creating it,
+approving a suggestion, resending) answers with the invitation's `link`, for the owner to pass on
+themselves; otherwise `link` is null. A response with a link is `Cache-Control: no-store`, so the
+idempotency store never keeps it, and a retry with the same `Idempotency-Key` is refused rather
+than shown the link again (§8). Only the invited, verified address can claim it, as by email.
+Resending makes a new link, and the old one stops working.
 
 Events go to the owners: `invitation.suggested`, `.sent` (also on approval and resend),
 `.revoked`, `.declined` and `.expired`. `invitation.accepted` and `member.joined` go to all
@@ -1792,6 +1821,10 @@ sequenceDiagram
   secret made at start. They are public to the sign-in check, the upload route skips the body
   limit (the store holds each file to its signed size, byte for byte), and with a bucket both
   answer 404. Production refuses the folder (§6).
+- **No storage.** With `STORAGE_DRIVER=none`, for a deployment with no bucket yet (§34), asking
+  for an upload or a download answers 503 `storage_not_configured`, and links work as ever.
+  Deleting from it is refused too, so a server moved from a bucket to none keeps the keys of the
+  files people deleted, and the cleanup deletes them once a bucket is back.
 - **Cleanup.** When an asset row with a stored object goes (deleted, expired, or with its project),
   the trigger `assets_discard_object` keeps its key in `discarded_objects`, in the same
   transaction. `assets.clean-up` (§9) removes expired pending uploads, 100 at a time with `skip
@@ -2361,7 +2394,60 @@ Angeles and Tokyo. The persistence contract runs both stores; Postgres also refu
 brief and rows that break the checks. The routes' and the tool's tests drain the job queue and
 read what was written, and the worker's test checks its jobs and schedules.
 
-## 34. Conventions
+## 34. First deploy (#32)
+
+Friends use v0 on free plans before payments exist: the API on Render, Postgres on Neon and a
+Clerk development instance. [docs/deploy.md](deploy.md) walks an operator through it, and
+[ADR 0024](adr/0024-v0-on-free-plans.md) says why it is shaped this way.
+
+```mermaid
+flowchart LR
+  B[Browser: web app] -->|https| E[Render's edge]
+  C[Claude Code] -->|https /mcp| E
+  E --> A["API container (RUN_WORKER: jobs too)"]
+  A -->|pooled: queries| P[(Neon Postgres)]
+  A -->|direct: migrations, pg-boss, LISTEN| P
+  K[Clerk] -->|signed webhooks| E
+```
+
+- **One image.** The `Dockerfile` builds the API with pnpm through Corepack, installs only
+  production dependencies and runs `node dist/main.js` as the `node` user. Its `.dockerignore`
+  lets in only what the build needs, so `.env`, tests and local data never reach the build, and
+  nothing secret is copied into a layer. The same image runs the worker with `node dist/worker.js`.
+- **One process.** Render's free plan has no background workers, so `RUN_WORKER=true` makes the
+  API run the jobs and their schedules (§9). Migrations run at start, under the advisory lock
+  (§7), since free services have no pre-deploy command.
+- **The Blueprint.** `render.yaml` describes one free Docker web service, ready on `/readyz`,
+  deployed once a commit's CI checks pass. It holds settings only: Render asks for each secret in
+  its Dashboard (`sync: false`) and generates `AGENT_TOKEN_PEPPER`. A test checks every key
+  against the configuration, refuses any other literal value, and loads the Blueprint plus
+  made-up values as a valid production configuration.
+- **Turned off on purpose.** `EMAIL_MODE=disabled` (§11, §17) and `STORAGE_DRIVER=none` (§26)
+  until a sending domain and a bucket are set up.
+- **Client addresses.** A Render user found that Render keeps an `X-Forwarded-For` a client
+  sends and appends to it, so the Blueprint trusts one proxy: the last entry, which no client can
+  forge (§5's Rate limits).
+  If Render's edge appends two, callers are grouped by the edge's address until the operator
+  counts them and sets `TRUST_PROXY=2`, as docs/deploy.md describes.
+- **Smoke test.** `pnpm smoke --url <api>` checks a running API with requests that need no
+  account: `/healthz` (waiting up to two minutes while a free service wakes), `/readyz`, the
+  OpenAPI document, 401 on `/api/v1/me`, 400 on an unsigned Clerk webhook and 401 on `/mcp`.
+  With `SMOKE_AGENT_TOKEN` it also connects as Claude Code does and calls `whoami`. It runs on
+  Node alone; CI builds the image and smoke tests it.
+
+On the free plan the service sleeps after 15 minutes without inbound traffic and takes about a
+minute to wake, so jobs and schedules run only while it is awake: a brief is written in a
+project's morning only if the service is up then, and expiries and cleanups run late. Realtime
+streams end when it sleeps, and the web app reconnects (§25).
+
+Tests: the image is built and smoke tested in CI; `test/main.pg.test.ts` runs the API with
+`RUN_WORKER` until a project's creation reaches its activity feed, which only the outbox relay
+and a consumer job can do, and finds every schedule stored; `test/migrate-at-start.pg.test.ts`
+starts two instances together (§7); `test/render-blueprint.test.ts` checks the Blueprint; and
+`test/smoke.test.ts` runs the smoke script against the real entry point, a server that answers
+200 to everything, a service that wakes slowly and a closed port.
+
+## 35. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2377,7 +2463,7 @@ read what was written, and the worker's test checks its jobs and schedules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 35. Decision records
+## 36. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
@@ -2404,3 +2490,4 @@ read what was written, and the worker's test checks its jobs and schedules.
 | [0021](adr/0021-agents-propose-people-decide.md)                 | Agents propose tasks; people decide              |
 | [0022](adr/0022-agent-sessions-from-tool-calls.md)               | Agent sessions come from tool calls              |
 | [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md) | Briefs: Troupe's facts, a checked writer's words |
+| [0024](adr/0024-v0-on-free-plans.md)                             | v0 on free plans: one process, explicit opt-outs |
