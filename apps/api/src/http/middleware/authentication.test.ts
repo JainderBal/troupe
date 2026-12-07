@@ -1,5 +1,6 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { agentTokenText, base32 } from '../../domain/agent-tokens.js';
 import { ExternalService } from '../../domain/errors.js';
 import type { User } from '../../domain/users.js';
 import { DEV_USER_HEADER } from '../../ports/identity.js';
@@ -99,6 +100,23 @@ describe('authentication', () => {
 
     expect(response.status).toBe(401);
     expect((await problemOf(response)).code).toBe('account_deleted');
+  });
+
+  it('refuses an agent token without asking the provider: it works only at /mcp', async () => {
+    const { app, provider } = withStubProvider();
+    provider.signIn('user_ada');
+    const token = agentTokenText(base32(randomBytes(5)), base32(randomBytes(20)));
+
+    const response = await app.request('/api/v1/me', {
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toBe(
+      'Bearer realm="troupe", error="invalid_token"',
+    );
+    expect((await problemOf(response)).code).toBe('agent_token_not_accepted');
+    expect(provider.fetched).toEqual([]);
   });
 
   it('answers 502 when the provider is down, but keeps public routes working', async () => {

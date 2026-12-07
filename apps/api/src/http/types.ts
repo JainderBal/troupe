@@ -6,6 +6,7 @@ import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { ActivityService } from '../services/activity.js';
+import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AssetService } from '../services/assets.js';
 import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
@@ -33,6 +34,8 @@ export interface AppVariables {
   actor?: Actor;
   /** The signed-in user's id, for keys and logs (the same as `actor.userId`). */
   userId?: string;
+  /** The agent token a call to `/mcp` came with (#26), for its rate limit and logs. */
+  agentTokenId?: string;
   /** Why a request that carried credentials is not signed in. */
   signInRefusal?: SignInRefusal;
   /** The identity provider could not be asked; routes that need a user fail with it. */
@@ -88,6 +91,7 @@ export interface HttpDeps {
   readonly realtime: RealtimeService;
   readonly assets: AssetService;
   readonly notifications: NotificationService;
+  readonly agentTokens: AgentTokenService;
   /** The local storage driver's upload and download URLs; null when files are in a bucket. */
   readonly localFiles: LocalObjectEndpoints | null;
   readonly settings: HttpSettings;

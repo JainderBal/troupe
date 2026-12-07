@@ -15,6 +15,8 @@ import type { AppEnv } from '../types.js';
 /** Visible ASCII only. Clients send a fresh UUID with every new request. */
 const KEY_SHAPE = /^[\x21-\x7e]{1,255}$/;
 const REPLAYED_HEADERS = ['content-type', 'location', 'etag'] as const;
+const CACHE_CONTROL = 'cache-control';
+const NO_STORE = 'no-store';
 
 export const IDEMPOTENCY_KEY_HEADER = 'Idempotency-Key';
 export const REPLAYED_HEADER = 'Idempotent-Replayed';
@@ -37,6 +39,8 @@ export interface IdempotencyRule {
  *   committed, so a retry runs again.
  * - same key, different method, path, query or body: 422 `idempotency_key_reused`.
  * - same request still running: 409 `idempotency_key_in_use` with `Retry-After: 1`.
+ * - a 2xx response marked `Cache-Control: no-store`, such as a secret shown once, is never kept:
+ *   only that the request ran is, and a retry gets 409 `idempotency_response_not_kept`.
  *
  * Requests without the header are untouched.
  */
@@ -110,6 +114,14 @@ async function fingerprintOf(c: Context): Promise<string> {
 }
 
 function replay(c: Context<AppEnv>, response: StoredResponse): Response {
+  if (response.headers[CACHE_CONTROL] === NO_STORE) {
+    c.header(REPLAYED_HEADER, 'true');
+    throw new Conflict(
+      'idempotency_response_not_kept',
+      'A request with this Idempotency-Key already ran. What it answered was shown once and not ' +
+        'kept: look for what it made, and send a new key to make another.',
+    );
+  }
   const headers = { ...response.headers, [REPLAYED_HEADER]: 'true' };
   if (response.status === 204) return c.body(null, 204, headers);
   return c.body(response.body, response.status as ContentfulStatusCode, headers);
@@ -143,7 +155,17 @@ async function settle(
   }
 }
 
+/** Whether a response says it must not be kept, for one that shows a secret once. */
+function forbidsStoring(response: Response): boolean {
+  const directives = (response.headers.get(CACHE_CONTROL) ?? '').toLowerCase().split(',');
+  return directives.some((directive) => directive.trim() === NO_STORE);
+}
+
 async function snapshot(response: Response): Promise<StoredResponse> {
+  // Only that it ran, so a retry is refused rather than shown it again or run twice.
+  if (forbidsStoring(response)) {
+    return { status: response.status, headers: { [CACHE_CONTROL]: NO_STORE }, body: '' };
+  }
   const headers: Record<string, string> = {};
   for (const name of REPLAYED_HEADERS) {
     const value = response.headers.get(name);

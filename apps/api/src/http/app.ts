@@ -35,6 +35,7 @@ import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerActivityRoutes } from './routes/activity.js';
+import { registerAgentTokenRoutes } from './routes/agent-tokens.js';
 import { registerAssetRoutes } from './routes/assets.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerChatRoutes } from './routes/chat.js';
@@ -162,6 +163,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerRealtimeRoutes(app, deps.realtime);
   registerAssetRoutes(app, deps.assets, deps.localFiles);
   registerNotificationRoutes(app, deps.notifications);
+  registerAgentTokenRoutes(app, deps.agentTokens);
   registerWebhookRoutes(app, deps.userSync);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 

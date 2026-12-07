@@ -894,6 +894,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     realtime,
     assets,
     notifications,
+    agentTokens,
     localFiles: files.localFiles,
     settings: httpSettings(config),
   });
