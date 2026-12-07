@@ -849,6 +849,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     reads,
     realtime,
     assets,
+    notifications,
     localFiles: files.localFiles,
     settings: httpSettings(config),
   });

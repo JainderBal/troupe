@@ -191,6 +191,15 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   // Streams check their single-use ticket themselves: `EventSource` cannot send a session.
   'GET /api/v1/realtime/projects/{projectId}/stream': { access: 'public' },
   'GET /api/v1/realtime/me/stream': { access: 'public' },
+  'GET /api/v1/me/notifications': { access: 'signed-in' },
+  'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },
+  'POST /api/v1/me/notifications/{notificationId}/read': { access: 'signed-in' },
+  'POST /api/v1/me/notifications/read-all': { access: 'signed-in' },
+  'GET /api/v1/me/notification-preferences': { access: 'signed-in' },
+  'PUT /api/v1/me/notification-preferences': {
+    access: 'signed-in',
+    body: () => ({ items: [{ type: 'mentioned', inApp: true, email: false }] }),
+  },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

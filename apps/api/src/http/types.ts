@@ -16,6 +16,7 @@ import type { EmailService } from '../services/email/email-service.js';
 import type { IdentityService, SignInRefusal } from '../services/identity.js';
 import type { InvitationService } from '../services/invitations.js';
 import type { MembershipService } from '../services/memberships.js';
+import type { NotificationService } from '../services/notifications.js';
 import type { TermsService } from '../services/terms.js';
 import type { AgreementService } from '../services/agreements.js';
 import type { LifecycleService } from '../services/lifecycle.js';
@@ -86,6 +87,7 @@ export interface HttpDeps {
   readonly reads: ReadService;
   readonly realtime: RealtimeService;
   readonly assets: AssetService;
+  readonly notifications: NotificationService;
   /** The local storage driver's upload and download URLs; null when files are in a bucket. */
   readonly localFiles: LocalObjectEndpoints | null;
   readonly settings: HttpSettings;
