@@ -1,6 +1,7 @@
 import { Conflict, NotFound } from '../../domain/errors.js';
 import type { Invitation } from '../../domain/invitations.js';
 import type { Membership, Project } from '../../domain/projects.js';
+import type { TermsProposal } from '../../domain/terms.js';
 import type { User } from '../../domain/users.js';
 import type {
   MemberListing,
@@ -31,12 +32,14 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #rows: MemoryTable<Project>;
   readonly #memberships: MemoryTable<Membership>;
   readonly #invitations: MemoryTable<Invitation>;
+  readonly #proposals: MemoryTable<TermsProposal>;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
     this.#rows = new MemoryTable(store, 'projects');
     this.#memberships = memberships(store);
     this.#invitations = new MemoryTable(store, 'invitations');
+    this.#proposals = new MemoryTable(store, 'terms_proposals');
     this.#uow = uow;
   }
 
@@ -61,12 +64,11 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   delete(id: string): Promise<void> {
-    // What Postgres cascades: the project's memberships and invitations go with it.
-    for (const membership of this.#memberships.all()) {
-      if (membership.projectId === id) this.#memberships.delete(membership.id);
-    }
-    for (const invitation of this.#invitations.all()) {
-      if (invitation.projectId === id) this.#invitations.delete(invitation.id);
+    // What Postgres cascades: the project's memberships, invitations and terms go with it.
+    for (const table of [this.#memberships, this.#invitations, this.#proposals]) {
+      for (const row of table.all()) {
+        if (row.projectId === id) table.delete(row.id);
+      }
     }
     this.#rows.delete(id);
     return Promise.resolve();
