@@ -22,6 +22,7 @@ import {
   OPENAPI_PATH,
   openApiConfig,
 } from './openapi.js';
+import { registerCreatorRoutes } from './routes/creators.js';
 import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMeRoutes } from './routes/me.js';
@@ -115,7 +116,17 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   app.openAPIRegistry.registerComponent('securitySchemes', BEARER_AUTH, bearerAuthScheme);
   registerHealthRoutes(app, deps.readiness);
   registerMetaRoutes(app);
-  registerMeRoutes(app, deps.identity);
+  registerMeRoutes(app, deps.profiles);
+  registerCreatorRoutes(
+    app,
+    deps.profiles,
+    rateLimit(deps.rateLimitStore, deps.clock, {
+      name: 'lookup',
+      limit: settings.lookupRateLimit.limit,
+      windowMs: settings.lookupRateLimit.windowMs,
+      key: (c) => callerKey(c, settings.trustProxy),
+    }),
+  );
   registerWebhookRoutes(app, deps.userSync);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 

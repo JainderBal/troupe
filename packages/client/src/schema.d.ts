@@ -147,7 +147,7 @@ export interface paths {
         };
         /**
          * Get the signed-in user
-         * @description Troupe's record of the signed-in user. It is created from the Clerk profile on the user's first request, so the web app can call this right after sign-in.
+         * @description Troupe's record of the signed-in user: the account and the profile. It is created from the Clerk profile on the user's first request, so the web app can call this right after sign-in.
          */
         get: {
             parameters: {
@@ -171,6 +171,473 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change the profile
+         * @description Changes the given fields of the signed-in user's profile. Every rule broken is reported at once (422 `profile_invalid`, with a code per field); a handle someone else holds is a 409 `handle_taken`.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ProfileChanges"];
+                };
+            };
+            responses: {
+                /** @description The signed-in user. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/me/social-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the profile links
+         * @description Replaces every link on the profile. A link must be https and, except for `website`, on the platform's own site (422 `social_links_invalid`, with errors at `links.<index>.url`).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SocialLinks"];
+                };
+            };
+            responses: {
+                /** @description The signed-in user. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/handles/{handle}/availability": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check a handle
+         * @description Whether the signed-in user could take this handle, for checking as they type. Taking it is `PATCH /api/v1/me/profile`, which checks again.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Whether the handle is free. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HandleAvailability"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/creators/{handle}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a creator's profile
+         * @description Public fields only. A deleted creator, or a handle nobody holds, is a 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The creator. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreatorProfile"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/creators": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search creators
+         * @description Creators whose handle or name contains the query, with public fields only. Creators without a handle, and deleted ones, are never found.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description Text in a handle or name, 2 to 50 characters (a leading @ is dropped). The exact handle comes first, then handles starting with it, then the rest. */
+                    query: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of creators. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreatorPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -404,13 +871,115 @@ export interface components {
             emailVerified: boolean;
             /** @example Ada Lovelace */
             displayName: string;
-            /** @description Chosen on the profile page. */
+            /**
+             * @description Chosen on the profile page; other creators find and invite you by it.
+             * @example ada.l
+             */
             handle: string | null;
             avatarUrl: string | null;
+            bio: string | null;
+            /**
+             * @example [
+             *       "math",
+             *       "short films"
+             *     ]
+             */
+            niches: string[];
+            socialLinks: components["schemas"]["SocialLink"][];
             /** @example Europe/London */
             timezone: string;
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description Also sent as the ETag: send it back in If-Match to change the profile.
+             * @example 1
+             */
+            version: number;
+        };
+        /** @description An https link on the platform's own site (any site for `website`), at most 500 characters. */
+        SocialLink: {
+            /**
+             * @example instagram
+             * @enum {string}
+             */
+            platform: "instagram" | "tiktok" | "youtube" | "x" | "twitch" | "linkedin" | "threads" | "facebook" | "pinterest" | "snapchat" | "patreon" | "substack" | "website";
+            /** @example https://instagram.com/ada */
+            url: string;
+        };
+        /** @description Fields left out stay as they are. */
+        ProfileChanges: {
+            /**
+             * @description Up to 80 characters. Once set here, the name stops following the one in Clerk.
+             * @example Ada L.
+             */
+            displayName?: string;
+            /**
+             * @description 3 to 30 letters, digits, underscores and dots, starting with a letter or digit. Stored in lowercase; a leading @ is dropped. The old handle is released.
+             * @example ada.l
+             */
+            handle?: string;
+            /** @description Up to 500 characters; null removes it. */
+            bio?: string | null;
+            /**
+             * @description Up to 10 tags of 2 to 30 characters, stored in lowercase without repeats.
+             * @example [
+             *       "math",
+             *       "short films"
+             *     ]
+             */
+            niches?: string[];
+            /**
+             * @description An IANA time zone name. Due dates and briefs are shown in it.
+             * @example Europe/London
+             */
+            timezone?: string;
+        };
+        SocialLinks: {
+            /** @description Every link, in the order they show (at most 10). An empty list removes them. */
+            links: components["schemas"]["SocialLink"][];
+        };
+        HandleAvailability: {
+            /**
+             * @description The handle as it would be stored.
+             * @example ada.l
+             */
+            handle: string;
+            available: boolean;
+            /**
+             * @description `yours` is available too: it is already your handle.
+             * @enum {string}
+             */
+            reason: "available" | "yours" | "taken" | "invalid" | "reserved";
+            /** @description What to tell the creator, if anything. */
+            detail: string | null;
+        };
+        /** @description A creator as other creators see them: never the email or account details. */
+        CreatorProfile: components["schemas"]["CreatorSummary"] & {
+            bio: string | null;
+            socialLinks: components["schemas"]["SocialLink"][];
+            /** @example Europe/London */
+            timezone: string;
+        };
+        /** @description A creator in search results: public fields only. */
+        CreatorSummary: {
+            /** Format: uuid */
+            id: string;
+            /** @example ada.l */
+            handle: string;
+            /** @example Ada Lovelace */
+            displayName: string;
+            avatarUrl: string | null;
+            /**
+             * @example [
+             *       "math",
+             *       "short films"
+             *     ]
+             */
+            niches: string[];
+        };
+        CreatorPage: {
+            items: components["schemas"]["CreatorSummary"][];
+            nextCursor: string | null;
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];
