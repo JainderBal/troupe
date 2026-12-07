@@ -519,13 +519,13 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                                                                                      |
-| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, and expired stream tickets |
-| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                      |
-| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                    |
-| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                          |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                   |
+| Job                         | Schedule      | What it does                                                                                                                                                                                                                            |
+| --------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, and notifications over 90 days old (§27) |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                            |
+| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                          |
+| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                         |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -604,8 +604,8 @@ sequenceDiagram
 - **Retention.** Relayed events and processed records are deleted after 30 days. Stream counters
   stay, so numbers never repeat.
 
-Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16), and `activity`
-(#18) builds each project's feed (§20). Notifications (#25) add theirs to `EVENT_CONSUMERS`.
+Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16), `activity` (#18)
+builds each project's feed (§20), and `notifications` (#25) tells people what needs them (§27).
 Realtime (#23) has none: its streams read the outbox directly, woken by the relay's hints (§25),
 so an update waits for no queue.
 
@@ -1088,8 +1088,9 @@ stateDiagram-v2
 ### Email links
 
 An invitation by email carries a link to the web app with a secret token:
-`<web origin>/invitations/claim#token=…`, for the first `WEB_ORIGIN`. Invitations by handle link
-to `/invitations`, where the invitee sees them signed in.
+`<web origin>/invitations/claim#token=…`, for the first `WEB_ORIGIN`. An invitee with an account
+(by handle, or once they claimed it) hears through their notifications (§27), in the app and, as
+they chose, by the same email, linking to `/invitations`, where they see it signed in.
 
 ```mermaid
 sequenceDiagram
@@ -1794,7 +1795,94 @@ through the local driver's URLs, past the body limit. The route matrix covers ev
 Through the containers, a file goes to a folder with memory data, and with Postgres to a bucket
 directly, and the worker deletes it from there once the asset is deleted.
 
-## 27. Conventions
+## 27. Notifications (#25)
+
+People hear about what needs them: in the app's inbox, and by email unless they turn that off. The
+`notifications` consumer turns domain events into notifications, one per person told; nothing
+else writes them. [ADR 0017](adr/0017-notifications-per-person-decided-at-delivery.md) explains
+the choices.
+
+```mermaid
+flowchart LR
+  C[A change, such as a message that mentions Grace] --> O[(Outbox)]
+  O --> R[Relay]
+  R --> J[events.notifications]
+  J --> D[NotificationService.deliver]
+  D -->|in the app| N[(Grace's notification)]
+  D -->|in the app| S["notification.created on user:Grace (§25)"]
+  D -->|by email, to a verified address| E[email.send]
+```
+
+| Type                   | When                                                                                                                                    | Who is told                                             |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `invitation_received`  | `invitation.sent`: an owner invites a creator, approves a suggestion or resends                                                         | The invitee with an account, while the invitation waits |
+| `invitation_suggested` | `invitation.suggested`                                                                                                                  | The owners, while the suggestion waits for them         |
+| `mentioned`            | `message.posted` (its `mentions`), `message.edited` (its `newMentions`)                                                                 | The members mentioned                                   |
+| `task_assigned`        | `task.created` and `checklist.item_added` with an assignee; `task.updated` and `checklist.item_changed` when `fields` hold `assigneeId` | The new assignee                                        |
+| `terms_waiting`        | `terms.proposed`                                                                                                                        | The members yet to accept, while the proposal is open   |
+
+- **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
+  through their own Claude Code included.
+- **Who now, not who then.** The consumer decides who is told when it runs, a moment after the
+  change, from the project as it is: members still in it, an invitation still waiting, a proposal
+  still open and who has accepted it. Someone who left in between, an invitation revoked or a
+  proposal superseded before delivery tells nobody, and a deleted account is never told.
+- **Once per person and event.** On top of the consumer's processed record (§10), a unique index
+  on `(user_id, event_id)` makes a second insert do nothing, and a person who has the
+  notification gets no second email.
+- **Ids, not words.** A notification keeps the ids the app links to (the invitation; the channel,
+  message and task; the task and checklist item; the proposal and its version), the actor, `via`
+  and when it happened. The actor's name and the project's title are read when listed, so they
+  are current. An assignment keeps the task's title and the item's text as they were, as the
+  activity feed does. A mention keeps none of the message's words: they stay in the channel,
+  where editing and deleting them works. A notification stays as it is when what it is about
+  changes; the app shows the thing as it is now.
+- **Preferences.** Each type shows in the app and is emailed, until its person turns either off;
+  a type nobody changed has no row and reads as on, so a new type needs no backfill. Email goes
+  only to a verified address. A type off in the app keeps no notification, but can still email.
+- **Live.** Each notification records `notification.created` on its person's own stream
+  (`user:<id>`, §25), with the notification's id and type and the project's id. It has no project,
+  so it reaches no project feed or stream, and its audience is the person alone. The web app
+  refreshes the inbox and its count from it.
+- **Emails.** The templates are in `src/services/email/notifications.ts`: `mention`,
+  `assignment`, `terms-waiting` and `invitation-suggested`. Each names who did what and where,
+  links to `/notifications`, and says where to choose which arrive (`/settings/notifications`).
+  An invitation to a creator with an account uses the invitation email (§17), linking to
+  `/invitations`. None carries a message's words or an address.
+- **Reading.** Newest first, ties by id; `unreadOnly=true` shows the unread ones, on a partial
+  index. Reading one keeps when it was first read. `read-all` marks every unread one, or with
+  `notificationId` that one and older ones, so what arrived while the person was reading stays
+  unread.
+- **Forgetting.** A member who leaves loses that project's notifications (`member.left`); a
+  deleted account loses all of them and its preferences (`user.deleted`); a deleted project takes
+  its notifications with it. Maintenance deletes notifications over 90 days old, read or not.
+
+| Endpoint                                                  | Who        | Result                                |
+| --------------------------------------------------------- | ---------- | ------------------------------------- |
+| `GET /api/v1/me/notifications?unreadOnly=&limit=&cursor=` | the person | Theirs, newest first                  |
+| `GET /api/v1/me/notifications/unread-count`               | the person | `{ count }`                           |
+| `POST /api/v1/me/notifications/{notificationId}/read`     | the person | Read                                  |
+| `POST /api/v1/me/notifications/read-all`                  | the person | Read: all, or up to `notificationId`  |
+| `GET /api/v1/me/notification-preferences`                 | the person | Every type's choice, in a fixed order |
+| `PUT /api/v1/me/notification-preferences`                 | the person | Sets the types sent; the others stay  |
+
+They are the person's alone: their own Claude Code gets 403 `agent_not_allowed`, and someone
+else's notification is 404 `notification_not_found`, like one that does not exist. A type sent
+twice is 422 `preferences_invalid`.
+
+The domain tests map every event to its notice as a table, and check the payload readers and
+preference parsing. The repository contract runs on memory and Postgres: one notification per
+person and event, paging with ties, unread only, the first read kept, reading up to a
+notification, forgetting a member or an account, the purge, and preferences saved over. Postgres
+also refuses an unknown type or `via`, data that is not an object, and rows for people or
+projects that do not exist, and indexes every cascade. Service tests cover each type's
+recipients, who is left out and why, an invitation revoked or a proposal superseded before
+delivery, every preference combination, an unverified address and delivering twice. A consumer
+job delivered twice notifies once. Route tests read, count, mark read and change preferences as
+the web app would, and the route matrix covers every new route. Through the containers on
+Postgres, a mention goes through the worker into the person's inbox and onto their stream.
+
+## 28. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1806,23 +1894,24 @@ directly, and the worker deletes it from there once the asset is deleted.
   Foreign keys to people need none, as people are anonymized, never deleted.
 - Indexes for newest-first lists are ascending, read backwards (§23's Paging).
 
-## 28. Decision records
+## 29. Decision records
 
-| ADR                                                         | Decision                                   |
-| ----------------------------------------------------------- | ------------------------------------------ |
-| [0001](adr/0001-layered-architecture.md)                    | Layered architecture                       |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)   | Money in cents, splits in bps              |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)   | Unit of work and contract tests            |
-| [0004](adr/0004-idempotency-keys.md)                        | Idempotency keys: claim, then store after  |
-| [0005](adr/0005-jobs-in-postgres.md)                        | Background jobs in Postgres with pg-boss   |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)          | Number outbox events at relay time         |
-| [0007](adr/0007-transactional-job-enqueue.md)               | Enqueue jobs in the unit's transaction     |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)          | Bearer Clerk sessions, local user records  |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)    | Clerk webhooks: mark once, apply if newer  |
-| [0010](adr/0010-one-permission-policy.md)                   | One permission policy, checked in services |
-| [0011](adr/0011-hashed-link-tokens.md)                      | Hashed link tokens, kept out of URLs       |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md) | Agreements frozen in the accepting unit    |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)       | Activity keeps its event's audience        |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)        | Fractional ranks for board order           |
-| [0015](adr/0015-realtime-reads-the-outbox.md)               | Realtime reads the outbox, woken by hints  |
-| [0016](adr/0016-files-go-straight-to-storage.md)            | Files go straight to storage, then checked |
+| ADR                                                              | Decision                                      |
+| ---------------------------------------------------------------- | --------------------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                         | Layered architecture                          |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)        | Money in cents, splits in bps                 |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)        | Unit of work and contract tests               |
+| [0004](adr/0004-idempotency-keys.md)                             | Idempotency keys: claim, then store after     |
+| [0005](adr/0005-jobs-in-postgres.md)                             | Background jobs in Postgres with pg-boss      |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)               | Number outbox events at relay time            |
+| [0007](adr/0007-transactional-job-enqueue.md)                    | Enqueue jobs in the unit's transaction        |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)               | Bearer Clerk sessions, local user records     |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)         | Clerk webhooks: mark once, apply if newer     |
+| [0010](adr/0010-one-permission-policy.md)                        | One permission policy, checked in services    |
+| [0011](adr/0011-hashed-link-tokens.md)                           | Hashed link tokens, kept out of URLs          |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)      | Agreements frozen in the accepting unit       |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)            | Activity keeps its event's audience           |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)             | Fractional ranks for board order              |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                    | Realtime reads the outbox, woken by hints     |
+| [0016](adr/0016-files-go-straight-to-storage.md)                 | Files go straight to storage, then checked    |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery |
