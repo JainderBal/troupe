@@ -5,7 +5,8 @@ import type { Logger } from '../../ports/logger.js';
 import * as schema from './schema/index.js';
 
 export type Schema = typeof schema;
-export type Database = NodePgDatabase<Schema>;
+/** Drizzle over the pool; `$client` is the pool itself, where units check out connections. */
+export type Database = NodePgDatabase<Schema> & { $client: pg.Pool };
 
 export interface PostgresDatabaseOptions {
   /** Pooled connection URL (`DATABASE_URL`). */

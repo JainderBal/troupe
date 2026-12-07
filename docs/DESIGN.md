@@ -309,7 +309,7 @@ Repository interfaces live in `src/repositories/`. Each has a memory version in
 flowchart LR
   S[Service] -->|uow.run| U{UnitOfWork}
   U -->|memory| MU[MemoryUnitOfWork: one unit at a time, snapshot and restore]
-  U -->|postgres| PU[PostgresUnitOfWork: transaction in AsyncLocalStorage, retries]
+  U -->|postgres| PU[PostgresUnitOfWork: one connection per unit, AsyncLocalStorage, retries]
   S --> R[Repository interface]
   R --> MR[Memory repository: MemoryStore tables]
   R --> PR[Postgres repository: uow.executor]
@@ -326,6 +326,8 @@ flowchart LR
 | Nested `run`   | joins the outer unit                     | joins the outer transaction (no savepoint) |
 | Conflicts      | cannot happen                            | 40001 and 40P01 retried, up to 5 attempts  |
 | Rows           | plain data, copied in and out            | rows                                       |
+| `afterCommit`  | runs before the next unit starts         | runs after `commit`, before `run` returns  |
+| Jobs enqueued  | added to the queue when the unit commits | inserted in the unit's transaction         |
 
 Rules:
 
@@ -334,6 +336,13 @@ Rules:
 - A decision that reads and then writes a row loads it with `getForUpdate`. Calling it outside a
   unit throws `UnitOfWorkRequiredError` in both versions.
 - Unique violations (23505) become `Conflict`, so services see the same error from both versions.
+- `afterCommit(callback)` runs a quick, synchronous callback once the outermost unit has
+  committed. A rollback drops it, and so does an attempt that is retried; outside a unit it runs
+  at once. A callback that throws is logged (`after-commit callback failed`).
+- The Postgres unit checks out one pooled connection, runs `begin isolation level …` on it and
+  builds a Drizzle instance over it for `executor()`. `currentClient()` hands the same connection
+  to SQL that does not go through Drizzle: pg-boss inserts jobs on it (§9). A connection that
+  drops mid-unit, or cannot even roll back, is closed instead of going back to the pool.
 
 ### Contract tests
 
@@ -475,6 +484,10 @@ flowchart LR
 - `enqueue(name, payload, { key })` dedupes: the key becomes the job id (a version-5-layout UUID
   of queue and key), so a duplicate is refused by the primary key while the job waits, runs, or
   is kept (7 days after it finishes). `startAfter` delays a job.
+- A job enqueued inside a unit of work commits with it. pg-boss inserts the job on the unit's
+  connection (its `db` option), so workers see it only after the commit, and never after a
+  rollback. The memory queue adds the job in an `afterCommit` callback. Outside a unit, `enqueue`
+  inserts at once. [ADR 0007](adr/0007-transactional-job-enqueue.md) explains the choice.
 
 ### Processes
 
@@ -494,10 +507,11 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                 |
-| --------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, and events relayed (and processed records made) over 30 days ago |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                              |
+| Job                         | Schedule      | What it does                                                                                                                               |
+| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made) and emails queued over 30 days ago |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                               |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                            |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -581,7 +595,79 @@ consumers to `EVENT_CONSUMERS`.
 - a chain of dependent units is numbered in chain order
 - three overlapping deliveries apply a side effect once
 
-## 11. Conventions
+## 11. Email delivery (#9)
+
+Invitations, RSVPs, lead confirmations and reminders send email. Each email must go out only if
+the change that caused it committed, survive a provider outage, never reach an address that
+unsubscribed or bounced, and a public form must not be usable to flood someone's inbox.
+
+```mermaid
+sequenceDiagram
+  participant S as Service (in a unit)
+  participant E as EmailService
+  participant DB as emails + pgboss.job
+  participant W as Worker: email.send
+  participant P as Resend
+  S->>E: queue({ to, template, data, source })
+  E->>DB: suppressed? throttled? (recipient hash)
+  E->>DB: insert email (queued) + enqueue job, same transaction
+  Note over DB: commit: the job becomes visible
+  W->>DB: load the email (outside any unit)
+  W->>P: POST /emails, Idempotency-Key = email id
+  P-->>W: message id
+  W->>DB: sent (content cleared in production)
+```
+
+### Queueing
+
+- `EmailService.queue({ to, template, data, source })` runs inside the caller's unit of work
+  (`UnitOfWorkRequiredError` outside one). It renders the template, stores the email as
+  `queued` and enqueues `email.send` with the email id as its key, all in that unit (§9). A
+  rollback leaves neither the email nor the job.
+- Templates live in `src/services/email/`, one module per kind of email, each with a subject, a
+  plain-text part and an HTML body. `renderEmail` signs the text part and wraps the HTML in one
+  shared layout (system fonts, no images, no tracking). The `markup` tag escapes every value
+  interpolated into HTML.
+- Addresses are compared trimmed and lowercased, by SHA-256 hash (`recipient_hash`); the email
+  goes to the address as given.
+
+### Suppression and throttling
+
+- The suppression list (`email_suppressions`, by recipient hash) holds addresses that
+  unsubscribed, bounced or complained. `queue` skips them, and the send job checks again in case
+  an address was suppressed after its email was queued.
+- `source` says who caused an email: `app` (a signed-in user) or `public_form` (an anonymous
+  visitor: an RSVP, a lead signup). One address gets at most **5 public-form emails per hour**, a
+  sliding window counted from the `emails` table; more are dropped. The count takes a
+  transaction-level advisory lock on the recipient first, so two units deciding about the same
+  address take turns and cannot both slip under the limit.
+- A skip is not an error: `queue` returns `{ queued: false, reason }` and the caller carries on.
+  Each skip is logged as `email skipped` with the reason, the template and the first 12 characters
+  of the recipient hash, never the address (`warn` for throttling, `info` for suppression).
+
+### Sending
+
+- `email.send` (6 attempts, 30 seconds doubling, 60-second timeout) calls
+  `EmailService.deliver`, outside any unit. An email that is missing or no longer `queued` is
+  left alone, so a repeated job does nothing.
+- With `RESEND_API_KEY`, `ResendEmailSender` posts to Resend's API with the email id as the
+  `Idempotency-Key`, so a retry after a lost response does not send twice. Without a key (allowed
+  outside production only, see §6) `ConsoleEmailSender` writes each email to the log.
+- Errors are told apart by HTTP status: network failures, 408, 409, 429 and 5xx are retried;
+  any other refusal is `EmailRejected`, which marks the email `failed` and fails the job at once.
+  A failure on the last attempt also marks it `failed`. Messages carry the status and Resend's
+  error name, never its free text, which can quote the address.
+- In production a finished email keeps only its metadata: the address, subject and bodies are
+  cleared, and `recipient_hash` stays for the throttle. Emails are deleted 30 days after they
+  were queued (`maintenance.purge-expired`).
+
+### Development mailbox
+
+Outside production, `GET /api/dev/mailbox` lists the 100 newest emails with their content, and
+`DELETE /api/dev/mailbox` empties it. The routes are not registered in production. They appear
+in the committed OpenAPI document (tagged Development) so the web app can show a local inbox.
+
+## 12. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -589,7 +675,7 @@ consumers to `EVENT_CONSUMERS`.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 12. Decision records
+## 13. Decision records
 
 | ADR                                                       | Decision                                  |
 | --------------------------------------------------------- | ----------------------------------------- |
@@ -599,3 +685,4 @@ consumers to `EVENT_CONSUMERS`.
 | [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after |
 | [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss  |
 | [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time        |
+| [0007](adr/0007-transactional-job-enqueue.md)             | Enqueue jobs in the unit's transaction    |

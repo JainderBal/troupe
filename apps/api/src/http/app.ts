@@ -14,6 +14,7 @@ import { IDEMPOTENCY_KEY_HEADER, idempotency, REPLAYED_HEADER } from './middlewa
 import { callerKey, clientAddress, rateLimit } from './middleware/rate-limit.js';
 import { requestContext } from './middleware/request-context.js';
 import { DOCS_PATH, OPENAPI_PATH, openApiConfig } from './openapi.js';
+import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { ProblemSchema } from './schemas.js';
@@ -97,6 +98,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   app.openAPIRegistry.register('Problem', ProblemSchema);
   registerHealthRoutes(app, deps.readiness);
   registerMetaRoutes(app);
+  if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 
   app.doc31(OPENAPI_PATH, openApiConfig);
   app.get(DOCS_PATH, Scalar({ url: OPENAPI_PATH, pageTitle: 'Troupe API' }));

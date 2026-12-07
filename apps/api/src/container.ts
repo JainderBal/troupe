@@ -3,7 +3,12 @@ import { appInfo } from './app-info.js';
 import { type Config, ConfigError, loadConfig } from './config/env.js';
 import { createApp } from './http/app.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
+import { ConsoleEmailSender } from './infra/console-email.js';
 import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
+import {
+  PostgresEmailRepository,
+  PostgresEmailSuppressionRepository,
+} from './infra/db/email-repository.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
 import { PostgresListener } from './infra/db/listener.js';
@@ -19,18 +24,25 @@ import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
+import { ResendEmailSender } from './infra/resend-email.js';
 import { systemClock } from './infra/system-clock.js';
 import { UuidV7Generator } from './infra/uuid-v7.js';
 import { registerJobs } from './jobs/definition.js';
 import { type EventConsumer, subscriptionOf } from './jobs/consumers.js';
 import { EVENT_CONSUMERS, jobsWith, queueSpecs } from './jobs/index.js';
 import type { Clock } from './ports/clock.js';
+import type { EmailSender } from './ports/email.js';
 import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
+import type { EmailRepository, EmailSuppressionRepository } from './repositories/emails.js';
+import {
+  MemoryEmailRepository,
+  MemoryEmailSuppressionRepository,
+} from './repositories/memory/emails.js';
 import {
   MemoryOutboxRepository,
   MemoryProcessedEventRepository,
@@ -39,6 +51,7 @@ import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
+import { EmailService } from './services/email/email-service.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -60,6 +73,8 @@ export interface Container {
   readonly jobs: JobQueue;
   /** Records domain events in the current unit of work (the transactional outbox). */
   readonly events: EventRecorder;
+  /** Queues email in the current unit of work; a job sends it after the commit. */
+  readonly email: EmailService;
   readonly app: OpenAPIHono<AppEnv>;
   /**
    * Starts the job queue, and where this process runs jobs (see `runsJobs`) registers their
@@ -87,6 +102,8 @@ export interface ContainerOverrides {
   readonly jobPollingIntervalSeconds?: number;
   /** Replaces the event consumers in `EVENT_CONSUMERS`, for tests. */
   readonly eventConsumers?: readonly EventConsumer[];
+  /** Replaces the sender picked from configuration (Resend or the log), for tests. */
+  readonly emailSender?: EmailSender;
 }
 
 /**
@@ -99,6 +116,7 @@ export function runsJobs(config: Config, role: ProcessRole): boolean {
 
 export function httpSettings(config: Config): HttpSettings {
   return {
+    devRoutes: config.env !== 'production',
     webOrigins: config.http.webOrigins,
     bodyLimitBytes: config.http.bodyLimitBytes,
     trustProxy: config.http.trustProxy,
@@ -167,30 +185,63 @@ function createEventStores(persistence: Persistence): EventStores {
   };
 }
 
+interface EmailStores {
+  readonly emails: EmailRepository;
+  readonly suppressions: EmailSuppressionRepository;
+}
+
+/** Emails and the suppression list, in the unit of work's database. */
+function createEmailStores(persistence: Persistence): EmailStores {
+  if (persistence.kind === 'postgres') {
+    return {
+      emails: new PostgresEmailRepository(persistence.unitOfWork),
+      suppressions: new PostgresEmailSuppressionRepository(persistence.unitOfWork),
+    };
+  }
+  const { store, unitOfWork } = persistence;
+  return {
+    emails: new MemoryEmailRepository(store, unitOfWork),
+    suppressions: new MemoryEmailSuppressionRepository(store),
+  };
+}
+
+/** Resend when a key is configured (always in production); otherwise emails go to the log. */
+export function createEmailSender(config: Config, logger: Logger): EmailSender {
+  const { resendApiKey, from } = config.email;
+  if (resendApiKey) return new ResendEmailSender({ apiKey: resendApiKey.reveal(), from });
+  return new ConsoleEmailSender(logger);
+}
+
 /** A job queue the container starts and stops. */
 interface ManagedJobQueue extends JobQueue {
   start(): Promise<void>;
   stop(): Promise<void>;
 }
 
-/** Jobs live in Postgres through pg-boss when the data does, otherwise in this process. */
+/**
+ * Jobs live in Postgres through pg-boss when the data does, otherwise in this process. Either way
+ * a job enqueued inside a unit of work only exists once the unit commits.
+ */
 function createJobQueue(
   config: Config,
   role: ProcessRole,
+  persistence: Persistence,
   queues: readonly QueueSpec[],
   deps: { readonly clock: Clock; readonly ids: IdGenerator; readonly logger: Logger },
   pollingIntervalSeconds: number | undefined,
 ): ManagedJobQueue {
-  if (config.data.driver === 'postgres') {
+  if (persistence.kind === 'postgres' && config.data.driver === 'postgres') {
+    const { unitOfWork } = persistence;
     return new PgBossJobQueue({
       url: config.data.directUrl.reveal(),
       logger: deps.logger,
       queues,
       role,
       pollingIntervalSeconds,
+      transaction: () => unitOfWork.currentClient(),
     });
   }
-  return new MemoryJobQueue({ ...deps, queues });
+  return new MemoryJobQueue({ ...deps, queues, unitOfWork: persistence.unitOfWork });
 }
 
 function createPersistence(config: Config, logger: Logger): Persistence {
@@ -199,7 +250,7 @@ function createPersistence(config: Config, logger: Logger): Persistence {
     return { kind: 'postgres', database, unitOfWork: new PostgresUnitOfWork(database.db, logger) };
   }
   const store = new MemoryStore();
-  return { kind: 'memory', store, unitOfWork: new MemoryUnitOfWork(store) };
+  return { kind: 'memory', store, unitOfWork: new MemoryUnitOfWork(store, logger) };
 }
 
 export function createContainer(config: Config, overrides: ContainerOverrides = {}): Container {
@@ -228,6 +279,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const jobs = createJobQueue(
     config,
     role,
+    persistence,
     queueSpecs(jobList),
     { clock, ids, logger },
     overrides.jobPollingIntervalSeconds,
@@ -238,12 +290,25 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const { outbox, processed } = createEventStores(persistence);
   const events = new EventRecorder({ outbox, ids, clock });
   const consumption = new EventConsumption({ unitOfWork, outbox, processed, clock, logger });
+  const { emails, suppressions } = createEmailStores(persistence);
+  const email = new EmailService({
+    unitOfWork,
+    emails,
+    suppressions,
+    jobs,
+    sender: overrides.emailSender ?? createEmailSender(config, logger),
+    clock,
+    ids,
+    logger,
+    keepContent: config.env !== 'production',
+  });
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
     rateLimitStore,
     outbox,
     processed,
+    emails,
     logger,
   });
 
@@ -293,6 +358,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     idempotencyStore,
     rateLimitStore,
     readiness,
+    email,
     settings: httpSettings(config),
   });
 
@@ -308,12 +374,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     readiness,
     jobs,
     events,
+    email,
     app,
     start() {
       started ??= (async () => {
         await jobs.start();
         if (!runsJobs(config, role)) return;
-        await registerJobs(jobs, jobList, { maintenance, events: consumption });
+        await registerJobs(jobs, jobList, { maintenance, events: consumption, email });
         await listener?.start();
         relayLoop.start();
       })();

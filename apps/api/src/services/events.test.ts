@@ -15,7 +15,7 @@ import { EventConsumption, EventRecorder } from './events.js';
 
 function setup() {
   const store = new MemoryStore();
-  const uow = new MemoryUnitOfWork(store);
+  const uow = new MemoryUnitOfWork(store, new MemoryLogger());
   const outbox = new MemoryOutboxRepository(store, uow);
   const processed = new MemoryProcessedEventRepository(store, uow);
   const clock = new FixedClock('2026-02-01T10:00:00.000Z');

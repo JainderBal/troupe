@@ -10,6 +10,7 @@ import {
 } from '../../ports/jobs.js';
 import type { Logger } from '../../ports/logger.js';
 import { logJobFailure } from '../job-failures.js';
+import type { TransactionClient } from './unit-of-work.js';
 
 /** The API only enqueues; the worker also runs jobs, fires schedules and cleans up old jobs. */
 export type JobQueueRole = 'api' | 'worker';
@@ -26,6 +27,11 @@ export interface PgBossJobQueueOptions {
   readonly pollingIntervalSeconds?: number;
   /** How long `stop()` waits for running jobs before it gives up on them. Default 30 seconds. */
   readonly stopTimeoutMs?: number;
+  /**
+   * The current unit of work's connection, if any (`PostgresUnitOfWork.currentClient`). A job
+   * enqueued inside a unit is inserted on it, so it exists only if the unit commits.
+   */
+  readonly transaction?: () => TransactionClient | undefined;
 }
 
 export type PgBossJobState = 'created' | 'retry' | 'active' | 'completed' | 'cancelled' | 'failed';
@@ -38,6 +44,9 @@ export type PgBossJobState = 'created' | 'retry' | 'active' | 'completed' | 'can
  * A job key becomes the job id (a UUID derived from queue and key), so a duplicate is refused by
  * the primary key for as long as pg-boss keeps the job: while it waits or runs, and for 7 days
  * after it finishes.
+ *
+ * Inside a unit of work, `enqueue` inserts the job in the unit's transaction: workers see it once
+ * the unit commits, and never if it rolls back.
  */
 export class PgBossJobQueue implements JobQueue {
   readonly #boss: PgBoss;
@@ -45,6 +54,7 @@ export class PgBossJobQueue implements JobQueue {
   readonly #specs: ReadonlyMap<string, QueueSpec>;
   readonly #pollingIntervalSeconds: number;
   readonly #stopTimeoutMs: number;
+  readonly #transaction: () => TransactionClient | undefined;
   #started: Promise<void> | undefined;
 
   constructor(options: PgBossJobQueueOptions) {
@@ -53,6 +63,7 @@ export class PgBossJobQueue implements JobQueue {
     this.#specs = new Map(options.queues.map((spec) => [spec.name, spec]));
     this.#pollingIntervalSeconds = options.pollingIntervalSeconds ?? 2;
     this.#stopTimeoutMs = options.stopTimeoutMs ?? 30_000;
+    this.#transaction = options.transaction ?? (() => undefined);
     this.#boss = new PgBoss({
       connectionString: options.url,
       schema: options.schema ?? 'pgboss',
@@ -96,9 +107,11 @@ export class PgBossJobQueue implements JobQueue {
     options: EnqueueOptions = {},
   ): Promise<string | null> {
     this.#spec(name);
+    const client = this.#transaction();
     return this.#boss.send(name, payload, {
       ...(options.key === undefined ? {} : { id: uuidFromKey(name, options.key) }),
       ...(options.startAfter === undefined ? {} : { startAfter: options.startAfter }),
+      ...(client && { db: { executeSql: (text, values) => client.query(text, values) } }),
     });
   }
 

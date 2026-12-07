@@ -5,7 +5,9 @@ import { createContainer } from './container.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
 import type { EventConsumer } from './jobs/consumers.js';
+import { markup } from './services/email/templates.js';
 import { testConfig } from './testing/config.js';
+import { RecordingEmailSender } from './testing/email.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { useTestDatabase } from './testing/postgres.js';
 
@@ -124,6 +126,57 @@ describe('createContainer with Postgres', () => {
         sql`select consumer from processed_events where event_id = ${recorded?.id}`,
       );
       expect(processed.rows).toEqual([{ consumer: 'test-feed' }]);
+    } finally {
+      await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
+  it('sends an email queued by the API from the worker, only once the unit commits', async () => {
+    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const sender = new RecordingEmailSender();
+    const api = createContainer(config, { logger: new MemoryLogger(), emailSender: sender });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+      emailSender: sender,
+    });
+    const greeting = {
+      name: 'greeting',
+      subject: () => 'Hello',
+      text: () => 'Hello there.',
+      body: () => markup`<p>Hello there.</p>`,
+    };
+    const { db } = testDatabase.database;
+    const sendJobs = async () => {
+      const result = await db.execute<{ count: number }>(
+        `select count(*)::int as count from pgboss.job where name = 'email.send'`,
+      );
+      return result.rows[0]?.count;
+    };
+    try {
+      await Promise.all([api.start(), worker.start()]);
+      await expect(
+        api.unitOfWork.run(async () => {
+          await api.email.queue({ to: 'grace@example.com', template: greeting, data: {} });
+          throw new Error('the change failed');
+        }),
+      ).rejects.toThrow('the change failed');
+      const result = await api.unitOfWork.run(() =>
+        api.email.queue({ to: 'ada@example.com', template: greeting, data: {} }),
+      );
+
+      await expect
+        .poll(() => sender.sent.map((email) => email.to), { timeout: 15_000 })
+        .toEqual(['ada@example.com']);
+      expect(await sendJobs()).toBe(1);
+      const emailId = result.queued ? result.emailId : '';
+      const stored = await db.execute<{ status: string }>(
+        sql`select status from emails where id = ${emailId}`,
+      );
+      expect(stored.rows).toEqual([{ status: 'sent' }]);
+      const all = await db.execute<{ count: number }>('select count(*)::int as count from emails');
+      expect(all.rows).toEqual([{ count: 1 }]);
     } finally {
       await Promise.all([api.close(), worker.close()]);
     }

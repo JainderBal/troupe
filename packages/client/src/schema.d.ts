@@ -138,6 +138,84 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/dev/mailbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read captured emails
+         * @description The 100 newest emails, newest first, with their content. Development only: the route does not exist in production.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The newest emails. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Mailbox"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        /**
+         * Delete captured emails
+         * @description Deletes every stored email. Development only: the route does not exist in production.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The mailbox is empty. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -184,6 +262,33 @@ export interface components {
             name: string;
             /** @example v1 */
             apiVersion: string;
+        };
+        Mailbox: {
+            emails: components["schemas"]["MailboxEmail"][];
+        };
+        /** @description An email Troupe queued, with its content while it is kept. */
+        MailboxEmail: {
+            /** Format: uuid */
+            id: string;
+            /** @example invitation */
+            template: string;
+            /** @enum {string} */
+            source: "app" | "public_form";
+            /** @enum {string} */
+            status: "queued" | "sent" | "skipped" | "failed";
+            /** @example ada@example.com */
+            to: string | null;
+            subject: string | null;
+            text: string | null;
+            html: string | null;
+            /** @example console */
+            provider: string | null;
+            providerMessageId: string | null;
+            error: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
         };
     };
     responses: never;

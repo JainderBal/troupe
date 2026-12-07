@@ -5,3 +5,4 @@
  */
 export * from './request-safety.js';
 export * from './outbox.js';
+export * from './email.js';

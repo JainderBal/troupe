@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { createContainer, httpSettings, runsJobs } from './container.js';
+import { randomUUID } from 'node:crypto';
+import { createContainer, createEmailSender, httpSettings, runsJobs } from './container.js';
+import { ConsoleEmailSender } from './infra/console-email.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
+import { ResendEmailSender } from './infra/resend-email.js';
+import { markup } from './services/email/templates.js';
 import { testConfig } from './testing/config.js';
+import { RecordingEmailSender } from './testing/email.js';
 import { FixedClock } from './testing/fixed-clock.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { SequentialIds } from './testing/sequential-ids.js';
@@ -118,11 +123,62 @@ describe('createContainer', () => {
       HTTP_BODY_LIMIT_BYTES: '2048',
     });
     expect(httpSettings(config)).toEqual({
+      devRoutes: true,
       webOrigins: ['https://app.troupe.test', 'https://preview.troupe.test'],
       bodyLimitBytes: 2048,
       trustProxy: true,
       rateLimit: { limit: 120, windowMs: 60_000 },
       idempotency: { ttlMs: 86_400_000, leaseMs: 60_000 },
     });
+  });
+
+  it('serves development routes everywhere but production', () => {
+    expect(httpSettings({ ...testConfig(), env: 'production' }).devRoutes).toBe(false);
+    expect(httpSettings({ ...testConfig(), env: 'development' }).devRoutes).toBe(true);
+  });
+
+  it('sends email with Resend when a key is configured, and to the log otherwise', () => {
+    const logger = new MemoryLogger();
+    expect(createEmailSender(testConfig(), logger)).toBeInstanceOf(ConsoleEmailSender);
+    const withKey = testConfig({ RESEND_API_KEY: `re_${randomUUID().replaceAll('-', '')}` });
+    expect(createEmailSender(withKey, logger)).toBeInstanceOf(ResendEmailSender);
+  });
+
+  it('sends email queued in a committed unit through a job, with memory data', async () => {
+    const logger = new MemoryLogger();
+    const container = createContainer(testConfig(), { logger });
+    const sender = new RecordingEmailSender();
+    const recorded = createContainer(testConfig(), { logger, emailSender: sender });
+    const greeting = {
+      name: 'greeting',
+      subject: () => 'Hello',
+      text: () => 'Hello there.',
+      body: () => markup`<p>Hello there.</p>`,
+    };
+    const queue = (target: typeof container, to: string) =>
+      target.unitOfWork.run(() => target.email.queue({ to, template: greeting, data: {} }));
+    try {
+      await Promise.all([container.start(), recorded.start()]);
+      await expect(
+        recorded.unitOfWork.run(async () => {
+          await recorded.email.queue({ to: 'grace@example.com', template: greeting, data: {} });
+          throw new Error('the change failed');
+        }),
+      ).rejects.toThrow('the change failed');
+      await queue(recorded, 'ada@example.com');
+      await expect
+        .poll(() => sender.sent.map((email) => email.to), { timeout: 5_000 })
+        .toEqual(['ada@example.com']);
+
+      // Without RESEND_API_KEY the email is written to the log.
+      await queue(container, 'ada@example.com');
+      await expect
+        .poll(() => logger.find('email written to the log (no RESEND_API_KEY)'), {
+          timeout: 5_000,
+        })
+        .toBeDefined();
+    } finally {
+      await Promise.all([container.close(), recorded.close()]);
+    }
   });
 });
