@@ -6,6 +6,7 @@ import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { IdentityService, SignInRefusal } from '../services/identity.js';
+import type { MembershipService } from '../services/memberships.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectService } from '../services/projects.js';
 import type { UserSyncService } from '../services/user-sync.js';
@@ -61,5 +62,6 @@ export interface HttpDeps {
   readonly userSync: UserSyncService;
   readonly profiles: ProfileService;
   readonly projects: ProjectService;
+  readonly members: MembershipService;
   readonly settings: HttpSettings;
 }

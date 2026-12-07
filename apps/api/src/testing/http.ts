@@ -75,6 +75,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     userSync: memoryIdentity.userSync,
     profiles: memoryIdentity.profiles,
     projects: memoryProjects.projects,
+    members: memoryProjects.members,
     settings: testHttpSettings(options.settings),
   };
   return {
