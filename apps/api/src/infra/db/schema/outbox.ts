@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   bigint,
   bigserial,
+  check,
   index,
   jsonb,
   pgTable,
@@ -11,7 +12,7 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { Audience, EventPayload } from '../../../domain/events.js';
+import type { Audience, EventChannel, EventPayload } from '../../../domain/events.js';
 
 /**
  * The transactional outbox (#8): one row per domain event, inserted in the same transaction as
@@ -26,6 +27,7 @@ export const outboxEvents = pgTable(
     type: text().notNull(),
     projectId: uuid(),
     actorId: text().notNull(),
+    via: text().$type<EventChannel>().notNull(),
     audience: jsonb().$type<Audience>().notNull(),
     payload: jsonb().$type<EventPayload>().notNull(),
     occurredAt: timestamp({ withTimezone: true }).notNull(),
@@ -37,6 +39,7 @@ export const outboxEvents = pgTable(
       .on(table.position)
       .where(sql`${table.relayedAt} is null`),
     index('outbox_events_relayed_at_idx').on(table.relayedAt),
+    check('outbox_events_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
   ],
 );
 
