@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { Membership, Role } from '../domain/projects.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -9,8 +8,10 @@ import {
 } from '../repositories/memory/projects.js';
 import { Authz } from '../services/authz.js';
 import { EventRecorder } from '../services/events.js';
+import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
 import type { MemoryIdentity } from './identity.js';
+import { SequentialRefCodes } from './sequential-ref-codes.js';
 
 /** Projects over the same memory store as `identity`, as the container wires them. */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
@@ -21,23 +22,37 @@ export function createMemoryProjects(
 ) {
   const { store, unitOfWork, users, outbox } = identity;
   const projectRepository = new MemoryProjectRepository(store, unitOfWork);
-  const memberships = new MemoryMembershipRepository(store);
-  const authz = new Authz({ projects: projectRepository, memberships });
+  const membershipRepository = new MemoryMembershipRepository(store);
+  const repositories = { projects: projectRepository, memberships: membershipRepository };
+  const authz = new Authz(repositories);
+  const events = new EventRecorder({ outbox, ids: deps.ids, clock: deps.clock });
+  const refCodes = new SequentialRefCodes();
   const projects = new ProjectService({
     unitOfWork,
-    projects: projectRepository,
-    memberships,
+    ...repositories,
     users,
     authz,
-    events: new EventRecorder({ outbox, ids: deps.ids, clock: deps.clock }),
+    events,
+    refCodes,
     ...deps,
   });
-  return { projects, projectRepository, memberships, authz };
+  const members = new MembershipService({ unitOfWork, ...repositories, authz, events, ...deps });
+  return {
+    projects,
+    members,
+    projectRepository,
+    membershipRepository,
+    authz,
+    refCodes,
+    clock: deps.clock,
+    ids: deps.ids,
+  };
 }
 
 /**
  * Puts a user in a project directly, for tests that need a second member before invitations
- * (#15) can add one.
+ * (#15) can add one. They join now by the bundle's clock, with the next id, so members added
+ * later list later.
  */
 export async function addMember(
   memory: MemoryProjects,
@@ -46,12 +61,14 @@ export async function addMember(
   role: Role = 'member',
 ): Promise<Membership> {
   const membership: Membership = {
-    id: randomUUID(),
+    id: memory.ids.next(),
     projectId,
     userId,
     role,
-    joinedAt: new Date('2026-02-01T10:00:00.000Z'),
+    refCode: memory.refCodes.next(),
+    joinedAt: memory.clock.now(),
+    leftAt: null,
   };
-  await memory.memberships.insert(membership);
+  await memory.membershipRepository.insert(membership);
   return membership;
 }

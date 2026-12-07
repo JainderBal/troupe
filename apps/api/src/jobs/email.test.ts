@@ -4,6 +4,7 @@ import type { EmailRequest } from '../services/email/email-service.js';
 import { type EmailTemplate, markup } from '../services/email/templates.js';
 import type { EventConsumption } from '../services/events.js';
 import type { MaintenanceService } from '../services/maintenance.js';
+import type { MembershipService } from '../services/memberships.js';
 import { createMemoryEmail } from '../testing/email.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
@@ -31,6 +32,7 @@ async function setup() {
   await registerJobs(parts.jobs, [sendEmailJob], {
     email: parts.email,
     maintenance: {} as MaintenanceService,
+    memberships: {} as MembershipService,
     events: {} as EventConsumption,
   });
   const request: EmailRequest<{ when: string }> = {

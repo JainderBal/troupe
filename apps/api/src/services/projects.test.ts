@@ -76,7 +76,7 @@ describe('ProjectService', () => {
           version: 1,
         },
       });
-      expect(await memory.memberships.get(view.project.id, ada.userId)).toMatchObject({
+      expect(await memory.membershipRepository.get(view.project.id, ada.userId)).toMatchObject({
         role: 'owner',
       });
       expect(events()).toEqual([
@@ -250,7 +250,7 @@ describe('ProjectService', () => {
       await memory.projects.delete(ada, created.id);
 
       expect(await memory.projectRepository.get(created.id)).toBeNull();
-      expect(await memory.memberships.get(created.id, ada.userId)).toBeNull();
+      expect(await memory.membershipRepository.get(created.id, ada.userId)).toBeNull();
       expect(events().at(-1)).toEqual({
         type: 'project.deleted',
         projectId: created.id,
@@ -297,7 +297,13 @@ describe('ProjectService', () => {
       });
       expect(await memory.projects.permissions(grace, created.id)).toMatchObject({
         role: 'member',
-        actions: ['project.read', 'invite.suggest', 'terms.propose', 'terms.respond'],
+        actions: [
+          'project.read',
+          'project.leave',
+          'invite.suggest',
+          'terms.propose',
+          'terms.respond',
+        ],
       });
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: ['project.read'],

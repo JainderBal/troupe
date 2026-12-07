@@ -14,10 +14,16 @@ import type { Problem } from './problem.js';
 /** Anyone; any signed-in user; a project's members (owners too); its owners only. */
 type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
+/** Ids for the path and body: a real project and member in the project tests. */
+interface Ids {
+  readonly projectId: string;
+  readonly memberId: string;
+}
+
 interface Expectation {
   readonly access: Access;
   /** A body that passes validation, so the request reaches the permission check. */
-  readonly body?: unknown;
+  readonly body?: (ids: Ids) => unknown;
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -36,9 +42,21 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/projects': { access: 'signed-in' },
   'POST /api/v1/projects': { access: 'signed-in' },
   'GET /api/v1/projects/{projectId}': { access: 'member' },
-  'PATCH /api/v1/projects/{projectId}': { access: 'owner', body: { title: 'Renamed' } },
+  'PATCH /api/v1/projects/{projectId}': { access: 'owner', body: () => ({ title: 'Renamed' }) },
   'DELETE /api/v1/projects/{projectId}': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/permissions': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/members': { access: 'member' },
+  'PATCH /api/v1/projects/{projectId}/members/{memberId}': {
+    access: 'owner',
+    body: () => ({ role: 'member' }),
+  },
+  'DELETE /api/v1/projects/{projectId}/members/{memberId}': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/members/me/referral': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/leave': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/transfer-ownership': {
+    access: 'owner',
+    body: ({ memberId }) => ({ memberId }),
+  },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -81,11 +99,14 @@ function expectationOf(operation: Operation): Expectation {
 function request(
   operation: Operation,
   headers: Record<string, string> = {},
-  projectId = PARAMETER,
+  ids: Ids = { projectId: PARAMETER, memberId: PARAMETER },
 ): Request {
-  const path = operation.path.replace('{projectId}', projectId).replace(/\{[^}]+\}/g, PARAMETER);
+  const path = operation.path
+    .replace('{projectId}', ids.projectId)
+    .replace('{memberId}', ids.memberId)
+    .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
-  const body = EXPECTATIONS[label(operation)]?.body ?? {};
+  const body = EXPECTATIONS[label(operation)]?.body?.(ids) ?? {};
   return new Request(`http://troupe.test${path}`, {
     method: operation.method.toUpperCase(),
     headers: {
@@ -144,7 +165,8 @@ describe('route permissions', () => {
     async (_label, operation) => {
       const { access } = expectationOf(operation);
       const { app, projects } = createTestApp();
-      // Ada owns a forming project; Grace is in it as a member; Linus is not.
+      // Ada owns a forming project; Grace is in it as a member (and the member in member
+      // routes); Linus is not.
       const created = await app.request('/api/v1/projects', {
         method: 'POST',
         headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
@@ -154,8 +176,9 @@ describe('route permissions', () => {
       const grace = (await (
         await app.request('/api/v1/me', { headers: signedInAs('grace') })
       ).json()) as { id: string };
-      await addMember(projects, projectId, grace.id);
-      const send = (name: string) => app.request(request(operation, signedInAs(name), projectId));
+      const { id: memberId } = await addMember(projects, projectId, grace.id);
+      const send = (name: string) =>
+        app.request(request(operation, signedInAs(name), { projectId, memberId }));
 
       const asStranger = await send('linus');
       expect(asStranger.status).toBe(404);

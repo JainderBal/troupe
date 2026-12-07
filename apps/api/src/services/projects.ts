@@ -21,6 +21,7 @@ import { assertVersion, FIRST_VERSION, nextVersion } from '../domain/versioning.
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { RefCodeGenerator } from '../ports/ref-codes.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { UserRepository } from '../repositories/users.js';
@@ -35,6 +36,7 @@ export interface ProjectServiceDeps {
   readonly authz: Authz;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
+  readonly refCodes: RefCodeGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -86,7 +88,8 @@ export class ProjectService {
   async create(actor: Actor, input: NewProjectInput): Promise<ProjectView> {
     assertWebActor(actor);
     const fields = parseNewProject(input);
-    const { unitOfWork, projects, memberships, users, events, ids, clock, logger } = this.#deps;
+    const { unitOfWork, projects, memberships, users, events, ids, refCodes, clock, logger } =
+      this.#deps;
     const view = await unitOfWork.run(async () => {
       const user = await users.get(actor.userId);
       if (user === null || user.deletedAt !== null) {
@@ -110,7 +113,9 @@ export class ProjectService {
         projectId: project.id,
         userId: user.id,
         role: 'owner',
+        refCode: refCodes.next(),
         joinedAt: now,
+        leftAt: null,
       });
       await events.record({
         type: 'project.created',

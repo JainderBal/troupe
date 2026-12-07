@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { MaintenanceService } from '../services/maintenance.js';
+import type { MembershipService } from '../services/memberships.js';
 import { purgeExpiredJob } from './maintenance.js';
 
 describe('purgeExpiredJob', () => {
@@ -20,6 +21,7 @@ describe('purgeExpiredJob', () => {
       maintenance,
       events: {} as EventConsumption,
       email: {} as EmailService,
+      memberships: {} as MembershipService,
     });
     expect(purgeExpired).toHaveBeenCalledOnce();
   });

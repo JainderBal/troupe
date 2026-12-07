@@ -207,7 +207,13 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       role: 'member',
-      actions: ['project.read', 'invite.suggest', 'terms.propose', 'terms.respond'],
+      actions: [
+        'project.read',
+        'project.leave',
+        'invite.suggest',
+        'terms.propose',
+        'terms.respond',
+      ],
       ownActions: [],
     });
   });

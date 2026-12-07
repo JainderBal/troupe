@@ -29,6 +29,7 @@ import {
   PostgresProjectRepository,
 } from './infra/db/project-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
+import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
 import { createPinoLogger } from './infra/pino-logger.js';
@@ -75,6 +76,7 @@ import { Authz } from './services/authz.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
 import { IdentityService } from './services/identity.js';
 import { MaintenanceService } from './services/maintenance.js';
+import { MembershipService } from './services/memberships.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
 import { ProfileService } from './services/profiles.js';
@@ -418,13 +420,23 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   const profiles = new ProfileService({ unitOfWork, users, clock, logger });
   const projectRepositories = createProjectRepositories(persistence);
+  const authz = new Authz(projectRepositories);
   const projects = new ProjectService({
     unitOfWork,
     ...projectRepositories,
     users,
-    authz: new Authz(projectRepositories),
+    authz,
     events,
     ids,
+    refCodes: new RandomRefCodes(),
+    clock,
+    logger,
+  });
+  const members = new MembershipService({
+    unitOfWork,
+    ...projectRepositories,
+    authz,
+    events,
     clock,
     logger,
   });
@@ -490,6 +502,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     userSync,
     profiles,
     projects,
+    members,
     settings: httpSettings(config),
   });
 
@@ -513,7 +526,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       started ??= (async () => {
         await jobs.start();
         if (!runsJobs(config, role)) return;
-        await registerJobs(jobs, jobList, { maintenance, events: consumption, email });
+        await registerJobs(jobs, jobList, {
+          maintenance,
+          events: consumption,
+          email,
+          memberships: members,
+        });
         await listener?.start();
         relayLoop.start();
       })();

@@ -28,7 +28,10 @@ export const projects = pgTable(
   ],
 );
 
-/** Who is in each project, and as what. A user is in a project at most once. */
+/**
+ * Who is in each project, and as what (#13, #14). A user has one row per project: ending a
+ * membership sets `left_at` and keeps the row, with its referral code.
+ */
 export const projectMembers = pgTable(
   'project_members',
   {
@@ -40,7 +43,9 @@ export const projectMembers = pgTable(
       .notNull()
       .references(() => users.id),
     role: text().$type<Role>().notNull(),
+    refCode: text().notNull().unique('project_members_ref_code_key'),
     joinedAt: timestamp({ withTimezone: true }).notNull(),
+    leftAt: timestamp({ withTimezone: true }),
   },
   (table) => [
     unique('project_members_project_user_key').on(table.projectId, table.userId),
