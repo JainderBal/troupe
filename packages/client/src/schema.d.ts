@@ -5014,6 +5014,682 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * An ops task's details
+         * @description The details and checklist, to members only. Only ops tasks have details and a checklist (409 `task_not_ops`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The details, with the task's version as the ETag. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskOps"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Set an ops task's details
+         * @description Whoever may change the task (its creator, its assignee, owners; 403 `not_allowed` for others). The details are part of the task, so they are set against its version (If-Match) and make a new version of it. Every rule broken is reported at once (422 `ops_invalid`). Only ops tasks have details and a checklist (409 `task_not_ops`).
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["OpsDetails"];
+                };
+            };
+            responses: {
+                /** @description The details as set, with the task's new version as the ETag. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskOps"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/tasks/{taskId}/checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a checklist item
+         * @description Whoever may change the task (its creator, its assignee, owners; 403 `not_allowed` for others). The assignee must be a member (422 `not_a_member`). A checklist holds at most 100 items (409 `checklist_full`). Only ops tasks have details and a checklist (409 `task_not_ops`). Send an Idempotency-Key so a retry does not add it twice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewChecklistItem"];
+                };
+            };
+            responses: {
+                /** @description The new item, last in the checklist. */
+                201: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChecklistItem"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a checklist item
+         * @description Whoever may change the task (its creator, its assignee, owners; 403 `not_allowed` for others). Only ops tasks have details and a checklist (409 `task_not_ops`).
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The item is gone. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        /**
+         * Change a checklist item
+         * @description Whoever may change the task (its creator, its assignee, owners; 403 `not_allowed` for others). Whoever the item is assigned to may also check it off and back. Only ops tasks have details and a checklist (409 `task_not_ops`).
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                    taskId: string;
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ChecklistItemChanges"];
+                };
+            };
+            responses: {
+                /** @description The changed item. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChecklistItem"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a checklist item
+         * @description Whoever may change the task (its creator, its assignee, owners; 403 `not_allowed` for others). Puts the item after another item of the same checklist (422 `position_invalid` otherwise) or first. Only ops tasks have details and a checklist (409 `task_not_ops`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                    itemId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ChecklistItemMove"];
+                };
+            };
+            responses: {
+                /** @description The item in its new place. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ChecklistItem"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/clerk": {
         parameters: {
             query?: never;
@@ -5973,6 +6649,150 @@ export interface components {
                 /** @description Everyone's tasks linked to it, in board order, done ones too. */
                 tasks: components["schemas"]["Task"][];
             }[];
+        };
+        /** @description An ops task's details and checklist. */
+        TaskOps: {
+            /** Format: uuid */
+            taskId: string;
+            /**
+             * @description The task's version, also sent as the ETag: send it back in If-Match to set the details.
+             * @example 2
+             */
+            taskVersion: number;
+            /**
+             * @description What kind of errand it is.
+             * @example venue
+             * @enum {string|null}
+             */
+            category: "venue" | "vendor" | "travel" | "equipment" | "permits" | "other" | null;
+            vendor: components["schemas"]["VendorContact"];
+            /** @description What it may cost, in words. Information only: money moves through shared costs. */
+            budgetNote: string | null;
+            /**
+             * Format: uuid
+             * @description Who last set the details; null while nobody has.
+             */
+            updatedBy: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @description In order: at most 100 items. */
+            checklist: components["schemas"]["ChecklistItem"][];
+        };
+        /** @description How to reach the vendor. Only members see it. */
+        VendorContact: {
+            /** @example The Old Mill */
+            name: string | null;
+            /** @description Lowercased. */
+            email: string | null;
+            /** @example +44 20 7946 0958 */
+            phone: string | null;
+            /** @description Their site or booking page: always https. */
+            url: string | null;
+        } | null;
+        ChecklistItem: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** Format: uuid */
+            taskId: string;
+            /** @example Call three venues */
+            text: string;
+            done: boolean;
+            /**
+             * Format: uuid
+             * @description Who checked it off: set exactly while it is done.
+             */
+            doneBy: string | null;
+            /**
+             * Format: date-time
+             * @description When it was checked off.
+             */
+            doneAt: string | null;
+            /**
+             * Format: uuid
+             * @description A current member, or nobody.
+             */
+            assigneeId: string | null;
+            /**
+             * @description Its place in the checklist: sort by rank, then by id, comparing them as plain byte strings (not by locale).
+             * @example i
+             */
+            rank: string;
+            /** Format: uuid */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * @description Also sent as the ETag: send it back in If-Match to change the item.
+             * @example 1
+             */
+            version: number;
+        };
+        /** @description Replaces the details whole: null (or a blank) for any part that says nothing. */
+        OpsDetails: {
+            /**
+             * @description What kind of errand it is.
+             * @example venue
+             * @enum {string|null}
+             */
+            category: "venue" | "vendor" | "travel" | "equipment" | "permits" | "other" | null;
+            /** @description Details left out, null or blank are none. */
+            vendor: {
+                /** @description Up to 120 characters, on one line. */
+                name?: string | null;
+                /** @example bookings@oldmill.example */
+                email?: string | null;
+                /**
+                 * @description Up to 40 characters: digits, spaces, + ( ) . - and an extension (`ext. 12`).
+                 * @example +44 20 7946 0958
+                 */
+                phone?: string | null;
+                /** @description An https link, up to 500 characters. */
+                url?: string | null;
+            } | null;
+            /**
+             * @description Up to 500 characters; line breaks are kept.
+             * @example Up to £800, shared through costs.
+             */
+            budgetNote: string | null;
+        };
+        /** @description It goes last in the checklist, not yet done. */
+        NewChecklistItem: {
+            /**
+             * @description Up to 200 characters, on one line.
+             * @example Call three venues
+             */
+            text: string;
+            /**
+             * Format: uuid
+             * @description A current member, or nobody.
+             */
+            assigneeId?: string | null;
+        };
+        /** @description Fields left out stay as they are. */
+        ChecklistItemChanges: {
+            /**
+             * @description Up to 200 characters, on one line.
+             * @example Call three venues
+             */
+            text?: string;
+            /** @description Checking it off records who and when. Whoever the item is assigned to may change this on its own. */
+            done?: boolean;
+            /**
+             * Format: uuid
+             * @description A current member, or nobody.
+             */
+            assigneeId?: string | null;
+        };
+        ChecklistItemMove: {
+            /**
+             * Format: uuid
+             * @description The item of the same checklist it goes after; null puts it first.
+             */
+            afterId: string | null;
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];

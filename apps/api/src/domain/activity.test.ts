@@ -44,6 +44,12 @@ describe('activityFrom', () => {
     expect(activityFrom(reordered)).toBeNull();
     expect(activityFrom({ ...reordered, type: 'task.moved' })).not.toBeNull();
   });
+
+  it('makes no entry of a checklist item put elsewhere in its checklist', () => {
+    const moved = event({ type: 'checklist.item_moved', payload: { taskId: OBJECT } });
+    expect(activityFrom(moved)).toBeNull();
+    expect(activityFrom({ ...moved, type: 'checklist.item_checked' })).not.toBeNull();
+  });
 });
 
 describe('objectOf', () => {
@@ -55,6 +61,7 @@ describe('objectOf', () => {
     ['invitation.expired', { invitationId: OBJECT }, { kind: 'invitation', id: OBJECT }],
     // Later subjects name their objects the same way, with no change here.
     ['task.created', { taskId: OBJECT }, { kind: 'task', id: OBJECT }],
+    ['checklist.item_checked', { taskId: OBJECT, itemId: PROJECT }, { kind: 'task', id: OBJECT }],
     ['ops_task.done', { opsTaskId: OBJECT }, { kind: 'ops_task', id: OBJECT }],
   ])('finds what %s is about', (type, payload, object) => {
     expect(objectOf({ type, projectId: PROJECT, payload })).toEqual(object);

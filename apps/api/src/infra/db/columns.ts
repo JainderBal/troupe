@@ -1,4 +1,4 @@
-import { integer } from 'drizzle-orm/pg-core';
+import { customType, integer } from 'drizzle-orm/pg-core';
 import { FIRST_VERSION } from '../../domain/versioning.js';
 
 /**
@@ -9,3 +9,12 @@ import { FIRST_VERSION } from '../../domain/versioning.js';
 export function versionColumn() {
   return integer().notNull().default(FIRST_VERSION);
 }
+
+/**
+ * Text that sorts byte by byte whatever the database's default collation is: ranks
+ * (`domain/ranks.ts`) put a board column (#19) or a checklist (#20) in order only when compared
+ * that way.
+ */
+export const byteOrderedText = customType<{ data: string }>({
+  dataType: () => 'text collate "C"',
+});

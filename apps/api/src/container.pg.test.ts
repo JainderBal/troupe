@@ -601,6 +601,66 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('ranks checklist items added or moved at the same moment one after another', async () => {
+    const api = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const ada = `dev-${randomUUID()}`;
+    const call = async (method: string, path: string, body?: unknown, version?: number) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(ada),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      await api.start();
+      const created = await call('POST', '/api/v1/projects', { title: 'Launch party' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const made = await call('POST', `/api/v1/projects/${projectId}/tasks`, {
+        title: 'Book the venue',
+        kind: 'ops',
+      });
+      const task = `/api/v1/projects/${projectId}/tasks/${((await made.json()) as { id: string }).id}`;
+      const count = 8;
+      const checklist = async () => {
+        const response = await call('GET', `${task}/ops`);
+        const ops = (await response.json()) as { checklist: { id: string; rank: string }[] };
+        return ops.checklist;
+      };
+
+      const added = await Promise.all(
+        Array.from({ length: count }, (_, index) =>
+          call('POST', `${task}/checklist`, { text: `Step ${index}` }),
+        ),
+      );
+      expect(added.map(({ status }) => status)).toEqual(Array.from({ length: count }, () => 201));
+      const ranks = (await checklist()).map(({ rank }) => rank);
+      expect(new Set(ranks).size).toBe(count);
+
+      // Every item to the top at once: each lands above the one before.
+      const ids = (await checklist()).map(({ id }) => id);
+      const moved = await Promise.all(
+        ids.map((id) => call('POST', `${task}/checklist/${id}/move`, { afterId: null })),
+      );
+      expect(moved.map(({ status }) => status)).toEqual(Array.from({ length: count }, () => 200));
+      const after = (await checklist()).map(({ rank }) => rank);
+      expect(new Set(after).size).toBe(count);
+      expect(after).toEqual([...after].sort());
+
+      // Setting the details twice writes one row, then replaces it.
+      const details = { category: 'venue', vendor: { name: 'The Old Mill' }, budgetNote: null };
+      expect((await call('PUT', `${task}/ops`, details, 1)).status).toBe(200);
+      const replaced = await call('PUT', `${task}/ops`, { ...details, vendor: null }, 2);
+      expect(await replaced.json()).toMatchObject({ taskVersion: 3, vendor: null });
+    } finally {
+      await api.close();
+    }
+  });
+
   it('sends an email queued by the API from the worker, only once the unit commits', async () => {
     const config = testConfig({ DATABASE_URL: testDatabase.url });
     const sender = new RecordingEmailSender();

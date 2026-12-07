@@ -1,4 +1,5 @@
 import { type FieldError, InvalidState, Validation } from './errors.js';
+import type { OwnedResource } from './policies.js';
 import { isIsoDate } from './terms.js';
 import { cleanLine, cleanText, textLength } from './text.js';
 import { nextVersion } from './versioning.js';
@@ -59,6 +60,21 @@ export interface Task {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly version: number;
+}
+
+/**
+ * Who a task belongs to under an `own` grant (`policies.ts`): whoever made it, whoever it is
+ * assigned to, and anyone else named here (the assignee of one of its checklist items, #20, who
+ * may tick that item off).
+ */
+export function taskOwnership(
+  task: Pick<Task, 'createdBy' | 'assigneeId'>,
+  ...others: readonly (string | null)[]
+): OwnedResource {
+  return {
+    createdBy: task.createdBy,
+    assigneeIds: [task.assigneeId, ...others].filter((id): id is string => id !== null),
+  };
 }
 
 /** What a member writes about a task; each field left out of a change stays as it is. */

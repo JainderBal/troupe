@@ -1,6 +1,7 @@
 import { type FieldError, Validation } from './errors.js';
 import { cleanLine, cleanText, textLength } from './text.js';
 import { canonicalTimezone } from './timezones.js';
+import { checkWebUrl, hostOf } from './urls.js';
 import { MAX_DISPLAY_NAME_LENGTH, type User } from './users.js';
 
 /**
@@ -291,7 +292,6 @@ export const SOCIAL_PLATFORMS = [
 export type SocialPlatform = (typeof SOCIAL_PLATFORMS)[number];
 
 export const MAX_SOCIAL_LINKS = 10;
-export const MAX_URL_LENGTH = 500;
 
 /** The sites a link for each platform may point at (and their subdomains, such as `www.`). */
 const PLATFORM_SITES: Readonly<
@@ -356,32 +356,13 @@ function checkLinkUrl(
   platform: SocialPlatform,
   value: string,
 ): { readonly url: string } | { readonly code: string; readonly message: string } {
-  const text = value.trim();
-  if (text.length > MAX_URL_LENGTH) {
-    return { code: 'url_too_long', message: `A link has at most ${MAX_URL_LENGTH} characters.` };
-  }
-  let url: URL;
-  try {
-    url = new URL(text);
-  } catch {
-    return { code: 'url_invalid', message: 'Enter the whole link, starting with https://.' };
-  }
-  if (url.protocol !== 'https:') {
-    return { code: 'url_not_https', message: 'Use a secure link, starting with https://.' };
-  }
-  if (url.username !== '' || url.password !== '') {
-    return { code: 'url_invalid', message: 'A link cannot hold a user name or password.' };
-  }
-  const host = url.hostname.replace(/\.$/, '');
-  if (!host.includes('.') || /^[\d.]+$/.test(host) || host.startsWith('[')) {
-    return { code: 'url_invalid', message: "Use the site's name, not an address." };
-  }
-  if (platform !== 'website') {
-    const site = PLATFORM_SITES[platform];
-    const onSite = site.domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
-    if (!onSite) return { code: 'url_wrong_platform', message: `That is not a ${site.name} link.` };
-  }
-  return { url: url.href };
+  const checked = checkWebUrl(value);
+  if ('code' in checked || platform === 'website') return checked;
+  const host = hostOf(new URL(checked.url));
+  const site = PLATFORM_SITES[platform];
+  const onSite = site.domains.some((domain) => host === domain || host.endsWith(`.${domain}`));
+  if (!onSite) return { code: 'url_wrong_platform', message: `That is not a ${site.name} link.` };
+  return checked;
 }
 
 // --- What other creators see ----------------------------------------------------------------

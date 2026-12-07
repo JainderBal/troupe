@@ -41,10 +41,14 @@ export function matchesType(type: string, filter: string): boolean {
   return type === filter || type.startsWith(`${filter}.`);
 }
 
-/** Subjects whose events are about an object of another name: `terms.proposed` is a proposal's. */
+/**
+ * Subjects whose events are about an object of another name: `terms.proposed` is a proposal's,
+ * and `checklist.item_checked` is about the task whose checklist it is (#20).
+ */
 const OBJECT_KINDS: Readonly<Record<string, string>> = {
   member: 'membership',
   terms: 'proposal',
+  checklist: 'task',
 };
 
 /** The payload key holding the id of an object of this kind: `ops_task` → `opsTaskId`. */
@@ -70,9 +74,13 @@ export function objectOf(
 
 /**
  * Events that change nothing worth reading about later: a task put elsewhere in its own column
- * (#19). They still reach the outbox, for anything that keeps a board current.
+ * (#19), a checklist item elsewhere in its checklist (#20). They still reach the outbox, for
+ * anything that keeps a board current.
  */
-export const UNLISTED_TYPES: ReadonlySet<string> = new Set(['task.reordered']);
+export const UNLISTED_TYPES: ReadonlySet<string> = new Set([
+  'task.reordered',
+  'checklist.item_moved',
+]);
 
 /**
  * The entry an event becomes in its project's feed. Null for an event outside any project, or

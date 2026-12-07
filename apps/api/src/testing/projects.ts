@@ -4,6 +4,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
+import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
@@ -19,6 +20,7 @@ import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
 import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
+import { OpsService } from '../services/ops.js';
 import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
@@ -101,13 +103,28 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const opsRepository = new MemoryOpsRepository(store);
+  const ops = new OpsService({
+    unitOfWork,
+    tasks: taskRepository,
+    ops: opsRepository,
+    memberships: membershipRepository,
+    authz,
+    events,
+    ...deps,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...repositories,
     authz,
     events,
     proposals,
-    tasks: new TaskUnassigner({ tasks: taskRepository, events, clock: deps.clock }),
+    tasks: new TaskUnassigner({
+      tasks: taskRepository,
+      ops: opsRepository,
+      events,
+      clock: deps.clock,
+    }),
     ...deps,
   });
   const mail = createMemoryEmail({ ...deps, store, unitOfWork });
@@ -134,6 +151,7 @@ export function createMemoryProjects(
     lifecycle,
     activity,
     tasks,
+    ops,
     relayActivity,
     projectRepository,
     membershipRepository,
@@ -142,6 +160,7 @@ export function createMemoryProjects(
     agreementRepository,
     activityRepository,
     taskRepository,
+    opsRepository,
     mail,
     authz,
     refCodes,

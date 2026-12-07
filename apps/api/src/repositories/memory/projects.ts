@@ -27,6 +27,12 @@ function current(membership: Membership): boolean {
 }
 
 /** Earliest joined first; ties (one instant) by id, as in Postgres. */
+/** A row of a table that belongs to a project, as far as deleting the project goes. */
+interface ProjectRow {
+  readonly id: string;
+  readonly projectId: string;
+}
+
 function byJoined(a: Membership, b: Membership): number {
   return a.joinedAt.getTime() - b.joinedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
@@ -39,6 +45,8 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #agreements: MemoryTable<Agreement>;
   readonly #activities: MemoryTable<Activity>;
   readonly #tasks: MemoryTable<Task>;
+  readonly #opsDetails: MemoryTable<ProjectRow>;
+  readonly #checklistItems: MemoryTable<ProjectRow>;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
@@ -49,6 +57,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#agreements = new MemoryTable(store, 'agreements');
     this.#activities = new MemoryTable(store, 'activities');
     this.#tasks = new MemoryTable(store, 'tasks');
+    this.#opsDetails = new MemoryTable(store, 'ops_details');
+    this.#checklistItems = new MemoryTable(store, 'checklist_items');
     this.#uow = uow;
   }
 
@@ -74,7 +84,7 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   delete(id: string): Promise<void> {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
-    // activity and tasks go with it.
+    // activity, tasks and their ops details and checklists go with it.
     for (const table of [
       this.#memberships,
       this.#invitations,
@@ -82,6 +92,8 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#agreements,
       this.#activities,
       this.#tasks,
+      this.#opsDetails,
+      this.#checklistItems,
     ]) {
       for (const row of table.all()) {
         if (row.projectId === id) table.delete(row.id);

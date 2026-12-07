@@ -32,6 +32,7 @@ import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerActivityRoutes } from './routes/activity.js';
+import { registerOpsRoutes } from './routes/ops.js';
 import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAgreementRoutes } from './routes/agreements.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
@@ -142,6 +143,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerAgreementRoutes(app, deps.agreements);
   registerActivityRoutes(app, deps.activity);
   registerTaskRoutes(app, deps.tasks);
+  registerOpsRoutes(app, deps.ops);
   registerWebhookRoutes(app, deps.userSync);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 

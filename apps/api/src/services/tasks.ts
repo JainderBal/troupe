@@ -9,7 +9,6 @@ import {
   pageRequest,
   toPage,
 } from '../domain/pagination.js';
-import type { OwnedResource } from '../domain/policies.js';
 import { isRank, rankBetween } from '../domain/ranks.js';
 import { isIsoDate, type Deliverable } from '../domain/terms.js';
 import {
@@ -23,6 +22,7 @@ import {
   type TaskFields,
   type TaskKind,
   type TaskStatus,
+  taskOwnership,
   UNASSIGNED,
 } from '../domain/tasks.js';
 import { cleanLine } from '../domain/text.js';
@@ -32,6 +32,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
+import type { OpsRepository } from '../repositories/ops.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import {
   type AssignedTask,
@@ -44,6 +45,7 @@ import {
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertAllowed, type Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import { checklistPayload } from './ops.js';
 
 export interface TaskServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -120,14 +122,6 @@ function taskInvalid(error: FieldError): Validation {
 
 function invalidFilter(path: string, message: string): Validation {
   return new Validation('invalid_filter', 'The filter is not valid.', [{ path, message }]);
-}
-
-/** Who may change a task under an `own` grant: whoever made it, and whoever it is assigned to. */
-function ownership(task: Task): OwnedResource {
-  return {
-    createdBy: task.createdBy,
-    assigneeIds: task.assigneeId === null ? [] : [task.assigneeId],
-  };
 }
 
 function boardPosition(values: readonly CursorValue[]): BoardPosition {
@@ -285,7 +279,7 @@ export class TaskService {
     const result = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const task = await this.#task(projectId, taskId);
-      assertAllowed(actor, access, 'task.update', ownership(task));
+      assertAllowed(actor, access, 'task.update', taskOwnership(task));
       assertVersion(task.version, expectedVersion, 'task');
       const change = changed(task, fields, clock.now());
       if (change.fields.length === 0) return change;
@@ -334,7 +328,7 @@ export class TaskService {
     const result = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const task = await this.#task(projectId, taskId);
-      assertAllowed(actor, access, 'task.update', ownership(task));
+      assertAllowed(actor, access, 'task.update', taskOwnership(task));
       // Staying blocked keeps the reason, unless a new one is given.
       const reason = given ?? (to === 'blocked' ? task.blockedReason : null);
       assertManualMove(task, to, reason);
@@ -502,26 +496,44 @@ export class TaskService {
   }
 }
 
+export interface TaskUnassignerDeps extends Pick<TaskServiceDeps, 'tasks' | 'events' | 'clock'> {
+  readonly ops: Pick<OpsRepository, 'unassignItems'>;
+}
+
 /**
- * Unassigns a member's tasks when their membership ends (#19), in the unit of work that ends it:
- * no task stays with someone who can no longer see it.
+ * Unassigns a member's tasks (#19) and checklist items (#20) when their membership ends, in the
+ * unit of work that ends it: nothing stays with someone who can no longer see it.
  */
 export class TaskUnassigner {
-  readonly #deps: Pick<TaskServiceDeps, 'tasks' | 'events' | 'clock'>;
+  readonly #deps: TaskUnassignerDeps;
 
-  constructor(deps: Pick<TaskServiceDeps, 'tasks' | 'events' | 'clock'>) {
+  constructor(deps: TaskUnassignerDeps) {
     this.#deps = deps;
   }
 
   async unassignLeaver(projectId: string, userId: string, actor: EventActor): Promise<void> {
-    const { tasks, events, clock } = this.#deps;
-    for (const task of await tasks.unassign(projectId, userId, clock.now())) {
+    const { tasks, ops, events, clock } = this.#deps;
+    const now = clock.now();
+    for (const task of await tasks.unassign(projectId, userId, now)) {
       await events.record({
         type: 'task.updated',
         projectId,
         actor,
         audience: { kind: 'members' },
         payload: { taskId: task.id, title: task.title, fields: ['assigneeId'], assigneeId: null },
+      });
+    }
+    const itemTasks = new Map<string, Task>();
+    for (const item of await ops.unassignItems(projectId, userId, now)) {
+      // An item goes with its task, so the task is there.
+      const task = itemTasks.get(item.taskId) ?? (await tasks.get(projectId, item.taskId))!;
+      itemTasks.set(task.id, task);
+      await events.record({
+        type: 'checklist.item_changed',
+        projectId,
+        actor,
+        audience: { kind: 'members' },
+        payload: checklistPayload(task, item, ['assigneeId']),
       });
     }
   }

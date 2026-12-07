@@ -234,6 +234,103 @@ describe('createContainer', () => {
     }
   });
 
+  it('runs an ops task through the API with memory data, keeping item moves out of the feed', async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    await container.start();
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Launch party' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const me = (await (await call('grace', 'GET', '/api/v1/me')).json()) as {
+        id: string;
+        version: number;
+      };
+      await call('grace', 'PATCH', '/api/v1/me/profile', { handle: 'grace_ops' }, me.version);
+      const invited = await call('ada', 'POST', `/api/v1/projects/${projectId}/invitations`, {
+        handle: 'grace_ops',
+      });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+
+      const made = await call('ada', 'POST', `/api/v1/projects/${projectId}/tasks`, {
+        title: 'Book the venue',
+        kind: 'ops',
+      });
+      const task = `/api/v1/projects/${projectId}/tasks/${((await made.json()) as { id: string }).id}`;
+      const set = await call(
+        'ada',
+        'PUT',
+        `${task}/ops`,
+        { category: 'venue', vendor: { name: 'The Old Mill' }, budgetNote: null },
+        1,
+      );
+      expect(set.status).toBe(200);
+      const add = async (text: string, assigneeId?: string) => {
+        const response = await call('ada', 'POST', `${task}/checklist`, { text, assigneeId });
+        expect(response.status).toBe(201);
+        return (await response.json()) as { id: string; version: number };
+      };
+      const visit = await add('Visit the venue');
+      const sign = await add('Sign the contract', me.id);
+      const checked = await call(
+        'grace',
+        'PATCH',
+        `${task}/checklist/${sign.id}`,
+        { done: true },
+        1,
+      );
+      expect(checked.status).toBe(200);
+      const moved = await call('ada', 'POST', `${task}/checklist/${visit.id}/move`, {
+        afterId: sign.id,
+      });
+      expect(moved.status).toBe(200);
+
+      expect((await call('grace', 'POST', `/api/v1/projects/${projectId}/leave`)).status).toBe(204);
+      const ops = (await (await call('ada', 'GET', `${task}/ops`)).json()) as {
+        category: string;
+        checklist: { text: string; done: boolean; assigneeId: string | null }[];
+      };
+      expect(ops).toMatchObject({
+        category: 'venue',
+        checklist: [
+          { text: 'Sign the contract', done: true, assigneeId: null },
+          { text: 'Visit the venue', done: false, assigneeId: null },
+        ],
+      });
+      const feed = async () => {
+        const response = await call('ada', 'GET', `/api/v1/projects/${projectId}/activity`);
+        const { items } = (await response.json()) as { items: { type: string }[] };
+        return items.map(({ type }) => type);
+      };
+      await expect
+        .poll(feed, { timeout: 5_000 })
+        .toEqual([
+          'member.left',
+          'checklist.item_changed',
+          'checklist.item_checked',
+          'checklist.item_added',
+          'checklist.item_added',
+          'task.ops_changed',
+          'task.created',
+          'member.joined',
+          'invitation.accepted',
+          'invitation.sent',
+          'project.created',
+        ]);
+    } finally {
+      await container.close();
+    }
+  });
+
   it('runs jobs in the worker, and in the API only with memory data', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });
