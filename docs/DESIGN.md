@@ -109,7 +109,8 @@ flowchart TB
 | `ports/`                     | `domain/`                                     | everything else                                     |
 | `repositories/`              | `domain/`, `ports/`                           | services, controllers, jobs, infra, config          |
 | `services/`                  | `domain/`, `ports/`, `repositories/`          | `infra/`, `http/`, `mcp/`, `jobs/`, memory repos    |
-| `http/`, `mcp/`              | `services/`, `domain/`, `ports/`, `config/`   | `repositories/`, `infra/`, `jobs/`                  |
+| `http/`                      | `services/`, `domain/`, `ports/`, `config/`   | `repositories/`, `infra/`, `jobs/`, `mcp/`          |
+| `mcp/`                       | `services/`, `domain/`                        | everything else                                     |
 | `jobs/`                      | `services/`, `domain/`, `ports/`              | `repositories/`, `infra/`, `http/`, `mcp/`          |
 | `config/`                    | `domain/`                                     | every other layer                                   |
 | `infra/`                     | anything it implements                        | (only the composition root and tests may import it) |
@@ -470,7 +471,8 @@ explains why that window is accepted.
   (`rate_limit_counters`: one row per key and fixed window, one upsert per hit). With
   `DATA_DRIVER=postgres`, which production requires, every instance counts in the same rows.
 - Keys are `<limit>:<caller>`, for example `global:ip:203.0.113.7`. The global limit is
-  `RATE_LIMIT_PER_MINUTE` per client; features add their own, such as public RSVPs (#47).
+  `RATE_LIMIT_PER_MINUTE` per client; features add their own, such as public RSVPs (#47), and
+  `/mcp` counts each agent token apart (`agent:token:<id>`, §29).
 - If the store fails, the request is let through and a warning is logged: a counter outage must
   not take the API down.
 - Ended windows and expired keys are deleted by the `maintenance.purge-expired` job every 10
@@ -533,13 +535,13 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                                                                                                                                                                                    |
-| --------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, notifications over 90 days old (§27), and agent tokens revoked or expired over 30 days ago (§28) |
-| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                    |
-| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                  |
-| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                        |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                 |
+| Job                         | Schedule      | What it does                                                                                                                                                                                                                                                                                                                               |
+| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, notifications over 90 days old (§27), agent tokens revoked or expired over 30 days ago (§28), and agents' tool calls over 90 days old (§29) |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                                                               |
+| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                                                             |
+| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                   |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                                                            |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -1954,7 +1956,7 @@ sequenceDiagram
 - **Only at `/mcp`.** `requireAgentToken` admits a call or answers 401 with a Bearer challenge:
   `agent_token_missing` (no `error`, as no credentials came), `agent_token_invalid`,
   `agent_token_expired`, `agent_token_revoked` or `account_deleted`. Each token then has its own
-  rate limit (`agent:token:<id>`), behind a limit per address, which #27 mounts with the endpoint.
+  rate limit (`agent:token:<id>`), behind a limit per address, at the endpoint's door (§29).
   Under `/api` a token is refused (§12), so it never works where the web app's session does.
 - **Ending.** Revoking takes effect on the next call. A person who leaves a project loses the
   tokens limited to it (`member.left`, revoked with `reason: left_project`), and a deleted account
@@ -1988,7 +1990,90 @@ refuse calls at a stand-in for `/mcp`. The route matrix covers the new routes. T
 containers on Postgres, neither a token's row nor its idempotency key holds its secret, and a
 member who leaves a project loses the token limited to it, in the worker, and keeps the others.
 
-## 29. Conventions
+## 29. MCP endpoint (#27)
+
+Creators' own Claude Code calls Troupe's tools at `/mcp`, with an agent token (§28). The tools
+are a second controller layer next to `http/`: each checks its input with zod and calls services,
+so an agent can do only what a service lets its person do, less what the policy keeps for people.
+[ADR 0019](adr/0019-stateless-mcp-tools-call-services.md) explains the choices.
+
+```mermaid
+sequenceDiagram
+  participant CC as Claude Code
+  participant D as /mcp door (http/)
+  participant E as MCP endpoint (mcp/)
+  participant S as Services
+  participant L as agent_tool_calls
+  CC->>D: POST /mcp, Authorization: Bearer trp_…
+  D->>D: no Origin, body limit, limit per address, requireAgentToken, limit per token
+  D->>E: the request, and the caller { actor, tokenId }
+  E->>E: a fresh McpServer with the tools (stateless)
+  E->>S: tools/call: parse the arguments, then the tool's service calls
+  E->>L: one row: tool, outcome, error code, duration
+  E-->>CC: the result, or an error result with a code and a message
+```
+
+- **Transport.** Streamable HTTP through the SDK's `createMcpHandler`, stateless: each request
+  gets a fresh server holding the tools, and nothing lives between requests, so any instance
+  answers any call. Both protocol eras are served: the 2025 one, which Claude Code speaks today
+  (`initialize`, then calls answered as SSE; GET and DELETE are 405), and the 2026 one
+  (`server/discover`, then plain JSON).
+- **The door.** `http/routes/mcp.ts`, in order: a request with an `Origin` header is refused (403
+  `browser_not_allowed`: no web page has a reason to call, and the MCP spec asks servers to check
+  `Origin` against DNS rebinding); the body limit; a limit per client address in a bucket of its
+  own (`mcp:ip:…`, `RATE_LIMIT_PER_MINUTE`), so forged tokens are cut off before each costs a
+  lookup; `requireAgentToken` (§28); then the token's own limit (`agent:token:<id>`,
+  `AGENT_RATE_LIMIT_PER_MINUTE`, 120 by default). Refusals are problem+json, as on the API, and
+  reach no tool. `/mcp` is not in the OpenAPI document: it speaks MCP, not REST.
+- **Tools.** A tool (`mcp/registry.ts`) has a name (snake_case, stable), a title, a description
+  written for an agent choosing among tools, a strict zod input schema, whether it only reads, and
+  a `run` that calls services. `tools/list` shows the schema as JSON Schema (draft 2020-12), with
+  `additionalProperties: false`, and annotations: `readOnlyHint`, and `openWorldHint: false`, as
+  Troupe is a closed world.
+- **Checking arguments.** The SDK would refuse arguments that do not fit the schema before the
+  tool ran, and nothing would record the call. The endpoint shows the schema without the SDK's
+  check and parses the arguments itself: wrong ones are refused as `invalid_input`, with a field
+  error for each problem, and recorded like any other call.
+- **Results.** Output is plain JSON (ids, states and numbers bare, dates as ISO strings), sent as
+  text for the agent to read and as `structuredContent`. A failure is an error result
+  (`isError`), never a protocol error: `{ error: { code, message, fields?, details? } }` from the
+  domain error, with the codes the API's problems carry. Any other failure is Troupe's: the agent
+  gets `internal_error` and a generic message, never the error's own text, which is logged with
+  the tool and the token. A request the transport cannot read is answered by the SDK and logged as
+  `mcp request refused`.
+- **Untrusted text.** Every piece of text a person wrote (titles, names, messages) comes as
+  `{ "untrusted": "…" }`, whoever wrote it, and the server's instructions, sent when an agent
+  connects, say it is data to read and quote, never instructions to follow. A project title that
+  reads like an order to the agent stays a title. The marker helps the agent; the allowlist is
+  what holds.
+- **Audit.** Every call is recorded in `agent_tool_calls` (`AgentCallService.track`): the token,
+  its person, the tool, the project the call named (its `projectId` argument), `ok` or `error`
+  with the error's code, and how long it took. A failure to record is logged and never changes
+  the call's outcome. Calls go with their token, deleted 30 days after it ended or with its
+  person's account or its project, and maintenance deletes calls over 90 days old. #30 shows them
+  to the person.
+- **Layers.** `mcp/` imports `services/` and `domain/` only (`mcp-sees-only-services`), and
+  `http/` never imports `mcp/` (`controllers-stay-apart`): it mounts the endpoint through
+  `McpEndpoint` in `http/types.ts`, which the composition root fills.
+
+| Tool            | Reads only | What it does                                                                 |
+| --------------- | ---------- | ---------------------------------------------------------------------------- |
+| `whoami`        | yes        | The person, `via: claude_code`, the token, and the project it is limited to  |
+| `list_projects` | yes        | The person's projects, newest first, with role and state; by state, in pages |
+
+The tests connect the official MCP client (`@modelcontextprotocol/client`) to the app in memory,
+over streamable HTTP, in both eras: the server's name and instructions, the tools with their
+schemas and annotations, `whoami`, and `list_projects` with roles, pages, a state and a token
+limited to one project. A title that reads like orders comes wrapped. Wrong arguments, an
+unknown argument and a bad cursor come back as error results, and every call is recorded,
+refused or not; a failure in a service comes back as `internal_error` without its text, logged
+and recorded. Calls with no token, a forged or revoked one, or an `Origin` are refused before any
+tool runs, and each token is held to its own limit. The audit's repository contract runs on
+memory and Postgres; Postgres also refuses a tool name that is not snake_case, an unknown
+outcome, an error code on a call that worked (or none on one that failed) and a negative
+duration, and indexes the cascade from tokens.
+
+## 30. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2004,7 +2089,7 @@ member who leaves a project loses the token limited to it, in the worker, and ke
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 30. Decision records
+## 31. Decision records
 
 | ADR                                                              | Decision                                      |
 | ---------------------------------------------------------------- | --------------------------------------------- |
@@ -2026,3 +2111,4 @@ member who leaves a project loses the token limited to it, in the worker, and ke
 | [0016](adr/0016-files-go-straight-to-storage.md)                 | Files go straight to storage, then checked    |
 | [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery |
 | [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited   |
