@@ -14,10 +14,12 @@
     "arch": "cd apps/api && node --run arch",
     "typecheck": "tsc -p apps/api/tsconfig.json && tsc -p packages/client/tsconfig.json",
     "test": "cd apps/api && node --run test",
+    "test:pg": "cd apps/api && node --run test:pg",
     "build": "cd apps/api && node --run build",
     "verify": "node --run format:check && node --run lint && node --run arch && node --run typecheck && node --run openapi:check && node --run test && node --run build",
     "openapi:check": "cd apps/api && node --run openapi:check",
-    "gen": "cd apps/api && node --run gen"
+    "gen": "cd apps/api && node --run gen",
+    "db:migrate": "cd apps/api && node --run db:migrate"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
