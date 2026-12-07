@@ -1,6 +1,7 @@
 import type { RateLimitHit, RateLimitStore } from '../ports/rate-limit.js';
 
-const PRUNE_EVERY = 1_000;
+/** Ended windows are swept every this many hits, so memory stays bounded without a timer. */
+const PURGE_EVERY = 1_000;
 
 /** Single-process fixed-window counter. Good for development and tests, not for several instances. */
 export class MemoryRateLimitStore implements RateLimitStore {
@@ -11,26 +12,34 @@ export class MemoryRateLimitStore implements RateLimitStore {
     const nowMs = now.getTime();
     const windowStart = Math.floor(nowMs / windowMs) * windowMs;
     const resetAtMs = windowStart + windowMs;
-    const windowKey = `${key}@${windowStart}`;
+    const windowKey = JSON.stringify([key, windowStart]);
 
     const entry = this.windows.get(windowKey) ?? { count: 0, resetAtMs };
     entry.count += 1;
     this.windows.set(windowKey, entry);
 
     this.hits += 1;
-    if (this.hits % PRUNE_EVERY === 0) this.prune(nowMs);
+    if (this.hits % PURGE_EVERY === 0) this.#purge(nowMs);
 
     return Promise.resolve({ count: entry.count, resetAt: new Date(resetAtMs) });
   }
 
-  /** Drops windows that have ended. */
-  prune(nowMs: number): void {
-    for (const [windowKey, entry] of this.windows) {
-      if (entry.resetAtMs <= nowMs) this.windows.delete(windowKey);
-    }
+  purgeExpired(now: Date): Promise<number> {
+    return Promise.resolve(this.#purge(now.getTime()));
   }
 
   get size(): number {
     return this.windows.size;
+  }
+
+  #purge(nowMs: number): number {
+    let purged = 0;
+    for (const [windowKey, entry] of this.windows) {
+      if (entry.resetAtMs <= nowMs) {
+        this.windows.delete(windowKey);
+        purged += 1;
+      }
+    }
+    return purged;
   }
 }

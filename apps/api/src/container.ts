@@ -5,6 +5,7 @@ import { createApp } from './http/app.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
 import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
+import { PostgresRateLimitStore } from './infra/db/rate-limit-store.js';
 import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
 import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
@@ -16,6 +17,7 @@ import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { Logger } from './ports/logger.js';
+import type { RateLimitStore } from './ports/rate-limit.js';
 import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
@@ -72,14 +74,27 @@ type Persistence =
       readonly unitOfWork: PostgresUnitOfWork;
     };
 
-/** Stores behind the HTTP request-safety middleware, shared by instances when in Postgres. */
-function createRequestSafetyStores(persistence: Persistence): {
+interface RequestSafetyStores {
   readonly idempotencyStore: IdempotencyStore;
-} {
+  readonly rateLimitStore: RateLimitStore;
+}
+
+/**
+ * Stores behind the request-safety middleware. With Postgres they live in the database, so keys
+ * and limits hold across every instance; they use the pool, never a request's unit of work.
+ */
+function createRequestSafetyStores(persistence: Persistence): RequestSafetyStores {
   if (persistence.kind === 'postgres') {
-    return { idempotencyStore: new PostgresIdempotencyStore(persistence.database.db) };
+    const { db } = persistence.database;
+    return {
+      idempotencyStore: new PostgresIdempotencyStore(db),
+      rateLimitStore: new PostgresRateLimitStore(db),
+    };
   }
-  return { idempotencyStore: new MemoryIdempotencyStore() };
+  return {
+    idempotencyStore: new MemoryIdempotencyStore(),
+    rateLimitStore: new MemoryRateLimitStore(),
+  };
 }
 
 function createPersistence(config: Config, logger: Logger): Persistence {
@@ -108,14 +123,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     closers.push(() => persistence.database.close());
   }
 
-  const { idempotencyStore } = createRequestSafetyStores(persistence);
+  const { idempotencyStore, rateLimitStore } = createRequestSafetyStores(persistence);
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
     clock,
     ids,
     logger,
     idempotencyStore,
-    rateLimitStore: new MemoryRateLimitStore(),
+    rateLimitStore,
     readiness,
     settings: httpSettings(config),
   });
