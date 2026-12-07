@@ -27,19 +27,32 @@ export class Split {
   static of(shares: readonly SplitShare[]): Split {
     const errors: FieldError[] = [];
     if (shares.length === 0) {
-      errors.push({ path: 'shares', message: 'A split needs at least one share.' });
+      errors.push({
+        path: 'shares',
+        code: 'split_empty',
+        message: 'A split needs at least one share.',
+      });
     }
     const seen = new Set<string>();
     shares.forEach((share, index) => {
       if (share.key.length === 0) {
-        errors.push({ path: `shares.${index}.key`, message: 'Each share needs a key.' });
+        errors.push({
+          path: `shares.${index}.key`,
+          code: 'share_key_missing',
+          message: 'Each share needs a key.',
+        });
       } else if (seen.has(share.key)) {
-        errors.push({ path: `shares.${index}.key`, message: 'Each key may appear only once.' });
+        errors.push({
+          path: `shares.${index}.key`,
+          code: 'share_repeated',
+          message: 'Each key may appear only once.',
+        });
       }
       seen.add(share.key);
       if (!isBasisPoints(share.bps)) {
         errors.push({
           path: `shares.${index}.bps`,
+          code: 'bps_invalid',
           message: `Must be a whole number of basis points between 0 and ${TOTAL_BPS}.`,
         });
       }
@@ -48,6 +61,7 @@ export class Split {
     if (errors.length === 0 && total !== TOTAL_BPS) {
       errors.push({
         path: 'shares',
+        code: 'split_total',
         message: `Shares add up to ${total} basis points; they must add up to ${TOTAL_BPS}.`,
       });
     }

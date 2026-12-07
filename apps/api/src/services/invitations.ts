@@ -35,6 +35,7 @@ import type { EmailService } from './email/email-service.js';
 import { invitationEmail } from './email/invitation.js';
 import type { EventRecorder } from './events.js';
 import { hashSecretToken, newSecretToken } from './secret-tokens.js';
+import type { ProposalCanceller } from './terms.js';
 
 export interface InvitationServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -44,6 +45,8 @@ export interface InvitationServiceDeps {
   readonly users: UserRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
+  /** Ends the open terms proposal when someone joins: it no longer covers the members. */
+  readonly proposals: ProposalCanceller;
   readonly email: EmailService;
   readonly ids: IdGenerator;
   readonly refCodes: RefCodeGenerator;
@@ -350,6 +353,7 @@ export class InvitationService {
         updatedAt: now,
       };
       await invitations.update(accepted);
+      await this.#deps.proposals.cancelOpen(project.id, actor.userId, 'member_joined');
       await this.#record('invitation.accepted', actor, accepted);
       await this.#deps.events.record({
         type: 'member.joined',

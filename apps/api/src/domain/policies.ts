@@ -30,6 +30,8 @@ export const POLICY = {
   'invite.suggest': { owner: 'yes', member: 'yes', frozenWhenDone: true },
   'terms.propose': { owner: 'yes', member: 'yes', frozenWhenDone: true },
   'terms.respond': { owner: 'yes', member: 'yes', frozenWhenDone: true },
+  // Members withdraw their own proposals; owners may withdraw any.
+  'terms.withdraw': { owner: 'yes', member: 'own', frozenWhenDone: true },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

@@ -945,6 +945,7 @@ says whether a done project still allows it.
 | `invite.suggest`   | yes   | yes    | refused   |
 | `terms.propose`    | yes   | yes    | refused   |
 | `terms.respond`    | yes   | yes    | refused   |
+| `terms.withdraw`   | yes   | own    | refused   |
 
 `decide` checks, in order:
 
@@ -967,8 +968,8 @@ The server checks every request regardless.
 ### Tests
 
 - `src/domain/policies.test.ts` writes the policy out by hand for every action × role × status ×
-  channel, so changing a grant means changing the table. An `own` grant is tested through a
-  variant policy until a feature (tasks, #19) uses one.
+  channel, so changing a grant means changing the table. An `own` grant is tested through
+  `terms.withdraw` (§18) and a variant policy.
 - The route permission matrix (`src/http/route-permissions.test.ts`) lists every operation with
   who may call it: `public`, `signed-in`, `member` or `owner`. A project route must answer 404 to
   a stranger, 403 to a member when it is owners-only, and let its role through. Only routes under
@@ -1103,11 +1104,92 @@ out of logs.
 
 Events go to the owners: `invitation.suggested`, `.sent` (also on approval and resend),
 `.revoked`, `.declined` and `.expired`. `invitation.accepted` and `member.joined` go to all
-members. Terms proposals (#16) react to `member.joined` by cancelling any open proposal, since it
-no longer covers everyone; a creator who joins an active project starts with 0 bps until the
+members. Joining cancels the project's open terms proposal in the same unit, since it no longer
+covers everyone (§18); a creator who joins an active project starts with 0 bps until the
 next agreement (#17).
 
-## 18. Conventions
+## 18. Terms proposals (#16)
+
+Before work starts, the members agree on terms: dates, deliverables (who delivers what, how many,
+by when), notes, and the revenue split in basis points. They negotiate in numbered versions, one
+open at a time, until every member has accepted the same one.
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: a member proposes (and accepts it)
+  open --> accepted: the last member in the split accepts
+  open --> superseded: a member counters it with the next version
+  open --> declined: a member declines it
+  open --> withdrawn: its proposer, or an owner, withdraws it
+  open --> cancelled: a member joins or leaves
+```
+
+- **Versions.** Each proposal is the project's next version (1, 2, 3…), numbered under the
+  project's row lock. At most one is open (a partial unique index). Proposing while one is open
+  is a 409 `proposal_open` (with `openVersion` in `details`) unless the proposal names it in
+  `basedOnVersion`: it is then a counter-offer, and the open version is `superseded` in the same
+  unit. Once a version closes, the next starts afresh or builds on any earlier version.
+- **Deliverables keep their keys.** Sending back a deliverable's `key` keeps it across versions,
+  so a diff can say it changed rather than that one went and another came. A key that is not in
+  the version built on is a 422 `deliverable_unknown`.
+- **The split** gives every member exactly one share, the shares adding up to 10,000 bps (§4); a
+  share may be 0. Problems are a 422 `terms_invalid` with field errors:
+
+  - `split`: `split_total`, `member_missing` or `split_empty`; on a line, `not_a_member`,
+    `share_repeated` or `bps_invalid`.
+  - `deliverables`: `too_many_deliverables` (over 50); on an item, `deliverable_unknown`,
+    `deliverable_repeated`, `not_a_member`, `description_empty`, `description_too_long` (over
+    500), `quantity_invalid` (a whole number from 1 to 1,000) or `date_invalid`.
+  - Dates and notes: `date_invalid` (dates are `YYYY-MM-DD`), `end_before_start`,
+    `notes_too_long` (over 5,000 characters).
+
+- **Agreeing.** The proposer accepts on proposing; each member accepts once, and accepting again
+  changes nothing. When the last member in the split accepts, the version is `accepted` and
+  `terms.accepted` is recorded, once. Every answer takes the project's row lock first, so two
+  members accepting at the same moment are counted one after the other. A container test on
+  Postgres holds the project row until both acceptances wait, and fails without the lock: each
+  answer then sees only its own acceptance, and nobody agrees. A project of one agrees as soon as
+  its member proposes.
+- **Only the open version** can be answered. Accepting, declining or withdrawing any other is a
+  409 naming its status, such as `proposal_superseded`. A proposer withdraws rather than declines
+  (409 `own_proposal`). Withdrawing is for the proposer or an owner: `terms.withdraw` is the
+  policy's first `own` grant (§15).
+- **When the members change**, the open version no longer covers everyone. Joining (§17), leaving,
+  being removed and a deleted account (§16) cancel it in the same unit of work as the membership
+  change, with `terms.cancelled` naming the reason (`member_joined` or `member_left`), so the two
+  never disagree. A version whose members changed some other way cannot be accepted: 409
+  `proposal_outdated`.
+- **Agents** never propose or answer: the policy keeps terms to the web app (403
+  `agent_not_allowed`). A done project takes no changes (409 `project_done`).
+
+| Endpoint                                                | Who               | Result                                       |
+| ------------------------------------------------------- | ----------------- | -------------------------------------------- |
+| `GET /api/v1/projects/{id}/terms/proposals`             | members           | Newest version first, paginated              |
+| `POST /api/v1/projects/{id}/terms/proposals`            | members           | Propose, or counter with `basedOnVersion`    |
+| `GET /api/v1/projects/{id}/terms/proposals/{v}`         | members           | One version, with whom it is `awaiting`      |
+| `POST /api/v1/projects/{id}/terms/proposals/{v}/accept` | members           | Accept the open version                      |
+| `POST .../{v}/decline`                                  | members           | Decline it (not its proposer)                |
+| `POST .../{v}/withdraw`                                 | proposer or owner | Withdraw it                                  |
+| `GET .../{v}/diff?against=`                             | members           | What changed since `against` (or its parent) |
+
+**Diff.** `startDate`, `endDate` and `notes` are `{ from, to }`, or `null` when unchanged.
+`deliverables` lists the added and changed ones in the new version's order, each change naming
+its `fields`, then the removed ones. `split` lists the members whose share changed, in the new
+version's order, then any who left it (going to 0). A version that answers no other needs
+`against`: 422 `diff_base_missing`.
+
+**Events**, all to members: `terms.proposed` (`proposalId`, `version`, `parentVersion`,
+`supersededVersion`), `terms.member_accepted` and `terms.declined` / `terms.withdrawn`
+(`proposalId`, `version`, `userId`), `terms.accepted` (`proposalId`, `version`) and
+`terms.cancelled` (`proposalId`, `version`, `reason`). Lifecycle and agreements (#17) turn
+`terms.accepted` into the project's agreement.
+
+**Storage.** `terms_proposals` holds a row per version (unique per project and version; a partial
+unique index allows one open), with `terms_deliverables` (in order), `terms_split_lines` and
+`terms_acceptances` as children. A version is written whole in one unit of work, and goes with
+its project.
+
+## 19. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1115,7 +1197,7 @@ next agreement (#17).
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 19. Decision records
+## 20. Decision records
 
 | ADR                                                       | Decision                                   |
 | --------------------------------------------------------- | ------------------------------------------ |

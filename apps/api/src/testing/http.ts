@@ -77,6 +77,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     projects: memoryProjects.projects,
     members: memoryProjects.members,
     invitations: memoryProjects.invitations,
+    terms: memoryProjects.terms,
     settings: testHttpSettings(options.settings),
   };
   return {

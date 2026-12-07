@@ -37,6 +37,8 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'invite.suggest': { owner: ALLOWED, member: ALLOWED },
   'terms.propose': { owner: ALLOWED, member: ALLOWED },
   'terms.respond': { owner: ALLOWED, member: ALLOWED },
+  // `own`: a member's own proposals only, so not without one.
+  'terms.withdraw': { owner: ALLOWED, member: ROLE },
 };
 
 /** Actions that still work once a project is done: reading it, and nothing else. */
@@ -102,7 +104,7 @@ describe('the permission policy', () => {
 
     it('is listed among the actions allowed on the actor’s own items', () => {
       const permissions = permissionsOf(member, policy);
-      expect(permissions.ownActions).toEqual(['project.update']);
+      expect(permissions.ownActions).toEqual(['project.update', 'terms.withdraw']);
       expect(permissions.actions).not.toContain('project.update');
     });
   });
@@ -119,7 +121,7 @@ describe('permissionsOf', () => {
         'terms.propose',
         'terms.respond',
       ],
-      ownActions: [],
+      ownActions: ['terms.withdraw'],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: ['project.read'],

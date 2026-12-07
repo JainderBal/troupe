@@ -214,7 +214,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'terms.propose',
         'terms.respond',
       ],
-      ownActions: [],
+      ownActions: ['terms.withdraw'],
     });
   });
 });

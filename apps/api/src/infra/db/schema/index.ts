@@ -10,3 +10,4 @@ export * from './users.js';
 export * from './webhooks.js';
 export * from './projects.js';
 export * from './invitations.js';
+export * from './terms.js';
