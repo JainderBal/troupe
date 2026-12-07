@@ -52,6 +52,9 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   // `own`: a member's own messages.
   'message.delete': { owner: ALLOWED, member: ROLE },
   'chat.mark_read': { owner: ALLOWED, member: ALLOWED },
+  'asset.add': { owner: ALLOWED, member: ALLOWED },
+  // `own`: files and links the member added.
+  'asset.delete': { owner: ALLOWED, member: ROLE },
 };
 
 /** Actions that still work once a project is done: reading it and its chat, and nothing else. */
@@ -125,6 +128,7 @@ describe('the permission policy', () => {
         'task.delete',
         'message.edit',
         'message.delete',
+        'asset.delete',
       ]);
       expect(permissions.actions).not.toContain('project.update');
     });
@@ -147,6 +151,7 @@ describe('permissionsOf', () => {
         'task.create',
         'message.post',
         'chat.mark_read',
+        'asset.add',
       ],
       ownActions: [
         'terms.withdraw',
@@ -154,6 +159,7 @@ describe('permissionsOf', () => {
         'task.delete',
         'message.edit',
         'message.delete',
+        'asset.delete',
       ],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({

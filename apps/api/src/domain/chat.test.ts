@@ -7,9 +7,11 @@ import {
   deletedMessage,
   editedMessage,
   MAX_MENTIONS,
+  MAX_MESSAGE_ATTACHMENTS,
   MAX_MESSAGE_LENGTH,
   type Message,
   mentionedHandles,
+  messageAssetIds,
   messageOwnership,
   parseMessageBody,
 } from './chat.js';
@@ -41,6 +43,7 @@ function message(overrides: Partial<Message> = {}): Message {
     authorId: ADA,
     body: 'Cut is up, @grace',
     mentions: [GRACE],
+    assetIds: [],
     via: 'web',
     createdAt: AT,
     editedAt: null,
@@ -104,12 +107,40 @@ describe('parseMessageBody', () => {
     }
   });
 
+  it('lets a message that carries files or links say nothing', () => {
+    expect(parseMessageBody('  ', 1)).toBe('');
+    expect(parseMessageBody(' Cut 2 ', 2)).toBe('Cut 2');
+  });
+
   it(`counts characters, not code units, up to ${MAX_MESSAGE_LENGTH}`, () => {
     const emoji = '🎬'.repeat(MAX_MESSAGE_LENGTH);
     expect(parseMessageBody(emoji)).toBe(emoji);
     const error = thrown(() => parseMessageBody('a'.repeat(MAX_MESSAGE_LENGTH + 1)));
     expect((error as Validation).fieldErrors).toMatchObject([
       { path: 'body', code: 'body_too_long' },
+    ]);
+  });
+});
+
+describe('messageAssetIds', () => {
+  const ids = Array.from(
+    { length: MAX_MESSAGE_ATTACHMENTS + 1 },
+    (_, index) => `00000000-0000-7000-8000-${String(index).padStart(12, '0')}`,
+  );
+
+  it('keeps each asset once, in the order given', () => {
+    expect(messageAssetIds([ids[1]!, ids[0]!, ids[1]!])).toEqual([ids[1], ids[0]]);
+    expect(messageAssetIds([])).toEqual([]);
+  });
+
+  it(`refuses more than ${MAX_MESSAGE_ATTACHMENTS}`, () => {
+    expect(messageAssetIds(ids.slice(0, MAX_MESSAGE_ATTACHMENTS))).toHaveLength(
+      MAX_MESSAGE_ATTACHMENTS,
+    );
+    const error = thrown(() => messageAssetIds(ids));
+    expect(error.code).toBe('message_invalid');
+    expect((error as Validation).fieldErrors).toMatchObject([
+      { path: 'assetIds', code: 'too_many_attachments' },
     ]);
   });
 });
@@ -171,7 +202,27 @@ describe('message changes', () => {
 
   it('clears a deleted message but keeps who deleted it and when', () => {
     expect(deletedMessage(message(), GRACE, LATER)).toEqual(
-      message({ body: '', mentions: [], deletedAt: LATER, deletedBy: GRACE, version: 2 }),
+      message({
+        body: '',
+        mentions: [],
+        assetIds: [],
+        deletedAt: LATER,
+        deletedBy: GRACE,
+        version: 2,
+      }),
+    );
+  });
+
+  it('keeps the files and links of an edited message', () => {
+    const asset = '00000000-0000-7000-8000-000000000040';
+    expect(editedMessage(message({ assetIds: [asset] }), 'Now with words', [], LATER)).toEqual(
+      message({
+        body: 'Now with words',
+        mentions: [],
+        assetIds: [asset],
+        editedAt: LATER,
+        version: 2,
+      }),
     );
   });
 

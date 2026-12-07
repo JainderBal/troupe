@@ -63,6 +63,10 @@ export const POLICY = {
   // Marking chat read (#22) is reading: it moves only the reader's own place, so a done project
   // allows it. Agents may not: what is unread is for the person to see.
   'chat.mark_read': { owner: 'yes', member: 'yes', kind: 'read' },
+  // Files and links (#24): any member adds them, and removes what they added; owners tidy up
+  // anything. Attaching one to a task is changing the task (`task.update`); to a message, posting.
+  'asset.add': { owner: 'yes', member: 'yes', kind: 'write' },
+  'asset.delete': { owner: 'yes', member: 'own', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

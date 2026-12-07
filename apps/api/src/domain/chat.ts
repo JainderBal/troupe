@@ -42,6 +42,8 @@ export function channelAudience(channel: Pick<Channel, 'kind' | 'ownerId'>): Aud
 
 export const MAX_MESSAGE_LENGTH = 4_000;
 export const MAX_MENTIONS = 20;
+/** Files and links (#24) one message may carry. */
+export const MAX_MESSAGE_ATTACHMENTS = 10;
 
 export interface Message {
   readonly id: string;
@@ -53,6 +55,11 @@ export interface Message {
   readonly body: string;
   /** The members it mentions, by user id, in the order they first appear; none once deleted. */
   readonly mentions: readonly string[];
+  /**
+   * The files and links (#24) it carries, by asset id, as posted; none once deleted. An asset
+   * deleted since stays listed here but is gone from the message.
+   */
+  readonly assetIds: readonly string[];
   /** How it was written: on the web, by the author's own Claude Code, or by Troupe. */
   readonly via: EventChannel;
   readonly createdAt: Date;
@@ -68,14 +75,16 @@ function messageInvalid(code: string, message: string): Validation {
 }
 
 /**
- * Checks a message's body: Markdown, cleaned of invisible characters with its line breaks kept,
- * and not empty.
+ * Checks a message's body: Markdown, cleaned of invisible characters with its line breaks kept.
+ * It may be empty only on a message that carries files or links.
  *
  * @throws Validation `message_invalid` (`body_empty`, `body_too_long`)
  */
-export function parseMessageBody(input: string): string {
+export function parseMessageBody(input: string, attachments = 0): string {
   const body = cleanText(input);
-  if (body === '') throw messageInvalid('body_empty', 'Write something to send.');
+  if (body === '' && attachments === 0) {
+    throw messageInvalid('body_empty', 'Write something to send.');
+  }
   if (textLength(body) > MAX_MESSAGE_LENGTH) {
     throw messageInvalid(
       'body_too_long',
@@ -83,6 +92,27 @@ export function parseMessageBody(input: string): string {
     );
   }
   return body;
+}
+
+/**
+ * The assets a message is posted with: each once, in the order given, at most
+ * `MAX_MESSAGE_ATTACHMENTS`. Whether each is a file or link of the project is the service's
+ * question.
+ *
+ * @throws Validation `message_invalid` (`too_many_attachments`)
+ */
+export function messageAssetIds(input: readonly string[]): string[] {
+  const ids = [...new Set(input)];
+  if (ids.length > MAX_MESSAGE_ATTACHMENTS) {
+    throw new Validation('message_invalid', 'Too many files and links for one message.', [
+      {
+        path: 'assetIds',
+        code: 'too_many_attachments',
+        message: `A message carries at most ${MAX_MESSAGE_ATTACHMENTS} files and links.`,
+      },
+    ]);
+  }
+  return ids;
 }
 
 /** Code, where an `@` is no mention: fenced blocks, then inline spans. */
@@ -133,12 +163,16 @@ export function editedMessage(
   return { ...message, body, mentions, editedAt: at, version: nextVersion(message.version) };
 }
 
-/** The message once deleted: its words and mentions gone, who deleted it and when kept. */
+/**
+ * The message once deleted: its words, mentions and attachments gone, who deleted it and when
+ * kept. The files and links themselves stay the project's.
+ */
 export function deletedMessage(message: Message, by: string, at: Date): Message {
   return {
     ...message,
     body: '',
     mentions: [],
+    assetIds: [],
     deletedAt: at,
     deletedBy: by,
     version: nextVersion(message.version),
