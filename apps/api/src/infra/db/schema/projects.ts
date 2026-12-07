@@ -1,0 +1,51 @@
+import { sql } from 'drizzle-orm';
+import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { ProjectStatus, Role } from '../../../domain/projects.js';
+import { versionColumn } from '../columns.js';
+import { users } from './users.js';
+
+/**
+ * Projects (#13): where a collab lives. A project is deleted only while it is forming and its
+ * creator is its only member; its memberships go with it.
+ */
+export const projects = pgTable(
+  'projects',
+  {
+    id: uuid().primaryKey(),
+    title: text().notNull(),
+    story: text(),
+    timezone: text().notNull(),
+    status: text().$type<ProjectStatus>().notNull(),
+    createdBy: uuid()
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+    updatedAt: timestamp({ withTimezone: true }).notNull(),
+    version: versionColumn(),
+  },
+  (table) => [
+    check('projects_status_check', sql`${table.status} in ('forming', 'active', 'done')`),
+  ],
+);
+
+/** Who is in each project, and as what. A user is in a project at most once. */
+export const projectMembers = pgTable(
+  'project_members',
+  {
+    id: uuid().primaryKey(),
+    projectId: uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    userId: uuid()
+      .notNull()
+      .references(() => users.id),
+    role: text().$type<Role>().notNull(),
+    joinedAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    unique('project_members_project_user_key').on(table.projectId, table.userId),
+    // A user's projects, newest first.
+    index('project_members_user_project_idx').on(table.userId, table.projectId),
+    check('project_members_role_check', sql`${table.role} in ('owner', 'member')`),
+  ],
+);

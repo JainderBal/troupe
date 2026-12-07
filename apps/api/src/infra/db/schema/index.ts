@@ -8,3 +8,4 @@ export * from './outbox.js';
 export * from './email.js';
 export * from './users.js';
 export * from './webhooks.js';
+export * from './projects.js';
