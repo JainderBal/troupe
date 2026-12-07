@@ -2795,6 +2795,356 @@
         ],
         "additionalProperties": false
       },
+      "BriefPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Brief"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "Brief": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "daily",
+              "on_demand"
+            ],
+            "description": "`daily`, each morning, or `on_demand`, asked for by an owner."
+          },
+          "day": {
+            "type": "string",
+            "format": "date"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary": {
+            "type": "string",
+            "description": "Plain text, on one line. Render it as untrusted text.",
+            "example": "2 tasks were finished since the last brief."
+          },
+          "writer": {
+            "type": "string",
+            "enum": [
+              "template",
+              "claude"
+            ],
+            "description": "`template`, or `claude` when Troupe has an Anthropic API key."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The model that wrote the summary."
+          },
+          "messageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The message in the project's channel it was posted as; null for a quiet day's brief, which is kept but not posted."
+          },
+          "requestedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null for a daily brief."
+          },
+          "facts": {
+            "$ref": "#/components/schemas/BriefFacts"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "kind",
+          "day",
+          "since",
+          "summary",
+          "writer",
+          "model",
+          "messageId",
+          "requestedBy",
+          "facts",
+          "createdAt"
+        ]
+      },
+      "BriefFacts": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The project's date the brief is for."
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Work done after this counts as done."
+          },
+          "done": {
+            "$ref": "#/components/schemas/BriefTaskList"
+          },
+          "inProgress": {
+            "$ref": "#/components/schemas/BriefTaskList"
+          },
+          "blocked": {
+            "$ref": "#/components/schemas/BlockedBriefTaskList"
+          },
+          "inReview": {
+            "$ref": "#/components/schemas/BriefTaskList"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/BriefTaskList"
+          },
+          "dueSoon": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BriefTaskList"
+              },
+              {
+                "description": "Open tasks due in the next 3 days, today included."
+              }
+            ]
+          },
+          "proposals": {
+            "$ref": "#/components/schemas/BriefProposalList"
+          },
+          "terms": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "version": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "waitingOn": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BriefPerson"
+                }
+              }
+            },
+            "required": [
+              "version",
+              "waitingOn"
+            ],
+            "description": "The open terms, and who has yet to accept them."
+          }
+        },
+        "required": [
+          "day",
+          "since",
+          "done",
+          "inProgress",
+          "blocked",
+          "inReview",
+          "overdue",
+          "dueSoon",
+          "proposals",
+          "terms"
+        ]
+      },
+      "BriefTaskList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefTask"
+            },
+            "description": "The first 5; `total` counts them all."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "BriefTask": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ref": {
+            "type": "string",
+            "example": "T-4"
+          },
+          "title": {
+            "type": "string"
+          },
+          "assignee": {
+            "$ref": "#/components/schemas/BriefPerson"
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        },
+        "required": [
+          "taskId",
+          "ref",
+          "title",
+          "assignee",
+          "dueDate"
+        ]
+      },
+      "BriefPerson": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "Their name when the brief was written."
+          }
+        },
+        "required": [
+          "userId",
+          "name"
+        ]
+      },
+      "BlockedBriefTaskList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockedBriefTask"
+            },
+            "description": "The first 5; `total` counts them all."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "BlockedBriefTask": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BriefTask"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "reason": {
+                "type": "string",
+                "description": "Why it is blocked, as its people put it."
+              }
+            },
+            "required": [
+              "reason"
+            ]
+          }
+        ]
+      },
+      "BriefProposalList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BriefProposal"
+            },
+            "description": "The first 5; `total` counts them all."
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
+      "BriefProposal": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "proposedBy": {
+            "$ref": "#/components/schemas/BriefPerson"
+          }
+        },
+        "required": [
+          "proposalId",
+          "title",
+          "proposedBy"
+        ]
+      },
+      "BriefRequested": {
+        "type": "object",
+        "properties": {
+          "briefId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The brief, once it is written."
+          }
+        },
+        "required": [
+          "briefId"
+        ]
+      },
       "TaskOps": {
         "type": "object",
         "properties": {
@@ -11070,6 +11420,222 @@
           },
           "422": {
             "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/briefs": {
+      "get": {
+        "tags": [
+          "Briefs"
+        ],
+        "summary": "A project's briefs",
+        "description": "What Troupe's project agent posted in the project's channel, newest first, with the facts each was written from; quiet days' briefs too, which were not posted. Every member reads them.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of briefs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Briefs"
+        ],
+        "summary": "Ask for a brief now",
+        "description": "Owners only. Troupe writes the brief in the background and posts it in the project's channel, usually within a minute. A project may ask 5 times a day (UTC), besides its daily brief; then 429 `brief_quota`, with `Retry-After`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The brief will be written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BriefRequested"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
             "content": {
               "application/problem+json": {
                 "schema": {

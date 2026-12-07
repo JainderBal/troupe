@@ -5555,6 +5555,194 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/briefs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's briefs
+         * @description What Troupe's project agent posted in the project's channel, newest first, with the facts each was written from; quiet days' briefs too, which were not posted. Every member reads them.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of briefs. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BriefPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Ask for a brief now
+         * @description Owners only. Troupe writes the brief in the background and posts it in the project's channel, usually within a minute. A project may ask 5 times a day (UTC), besides its daily brief; then 429 `brief_quota`, with `Retry-After`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The brief will be written. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BriefRequested"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
         parameters: {
             query?: never;
@@ -10726,6 +10914,122 @@ export interface components {
              * @example Exported at 4K, 24 fps.
              */
             body: string;
+        };
+        BriefPage: {
+            items: components["schemas"]["Brief"][];
+            nextCursor: string | null;
+        };
+        Brief: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * @description `daily`, each morning, or `on_demand`, asked for by an owner.
+             * @enum {string}
+             */
+            kind: "daily" | "on_demand";
+            /** Format: date */
+            day: string;
+            /** Format: date-time */
+            since: string;
+            /**
+             * @description Plain text, on one line. Render it as untrusted text.
+             * @example 2 tasks were finished since the last brief.
+             */
+            summary: string;
+            /**
+             * @description `template`, or `claude` when Troupe has an Anthropic API key.
+             * @enum {string}
+             */
+            writer: "template" | "claude";
+            /** @description The model that wrote the summary. */
+            model: string | null;
+            /**
+             * Format: uuid
+             * @description The message in the project's channel it was posted as; null for a quiet day's brief, which is kept but not posted.
+             */
+            messageId: string | null;
+            /**
+             * Format: uuid
+             * @description Null for a daily brief.
+             */
+            requestedBy: string | null;
+            facts: components["schemas"]["BriefFacts"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        BriefFacts: {
+            /**
+             * Format: date
+             * @description The project's date the brief is for.
+             */
+            day: string;
+            /**
+             * Format: date-time
+             * @description Work done after this counts as done.
+             */
+            since: string;
+            done: components["schemas"]["BriefTaskList"];
+            inProgress: components["schemas"]["BriefTaskList"];
+            blocked: components["schemas"]["BlockedBriefTaskList"];
+            inReview: components["schemas"]["BriefTaskList"];
+            overdue: components["schemas"]["BriefTaskList"];
+            dueSoon: components["schemas"]["BriefTaskList"] & unknown;
+            proposals: components["schemas"]["BriefProposalList"];
+            /** @description The open terms, and who has yet to accept them. */
+            terms: {
+                version: number;
+                waitingOn: components["schemas"]["BriefPerson"][];
+            } | null;
+        };
+        BriefTaskList: {
+            /** @description The first 5; `total` counts them all. */
+            items: components["schemas"]["BriefTask"][];
+            total: number;
+        };
+        BriefTask: {
+            /** Format: uuid */
+            taskId: string;
+            /** @example T-4 */
+            ref: string;
+            title: string;
+            assignee: components["schemas"]["BriefPerson"];
+            /** Format: date */
+            dueDate: string | null;
+        };
+        BriefPerson: {
+            /** Format: uuid */
+            userId: string;
+            /** @description Their name when the brief was written. */
+            name: string;
+        } | null;
+        BlockedBriefTaskList: {
+            /** @description The first 5; `total` counts them all. */
+            items: components["schemas"]["BlockedBriefTask"][];
+            total: number;
+        };
+        BlockedBriefTask: components["schemas"]["BriefTask"] & {
+            /** @description Why it is blocked, as its people put it. */
+            reason: string;
+        };
+        BriefProposalList: {
+            /** @description The first 5; `total` counts them all. */
+            items: components["schemas"]["BriefProposal"][];
+            total: number;
+        };
+        BriefProposal: {
+            /** Format: uuid */
+            proposalId: string;
+            title: string;
+            proposedBy: components["schemas"]["BriefPerson"];
+        };
+        BriefRequested: {
+            /**
+             * Format: uuid
+             * @description The brief, once it is written.
+             */
+            briefId: string;
         };
         /** @description An ops task's details and checklist. */
         TaskOps: {

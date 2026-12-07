@@ -15,6 +15,7 @@ import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
 import type { ReadService } from '../services/reads.js';
 import type { RealtimeService } from '../services/realtime.js';
+import type { BriefService } from '../services/briefs.js';
 import type { NoteService } from '../services/notes.js';
 import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
@@ -99,6 +100,7 @@ export interface HttpDeps {
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;
   readonly notes: NoteService;
+  readonly briefs: BriefService;
   readonly ops: OpsService;
   readonly chat: ChatService;
   readonly reads: ReadService;
