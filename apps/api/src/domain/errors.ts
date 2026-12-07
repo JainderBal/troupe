@@ -9,6 +9,7 @@ export type ErrorKind =
   | 'validation'
   | 'conflict'
   | 'invalid_state'
+  | 'gone'
   | 'precondition_failed'
   | 'rate_limited'
   | 'quota'
@@ -80,6 +81,11 @@ export class Conflict extends DomainError {
 /** The resource is not in a state that allows this action. */
 export class InvalidState extends DomainError {
   readonly kind = 'invalid_state';
+}
+
+/** It existed but is no longer available, for good: an expired invitation or link. */
+export class Gone extends DomainError {
+  readonly kind = 'gone';
 }
 
 /** The caller's version of the resource is stale (If-Match did not match). */

@@ -2,14 +2,15 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   Conflict,
-  type DomainError,
   ExternalService,
   Forbidden,
+  Gone,
   InvalidState,
   NotFound,
   PreconditionFailed,
   Quota,
   RateLimited,
+  type DomainError,
   Unauthenticated,
   Validation,
 } from '../domain/errors.js';
@@ -32,6 +33,7 @@ function setup(overrides: Partial<HttpSettings> = {}) {
       ]),
     conflict: () => new Conflict('handle_taken', 'That handle is taken'),
     invalid_state: () => new InvalidState('project_done', 'The project is done'),
+    gone: () => new Gone('invitation_expired', 'The invitation expired'),
     precondition_failed: () =>
       new PreconditionFailed('stale_version', 'Reload and try again', {
         details: { currentVersion: 4 },
@@ -130,6 +132,7 @@ describe('createApp', () => {
     ['validation', 422],
     ['conflict', 409],
     ['invalid_state', 409],
+    ['gone', 410],
     ['precondition_failed', 412],
     ['rate_limited', 429],
     ['quota', 429],
