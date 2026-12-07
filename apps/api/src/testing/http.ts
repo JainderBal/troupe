@@ -80,6 +80,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     terms: memoryProjects.terms,
     agreements: memoryProjects.agreements,
     lifecycle: memoryProjects.lifecycle,
+    activity: memoryProjects.activity,
     settings: testHttpSettings(options.settings),
   };
   return {

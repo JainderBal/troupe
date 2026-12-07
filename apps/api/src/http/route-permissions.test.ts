@@ -93,6 +93,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     query: { time: '2100-01-01T00:00:00Z' },
   },
   'GET /api/v1/projects/{projectId}/agreements/{version}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/activity': { access: 'member' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

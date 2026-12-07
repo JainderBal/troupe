@@ -34,6 +34,7 @@ export function outboxContract(name: string, create: () => Promise<OutboxHarness
         type: 'task.created',
         projectId: P1,
         actorId: 'user-1',
+        via: 'web',
         audience: { kind: 'members' },
         payload: { taskId: 'task-1', title: 'Cut the trailer' },
         occurredAt: at,
@@ -128,9 +129,11 @@ export function outboxContract(name: string, create: () => Promise<OutboxHarness
     });
 
     it('loads an event with its positions, before and after numbering', async () => {
-      const a = event();
-      await append(a);
+      const a = event({ via: 'claude_code' });
+      const b = event({ via: 'system' });
+      await append(a, b);
       expect(await outbox.get(a.id)).toEqual({ ...a, positions: [], relayedAt: null });
+      expect(await outbox.get(b.id)).toMatchObject({ via: 'system' });
       await sequence();
       expect((await outbox.get(a.id))?.positions).toEqual([
         { stream: `project:${P1}`, sequence: 1 },

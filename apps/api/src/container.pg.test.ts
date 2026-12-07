@@ -471,7 +471,7 @@ describe('createContainer with Postgres', () => {
         api.events.record({
           type: 'task.created',
           projectId: randomUUID(),
-          actorId: 'user-1',
+          actor: { userId: 'user-1', via: 'web' },
           audience: { kind: 'members' },
         }),
       );
@@ -491,6 +491,58 @@ describe('createContainer with Postgres', () => {
         sql`select consumer from processed_events where event_id = ${recorded?.id}`,
       );
       expect(processed.rows).toEqual([{ consumer: 'test-feed' }]);
+    } finally {
+      await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
+  it("builds a project's activity feed in the worker from events the API records", async () => {
+    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const api = createContainer(config, { logger: new MemoryLogger() });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+    });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      await Promise.all([api.start(), worker.start()]);
+      const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Feed' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const { version } = (await (await call(grace, 'GET', '/api/v1/me')).json()) as {
+        version: number;
+      };
+      const handle = `h${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+      await call(grace, 'PATCH', '/api/v1/me/profile', { handle }, version);
+      const invited = await call(ada, 'POST', `/api/v1/projects/${projectId}/invitations`, {
+        handle,
+      });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      const feed = async (name: string) => {
+        const response = await call(name, 'GET', `/api/v1/projects/${projectId}/activity`);
+        const { items } = (await response.json()) as { items: { type: string }[] };
+        return items.map(({ type }) => type);
+      };
+
+      await expect
+        .poll(() => feed(ada), { timeout: 15_000 })
+        .toEqual(['member.joined', 'invitation.accepted', 'invitation.sent', 'project.created']);
+      expect(await feed(grace)).toEqual([
+        'member.joined',
+        'invitation.accepted',
+        'project.created',
+      ]);
     } finally {
       await Promise.all([api.close(), worker.close()]);
     }
@@ -546,10 +598,15 @@ describe('createContainer with Postgres', () => {
         .toEqual(['ada@example.com']);
       expect(await sendJobs()).toBe(jobsBefore + 1);
       const emailId = result.queued ? result.emailId : '';
-      const stored = await db.execute<{ status: string }>(
-        sql`select status from emails where id = ${emailId}`,
-      );
-      expect(stored.rows).toEqual([{ status: 'sent' }]);
+      // The job marks the email sent in the unit it sends from, which commits just after.
+      await expect
+        .poll(async () => {
+          const stored = await db.execute<{ status: string }>(
+            sql`select status from emails where id = ${emailId}`,
+          );
+          return stored.rows;
+        })
+        .toEqual([{ status: 'sent' }]);
       expect(await emails()).toBe(emailsBefore + 1);
     } finally {
       await Promise.all([api.close(), worker.close()]);

@@ -2,12 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { EmailRejected } from '../ports/email.js';
 import type { EmailRequest } from '../services/email/email-service.js';
 import { type EmailTemplate, markup } from '../services/email/templates.js';
-import type { EventConsumption } from '../services/events.js';
-import type { InvitationService } from '../services/invitations.js';
-import type { MaintenanceService } from '../services/maintenance.js';
-import type { MembershipService } from '../services/memberships.js';
 import { createMemoryEmail } from '../testing/email.js';
 import { FixedClock } from '../testing/fixed-clock.js';
+import { stubJobServices } from '../testing/jobs.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { registerJobs } from './definition.js';
@@ -30,13 +27,7 @@ async function setup() {
     logger,
     queues: queueSpecs([sendEmailJob]),
   });
-  await registerJobs(parts.jobs, [sendEmailJob], {
-    email: parts.email,
-    maintenance: {} as MaintenanceService,
-    memberships: {} as MembershipService,
-    invitations: {} as InvitationService,
-    events: {} as EventConsumption,
-  });
+  await registerJobs(parts.jobs, [sendEmailJob], stubJobServices({ email: parts.email }));
   const request: EmailRequest<{ when: string }> = {
     to: 'ada@example.com',
     template: reminder,
