@@ -290,13 +290,19 @@ sequenceDiagram
   participant C as Container
   P->>M: SIGTERM
   M->>C: readiness = shutting_down (/readyz answers 503)
+  M->>C: end realtime streams (closed: shutdown, §25)
   M->>S: shutdown()
   S->>S: stop accepting connections, close idle keep-alive sockets
   S->>S: in-flight requests finish, with Connection: close
+  S->>S: after 1 s, close connections that never sent a request
   S-->>M: closed (or forced after SHUTDOWN_TIMEOUT_MS)
   M->>C: close() releases pools and queues
   M->>P: exit 0
 ```
+
+Browsers open connections ahead of need. Node keeps such a connection while it waits for a first
+request, so the server gives it a second to send one, then closes it; otherwise every shutdown
+would wait for its timeout.
 
 A second signal exits immediately. `test/main.e2e.test.ts` starts the real entry point, calls it,
 sends SIGTERM and expects exit 0; it also starts it with bad settings and checks that the problem
@@ -510,12 +516,12 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                                                          |
-| --------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago |
-| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                          |
-| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                        |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                       |
+| Job                         | Schedule      | What it does                                                                                                                                                                                      |
+| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, and expired stream tickets |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                      |
+| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                    |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                   |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -585,6 +591,9 @@ sequenceDiagram
   first inserts `(consumer, event id)` into `processed_events`. The consumer's writes and that
   row commit together. Overlapping deliveries wait on the primary key, and all but one find the
   row and skip. Consumers do database work only; anything external goes to a job of its own.
+- **Realtime hints.** Once a pass has numbered events, the relay tells the realtime hub which
+  streams moved (§25), before it enqueues any job. A hint that fails is logged and the pass goes
+  on.
 - **Where it runs.** The relay runs where jobs run (§9): in the worker with Postgres, and in the
   API with memory data, where every append wakes it. Memory units run one at a time, so the
   relay's unit starts only after the appending unit has committed or rolled back.
@@ -592,8 +601,9 @@ sequenceDiagram
   stay, so numbers never repeat.
 
 Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16), and `activity`
-(#18) builds each project's feed (§20). Realtime (#23) and notifications (#25) add theirs to
-`EVENT_CONSUMERS`.
+(#18) builds each project's feed (§20). Notifications (#25) add theirs to `EVENT_CONSUMERS`.
+Realtime (#23) has none: its streams read the outbox directly, woken by the relay's hints (§25),
+so an update waits for no queue.
 
 `test/outbox.pg.test.ts` checks the acceptance criteria against Postgres:
 
@@ -1576,7 +1586,82 @@ agents, strangers, someone else's lane, messages of other channels, done project
 nothing is recorded. Through the containers, unread falls as members read and rises with new
 messages, and in Postgres a dozen tabs marking at once leave the marker on the latest message.
 
-## 25. Conventions
+## 25. Realtime (#23)
+
+The web app follows a project, or the signed-in person's own events, over server-sent events, and
+updates what it shows as things happen. [ADR 0015](adr/0015-realtime-reads-the-outbox.md) explains
+the choices.
+
+```mermaid
+sequenceDiagram
+  participant W as Web app
+  participant A as API instance
+  participant DB as Postgres
+  participant R as Relay (worker)
+  W->>A: POST /api/v1/realtime/tickets (session token)
+  A->>DB: keep the ticket's hash, for 30 s
+  A-->>W: { ticket }
+  W->>A: GET /api/v1/realtime/projects/{id}/stream?ticket=…&lastEventId=N
+  A->>DB: take the ticket (delete … returning), check membership
+  A-->>W: ready { position, reset }, then the events after N
+  Note over R,DB: a change commits; the relay numbers its events
+  R->>DB: pg_notify(troupe_realtime, the streams that moved)
+  DB-->>A: NOTIFY, on every API instance
+  A->>DB: read the stream after the position
+  A-->>W: each event the viewer may see, with its number as id
+```
+
+- **Tickets.** `EventSource` cannot send a session token, so a signed-in request first asks for a
+  ticket: 32 random bytes, kept as a SHA-256 hash for 30 seconds, for the web app only (agents
+  get 403). The stream's URL carries it, and opening takes it with a delete that returns the row,
+  so two opens at once get one stream. Every connection needs a new ticket, reconnects included.
+  Request logs record paths only, and maintenance purges tickets that expired unredeemed.
+- **The outbox is the source of truth.** A stream keeps its position, the last number it handled,
+  and reads its events after it, so each arrives once and in order, with its number as the
+  message's `id`. A client that reconnects with `lastEventId` (or `Last-Event-ID`) catches up from
+  there. When it cannot (the events it missed were purged after 30 days, or it names a number the
+  stream never reached), `ready` says `reset`: it loads what it shows again and follows from the
+  head.
+- **Hints.** Once the relay has numbered events, it tells the realtime hub which streams moved:
+  `pg_notify` on `troupe_realtime`, which every API instance hears on a dedicated connection (the
+  worker only sends), or, with memory data, a hub inside the process, which relays too. A hint
+  only says when to read. Each instance wakes only the streams named, and a hint lost while a
+  listener reconnects costs at most a heartbeat.
+- **Who sees what.** Each event goes through `canSee` with the viewer's membership, as in the
+  activity feed (§20): lanes to their owner, owners' events to owners. A project stream checks
+  membership again at each membership event (`member.left`, `member.role_changed`,
+  `project.deleted`) and at each heartbeat. A removed member gets their own `member.left`, then
+  `closed` with `access_ended`. A person's own stream (`user:<id>`) holds only events addressed
+  to them.
+- **Heartbeats and lifetime.** An idle stream catches up and then sends `heartbeat` with its
+  position every 25 seconds, so a client knows where it is past events it may not see, and knows
+  the connection is alive. Streams end as `expired` after 15 minutes, so a session that has ended
+  stops streaming and connections spread again over instances, and as `shutdown` when the
+  instance stops (§6): the client reconnects with a new ticket. One person may hold 20 streams
+  open on an instance (429 `too_many_streams`).
+
+| Endpoint                                                         | Who                          | Result                  |
+| ---------------------------------------------------------------- | ---------------------------- | ----------------------- |
+| `POST /api/v1/realtime/tickets`                                  | anyone signed in, not agents | `{ ticket, expiresAt }` |
+| `GET /api/v1/realtime/projects/{id}/stream?ticket=&lastEventId=` | the ticket's user, a member  | The project's events    |
+| `GET /api/v1/realtime/me/stream?ticket=&lastEventId=`            | the ticket's user            | Their own events        |
+
+The streams are public to the sign-in check, which they replace with their ticket. Their messages
+are `ready` (`StreamReady`), unnamed messages (`RealtimeEvent`), `heartbeat` (`StreamHeartbeat`)
+and `closed` (`StreamClosed`), each with JSON data and an `id` to resume after. The schemas are in
+the OpenAPI document, so the typed client has them.
+
+The domain tests decide resume points as a table. The ticket contract runs on memory and
+Postgres: single use, also when redeemed twice at once, expiry and the purge. The hub is tested in
+memory and in Postgres with several instances. Service tests cover tickets, resuming and resets,
+lanes and owners' events, a person's own stream, a removed member, heartbeats that close a stream
+or catch up after a lost hint, expiry, shutdown, a client going away and the limit per person.
+Route tests read the streams as a client would. Through the containers, a stream over a real
+server hears a message and ends for shutdown, which then completes at once. In Postgres, a ticket
+from one API instance opens a stream on another, which hears a message posted on the first
+through the worker's hint.
+
+## 26. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1588,7 +1673,7 @@ messages, and in Postgres a dozen tabs marking at once leave the marker on the l
   Foreign keys to people need none, as people are anonymized, never deleted.
 - Indexes for newest-first lists are ascending, read backwards (§23's Paging).
 
-## 26. Decision records
+## 27. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |
@@ -1606,3 +1691,4 @@ messages, and in Postgres a dozen tabs marking at once leave the marker on the l
 | [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md) | Agreements frozen in the accepting unit    |
 | [0013](adr/0013-activity-keeps-the-event-audience.md)       | Activity keeps its event's audience        |
 | [0014](adr/0014-fractional-ranks-for-board-order.md)        | Fractional ranks for board order           |
+| [0015](adr/0015-realtime-reads-the-outbox.md)               | Realtime reads the outbox, woken by hints  |
