@@ -122,8 +122,13 @@ describe('the permission policy', () => {
     }
   });
 
-  it('lets agents only read', () => {
-    expect([...AGENT_ALLOWED_ACTIONS]).toEqual(['project.read']);
+  it('lets agents read, and work on tasks: move them, post in threads, keep links', () => {
+    expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
+      'project.read',
+      'task.update',
+      'message.post',
+      'asset.add',
+    ]);
   });
 
   it('leaves a done project open only to reads, ledger and privacy actions', () => {
@@ -193,8 +198,13 @@ describe('permissionsOf', () => {
       ],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
-      actions: ['project.read'],
+      actions: ['project.read', 'task.update', 'message.post', 'asset.add'],
       ownActions: [],
+    });
+    // Within the person's role: a member's agent moves only their own tasks.
+    expect(permissionsOf(subject({ via: 'claude_code', role: 'member' }))).toEqual({
+      actions: ['project.read', 'message.post', 'asset.add'],
+      ownActions: ['task.update'],
     });
   });
 
