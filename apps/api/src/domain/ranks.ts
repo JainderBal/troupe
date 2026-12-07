@@ -2,7 +2,9 @@
  * Fractional ranks (#19): the order of a board's tasks, as strings that sort by plain byte
  * comparison (`COLLATE "C"` in Postgres). A rank is a base-36 fraction written without its "0.",
  * so `i` is 0.5 and `i8` a little more. There is always room between two ranks, so moving a task
- * rewrites its own rank and no other.
+ * rewrites its own rank and no other. Between two neighbours a rank is their midpoint; at either
+ * end of a column it is one step past its neighbour, so a column that grows at one end (new
+ * tasks at the bottom, finished ones in `done`) gains a character only every 35 tasks or so.
  */
 const DIGITS = '0123456789abcdefghijklmnopqrstuvwxyz';
 const BASE = DIGITS.length;
@@ -36,6 +38,24 @@ function midpoint(low: string, high: string | null): string {
   return DIGITS[first]! + midpoint(low.slice(1), null);
 }
 
+/** A rank above `rank`: one step up at its first digit that can still rise (`i5` → `j`). */
+function stepUp(rank: string): string {
+  const index = [...rank].findIndex((char) => char !== DIGITS[BASE - 1]);
+  if (index === -1) return rank + DIGITS[1]!;
+  return rank.slice(0, index) + DIGITS[digitAt(rank, index) + 1]!;
+}
+
+/**
+ * A rank below `rank`: one step down at its first digit that can fall (`i` → `h`). A 1 becomes
+ * `0z`, since a rank never ends in 0; a rank has a digit above 0, so there is always one.
+ */
+function stepDown(rank: string): string {
+  const index = [...rank].findIndex((char) => char !== DIGITS[0]);
+  const digit = digitAt(rank, index);
+  const prefix = rank.slice(0, index);
+  return digit > 1 ? prefix + DIGITS[digit - 1]! : prefix + DIGITS[0] + DIGITS[BASE - 1]!;
+}
+
 /**
  * A rank after `before` and before `after`; null leaves that end open. Two neighbours always have
  * room between them, so this never fails for ranks it made.
@@ -46,8 +66,8 @@ export function rankBetween(before: string | null, after: string | null): string
   for (const rank of [before, after]) {
     if (rank !== null && !isRank(rank)) throw new Error(`"${rank}" is not a rank.`);
   }
-  if (before !== null && after !== null && before >= after) {
-    throw new Error(`There is no rank between "${before}" and "${after}".`);
-  }
-  return midpoint(before ?? '', after);
+  if (before === null) return after === null ? DIGITS[BASE / 2]! : stepDown(after);
+  if (after === null) return stepUp(before);
+  if (before >= after) throw new Error(`There is no rank between "${before}" and "${after}".`);
+  return midpoint(before, after);
 }

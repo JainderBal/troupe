@@ -132,7 +132,7 @@ describe('TaskService', () => {
         labels: ['Venue'],
       });
       const second = await create(ada, { title: 'Colour the film' });
-      expect([errand.rank, second.rank]).toEqual(['i', 'r']);
+      expect([errand.rank, second.rank]).toEqual(['i', 'j']);
       expect(errand).toMatchObject({ kind: 'ops', labels: ['venue'], assigneeId: grace.userId });
       expect(await memory.tasks.get(alan, project.id, first.id)).toEqual(first);
 
@@ -417,7 +417,7 @@ describe('TaskService', () => {
       expect(moved).toEqual({
         ...cut,
         status: 'in_progress',
-        rank: 'r',
+        rank: 'j',
         updatedAt: clock.now(),
         version: 2,
       });

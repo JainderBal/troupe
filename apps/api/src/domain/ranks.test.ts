@@ -31,10 +31,19 @@ describe('isRank', () => {
 describe('rankBetween', () => {
   it.each([
     [null, null, 'i'],
-    ['i', null, 'r'],
-    [null, 'i', '9'],
-    ['z', null, 'zi'],
-    [null, '1', '0i'],
+    // At an open end, one step past the neighbour.
+    ['i', null, 'j'],
+    ['i5', null, 'j'],
+    ['zi', null, 'zj'],
+    ['z', null, 'z1'],
+    ['zz', null, 'zz1'],
+    [null, 'i', 'h'],
+    [null, 'b5', 'a'],
+    [null, '2', '1'],
+    [null, '1', '0z'],
+    [null, '0z', '0y'],
+    [null, '01', '00z'],
+    // Between two neighbours, their midpoint.
     ['1', '2', '1i'],
     ['1', '1i', '19'],
     ['0i', '1', '0r'],
@@ -86,14 +95,21 @@ describe('rankBetween', () => {
     }
   });
 
-  it('grows slowly when tasks keep going to one end', () => {
+  it('grows by a character only every 35 or so tasks added at one end', () => {
     let last: string | null = null;
     let first: string | null = null;
-    for (let step = 0; step < 100; step += 1) {
+    const lasts: string[] = [];
+    const firsts: string[] = [];
+    for (let step = 0; step < 1_000; step += 1) {
       last = rankBetween(last, null);
       first = rankBetween(null, first);
+      lasts.push(last);
+      firsts.unshift(first);
     }
-    expect(last!.length).toBeLessThanOrEqual(20);
-    expect(first!.length).toBeLessThanOrEqual(20);
+    expect(last!.length).toBeLessThanOrEqual(30);
+    expect(first!.length).toBeLessThanOrEqual(30);
+    expect(lasts).toEqual([...lasts].sort());
+    expect(firsts).toEqual([...firsts].sort());
+    expect(lasts.concat(firsts).every(isRank)).toBe(true);
   });
 });
