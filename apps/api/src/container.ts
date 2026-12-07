@@ -129,6 +129,7 @@ import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
+import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
 import { AgentTokenService } from './services/agent-tokens.js';
 import { LifecycleService } from './services/lifecycle.js';
@@ -743,6 +744,17 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const agentWork = new AgentWorkService({
+    unitOfWork,
+    authz,
+    tasks: taskRepository,
+    projects: projectRepositories.projects,
+    agreements: agreementRepository,
+    board: tasks,
+    chat,
+    assets,
+    ops,
+  });
   const reads = new ReadService({
     unitOfWork,
     reads: createReadRepository(persistence),
@@ -892,7 +904,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
 
   // Before the pools close, so no tool call is left reading one.
   const mcp = createMcpEndpoint(
-    { agentCalls, agentTokens, profiles, projects },
+    { agentCalls, agentTokens, agentWork, profiles, projects, tasks },
     {
       onError: (error) => {
         logger.warn({ err: error.message }, 'mcp request refused');

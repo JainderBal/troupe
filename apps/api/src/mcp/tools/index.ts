@@ -2,10 +2,11 @@ import { TOOL_NAME } from '../../domain/agent-calls.js';
 import type { AgentTool, McpServices } from '../registry.js';
 import { accountTools } from './account.js';
 import { projectTools } from './projects.js';
+import { taskTools } from './tasks.js';
 
 /** Every tool the MCP endpoint offers, in the order agents see them. */
 export function agentTools(services: McpServices): readonly AgentTool[] {
-  const tools = [...accountTools(services), ...projectTools(services)];
+  const tools = [...accountTools(services), ...projectTools(services), ...taskTools(services)];
   const names = new Set<string>();
   for (const { name } of tools) {
     if (!TOOL_NAME.test(name)) throw new Error(`MCP tool name "${name}" is not snake_case.`);
