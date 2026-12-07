@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Channel, Message } from '../domain/chat.js';
+import type { Asset } from '../domain/assets.js';
+import { type Channel, MAX_MESSAGE_ATTACHMENTS, type Message } from '../domain/chat.js';
 import { encodeCursor } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
 import type { Task } from '../domain/tasks.js';
@@ -83,6 +84,17 @@ describe('ChatService', () => {
     return [...identity.store.table<OutboxEvent>('outbox_events').values()]
       .filter(({ type }) => type.startsWith(prefix))
       .map(({ type, actorId, audience, payload }) => ({ type, actorId, audience, payload }));
+  }
+
+  /** A small PNG the actor uploaded to the project. */
+  async function uploadedPng(actor: Actor): Promise<Asset> {
+    const bytes = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0]);
+    const ticket = await memory.assets.requestUpload(actor, project.id, {
+      filename: 'still.png',
+      size: bytes.length,
+    });
+    await memory.storage.upload(ticket.upload, bytes);
+    return memory.assets.complete(actor, project.id, ticket.asset.id);
   }
 
   async function setStatus(status: Project['status']): Promise<void> {
@@ -279,6 +291,7 @@ describe('ChatService', () => {
           authorId: grace.userId,
           body: '**Cut 2** is up\n- intro',
           mentions: [],
+          assetIds: [],
           via: 'web',
           createdAt: clock.now(),
           editedAt: null,
@@ -287,6 +300,7 @@ describe('ChatService', () => {
           version: 1,
         },
         author: expect.objectContaining({ id: grace.userId }) as object,
+        attachments: [],
       });
       expect(events()).toEqual([
         {
@@ -300,6 +314,7 @@ describe('ChatService', () => {
             messageId: view.message.id,
             authorId: grace.userId,
             mentions: [],
+            assetIds: [],
           },
         },
       ]);
@@ -359,6 +374,99 @@ describe('ChatService', () => {
         code: 'project_done',
       });
       expect(await bodies(ada, general)).toEqual([]);
+    });
+  });
+
+  describe('attachments', () => {
+    it('carry ready files and links of the project, with or without words', async () => {
+      const { general, lane } = await opened(grace);
+      const still = await uploadedPng(alan);
+      const figma = await memory.assets.addLink(ada, project.id, {
+        url: 'https://figma.com/file/abc',
+      });
+      clock.advance({ minutes: 1 });
+
+      const view = await memory.chat.post(grace, project.id, general.id, {
+        body: ' ',
+        assetIds: [still.id, figma.id, still.id],
+      });
+
+      expect(view.message).toMatchObject({ body: '', assetIds: [still.id, figma.id] });
+      expect(view.attachments).toEqual([still, figma]);
+      expect(events()[0]?.payload).toMatchObject({ assetIds: [still.id, figma.id] });
+      const [listed] = (await memory.chat.messages(alan, project.id, general.id)).items;
+      expect(listed?.attachments).toEqual([still, figma]);
+      // A lane carries the project's files as well; they stay the project's.
+      const noted = await memory.chat.post(grace, project.id, lane.id, {
+        body: 'For the edit',
+        assetIds: [figma.id],
+      });
+      expect(noted.attachments).toEqual([figma]);
+    });
+
+    it('refuse what is not a ready file or link of the project, and too many', async () => {
+      const { general } = await opened(ada);
+      const pending = await memory.assets.requestUpload(ada, project.id, {
+        filename: 'still.png',
+        size: 10,
+      });
+      const elsewhere = (await memory.projects.create(ada, { title: 'Side quest' })).project;
+      const theirs = await memory.assets.addLink(ada, elsewhere.id, { url: 'https://example.com' });
+
+      for (const assetId of [pending.asset.id, theirs.id, 'nope', randomUUID()]) {
+        await expect(
+          memory.chat.post(ada, project.id, general.id, { body: 'See', assetIds: [assetId] }),
+        ).rejects.toMatchObject({
+          code: 'message_invalid',
+          fieldErrors: [{ path: 'assetIds', code: 'asset_not_found' }],
+        });
+      }
+      const many = Array.from({ length: MAX_MESSAGE_ATTACHMENTS + 1 }, () => randomUUID());
+      await expect(
+        memory.chat.post(ada, project.id, general.id, { body: 'See', assetIds: many }),
+      ).rejects.toMatchObject({ fieldErrors: [{ code: 'too_many_attachments' }] });
+      await expect(
+        memory.chat.post(ada, project.id, general.id, { body: '', assetIds: [] }),
+      ).rejects.toMatchObject({ fieldErrors: [{ code: 'body_empty' }] });
+      expect(await bodies(ada, general)).toEqual([]);
+    });
+
+    it('leave out files and links deleted since, and go with a deleted message', async () => {
+      const { general } = await opened(ada);
+      const still = await uploadedPng(grace);
+      const figma = await memory.assets.addLink(grace, project.id, {
+        url: 'https://figma.com/file/abc',
+      });
+      const { message } = await memory.chat.post(grace, project.id, general.id, {
+        body: 'Options',
+        assetIds: [figma.id, still.id],
+      });
+
+      await memory.assets.delete(grace, project.id, figma.id);
+      const [kept] = (await memory.chat.messages(ada, project.id, general.id)).items;
+      expect(kept?.attachments).toEqual([still]);
+
+      await memory.chat.delete(grace, project.id, general.id, message.id);
+      const [gone] = (await memory.chat.messages(ada, project.id, general.id)).items;
+      expect(gone).toMatchObject({ message: { assetIds: [] }, attachments: [] });
+    });
+
+    it('let a message lose its words in an edit, unless it has nothing else', async () => {
+      const { general } = await opened(ada);
+      const still = await uploadedPng(grace);
+      const withFile = await memory.chat.post(grace, project.id, general.id, {
+        body: 'Still for the poster',
+        assetIds: [still.id],
+      });
+      const words = await post(grace, general, 'Just words');
+
+      const edited = await memory.chat.edit(grace, project.id, general.id, withFile.message.id, 1, {
+        body: '',
+      });
+      expect(edited).toMatchObject({ message: { body: '', version: 2 }, attachments: [still] });
+      await expect(
+        memory.chat.edit(grace, project.id, general.id, words.id, 1, { body: '' }),
+      ).rejects.toMatchObject({ fieldErrors: [{ code: 'body_empty' }] });
     });
   });
 

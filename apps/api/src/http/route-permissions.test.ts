@@ -15,9 +15,9 @@ import type { Problem } from './problem.js';
 type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
 /**
- * Ids for the path and body: a real project, member, invitation, task, checklist item, channel and
- * message in the project tests. Each caller gets a task (an ops task, with one item) and a message
- * of their own, so one caller deleting theirs leaves the next one theirs.
+ * Ids for the path and body: a real project, member, invitation, task, checklist item, channel,
+ * message and file in the project tests. Each caller gets a task (an ops task, with one item), a
+ * message and a file of their own, so one caller deleting theirs leaves the next one theirs.
  */
 interface Ids {
   readonly projectId: string;
@@ -27,6 +27,7 @@ interface Ids {
   readonly itemId: string;
   readonly channelId: string;
   readonly messageId: string;
+  readonly assetId: string;
 }
 
 interface Expectation {
@@ -164,6 +165,28 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   },
   'POST /api/v1/projects/{projectId}/channels/read': { access: 'member', readsWhenDone: true },
   'GET /api/v1/me/unread': { access: 'signed-in' },
+  'POST /api/v1/projects/{projectId}/assets/uploads': {
+    access: 'member',
+    body: () => ({ filename: 'cover.png', contentType: 'image/png', size: 64 }),
+  },
+  // Each caller completes, deletes and attaches a ready file they uploaded.
+  'POST /api/v1/projects/{projectId}/assets/{assetId}/complete': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/assets/links': {
+    access: 'member',
+    body: () => ({ url: 'https://example.com/brief' }),
+  },
+  'GET /api/v1/projects/{projectId}/assets': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/assets/{assetId}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/assets/{assetId}/download': { access: 'member' },
+  'DELETE /api/v1/projects/{projectId}/assets/{assetId}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/tasks/{taskId}/attachments': { access: 'member' },
+  'PUT /api/v1/projects/{projectId}/tasks/{taskId}/attachments/{assetId}': { access: 'member' },
+  'DELETE /api/v1/projects/{projectId}/tasks/{taskId}/attachments/{assetId}': {
+    access: 'member',
+  },
+  // The local storage driver's signed URLs carry their own token: browsers send no session.
+  'PUT /api/v1/uploads/{token}': { access: 'public' },
+  'GET /api/v1/downloads/{token}': { access: 'public' },
   'POST /api/v1/realtime/tickets': { access: 'signed-in' },
   // Streams check their single-use ticket themselves: `EventSource` cannot send a session.
   'GET /api/v1/realtime/projects/{projectId}/stream': { access: 'public' },
@@ -173,6 +196,8 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
 /** A well-formed value for every other path parameter: real ids are UUIDs. */
 const PARAMETER = '00000000-0000-7000-8000-00000000abcd';
+/** The smallest file each caller uploads: a PNG's signature, then nothing much. */
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 /** A well-formed invitation token that matches no invitation. */
 const TOKEN = 'matrix-token-that-matches-nothing-0000000000';
 
@@ -220,6 +245,7 @@ function request(
     itemId: PARAMETER,
     channelId: PARAMETER,
     messageId: PARAMETER,
+    assetId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -230,6 +256,7 @@ function request(
     .replace('{itemId}', ids.itemId)
     .replace('{channelId}', ids.channelId)
     .replace('{messageId}', ids.messageId)
+    .replace('{assetId}', ids.assetId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -336,7 +363,8 @@ describe('route permissions', () => {
  * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
  * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
- * wrote a message in the project's channel (Grace's also stands for Linus's). Linus is not in it.
+ * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's).
+ * Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -399,6 +427,30 @@ async function matrixProject(operation: Operation) {
     expect(posted.status).toBe(201);
     messageIds.set(name, ((await posted.json()) as { id: string }).id);
   }
+  const assetIds = new Map<string, string>();
+  for (const [name, author] of [
+    ['linus', 'grace'],
+    ['grace', 'grace'],
+    ['ada', 'ada'],
+  ] as const) {
+    const requested = await call(author, 'POST', 'assets/uploads', {
+      filename: `For ${name}.png`,
+      size: PNG.length,
+    });
+    expect(requested.status).toBe(201);
+    const { asset, upload } = (await requested.json()) as {
+      asset: { id: string };
+      upload: { url: string; headers: Record<string, string> };
+    };
+    const sent = await app.request(new URL(upload.url).pathname, {
+      method: 'PUT',
+      headers: { ...upload.headers, 'Content-Length': String(PNG.length) },
+      body: PNG,
+    });
+    expect(sent.status).toBe(204);
+    expect((await call(author, 'POST', `assets/${asset.id}/complete`)).status).toBe(200);
+    assetIds.set(name, asset.id);
+  }
   const send = (name: string) =>
     app.request(
       request(operation, signedInAs(name), {
@@ -408,6 +460,7 @@ async function matrixProject(operation: Operation) {
         ...taskIds.get(name)!,
         channelId: general!.id,
         messageId: messageIds.get(name)!,
+        assetId: assetIds.get(name)!,
       }),
     );
   return { send, call };

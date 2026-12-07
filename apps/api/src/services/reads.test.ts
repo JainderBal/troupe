@@ -64,6 +64,7 @@ describe('ReadService', () => {
       authorId: actor.userId,
       body: 'Rendered the cut',
       mentions: [],
+      assetIds: [],
       via: 'claude_code',
       createdAt: clock.now(),
       editedAt: null,

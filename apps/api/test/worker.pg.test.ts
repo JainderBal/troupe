@@ -17,6 +17,7 @@ describe('worker with Postgres', () => {
         'maintenance.purge-expired',
         'email.send',
         'invitations.expire',
+        'assets.clean-up',
         'events.memberships',
         'events.activity',
       ]);

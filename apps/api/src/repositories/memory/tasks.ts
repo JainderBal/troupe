@@ -10,6 +10,7 @@ import {
   type TaskRepository,
   taskNotFound,
 } from '../tasks.js';
+import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 
@@ -32,6 +33,8 @@ export class MemoryTaskRepository implements TaskRepository {
   readonly #channels: MemoryTable<{ readonly id: string; readonly taskId: string | null }>;
   readonly #messages: MemoryTable<{ readonly id: string; readonly channelId: string }>;
   readonly #reads: MemoryTable<{ readonly id: string; readonly marker: { channelId: string } }>;
+  /** And what is attached to it (#24). */
+  readonly #assets: MemoryAssetTables;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -42,6 +45,7 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#channels = new MemoryTable(store, 'channels');
     this.#messages = new MemoryTable(store, 'messages');
     this.#reads = new MemoryTable(store, 'channel_reads');
+    this.#assets = new MemoryAssetTables(store);
   }
 
   insert(task: Task): Promise<void> {
@@ -63,8 +67,10 @@ export class MemoryTaskRepository implements TaskRepository {
 
   delete(projectId: string, id: string): Promise<void> {
     if (this.#rows.get(id)?.projectId !== projectId) return Promise.reject(taskNotFound());
-    // What Postgres cascades: the task's ops details, checklist and chat thread go with it.
+    // What Postgres cascades: the task's ops details, checklist, chat thread and attachments go
+    // with it.
     this.#opsDetails.delete(id);
+    this.#assets.removeTask(id);
     for (const item of this.#checklistItems.all()) {
       if (item.taskId === id) this.#checklistItems.delete(item.id);
     }

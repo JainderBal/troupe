@@ -5,6 +5,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
+import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryReadRepository } from '../repositories/memory/reads.js';
@@ -18,6 +19,7 @@ import {
 } from '../repositories/memory/projects.js';
 import { ActivityService } from '../services/activity.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
+import { AssetService } from '../services/assets.js';
 import { Authz } from '../services/authz.js';
 import { ChatService } from '../services/chat.js';
 import { EventRecorder } from '../services/events.js';
@@ -32,15 +34,19 @@ import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
 import type { MemoryIdentity } from './identity.js';
+import { MemoryObjectStorage } from './memory-storage.js';
 import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
+/** The API's public URL in tests: the memory store's signed URLs are on it. */
+export const TEST_API_URL = 'http://localhost:4000';
+
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat, read state and realtime streams over the same memory store and unit of work as
- * `identity`, as the container wires them. `mail` keeps the email they queue; `relayActivity`
- * numbers recorded events, hints the realtime hub and delivers them to the feed, as the relay
- * would.
+ * chat, read state, realtime streams and files over the same memory store and unit of work as
+ * `identity`, as the container wires them. `mail` keeps the email they queue; `storage` the files
+ * uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers them to
+ * the feed, as the relay would.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
@@ -127,11 +133,23 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const assetRepository = new MemoryAssetRepository(store);
+  const storage = new MemoryObjectStorage({ publicUrl: TEST_API_URL, clock: deps.clock });
+  const assets = new AssetService({
+    unitOfWork,
+    assets: assetRepository,
+    tasks: taskRepository,
+    storage,
+    authz,
+    events,
+    ...deps,
+  });
   const chatRepository = new MemoryChatRepository(store);
   const chat = new ChatService({
     unitOfWork,
     chat: chatRepository,
     tasks: taskRepository,
+    assets: assetRepository,
     memberships: membershipRepository,
     users,
     authz,
@@ -197,6 +215,7 @@ export function createMemoryProjects(
     chat,
     reads,
     realtime,
+    assets,
     relayActivity,
     projectRepository,
     membershipRepository,
@@ -208,6 +227,8 @@ export function createMemoryProjects(
     opsRepository,
     chatRepository,
     readRepository,
+    assetRepository,
+    storage,
     streamTickets,
     hub,
     outbox,

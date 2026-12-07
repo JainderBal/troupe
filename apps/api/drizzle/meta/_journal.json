@@ -127,6 +127,13 @@
       "when": 1796647836095,
       "tag": "0017_realtime",
       "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1796650488286,
+      "tag": "0018_assets",
+      "breakpoints": true
     }
   ]
 }

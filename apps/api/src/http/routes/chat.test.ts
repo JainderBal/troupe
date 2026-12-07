@@ -139,6 +139,7 @@ describe('chat routes', () => {
       },
       body: '**Cut 2** is up',
       mentions: [],
+      attachments: [],
       via: 'web',
       createdAt: expect.any(String) as string,
       editedAt: null,

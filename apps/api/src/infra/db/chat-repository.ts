@@ -33,6 +33,7 @@ function toMessage(row: MessageRow): Message {
     authorId: row.authorId,
     body: row.body,
     mentions: row.mentions,
+    assetIds: row.assetIds,
     via: row.via,
     createdAt: row.createdAt,
     editedAt: row.editedAt,
@@ -111,7 +112,9 @@ export class PostgresChatRepository implements ChatRepository {
 
   async insertMessage(message: Message): Promise<void> {
     const executor = this.#uow.executor();
-    await executor.insert(messages).values({ ...message, mentions: [...message.mentions] });
+    await executor
+      .insert(messages)
+      .values({ ...message, mentions: [...message.mentions], assetIds: [...message.assetIds] });
     await executor
       .update(channels)
       .set({
@@ -137,6 +140,7 @@ export class PostgresChatRepository implements ChatRepository {
       .set({
         body: message.body,
         mentions: [...message.mentions],
+        assetIds: [...message.assetIds],
         editedAt: message.editedAt,
         deletedAt: message.deletedAt,
         deletedBy: message.deletedBy,

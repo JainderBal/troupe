@@ -1,5 +1,10 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { CHANNEL_KINDS, MAX_MENTIONS, MAX_MESSAGE_LENGTH } from '../../domain/chat.js';
+import {
+  CHANNEL_KINDS,
+  MAX_MENTIONS,
+  MAX_MESSAGE_ATTACHMENTS,
+  MAX_MESSAGE_LENGTH,
+} from '../../domain/chat.js';
 import { EVENT_CHANNELS } from '../../domain/events.js';
 import {
   type ChannelView,
@@ -16,6 +21,7 @@ import {
   setETag,
   versionFromIfMatch,
 } from '../versioning.js';
+import { AssetSchema, toAsset } from './assets.js';
 import { PersonSchema, toPerson } from './invitations.js';
 
 const ChannelSchema = z
@@ -63,6 +69,11 @@ const MessageSchema = z
         'The members it mentions by @handle, by user id, in the order they first appear: only ' +
         'members who see the channel. Empty once deleted.',
     }),
+    attachments: z.array(AssetSchema).openapi({
+      description:
+        'The files and links it carries, in the order attached; any deleted since are left ' +
+        'out. Empty once deleted.',
+    }),
     via: z.enum(EVENT_CHANNELS).openapi({
       description:
         "How it was written: `web` in the app, `claude_code` by the author's own Claude Code, " +
@@ -87,17 +98,39 @@ const MessagePageSchema = z
   .object({ items: z.array(MessageSchema), nextCursor: z.string().nullable() })
   .openapi('MessagePage');
 
+const BODY_DESCRIPTION =
+  `Markdown, up to ${MAX_MESSAGE_LENGTH.toLocaleString('en')} characters. An @handle mentions ` +
+  `the member it names if they see the channel (up to ${MAX_MENTIONS}); inside code it is plain ` +
+  'text.';
+
 const MessageTextSchema = z
   .strictObject({
     body: z.string().openapi({
       description:
-        `Markdown, up to ${MAX_MESSAGE_LENGTH.toLocaleString('en')} characters; blank is ` +
-        `refused (422 \`message_invalid\`). An @handle mentions the member it names if they ` +
-        `see the channel (up to ${MAX_MENTIONS}); inside code it is plain text.`,
+        `${BODY_DESCRIPTION} Blank is refused (422 \`message_invalid\`) unless the message ` +
+        'carries files or links.',
       example: 'Cut 2 is up, @grace',
     }),
   })
   .openapi('MessageText');
+
+const NewMessageSchema = z
+  .strictObject({
+    body: z.string().openapi({
+      description: `${BODY_DESCRIPTION} Blank is fine with \`assetIds\`, refused without.`,
+      example: 'Cut 2 is up, @grace',
+    }),
+    assetIds: z
+      .array(z.uuid())
+      .max(100)
+      .optional()
+      .openapi({
+        description:
+          `Ready files and links of the project to attach, up to ${MAX_MESSAGE_ATTACHMENTS}. ` +
+          'Any other id is 422 `message_invalid` (`asset_not_found`).',
+      }),
+  })
+  .openapi('NewMessage');
 
 const ProjectParamsSchema = z.object({
   projectId: z.uuid().openapi({ param: { name: 'projectId', in: 'path' } }),
@@ -170,7 +203,7 @@ const postMessage = createRoute({
     '`project_done`). Send an Idempotency-Key so a retry does not post it twice.',
   request: {
     params: ChannelParamsSchema,
-    body: { required: true, content: { 'application/json': { schema: MessageTextSchema } } },
+    body: { required: true, content: { 'application/json': { schema: NewMessageSchema } } },
   },
   responses: {
     201: messageResponse('The message as posted.'),
@@ -185,8 +218,8 @@ const editMessage = createRoute({
   summary: 'Edit a message',
   description:
     'Its author only, owners included (403 `not_allowed` for anyone else), against the version ' +
-    'they last loaded (If-Match). Its mentions follow the new words. The same words change ' +
-    'nothing. A deleted message is 409 `message_deleted`.',
+    'they last loaded (If-Match). Its mentions follow the new words; its files and links stay. ' +
+    'The same words change nothing. A deleted message is 409 `message_deleted`.',
   request: {
     params: MessageParamsSchema,
     headers: IfMatchHeaderSchema,
@@ -227,7 +260,7 @@ function toChannel({ channel, taskTitle }: ChannelView): z.infer<typeof ChannelS
   };
 }
 
-function toMessage({ message, author }: MessageView): z.infer<typeof MessageSchema> {
+function toMessage({ message, author, attachments }: MessageView): z.infer<typeof MessageSchema> {
   return {
     id: message.id,
     projectId: message.projectId,
@@ -235,6 +268,7 @@ function toMessage({ message, author }: MessageView): z.infer<typeof MessageSche
     author: toPerson(author),
     body: message.deletedAt === null ? message.body : null,
     mentions: [...message.mentions],
+    attachments: attachments.map(toAsset),
     via: message.via,
     createdAt: message.createdAt.toISOString(),
     editedAt: message.editedAt?.toISOString() ?? null,

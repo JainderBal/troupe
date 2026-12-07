@@ -39,13 +39,16 @@ import { PostgresReadRepository } from './infra/db/read-repository.js';
 import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-repository.js';
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
+import { PostgresAssetRepository } from './infra/db/asset-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
+import { LocalObjectStorage } from './infra/local-storage.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
 import { ResendEmailSender } from './infra/resend-email.js';
+import { S3ObjectStorage } from './infra/s3-storage.js';
 import { systemClock } from './infra/system-clock.js';
 import { UuidV7Generator } from './infra/uuid-v7.js';
 import { registerJobs } from './jobs/definition.js';
@@ -61,6 +64,7 @@ import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
 import type { RealtimeHub } from './ports/realtime.js';
+import type { LocalObjectEndpoints, ObjectStorage } from './ports/storage.js';
 import type { EmailRepository, EmailSuppressionRepository } from './repositories/emails.js';
 import {
   MemoryEmailRepository,
@@ -85,6 +89,7 @@ import { MemoryReadRepository } from './repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
+import { MemoryAssetRepository } from './repositories/memory/assets.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
@@ -92,6 +97,7 @@ import type { ReadRepository } from './repositories/reads.js';
 import type { StreamTicketRepository } from './repositories/realtime.js';
 import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
+import type { AssetRepository } from './repositories/assets.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -109,6 +115,7 @@ import { InvitationService } from './services/invitations.js';
 import { ProposalCanceller, TermsService } from './services/terms.js';
 import { ActivityService } from './services/activity.js';
 import { AgreementRecorder, AgreementService } from './services/agreements.js';
+import { AssetService } from './services/assets.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
@@ -369,6 +376,52 @@ function createStreamTicketRepository(persistence: Persistence): StreamTicketRep
   return new MemoryStreamTicketRepository(persistence.store);
 }
 
+/** Files, links and what they are attached to, in the unit of work's database. */
+function createAssetRepository(persistence: Persistence): AssetRepository {
+  if (persistence.kind === 'postgres') return new PostgresAssetRepository(persistence.unitOfWork);
+  return new MemoryAssetRepository(persistence.store);
+}
+
+/** Where files are kept (#24), and the API routes the local driver's signed URLs point at. */
+interface FileStorage {
+  readonly storage: ObjectStorage;
+  /** The local driver's upload and download routes; null for a bucket, which serves its own. */
+  readonly localFiles: LocalObjectEndpoints | null;
+  close(): Promise<void>;
+}
+
+/**
+ * An S3-compatible bucket (R2, S3), or in development a folder whose signed URLs are the API's own.
+ */
+function createFileStorage(config: Config, clock: Clock): FileStorage {
+  const { storage } = config;
+  if (storage.driver === 's3') {
+    const bucket = new S3ObjectStorage({
+      endpoint: storage.endpoint,
+      region: storage.region,
+      bucket: storage.bucket,
+      accessKeyId: storage.accessKeyId,
+      secretAccessKey: storage.secretAccessKey.reveal(),
+      forcePathStyle: storage.forcePathStyle,
+      clock,
+    });
+    return {
+      storage: bucket,
+      localFiles: null,
+      close: () => {
+        bucket.close();
+        return Promise.resolve();
+      },
+    };
+  }
+  const folder = new LocalObjectStorage({
+    dir: storage.dir,
+    publicUrl: config.http.publicApiUrl,
+    clock,
+  });
+  return { storage: folder, localFiles: folder, close: () => Promise.resolve() };
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -607,11 +660,26 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const files = createFileStorage(config, clock);
+  closers.push(() => files.close());
+  const assetRepository = createAssetRepository(persistence);
+  const assets = new AssetService({
+    unitOfWork,
+    assets: assetRepository,
+    tasks: taskRepository,
+    storage: files.storage,
+    authz,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const chatRepository = createChatRepository(persistence);
   const chat = new ChatService({
     unitOfWork,
     chat: chatRepository,
     tasks: taskRepository,
+    assets: assetRepository,
     memberships: projectRepositories.memberships,
     users,
     authz,
@@ -750,6 +818,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     chat,
     reads,
     realtime,
+    assets,
+    localFiles: files.localFiles,
     settings: httpSettings(config),
   });
 
@@ -783,6 +853,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           memberships: members,
           invitations,
           activity,
+          assets,
         });
         await listener?.start();
         relayLoop.start();

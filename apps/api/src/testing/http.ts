@@ -4,6 +4,7 @@ import type { AppEnv, HttpDeps, HttpSettings } from '../http/types.js';
 import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
+import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
 import { ReadinessService } from '../services/readiness.js';
@@ -41,6 +42,11 @@ export interface TestAppOptions {
    */
   readonly identity?: MemoryIdentity;
   readonly settings?: Partial<HttpSettings>;
+  /**
+   * The local storage driver's routes. Default: the projects' memory store, whose signed URLs are
+   * on the app; null, as with a bucket, to turn them off.
+   */
+  readonly localFiles?: LocalObjectEndpoints | null;
 }
 
 export interface TestApp {
@@ -86,6 +92,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     chat: memoryProjects.chat,
     reads: memoryProjects.reads,
     realtime: memoryProjects.realtime,
+    assets: memoryProjects.assets,
+    localFiles: options.localFiles === undefined ? memoryProjects.storage : options.localFiles,
     settings: testHttpSettings(options.settings),
   };
   return {
