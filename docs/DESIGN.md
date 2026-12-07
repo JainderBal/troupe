@@ -998,9 +998,9 @@ kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (�
 `decide` checks, in order:
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
-   actions on the agent allowlist: `project.read`, `task.update`, `message.post` and `asset.add`
-   (§30), and then only as the role allows, so a member's agent moves only the tasks its person
-   made or is assigned. Accepting terms, approving work, managing members and money need the
+   actions on the agent allowlist: `project.read`, `task.update`, `task.propose`, `note.add`,
+   `message.post` and `asset.add` (§30, §31), and then only as the role allows, so a member's
+   agent moves only the tasks its person made or is assigned. Accepting terms, approving work, managing members and money need the
    creator in the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
@@ -2130,7 +2130,79 @@ and check the project's activity shows each step as the person's through Claude 
 audit records each call against the task's project. A member's agent may post in someone else's
 task's thread but not move or finish it. The migration's test numbers existing tasks in Postgres.
 
-## 31. Conventions
+## 31. From chat to tasks (#29)
+
+A creator's own Claude Code can find its way around a project, read and write in its chat, and
+turn what the team agreed there into tasks, without putting anything on the board by itself:
+it proposes, and a person decides.
+
+- **Project context.** `get_project_context` gives a project in one call: its title, story and
+  state, the person's role, the members with the handles to mention them by, the agreed dates and
+  deliverables, how many tasks each column holds, and the 10 open tasks due soonest
+  (`ProjectContextService`, `services/project-context.ts`). Of the agreement, tools show what the
+  work needs: who delivers what, and by when. The split stays in the web app.
+- **Chat.** `read_chat` reads the project's channel or the person's own lane, newest first;
+  `post_to_chat` posts in either, as the person through Claude Code, by chat's own rules (§23).
+  A task's thread stays with the task tools (§30).
+- **Proposals.** `propose_tasks` proposes 1 to 10 tasks at once, all or none
+  (`TaskProposalService`, `services/task-proposals.ts`). Each is `pending` until a member
+  accepts or rejects it on the web. Proposing is `task.propose`, on the agent allowlist;
+  deciding takes `task.create`, which is not, so an agent never puts a task on the board.
+  [ADR 0021](adr/0021-agents-propose-people-decide.md) explains why.
+- **Accepting.** Makes the task by the board's own rules (§21), from the proposal's title,
+  description, kind, due date and suggested assignee, with any changes sent. If the board
+  refuses it, say for an assignee who has left, the proposal stays pending. Troupe then says in
+  the project's channel what went on the board: a message with no author, `via: system`, whose
+  event names the person who decided, through Troupe (`systemActor`). Rejecting keeps a reason
+  when one is given. Decisions run under the project's lock, and each proposal is decided once:
+  409 `task_proposal_decided`, with its `status`.
+- **Sources.** A proposal names up to 20 messages it came from, in the project's channel or a
+  task's thread, which everyone who decides can read. A lane's messages, the proposer's own
+  included, are refused like missing ones (422 `message_unknown`), so a proposal never points at
+  a private message, or shows that one exists.
+- **Duplicates.** Each pending proposal comes with the project's open tasks of the same title,
+  case aside, looked up when it is read, so they are current. A decided one has none: the task it
+  made is its own.
+- **Notes.** What someone, or their Claude Code, leaves on a task for the next person: how the
+  work was done, what was decided, what is left (`NoteService`, `services/notes.ts`). Any member
+  adds them, on the web or with `add_note`, and every member reads them, newest first. A note
+  stays as written and goes with its task. Its `note.added` event reaches the activity feed as
+  about the task, and notifies nobody.
+- **Storage.** `task_proposals`, listed through `(project_id, status, created_at, id)`. When its
+  task is deleted, an accepted proposal keeps its decision and lets go of the task (set null,
+  indexed). Checks hold the decision together: `decided_by` and `decided_at` are set exactly once
+  it is decided, `task_id` only when accepted, `reject_reason` only when rejected. `task_notes`,
+  listed through `(task_id, created_at, id)`, goes with its task and its project.
+
+| Endpoint                                                       | Who                 |
+| -------------------------------------------------------------- | ------------------- |
+| `GET /api/v1/projects/{projectId}/task-proposals?status=`      | Members             |
+| `POST /api/v1/projects/{projectId}/task-proposals/{id}/accept` | Members, on the web |
+| `POST /api/v1/projects/{projectId}/task-proposals/{id}/reject` | Members, on the web |
+| `GET /api/v1/projects/{projectId}/tasks/{taskId}/notes`        | Members             |
+| `POST /api/v1/projects/{projectId}/tasks/{taskId}/notes`       | Members             |
+
+| Tool                  | Reads only | What it does                                                           |
+| --------------------- | ---------- | ---------------------------------------------------------------------- |
+| `get_project_context` | yes        | The project, role, members, agreed deliverables, board, what is due    |
+| `add_note`            | no         | Leaves a note on a task                                                |
+| `read_notes`          | yes        | A task's notes, newest first                                           |
+| `read_chat`           | yes        | The project's channel or the person's lane, newest first               |
+| `post_to_chat`        | no         | Posts in either, as the person through Claude Code                     |
+| `propose_tasks`       | no         | Proposes 1 to 10 tasks with the messages they came from; people decide |
+
+The services' tests cover proposals pending with their duplicates, every problem reported at
+once with nothing kept, private and foreign sources refused alike, acceptance by the board's
+rules with edits and Troupe's notice, a refused task leaving the proposal pending, decisions made
+once and only by people, notes kept and paged, and the project at a glance. The tools' test
+drives the whole flow through the official MCP client in both eras: Grace's Claude Code reads the
+chat, proposes three tasks, one repeating a task on the board; Ada and Alan accept two, edited,
+and reject the third; Troupe's notices reach the chat; the feed shows who proposed and who
+decided, and how. Notes left through Claude Code reach every member, on the web and through their
+own Claude Code. The persistence contract runs both stores, and Postgres refuses rows that break
+the decision's rules.
+
+## 32. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2146,7 +2218,7 @@ task's thread but not move or finish it. The migration's test numbers existing t
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 32. Decision records
+## 33. Decision records
 
 | ADR                                                              | Decision                                      |
 | ---------------------------------------------------------------- | --------------------------------------------- |
@@ -2170,3 +2242,4 @@ task's thread but not move or finish it. The migration's test numbers existing t
 | [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp |
 | [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited   |
 | [0020](adr/0020-task-numbers-from-a-counter-row.md)              | Task numbers per project, from a counter row  |
+| [0021](adr/0021-agents-propose-people-decide.md)                 | Agents propose tasks; people decide           |
