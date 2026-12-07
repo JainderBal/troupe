@@ -1019,8 +1019,8 @@ every member carries a referral code, so what they bring in is credited to them.
 
 Events: `member.role_changed` goes to members; `member.left` (with the reason: `left`,
 `removed` or `account_deleted`) goes by user id to whoever remains and to the member who left,
-who is no longer a member. Ending a membership unassigns the member's tasks in the same unit
-(§21). Later features react to `member.left` to clean up after the member: withdraw submissions
+who is no longer a member. Ending a membership unassigns the member's tasks (§21) and checklist
+items (§22) in the same unit. Later features react to `member.left` to clean up after the member: withdraw submissions
 (#33), deactivate links.
 
 ## 17. Invitations (#15)
@@ -1259,13 +1259,15 @@ Every project has a feed of what happened in it, built from its domain events (�
   an entry with the event's id, type, actor, `via`, object, payload (`data`) and audience. The
   entry's id is the event's, so a redelivered event adds nothing, even after its processed record
   is purged. An event outside any project (`user.deleted`), or of a project deleted since, has no
-  feed and is skipped. So are unlisted types (`UNLISTED_TYPES`): `task.reordered`, a task put
-  elsewhere in its own column, still reaches the outbox for anything that keeps a board live, but
-  is not worth reading about later. Entries go with their project.
+  feed and is skipped. So are unlisted types (`UNLISTED_TYPES`): `task.reordered` (a task put
+  elsewhere in its own column) and `checklist.item_moved` (an item elsewhere in its checklist)
+  still reach the outbox for anything that keeps a board live, but are not worth reading about
+  later. Entries go with their project.
 - **What it is about.** `object` is what the app links to: the project for `project.*` events;
   otherwise the object of the event's subject whose id the payload holds. That is `membership`
   for `member.*` (`membershipId`), `proposal` for `terms.*` (`proposalId`), `invitation`,
-  `agreement` and `task` (`taskId`, §21). It is null when the payload holds none.
+  `agreement` and `task` (`taskId`, §21), and the task for `checklist.*` (§22). It is null when
+  the payload holds none.
 - **Who sees it.** An entry keeps its event's audience, and every read filters by it in SQL, as
   `canSee` decides, by the reader's role at that moment. Members see `members` entries. Owners
   also see `owners` entries (invitations, until one is accepted). A `users` entry (a private lane,
@@ -1299,7 +1301,7 @@ Each project's work lives on a board: tasks in columns by status, each column in
 member also has a lane: everything in the project that is theirs to do.
 
 - **Tasks.** A title (one line, up to 200 characters), a Markdown description (up to 20,000), a
-  kind (`work` makes what was agreed; `ops` is an errand such as booking a venue, #20), an
+  kind (`work` makes what was agreed; `ops` is an errand such as booking a venue, §22), an
   assignee (a current member, or nobody), a due date (`YYYY-MM-DD` in the project's time zone), a
   status, a priority (`low`, `normal`, `high`, `urgent`), up to 10 labels (lowercased, each once,
   up to 30 characters), the agreed deliverable it works towards (by its key, §19), and whether it
@@ -1381,7 +1383,70 @@ makes 300 random moves through the board and compares every column with a model.
 containers, a leaver's task is unassigned with memory data, and in Postgres tasks added or moved
 at the same moment get distinct ranks, in order.
 
-## 22. Conventions
+## 22. Ops tasks (#20)
+
+An ops task is an errand rather than work on a deliverable: booking a venue, renting gear,
+arranging travel. It sits on the board like any task (§21), and adds details and a checklist.
+
+- **Details.** A category (`venue`, `vendor`, `travel`, `equipment`, `permits`, `other`), the
+  vendor's contact (name, email, phone, link) and a budget note. Any part may be null, and a blank
+  detail counts as none. The name and phone are one line each (up to 120 and 40 characters). The
+  phone holds digits with the usual separators, and maybe an extension, with at least five digits.
+  The email is lowercased. The link must be https to a named site, by the check profile links use
+  (`urls.ts`), since the app renders it as a link; Postgres refuses any other link too. Every rule
+  broken is reported at once: 422 `ops_invalid`.
+- **No money.** The budget note is words (up to 500 characters), never an amount Troupe acts on.
+  Paying a vendor goes through shared costs (#42–#45).
+- **Part of the task.** Setting the details changes the task: it needs the task's version
+  (`If-Match`) and makes a new one, so edits to a task and to its details never overwrite each
+  other unseen. Details as they already are change nothing. `GET .../ops` returns the details and
+  the checklist together, with the task's version as `taskVersion` and the ETag.
+- **Checklist.** Up to 100 items (409 `checklist_full`), each one line of up to 200 characters,
+  with an assignee (a current member, 422 `not_a_member`). Checking an item off records who and
+  when (`doneBy`, `doneAt`, set exactly while it is done). Items are ordered by rank like a board
+  column (§21, ADR 0014): a new item goes last, and a move names the item to go after. Items have
+  versions of their own: a change needs the item's version and a move does not; neither changes
+  the task's version.
+- **Only ops tasks.** Details and checklists on a `work` task are 409 `task_not_ops`, reading
+  them included. A task whose kind changes to `work` keeps them out of sight; they come back if
+  it becomes an ops task again.
+- **Who may do what.** Members read the details and checklist, and nobody else does, so a
+  vendor's contact never leaves the project. Whoever may change the task (its creator, its
+  assignee, owners: `task.update`) sets the details and adds, changes, moves and deletes items.
+  Whoever an item is assigned to may also check it off and back, and change nothing else about it.
+  Members' own Claude Code reads them (`project.read`); writes come with its task tools (#28).
+- **Leaving.** The unit that ends a membership unassigns the member's checklist items with their
+  tasks, each as a new version with its own `checklist.item_changed`.
+
+| Endpoint                                                                   | Who                                     | Result                                     |
+| -------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
+| `GET /api/v1/projects/{id}/tasks/{taskId}/ops`                             | members                                 | Details and checklist, the task's version  |
+| `PUT /api/v1/projects/{id}/tasks/{taskId}/ops` (If-Match)                  | own, owners                             | The details as set, the task's new version |
+| `POST /api/v1/projects/{id}/tasks/{taskId}/checklist`                      | own, owners                             | A new item, last                           |
+| `PATCH /api/v1/projects/{id}/tasks/{taskId}/checklist/{itemId}` (If-Match) | own, owners; the item's assignee (done) | The changed item                           |
+| `POST /api/v1/projects/{id}/tasks/{taskId}/checklist/{itemId}/move`        | own, owners                             | The item in its new place                  |
+| `DELETE /api/v1/projects/{id}/tasks/{taskId}/checklist/{itemId}`           | own, owners                             | Deleted                                    |
+
+| Event                                                                          | Payload                                                                      |
+| ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
+| `task.ops_changed`                                                             | `taskId`, `title`, `category`, `fields` (`category`, `vendor`, `budgetNote`) |
+| `checklist.item_added`, `checklist.item_deleted`                               | `taskId`, `title` (the task's), `itemId`, `text`, `assigneeId`, `done`       |
+| `checklist.item_changed`, `checklist.item_checked`, `checklist.item_unchecked` | The same, with `fields` (`text`, `done`, `assigneeId`)                       |
+| `checklist.item_moved`                                                         | `taskId`, `itemId` (not in the activity feed)                                |
+
+All go to the project's members. None carries the vendor's contact or the budget note: events
+also feed realtime (#23) and notifications (#25), which reach further than the project's pages.
+
+Tests cover every field rule as a table, change detection and the done stamps. The repository
+contract runs on memory and Postgres: replacing details, partial vendors, checklist order with
+ties, changes scoped to their task, unassigning a leaver's items, and the cascades with the task
+and the project. Postgres also checks the rank collation and refuses rows that break the checks
+(an unknown category, a link that is not https, half a done stamp). Service tests compare 200
+random moves with a model list and cover each permission, the item assignee's included. Through
+the containers, an ops task runs on memory data with item moves left out of the feed, and in
+Postgres items added or moved at the same moment get distinct ranks, in order.
+
+## 23. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1389,7 +1454,7 @@ at the same moment get distinct ranks, in order.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 23. Decision records
+## 24. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |
