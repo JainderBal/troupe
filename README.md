@@ -64,6 +64,10 @@ Start it in a second terminal. With memory data the API runs jobs itself, so no 
 corepack pnpm dev:worker
 ```
 
+Without `RESEND_API_KEY`, emails are written to the log instead of being sent. Outside
+production, http://localhost:4000/api/dev/mailbox lists them with their content, and a `DELETE`
+on the same URL empties it.
+
 The API listens on http://localhost:4000. The reference docs are at
 http://localhost:4000/api/docs, and `GET /healthz` and `GET /readyz` answer the hosting platform's
 probes. Every variable is described in `.env.example` and in `docs/DESIGN.md`.
