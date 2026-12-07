@@ -5,7 +5,9 @@ import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
+import type { EmailService } from '../services/email/email-service.js';
 import { ReadinessService } from '../services/readiness.js';
+import { createMemoryEmail } from './email.js';
 import { FixedClock } from './fixed-clock.js';
 import { MemoryLogger } from './memory-logger.js';
 import { SequentialIds } from './sequential-ids.js';
@@ -14,6 +16,7 @@ export const TEST_WEB_ORIGIN = 'https://app.troupe.test';
 
 export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSettings {
   return {
+    devRoutes: true,
     webOrigins: [TEST_WEB_ORIGIN],
     bodyLimitBytes: 1024,
     trustProxy: true,
@@ -27,6 +30,7 @@ export interface TestAppOptions {
   readonly idempotencyStore?: IdempotencyStore;
   readonly rateLimitStore?: RateLimitStore;
   readonly readiness?: ReadinessService;
+  readonly email?: EmailService;
   readonly settings?: Partial<HttpSettings>;
 }
 
@@ -43,13 +47,15 @@ export interface TestApp {
 export function createTestApp(options: TestAppOptions = {}): TestApp {
   const clock = new FixedClock('2026-02-01T10:00:00.000Z');
   const logger = new MemoryLogger();
+  const ids = new SequentialIds();
   const deps: HttpDeps = {
     clock,
-    ids: new SequentialIds(),
+    ids,
     logger,
     idempotencyStore: options.idempotencyStore ?? new MemoryIdempotencyStore(),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     readiness: options.readiness ?? new ReadinessService([], logger),
+    email: options.email ?? createMemoryEmail({ clock, ids, logger }).email,
     settings: testHttpSettings(options.settings),
   };
   return { app: createApp(deps), clock, logger };

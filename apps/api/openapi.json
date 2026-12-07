@@ -142,6 +142,120 @@
           "name",
           "apiVersion"
         ]
+      },
+      "Mailbox": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MailboxEmail"
+            }
+          }
+        },
+        "required": [
+          "emails"
+        ]
+      },
+      "MailboxEmail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "template": {
+            "type": "string",
+            "example": "invitation"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "app",
+              "public_form"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "sent",
+              "skipped",
+              "failed"
+            ]
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ada@example.com"
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "html": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "console"
+          },
+          "providerMessageId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "template",
+          "source",
+          "status",
+          "to",
+          "subject",
+          "text",
+          "html",
+          "provider",
+          "providerMessageId",
+          "error",
+          "createdAt",
+          "finishedAt"
+        ],
+        "description": "An email Troupe queued, with its content while it is kept."
       }
     },
     "parameters": {}
@@ -216,6 +330,59 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/dev/mailbox": {
+      "get": {
+        "tags": [
+          "Development"
+        ],
+        "summary": "Read captured emails",
+        "description": "The 100 newest emails, newest first, with their content. Development only: the route does not exist in production.",
+        "responses": {
+          "200": {
+            "description": "The newest emails.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Mailbox"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Development"
+        ],
+        "summary": "Delete captured emails",
+        "description": "Deletes every stored email. Development only: the route does not exist in production.",
+        "responses": {
+          "204": {
+            "description": "The mailbox is empty."
           },
           "429": {
             "description": "Too many requests.",

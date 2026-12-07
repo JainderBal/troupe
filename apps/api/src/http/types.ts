@@ -3,6 +3,7 @@ import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
+import type { EmailService } from '../services/email/email-service.js';
 import type { ReadinessService } from '../services/readiness.js';
 
 /** Values every request handler can read from the Hono context. */
@@ -18,6 +19,8 @@ export interface AppEnv {
 }
 
 export interface HttpSettings {
+  /** Serve the development-only routes (`/api/dev/*`). Never in production. */
+  readonly devRoutes: boolean;
   /** Browser origins allowed to call the API (CORS), for example the web app's URL. */
   readonly webOrigins: readonly string[];
   /** Largest accepted request body, in bytes. */
@@ -38,5 +41,6 @@ export interface HttpDeps {
   readonly idempotencyStore: IdempotencyStore;
   readonly rateLimitStore: RateLimitStore;
   readonly readiness: ReadinessService;
+  readonly email: EmailService;
   readonly settings: HttpSettings;
 }
