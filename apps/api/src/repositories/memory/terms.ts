@@ -13,7 +13,7 @@ import { MemoryTable } from './table.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
 
 /** Earliest first; ties by user id, as Postgres orders them. */
-function byAcceptance(a: Acceptance, b: Acceptance): number {
+export function byAcceptance(a: Acceptance, b: Acceptance): number {
   return (
     a.acceptedAt.getTime() - b.acceptedAt.getTime() ||
     (a.userId < b.userId ? -1 : a.userId > b.userId ? 1 : 0)

@@ -60,6 +60,8 @@ export function termsContract(name: string, create: () => Promise<TermsHarness>)
         story: null,
         timezone: 'Europe/London',
         status: 'forming',
+        activatedAt: null,
+        completedAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

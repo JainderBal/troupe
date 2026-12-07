@@ -57,6 +57,8 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         story: null,
         timezone: 'Europe/London',
         status: 'forming',
+        activatedAt: null,
+        completedAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,
@@ -105,6 +107,7 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         story: 'Now in summer.',
         timezone: 'America/New_York',
         status: 'active',
+        activatedAt: later,
         updatedAt: later,
         version: 2,
       };
@@ -156,7 +159,7 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       const first = await project(ada);
       const graces = await project(grace);
       await join(graces.id, ada, 'member');
-      const third = await project(ada, { status: 'active' });
+      const third = await project(ada, { status: 'active', activatedAt: at });
       await project(grace);
 
       const all = await projects.listForMember(ada, { status: null, after: null, limit: 10 });
@@ -176,7 +179,11 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       const ada = await user();
       const statuses: ProjectStatus[] = ['forming', 'active', 'done'];
       const created = [];
-      for (const status of statuses) created.push(await project(ada, { status }));
+      for (const status of statuses) {
+        const activatedAt = status === 'forming' ? null : at;
+        const completedAt = status === 'done' ? at : null;
+        created.push(await project(ada, { status, activatedAt, completedAt }));
+      }
 
       for (const [index, status] of statuses.entries()) {
         const rows = await projects.listForMember(ada, { status, after: null, limit: 10 });
