@@ -27,6 +27,18 @@ if (config.data.driver === 'postgres') {
   }
 }
 
+// The job queue starts before traffic arrives, so the first request can already enqueue jobs.
+try {
+  await container.start();
+} catch (error) {
+  logger.error(
+    { err: error instanceof Error ? error.message : String(error) },
+    'job queue failed to start',
+  );
+  await container.close().catch(() => undefined);
+  process.exit(1);
+}
+
 const server = await startHttpServer({
   fetch: container.app.fetch,
   port: config.port,

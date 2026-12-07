@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { useTestDatabase } from '../src/testing/postgres.js';
+import { logged, logLines, startWorker } from './support/main-process.js';
+
+const testDatabase = useTestDatabase();
+
+describe('worker with Postgres', () => {
+  it('migrates, schedules its jobs, and stops cleanly on SIGTERM', async () => {
+    const run = startWorker({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'info',
+      DATABASE_URL: testDatabase.url,
+    });
+    try {
+      const started = await logged(run, 'worker started');
+      expect(started.jobs).toEqual(['maintenance.purge-expired']);
+      const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
+      expect(messages().some((message) => /migrations/.test(String(message)))).toBe(true);
+
+      const schedules = await testDatabase.database.db.execute<{ cron: string; timezone: string }>(
+        `select cron, timezone from pgboss.schedule where name = 'maintenance.purge-expired'`,
+      );
+      expect(schedules.rows).toEqual([{ cron: '*/10 * * * *', timezone: 'UTC' }]);
+
+      run.child.kill('SIGTERM');
+      const [code] = await run.closed;
+      expect(code).toBe(0);
+      expect(messages()).toEqual(expect.arrayContaining(['shutdown requested', 'worker stopped']));
+      expect(run.output().stdout).not.toContain(testDatabase.url);
+    } finally {
+      run.child.kill('SIGKILL');
+    }
+  }, 60_000);
+
+  it('exits 1 when it cannot reach the database', async () => {
+    const unreachable = new URL(testDatabase.url);
+    unreachable.port = '1';
+    const run = startWorker({
+      NODE_ENV: 'test',
+      LOG_LEVEL: 'info',
+      DATABASE_URL: unreachable.toString(),
+    });
+    const [code] = await run.closed;
+    expect(code).toBe(1);
+    const messages = logLines(run.output().stdout).map((entry) => entry.msg);
+    expect(messages).toContain('worker failed to start');
+    expect(messages).not.toContain('worker started');
+  }, 30_000);
+});
