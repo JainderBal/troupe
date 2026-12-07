@@ -818,6 +818,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     chat,
     reads,
     realtime,
+    assets,
+    localFiles: files.localFiles,
     settings: httpSettings(config),
   });
 

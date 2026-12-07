@@ -4,7 +4,9 @@ import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
+import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { ActivityService } from '../services/activity.js';
+import type { AssetService } from '../services/assets.js';
 import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
 import type { ReadService } from '../services/reads.js';
@@ -83,5 +85,8 @@ export interface HttpDeps {
   readonly chat: ChatService;
   readonly reads: ReadService;
   readonly realtime: RealtimeService;
+  readonly assets: AssetService;
+  /** The local storage driver's upload and download URLs; null when files are in a bucket. */
+  readonly localFiles: LocalObjectEndpoints | null;
   readonly settings: HttpSettings;
 }

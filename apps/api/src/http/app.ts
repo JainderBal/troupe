@@ -1,6 +1,7 @@
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { bodyLimit } from 'hono/body-limit';
+import { except } from 'hono/combine';
 import { cors } from 'hono/cors';
 import { secureHeaders } from 'hono/secure-headers';
 import {
@@ -34,6 +35,7 @@ import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerActivityRoutes } from './routes/activity.js';
+import { registerAssetRoutes } from './routes/assets.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerOpsRoutes } from './routes/ops.js';
 import { registerTaskRoutes } from './routes/tasks.js';
@@ -95,12 +97,17 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       maxAge: 600,
     }),
   );
+  // A file sent to one of the local storage driver's upload URLs is as large as the URL was
+  // signed for, which the store holds it to, byte for byte.
   app.use(
     '/api/*',
-    bodyLimit({
-      maxSize: settings.bodyLimitBytes,
-      onError: (c) => payloadTooLarge(c, settings.bodyLimitBytes),
-    }),
+    except(
+      (c) => c.req.method === 'PUT' && c.req.path.startsWith('/api/v1/uploads/'),
+      bodyLimit({
+        maxSize: settings.bodyLimitBytes,
+        onError: (c) => payloadTooLarge(c, settings.bodyLimitBytes),
+      }),
+    ),
   );
   app.use(
     '/api/*',
@@ -152,6 +159,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerChatRoutes(app, deps.chat);
   registerReadRoutes(app, deps.reads);
   registerRealtimeRoutes(app, deps.realtime);
+  registerAssetRoutes(app, deps.assets, deps.localFiles);
   registerWebhookRoutes(app, deps.userSync);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 

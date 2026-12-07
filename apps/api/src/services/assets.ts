@@ -158,7 +158,8 @@ export class AssetService {
   /**
    * Completes one of the actor's uploads once the file is in storage, making it the project's. A
    * stored file that is not the one announced is deleted, and the upload stays pending for the
-   * file to be sent again. Completing a file that is ready already returns it.
+   * file to be sent again. Completing a file that is ready already returns it, as long as the
+   * actor may still add files: completing is a change, refused to agents and in a done project.
    *
    * @throws NotFound `asset_not_found`, for someone else's pending upload too
    * @throws InvalidState `upload_missing`, `upload_expired` or `project_done`
@@ -168,10 +169,9 @@ export class AssetService {
   async complete(actor: Actor, projectId: string, assetId: string): Promise<Asset> {
     const { unitOfWork, authz, assets, storage, events, clock, logger } = this.#deps;
     // Read and checked before the lock: storage may be slow, and the lock is the project's.
-    const access = await authz.access(actor, projectId);
+    assertAllowed(actor, await authz.access(actor, projectId), 'asset.add');
     const found = await this.#visible(actor, projectId, assetId);
     if (found.status === 'ready') return found;
-    assertAllowed(actor, access, 'asset.add');
     assertUploadOpen(found, clock.now());
     const file = found.file!;
     const stored = await storage.stat(file.key);
@@ -193,10 +193,9 @@ export class AssetService {
     }
 
     const result = await unitOfWork.run(async () => {
-      const locked = await authz.access(actor, projectId, { forUpdate: true });
+      assertAllowed(actor, await authz.access(actor, projectId, { forUpdate: true }), 'asset.add');
       const asset = await this.#visible(actor, projectId, assetId);
       if (asset.status === 'ready') return { asset, completed: false };
-      assertAllowed(actor, locked, 'asset.add');
       assertUploadOpen(asset, clock.now());
       const ready = readyFile(asset, clock.now());
       await assets.update(ready);

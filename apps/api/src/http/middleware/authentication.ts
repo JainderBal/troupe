@@ -9,10 +9,19 @@ import type { AppEnv } from '../types.js';
  */
 const REALTIME_STREAM = /^\/api\/v1\/realtime\/(?:me|projects\/[^/]+)\/stream$/;
 
+/**
+ * The local storage driver's signed URLs (#24): a browser sends a file to one, or opens one to
+ * download, without a session; the URL's own token says what it allows.
+ */
+const LOCAL_FILES = /^\/api\/v1\/(?:uploads|downloads)\/[^/]+$/;
+
 /** Paths under `/api/v1` anyone may call. Every other path there needs a signed-in user. */
 export function isPublicApiPath(path: string): boolean {
   return (
-    path === '/api/v1/meta' || path.startsWith('/api/v1/public/') || REALTIME_STREAM.test(path)
+    path === '/api/v1/meta' ||
+    path.startsWith('/api/v1/public/') ||
+    REALTIME_STREAM.test(path) ||
+    LOCAL_FILES.test(path)
   );
 }
 
