@@ -104,8 +104,12 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
         agentCalls: memoryProjects.agentCalls,
         agentTokens: memoryProjects.agentTokens,
         agentWork: memoryProjects.agentWork,
+        chat: memoryProjects.chat,
+        notes: memoryProjects.notes,
         profiles: memoryIdentity.profiles,
+        projectContext: memoryProjects.projectContext,
         projects: memoryProjects.projects,
+        taskProposals: memoryProjects.taskProposals,
         tasks: memoryProjects.tasks,
       },
       {

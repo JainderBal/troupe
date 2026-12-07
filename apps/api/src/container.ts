@@ -146,6 +146,7 @@ import { ChatService } from './services/chat.js';
 import { ReadService } from './services/reads.js';
 import { RealtimeService } from './services/realtime.js';
 import { NoteService } from './services/notes.js';
+import { ProjectContextService } from './services/project-context.js';
 import { TaskProposalService } from './services/task-proposals.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -802,6 +803,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const projectContext = new ProjectContextService({
+    authz,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    tasks: taskRepository,
+  });
   const reads = new ReadService({
     unitOfWork,
     reads: createReadRepository(persistence),
@@ -951,7 +958,18 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
 
   // Before the pools close, so no tool call is left reading one.
   const mcp = createMcpEndpoint(
-    { agentCalls, agentTokens, agentWork, profiles, projects, tasks },
+    {
+      agentCalls,
+      agentTokens,
+      agentWork,
+      chat,
+      notes,
+      profiles,
+      projectContext,
+      projects,
+      taskProposals,
+      tasks,
+    },
     {
       onError: (error) => {
         logger.warn({ err: error.message }, 'mcp request refused');

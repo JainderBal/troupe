@@ -2,8 +2,12 @@ import type { z } from 'zod';
 import type { AgentCaller, AgentCallService } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AgentWorkService } from '../services/agent-work.js';
+import type { ChatService } from '../services/chat.js';
+import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
+import type { ProjectContextService } from '../services/project-context.js';
 import type { ProjectService } from '../services/projects.js';
+import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
 
 /** The services tools call: all of Troupe an agent can reach. */
@@ -11,8 +15,12 @@ export interface McpServices {
   readonly agentCalls: AgentCallService;
   readonly agentTokens: AgentTokenService;
   readonly agentWork: AgentWorkService;
+  readonly chat: ChatService;
+  readonly notes: NoteService;
   readonly profiles: ProfileService;
+  readonly projectContext: ProjectContextService;
   readonly projects: ProjectService;
+  readonly taskProposals: TaskProposalService;
   readonly tasks: TaskService;
 }
 

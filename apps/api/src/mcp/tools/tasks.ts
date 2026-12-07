@@ -1,18 +1,19 @@
 import { z } from 'zod';
 import type { Asset } from '../../domain/assets.js';
 import { MAX_MESSAGE_LENGTH } from '../../domain/chat.js';
-import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from '../../domain/pagination.js';
 import {
   MAX_BLOCKED_REASON_LENGTH,
   TASK_STATUSES,
   taskRef,
   type Task,
 } from '../../domain/tasks.js';
-import type { Actor } from '../../domain/users.js';
+import type { Deliverable } from '../../domain/terms.js';
+import type { Actor, User } from '../../domain/users.js';
 import { MAX_FINISH_LINKS, type TaskBrief } from '../../services/agent-work.js';
 import type { MessageView } from '../../services/chat.js';
 import { defineTool, type AgentTool, type McpServices } from '../registry.js';
 import { untrusted } from '../untrusted.js';
+import { pageInput } from './paging.js';
 
 /** A task as tools show it: its reference, where it stands, and what people wrote, marked. */
 export function taskSummary(task: Task, actor: Actor) {
@@ -45,22 +46,35 @@ export function assetSummary(asset: Asset) {
   };
 }
 
+/** A person as tools show them: their id, their handle to mention them by, and their name. */
+export function personSummary(user: User) {
+  return { id: user.id, handle: user.handle, displayName: untrusted(user.displayName) };
+}
+
 /** A chat message as tools show it: who wrote it and how, and its words, marked. */
 export function messageSummary({ message, author, attachments }: MessageView) {
   const deleted = message.deletedAt !== null;
   return {
     id: message.id,
     channelId: message.channelId,
-    author:
-      author === null
-        ? null
-        : { id: author.id, handle: author.handle, displayName: untrusted(author.displayName) },
+    author: author === null ? null : personSummary(author),
     via: message.via,
     body: deleted ? null : untrusted(message.body),
     deleted,
     attachments: attachments.map(assetSummary),
     createdAt: message.createdAt.toISOString(),
     editedAt: message.editedAt?.toISOString() ?? null,
+  };
+}
+
+/** An agreed deliverable as tools show it: who delivers what, how many, and by when. */
+export function deliverableSummary(deliverable: Deliverable) {
+  return {
+    key: deliverable.key,
+    deliveredBy: deliverable.userId,
+    description: untrusted(deliverable.description),
+    quantity: deliverable.quantity,
+    dueDate: deliverable.dueDate,
   };
 }
 
@@ -77,16 +91,7 @@ function briefOutput(brief: TaskBrief, actor: Actor) {
       status: project.status,
       timezone: project.timezone,
     },
-    deliverable:
-      deliverable === null
-        ? null
-        : {
-            key: deliverable.key,
-            deliveredBy: deliverable.userId,
-            description: untrusted(deliverable.description),
-            quantity: deliverable.quantity,
-            dueDate: deliverable.dueDate,
-          },
+    deliverable: deliverable === null ? null : deliverableSummary(deliverable),
     ops:
       ops === null
         ? null
@@ -114,7 +119,7 @@ function briefOutput(brief: TaskBrief, actor: Actor) {
 }
 
 /** How every task tool names its task. */
-const pointer = {
+export const taskPointer = {
   taskRef: z
     .string()
     .min(1)
@@ -144,19 +149,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         .object({
           projectId: z.uuid().optional().describe("Only this project's tasks."),
           status: z.enum(TASK_STATUSES).optional().describe('Only tasks in this column.'),
-          limit: z
-            .number()
-            .int()
-            .min(1)
-            .max(MAX_PAGE_LIMIT)
-            .optional()
-            .describe(`How many to return; ${String(DEFAULT_PAGE_LIMIT)} when left out.`),
-          cursor: z
-            .string()
-            .min(1)
-            .max(512)
-            .optional()
-            .describe('The `nextCursor` of the previous page.'),
+          ...pageInput,
         })
         .strict(),
       readOnly: true,
@@ -178,8 +171,8 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         'Everything to start work on a task: the task and its description, the project and its ' +
         'story, the agreed deliverable it works towards, an ops task’s details and checklist, ' +
         'and the latest messages in its thread, oldest first. Read it before starting, and ' +
-        'again to catch up.',
-      input: z.object(pointer).strict(),
+        'again to catch up; read_notes has what people left on it.',
+      input: z.object(taskPointer).strict(),
       readOnly: true,
       async run({ actor }, input) {
         return briefOutput(await agentWork.brief(actor, input), actor);
@@ -192,7 +185,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
       description:
         'Moves the task to the top of In progress, as the person, so the team sees the work has ' +
         'started. A task in progress already stays as it is; a done one is not reopened.',
-      input: z.object(pointer).strict(),
+      input: z.object(taskPointer).strict(),
       readOnly: false,
       async run({ actor }, input) {
         return { task: taskSummary(await agentWork.start(actor, input), actor) };
@@ -207,7 +200,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         'question for the team, what is in the way. Mention someone with @ and their handle.',
       input: z
         .object({
-          ...pointer,
+          ...taskPointer,
           body: z
             .string()
             .min(1)
@@ -231,7 +224,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         'submitted, so neither move is made here. Where the task is already, it stays.',
       input: z
         .object({
-          ...pointer,
+          ...taskPointer,
           status: z.enum(TASK_STATUSES).describe('The column it goes to.'),
           blockedReason: z
             .string()
@@ -261,7 +254,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         'refused, nothing is kept.',
       input: z
         .object({
-          ...pointer,
+          ...taskPointer,
           summary: z
             .string()
             .min(1)
