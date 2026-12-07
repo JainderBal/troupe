@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { Conflict, NotFound } from '../../src/domain/errors.js';
+import { Conflict, NotFound, PreconditionFailed } from '../../src/domain/errors.js';
+import { assertVersion, FIRST_VERSION, nextVersion } from '../../src/domain/versioning.js';
 import { UnitOfWorkRequiredError, type UnitOfWork } from '../../src/repositories/unit-of-work.js';
 import { SequentialIds } from '../../src/testing/sequential-ids.js';
 import type { Sample, SampleRepository } from './sample.js';
@@ -26,7 +27,14 @@ export function sampleRepositoryContract(name: string, create: () => Promise<Sam
     });
 
     function sample(overrides: Partial<Sample> = {}): Sample {
-      return { id: ids.next(), name: 'Launch plan', counter: 0, createdAt: at, ...overrides };
+      return {
+        id: ids.next(),
+        name: 'Launch plan',
+        counter: 0,
+        version: FIRST_VERSION,
+        createdAt: at,
+        ...overrides,
+      };
     }
 
     it('stores and loads a row', async () => {
@@ -120,6 +128,33 @@ export function sampleRepositoryContract(name: string, create: () => Promise<Sam
 
       await uow.run(() => uow.run(() => repo.insert(inner)));
       expect(await repo.get(inner.id)).toEqual(inner);
+    });
+
+    it('lets exactly one of several edits made against the same version through', async () => {
+      const shared = sample();
+      await repo.insert(shared);
+      const edits = await Promise.allSettled(
+        Array.from({ length: 6 }, (_, index) =>
+          uow.run(async () => {
+            const row = await repo.getForUpdate(shared.id);
+            if (!row) throw new Error('missing row');
+            assertVersion(row.version, shared.version, 'sample');
+            await repo.update({ ...row, name: `edit ${index}`, version: nextVersion(row.version) });
+          }),
+        ),
+      );
+
+      const refused = edits.flatMap((edit) =>
+        edit.status === 'rejected' ? [edit.reason as unknown] : [],
+      );
+      expect(refused).toHaveLength(5);
+      for (const reason of refused) {
+        expect(reason).toBeInstanceOf(PreconditionFailed);
+        expect(reason).toMatchObject({ code: 'stale_version', details: { currentVersion: 2 } });
+      }
+      const stored = await repo.get(shared.id);
+      expect(stored?.version).toBe(2);
+      expect(stored?.name).toMatch(/^edit \d$/);
     });
 
     it('serializes read-modify-write on a locked row', async () => {

@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { integer, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import { Conflict, NotFound } from '../../src/domain/errors.js';
+import { versionColumn } from '../../src/infra/db/columns.js';
 import { SQLSTATE, sqlStateOf } from '../../src/infra/db/errors.js';
 import type { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
 import type { MemoryStore } from '../../src/repositories/memory/store.js';
@@ -16,6 +17,8 @@ export interface Sample {
   readonly id: string;
   readonly name: string;
   readonly counter: number;
+  /** Optimistic-concurrency version, for the stale-edit contract test. */
+  readonly version: number;
   readonly createdAt: Date;
 }
 
@@ -37,6 +40,7 @@ export const TEST_FIXTURE_SQL = `
     id uuid primary key,
     name text not null,
     counter integer not null,
+    version integer not null default 1,
     created_at timestamptz not null
   );
 `;
@@ -45,6 +49,7 @@ const contractSamples = pgTable('contract_samples', {
   id: uuid().primaryKey(),
   name: text().notNull(),
   counter: integer().notNull(),
+  version: versionColumn(),
   createdAt: timestamp({ withTimezone: true }).notNull(),
 });
 
@@ -129,7 +134,7 @@ export class PostgresSampleRepository implements SampleRepository {
     const updated = await this.#uow
       .executor()
       .update(contractSamples)
-      .set({ name: sample.name, counter: sample.counter })
+      .set({ name: sample.name, counter: sample.counter, version: sample.version })
       .where(eq(contractSamples.id, sample.id))
       .returning({ id: contractSamples.id });
     if (updated.length === 0) throw missing(sample.id);
