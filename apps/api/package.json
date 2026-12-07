@@ -33,6 +33,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@clerk/backend": "^3.36.0",
     "@hono/node-server": "^2.1.11",
     "@hono/zod-openapi": "^1.6.4",
     "@scalar/hono-api-reference": "^0.12.30",
