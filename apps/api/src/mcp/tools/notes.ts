@@ -44,6 +44,7 @@ export function noteTools({ agentWork, notes }: McpServices): AgentTool[] {
         return { task: taskSummary(task, actor), note: noteSummary(added) };
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
     }),
     defineTool({
       name: 'read_notes',
@@ -64,6 +65,7 @@ export function noteTools({ agentWork, notes }: McpServices): AgentTool[] {
         };
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
     }),
   ];
 }

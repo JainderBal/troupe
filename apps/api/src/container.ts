@@ -141,6 +141,7 @@ import { AgentTokenSecrets } from './services/agent-token-secrets.js';
 import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
 import { AgentActivityService } from './services/agent-activity.js';
+import { ClaudeCodeService } from './services/claude-code.js';
 import { AgentTokenService } from './services/agent-tokens.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
@@ -1029,6 +1030,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     assets,
     notifications,
     agentTokens,
+    agentActivity,
+    claudeCode: new ClaudeCodeService({
+      agentTokens,
+      board: tasks,
+      apiUrl: config.http.publicApiUrl,
+    }),
     mcp,
     localFiles: files.localFiles,
     settings: httpSettings(config),

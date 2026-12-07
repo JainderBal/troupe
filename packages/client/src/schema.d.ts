@@ -9239,6 +9239,308 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/agent-activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Whose Claude Code is working on what
+         * @description The project's agent sessions, last seen first, for every member to see. A session seen again while you page moves to the top.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of sessions. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentSessionPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/claude-code/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect your Claude Code
+         * @description Makes an agent token, as `POST /api/v1/me/tokens` does, and the command that gives it to your Claude Code. The response is `Cache-Control: no-store`: a retry with the same `Idempotency-Key` gets 409 `idempotency_response_not_kept`, not the command again. You can have 20 tokens that work at a time (409 `too_many_tokens`). No Claude Code can connect another (403 `agent_not_allowed`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["NewClaudeCodeConnection"];
+                };
+            };
+            responses: {
+                /** @description The command, with its new token, this once. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClaudeCodeConnection"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/tasks/{taskId}/claude-code-command": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The command that starts Claude Code on a task
+         * @description For any member, with their Claude Code connected: it finds the task by its reference through Troupe, so the command holds no secret.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The prompt and the command. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ClaudeCodeTaskCommand"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/clerk": {
         parameters: {
             query?: never;
@@ -11168,6 +11470,83 @@ export interface components {
         };
         AgentTokenList: {
             items: components["schemas"]["AgentToken"][];
+        };
+        AgentSessionPage: {
+            items: components["schemas"]["AgentSession"][];
+            nextCursor: string | null;
+        };
+        /** @description One person's own Claude Code on one task, from `start_work` to `finish_work`, as its calls to Troupe tell it. Only which tool and when: never what a call sent or got back. */
+        AgentSession: {
+            /** Format: uuid */
+            id: string;
+            person: components["schemas"]["Person"] & unknown;
+            task: components["schemas"]["Task"];
+            /**
+             * @description `working` while its calls come; `idle` after 30 minutes without one, until its next call about the task; `finished` once its Claude Code calls `finish_work`.
+             * @enum {string}
+             */
+            status: "working" | "idle" | "finished";
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description When its latest tool call was made.
+             */
+            lastSeenAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
+            /** @description The tool calls it made. */
+            toolCallCount: number;
+            /**
+             * @description The Troupe tool its latest call was to.
+             * @example post_update
+             */
+            lastTool: string;
+        };
+        ClaudeCodeConnection: {
+            /**
+             * @description `claude mcp add`, adding Troupe's MCP server as `troupe` for every folder on the computer, with a new token: paste it in a terminal once. It holds the token, so it is in this response only, and Troupe keeps only the token's hash.
+             * @example claude mcp add --transport http troupe https://api.troupe.example/mcp --scope user --header "Authorization: Bearer trp_…"
+             */
+            command: string;
+            /**
+             * Format: uuid
+             * @description Its token, as `GET /api/v1/me/tokens` lists it: revoking it there disconnects this Claude Code.
+             */
+            tokenId: string;
+        };
+        NewClaudeCodeConnection: {
+            /**
+             * @description What to call its token, such as the computer it is for: 1 to 60 characters. Left out, "Claude Code".
+             * @example Studio MacBook
+             */
+            name?: string;
+            /**
+             * Format: uuid
+             * @description The one project it may reach, among yours (404 `project_not_found` for another). Left out, it reaches every project you are in, now and later.
+             */
+            projectId?: string | null;
+            /**
+             * @description Days until it stops working, 1 to 365. Left out, it does not expire.
+             * @example 90
+             */
+            expiresInDays?: number | null;
+        };
+        ClaudeCodeTaskCommand: {
+            /** Format: uuid */
+            taskId: string;
+            /** @example T-12 */
+            ref: string;
+            /**
+             * @description What to ask Claude Code, in a session already open.
+             * @example Work on Troupe task T-12: Cut the trailer
+             */
+            prompt: string;
+            /**
+             * @description The same as a command that opens a session: paste it in a terminal in the folder with the task's files. The title keeps only what means itself in any shell.
+             * @example claude "Work on Troupe task T-12: Cut the trailer"
+             */
+            command: string;
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];

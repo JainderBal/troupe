@@ -99,6 +99,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     assets: memoryProjects.assets,
     notifications: memoryProjects.notifications,
     agentTokens: memoryProjects.agentTokens,
+    agentActivity: memoryProjects.agentActivity,
+    claudeCode: memoryProjects.claudeCode,
     mcp: createMcpEndpoint(
       {
         agentCalls: memoryProjects.agentCalls,

@@ -1,4 +1,5 @@
 import type { z } from 'zod';
+import type { SessionEffect } from '../services/agent-activity.js';
 import type { AgentCaller, AgentCallService } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AgentWorkService } from '../services/agent-work.js';
@@ -49,9 +50,19 @@ export interface AgentTool<
    * it: a task found by its reference.
    */
   projectOf?(output: Output): string | null;
+  /**
+   * The task a call that worked was about (#30): its call counts towards its person's session on
+   * that task, which teammates see.
+   */
+  taskOf?(output: Output): string | null;
+  /** Whether a call that worked starts the person's session on its task, or finishes it (#30). */
+  readonly session?: SessionEffect;
 }
 
-/** Declares a tool, typing `run`'s input from its schema and `projectOf` from its output. */
+/**
+ * Declares a tool, typing `run`'s input from its schema, and `projectOf` and `taskOf` from its
+ * output.
+ */
 export function defineTool<Input extends z.ZodObject, Output extends object>(
   tool: AgentTool<Input, Output>,
 ): AgentTool<Input, Output> {

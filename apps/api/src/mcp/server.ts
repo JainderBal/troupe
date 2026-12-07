@@ -88,6 +88,8 @@ async function call(
         tool: tool.name,
         projectId: namedProject(args) ?? caller.actor.projectId ?? null,
         projectOf: (result) => tool.projectOf?.(result) ?? null,
+        taskOf: (result) => tool.taskOf?.(result) ?? null,
+        session: tool.session,
       },
       async () => {
         const input = tool.input.safeParse(args ?? {});
