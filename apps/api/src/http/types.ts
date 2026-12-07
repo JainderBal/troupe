@@ -8,6 +8,7 @@ import type { ActivityService } from '../services/activity.js';
 import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
 import type { ReadService } from '../services/reads.js';
+import type { RealtimeService } from '../services/realtime.js';
 import type { TaskService } from '../services/tasks.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { IdentityService, SignInRefusal } from '../services/identity.js';
@@ -81,5 +82,6 @@ export interface HttpDeps {
   readonly ops: OpsService;
   readonly chat: ChatService;
   readonly reads: ReadService;
+  readonly realtime: RealtimeService;
   readonly settings: HttpSettings;
 }

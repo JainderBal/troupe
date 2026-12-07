@@ -1,4 +1,5 @@
 import { Agent, get, type IncomingHttpHeaders } from 'node:http';
+import { connect } from 'node:net';
 import { Hono } from 'hono';
 import { afterEach, describe, expect, it } from 'vitest';
 import { MemoryLogger } from '../testing/memory-logger.js';
@@ -113,6 +114,24 @@ describe('startHttpServer', () => {
     const reply = await request(server.port, '/hello', agent);
     expect(reply.headers.connection).toBe('keep-alive');
     await server.shutdown();
+  });
+
+  it('closes a connection that sent no request after a grace period, not at the timeout', async () => {
+    const { server } = await start(new Hono(), 20_000);
+    // As a browser opens one ahead of need.
+    const unused = connect(server.port, '127.0.0.1');
+    await new Promise((resolve) => unused.once('connect', resolve));
+    unused.on('error', () => undefined);
+    const closed = new Promise((resolve) => unused.once('close', resolve));
+    // Let the server accept it: one still in the backlog is refused when the server closes.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const started = performance.now();
+    await server.shutdown();
+    await closed;
+    const elapsed = performance.now() - started;
+    expect(elapsed).toBeGreaterThanOrEqual(900);
+    expect(elapsed).toBeLessThan(4_000);
   });
 
   it('closes connections that outlive the shutdown timeout', async () => {

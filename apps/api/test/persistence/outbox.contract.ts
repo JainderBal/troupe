@@ -159,6 +159,19 @@ export function outboxContract(name: string, create: () => Promise<OutboxHarness
       expect(await outbox.readStream('project:nobody', 0, 10)).toEqual([]);
     });
 
+    it("knows each stream's last number, given out only once events are numbered", async () => {
+      const lane = event({ audience: { kind: 'users', userIds: ['user-7'] } });
+      expect(await outbox.streamHead(`project:${P1}`)).toBe(0);
+      await append(event(), lane, event({ projectId: P2 }));
+      expect(await outbox.streamHead(`project:${P1}`)).toBe(0);
+
+      await sequence();
+      expect(await outbox.streamHead(`project:${P1}`)).toBe(2);
+      expect(await outbox.streamHead(`project:${P2}`)).toBe(1);
+      expect(await outbox.streamHead('user:user-7')).toBe(1);
+      expect(await outbox.streamHead('user:nobody')).toBe(0);
+    });
+
     it('purges events relayed before a time and keeps numbering after them', async () => {
       const [old, recent, pending] = [event(), event(), event()];
       await append(old, recent, pending);

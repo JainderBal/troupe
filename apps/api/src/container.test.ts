@@ -13,6 +13,7 @@ import { ClerkWebhookReceiver } from './infra/clerk-webhooks.js';
 import { ConsoleEmailSender } from './infra/console-email.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
+import { startHttpServer } from './http/server.js';
 import { ResendEmailSender } from './infra/resend-email.js';
 import { markup } from './services/email/templates.js';
 import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
@@ -22,6 +23,7 @@ import { FixedClock } from './testing/fixed-clock.js';
 import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { SequentialIds } from './testing/sequential-ids.js';
+import { SseReader } from './testing/sse.js';
 
 describe('createContainer', () => {
   it('wires the system clock, UUIDv7 ids and the pino logger by default', () => {
@@ -469,6 +471,71 @@ describe('createContainer', () => {
       const peek = await call('ada', 'POST', `${project}/channels/${lane!.id}/read`);
       expect(peek.status).toBe(404);
     } finally {
+      await container.close();
+    }
+  });
+
+  it('streams events live over a real server with memory data, and ends streams to shut down', async () => {
+    const logger = new MemoryLogger();
+    const container = createContainer(testConfig(), { logger });
+    const call = (name: string, method: string, path: string, body?: unknown) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    await container.start();
+    const server = await startHttpServer({
+      fetch: container.app.fetch,
+      port: 0,
+      hostname: '127.0.0.1',
+      logger,
+      shutdownTimeoutMs: 20_000,
+    });
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Spring launch' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const [general] = (
+        (await (await call('ada', 'GET', `${project}/channels`)).json()) as {
+          items: { id: string }[];
+        }
+      ).items;
+      const open = async (path: string, signal?: AbortSignal) => {
+        const issued = await call('ada', 'POST', '/api/v1/realtime/tickets');
+        const { ticket } = (await issued.json()) as { ticket: string };
+        const url = `http://127.0.0.1:${server.port}${path}?ticket=${ticket}`;
+        const response = await fetch(url, { signal });
+        expect(response.status).toBe(200);
+        const reader = new SseReader(response);
+        expect((await reader.next())?.event).toBe('ready');
+        return reader;
+      };
+
+      const following = await open(`/api/v1/realtime/projects/${projectId}/stream`);
+      // The API relays memory data itself: posting is enough for the stream to hear of it.
+      await call('ada', 'POST', `${project}/channels/${general!.id}/messages`, { body: 'Live' });
+      expect(await following.json<{ type: string }>()).toMatchObject({ type: 'message.posted' });
+
+      const leaving = new AbortController();
+      await open('/api/v1/realtime/me/stream', leaving.signal);
+      expect(container.realtime.openStreams).toBe(2);
+      leaving.abort();
+      await expect.poll(() => container.realtime.openStreams).toBe(1);
+
+      const started = performance.now();
+      container.realtime.endAll();
+      expect(await following.json<{ reason: string }>('closed')).toMatchObject({
+        reason: 'shutdown',
+      });
+      expect(await following.next()).toBeNull();
+      await server.shutdown();
+      expect(performance.now() - started).toBeLessThan(10_000);
+    } finally {
+      await server.shutdown();
       await container.close();
     }
   });

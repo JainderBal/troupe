@@ -3,9 +3,17 @@ import type { Actor } from '../../domain/users.js';
 import { type IdentityService, signInRequired } from '../../services/identity.js';
 import type { AppEnv } from '../types.js';
 
+/**
+ * Realtime streams (#23): `EventSource` cannot send a session token, so they carry a single-use
+ * ticket in the URL, which the stream checks itself.
+ */
+const REALTIME_STREAM = /^\/api\/v1\/realtime\/(?:me|projects\/[^/]+)\/stream$/;
+
 /** Paths under `/api/v1` anyone may call. Every other path there needs a signed-in user. */
 export function isPublicApiPath(path: string): boolean {
-  return path === '/api/v1/meta' || path.startsWith('/api/v1/public/');
+  return (
+    path === '/api/v1/meta' || path.startsWith('/api/v1/public/') || REALTIME_STREAM.test(path)
+  );
 }
 
 /**

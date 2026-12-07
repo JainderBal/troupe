@@ -1,4 +1,5 @@
 import type { Membership, Role } from '../domain/projects.js';
+import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -7,6 +8,7 @@ import { MemoryAgreementRepository } from '../repositories/memory/agreements.js'
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryReadRepository } from '../repositories/memory/reads.js';
+import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
@@ -25,6 +27,7 @@ import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
 import { OpsService } from '../services/ops.js';
 import { ReadService } from '../services/reads.js';
+import { RealtimeService } from '../services/realtime.js';
 import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
@@ -34,9 +37,10 @@ import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat and read state over the same memory store and unit of work as `identity`, as the container
- * wires them. `mail` keeps the email they queue; `relayActivity` delivers recorded events to the feed,
- * as the relay would.
+ * chat, read state and realtime streams over the same memory store and unit of work as
+ * `identity`, as the container wires them. `mail` keeps the email they queue; `relayActivity`
+ * numbers recorded events, hints the realtime hub and delivers them to the feed, as the relay
+ * would.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
@@ -80,9 +84,14 @@ export function createMemoryProjects(
     users,
     authz,
   });
-  /** Hands every event not yet relayed to the activity feed, each in a unit of its own. */
+  const hub = new MemoryRealtimeHub(deps.logger);
+  /**
+   * Numbers every event not yet relayed, tells the hub which streams moved, and hands the events
+   * to the activity feed, each in a unit of its own.
+   */
   async function relayActivity(): Promise<void> {
     const pending = await unitOfWork.run(() => outbox.sequencePending(1_000, deps.clock.now()));
+    await hub.publish(pending.flatMap((event) => event.positions.map(({ stream }) => stream)));
     for (const event of pending) await unitOfWork.run(() => activity.record(event));
     await outbox.markRelayed(
       pending.map(({ id }) => id),
@@ -151,6 +160,15 @@ export function createMemoryProjects(
     }),
     ...deps,
   });
+  const streamTickets = new MemoryStreamTicketRepository(store);
+  const realtime = new RealtimeService({
+    tickets: streamTickets,
+    outbox,
+    memberships: membershipRepository,
+    authz,
+    hub,
+    ...deps,
+  });
   const mail = createMemoryEmail({ ...deps, store, unitOfWork });
   const invitationRepository = new MemoryInvitationRepository(store, unitOfWork);
   const invitations = new InvitationService({
@@ -178,6 +196,7 @@ export function createMemoryProjects(
     ops,
     chat,
     reads,
+    realtime,
     relayActivity,
     projectRepository,
     membershipRepository,
@@ -189,6 +208,9 @@ export function createMemoryProjects(
     opsRepository,
     chatRepository,
     readRepository,
+    streamTickets,
+    hub,
+    outbox,
     mail,
     authz,
     refCodes,

@@ -20,10 +20,12 @@ import {
   PostgresProcessedEventRepository,
 } from './infra/db/outbox-repository.js';
 import { PostgresRateLimitStore } from './infra/db/rate-limit-store.js';
+import { PostgresRealtimeHub } from './infra/db/realtime-hub.js';
 import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
 import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
+import { MemoryRealtimeHub } from './infra/memory-realtime-hub.js';
 import {
   PostgresMembershipRepository,
   PostgresProjectRepository,
@@ -34,6 +36,7 @@ import { PostgresActivityRepository } from './infra/db/activity-repository.js';
 import { PostgresOpsRepository } from './infra/db/ops-repository.js';
 import { PostgresChatRepository } from './infra/db/chat-repository.js';
 import { PostgresReadRepository } from './infra/db/read-repository.js';
+import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-repository.js';
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
@@ -57,6 +60,7 @@ import type { IdGenerator } from './ports/ids.js';
 import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
+import type { RealtimeHub } from './ports/realtime.js';
 import type { EmailRepository, EmailSuppressionRepository } from './repositories/emails.js';
 import {
   MemoryEmailRepository,
@@ -78,12 +82,14 @@ import { MemoryActivityRepository } from './repositories/memory/activity.js';
 import { MemoryOpsRepository } from './repositories/memory/ops.js';
 import { MemoryChatRepository } from './repositories/memory/chat.js';
 import { MemoryReadRepository } from './repositories/memory/reads.js';
+import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
 import type { ReadRepository } from './repositories/reads.js';
+import type { StreamTicketRepository } from './repositories/realtime.js';
 import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
@@ -109,6 +115,7 @@ import { MembershipService } from './services/memberships.js';
 import { OpsService } from './services/ops.js';
 import { ChatService } from './services/chat.js';
 import { ReadService } from './services/reads.js';
+import { RealtimeService } from './services/realtime.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -138,11 +145,13 @@ export interface Container {
   readonly identity: IdentityService;
   /** Follows profile changes and deletions reported by Clerk's webhooks. */
   readonly userSync: UserSyncService;
+  /** Live event streams (#23). End them (`endAll`) before the HTTP server shuts down. */
+  readonly realtime: RealtimeService;
   readonly app: OpenAPIHono<AppEnv>;
   /**
-   * Starts the job queue, and where this process runs jobs (see `runsJobs`) registers their
-   * handlers and schedules and starts the outbox relay. Call it once, before serving. Calling it
-   * again does nothing.
+   * Starts the job queue; in the API, starts hearing realtime hints from other instances; and
+   * where this process runs jobs (see `runsJobs`) registers their handlers and schedules and
+   * starts the outbox relay. Call it once, before serving. Calling it again does nothing.
    */
   start(): Promise<void>;
   /** Releases resources (database pools, queues) in reverse order of creation. */
@@ -169,6 +178,8 @@ export interface ContainerOverrides {
   readonly emailSender?: EmailSender;
   /** Replaces the sign-in provider picked from configuration (Clerk or development), for tests. */
   readonly identityProvider?: IdentityProvider;
+  /** How often idle realtime streams send a heartbeat (default 25 seconds), for tests. */
+  readonly realtimeHeartbeatMs?: number;
 }
 
 /**
@@ -350,6 +361,14 @@ function createReadRepository(persistence: Persistence): ReadRepository {
   return new MemoryReadRepository(persistence.store);
 }
 
+/** Tickets to open realtime streams, in the unit of work's database. */
+function createStreamTicketRepository(persistence: Persistence): StreamTicketRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresStreamTicketRepository(persistence.unitOfWork);
+  }
+  return new MemoryStreamTicketRepository(persistence.store);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -419,6 +438,21 @@ function createJobQueue(
     });
   }
   return new MemoryJobQueue({ ...deps, queues, unitOfWork: persistence.unitOfWork });
+}
+
+/**
+ * Realtime hints (#23) go through Postgres when the data does, reaching every instance; otherwise
+ * they stay in this process, which then relays too.
+ */
+function createRealtimeHub(config: Config, persistence: Persistence, logger: Logger): RealtimeHub {
+  if (persistence.kind === 'postgres' && config.data.driver === 'postgres') {
+    return new PostgresRealtimeHub({
+      db: persistence.database.db,
+      listenUrl: config.data.directUrl.reveal(),
+      logger,
+    });
+  }
+  return new MemoryRealtimeHub(logger);
 }
 
 function createPersistence(config: Config, logger: Logger): Persistence {
@@ -619,6 +653,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     // Links in invitation emails open the first web origin: the web app's own.
     webUrl: config.http.webOrigins[0] ?? 'http://localhost:5173',
   });
+  const streamTickets = createStreamTicketRepository(persistence);
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
@@ -627,17 +662,21 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     processed,
     emails,
     processedWebhooks,
+    streamTickets,
     logger,
   });
 
   // The relay runs where jobs run. It polls, and is woken early by Postgres notifications from
   // committed appends (or, in memory, by every append; it then waits for the unit to finish).
+  // It hints the realtime hub, which the API processes listen to.
+  const hub = createRealtimeHub(config, persistence, logger);
   const relay = new OutboxRelay({
     unitOfWork,
     outbox,
     jobs,
     clock,
     logger,
+    hub,
     subscriptions: consumers.map(subscriptionOf),
   });
   const relayLoop = new PollingLoop({
@@ -668,6 +707,25 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   closers.push(() => relayLoop.stop());
 
+  const realtime = new RealtimeService({
+    tickets: streamTickets,
+    outbox,
+    memberships: projectRepositories.memberships,
+    authz,
+    hub,
+    clock,
+    logger,
+    heartbeatMs: overrides.realtimeHeartbeatMs,
+  });
+  // Before anything else closes, streams end as `shutdown`, so none reads a closing pool.
+  closers.push(async () => {
+    if (hub instanceof PostgresRealtimeHub) await hub.stop();
+  });
+  closers.push(() => {
+    realtime.endAll();
+    return Promise.resolve();
+  });
+
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
     clock,
@@ -691,6 +749,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ops,
     chat,
     reads,
+    realtime,
     settings: httpSettings(config),
   });
 
@@ -709,10 +768,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     email,
     identity,
     userSync,
+    realtime,
     app,
     start() {
       started ??= (async () => {
         await jobs.start();
+        // The API serves streams, so it hears hints; the worker only sends them.
+        if (role === 'api' && hub instanceof PostgresRealtimeHub) await hub.start();
         if (!runsJobs(config, role)) return;
         await registerJobs(jobs, jobList, {
           maintenance,

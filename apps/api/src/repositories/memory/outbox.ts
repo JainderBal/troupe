@@ -113,6 +113,10 @@ export class MemoryOutboxRepository implements OutboxRepository {
     return Promise.resolve(structuredClone(entries));
   }
 
+  streamHead(stream: string): Promise<number> {
+    return Promise.resolve(this.#store.table<number>('outbox_streams').get(stream) ?? 0);
+  }
+
   purgeRelayed(before: Date): Promise<number> {
     const rows = this.#events();
     const entries = this.#streamEvents();

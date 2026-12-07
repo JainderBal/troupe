@@ -14,6 +14,7 @@ import { RecordingEmailSender } from './testing/email.js';
 import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { useTestDatabase } from './testing/postgres.js';
+import { SseReader } from './testing/sse.js';
 
 const testDatabase = useTestDatabase();
 
@@ -501,6 +502,67 @@ describe('createContainer with Postgres', () => {
       expect(processed.rows).toEqual([{ consumer: 'test-feed' }]);
     } finally {
       await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
+  it('streams events across instances: posted on one API, relayed by the worker, heard on another', async () => {
+    const config = postgresConfig();
+    const [api1, api2] = [
+      createContainer(config, { logger: new MemoryLogger() }),
+      createContainer(config, { logger: new MemoryLogger() }),
+    ];
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+    });
+    const ada = `dev-${randomUUID()}`;
+    const call = (method: string, path: string, body?: unknown) =>
+      api1.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(ada),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    let reader: SseReader | undefined;
+    try {
+      await Promise.all([api1.start(), api2.start(), worker.start()]);
+      const created = await call('POST', '/api/v1/projects', { title: 'Live' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const [general] = (
+        (await (await call('GET', `${project}/channels`)).json()) as { items: { id: string }[] }
+      ).items;
+
+      // A ticket from one instance opens a stream on another: tickets live in the database.
+      const { ticket } = (await (await call('POST', '/api/v1/realtime/tickets')).json()) as {
+        ticket: string;
+      };
+      const opened = await api2.app.request(
+        `/api/v1/realtime/projects/${projectId}/stream?ticket=${ticket}`,
+      );
+      expect(opened.status).toBe(200);
+      reader = new SseReader(opened);
+      expect((await reader.next())?.event).toBe('ready');
+
+      const posted = await call('POST', `${project}/channels/${general!.id}/messages`, {
+        body: 'Heard everywhere',
+      });
+      const { id: messageId } = (await posted.json()) as { id: string };
+      // Far sooner than a heartbeat (25 seconds): the worker's hint reached the other instance.
+      const started = performance.now();
+      const event = await reader.json<{ type: string; payload: { messageId: string } }>();
+      expect(event).toMatchObject({ type: 'message.posted', payload: { messageId } });
+      expect(performance.now() - started).toBeLessThan(15_000);
+      const used = await api2.app.request(
+        `/api/v1/realtime/projects/${projectId}/stream?ticket=${ticket}`,
+      );
+      expect(used.status).toBe(401);
+    } finally {
+      await reader?.cancel();
+      await Promise.all([api1.close(), api2.close(), worker.close()]);
     }
   });
 

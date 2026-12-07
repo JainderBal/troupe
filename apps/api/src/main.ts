@@ -5,9 +5,9 @@ import { runMigrations } from './infra/db/migrate.js';
 /**
  * Entry point of the HTTP server.
  *
- * Shutdown on SIGTERM (or SIGINT): readiness turns to `shutting_down`, the server stops accepting
- * connections, in-flight requests finish, resources are released, then the process exits 0. A
- * second signal exits immediately.
+ * Shutdown on SIGTERM (or SIGINT): readiness turns to `shutting_down`, realtime streams end (their
+ * clients reconnect elsewhere), the server stops accepting connections, in-flight requests finish,
+ * resources are released, then the process exits 0. A second signal exits immediately.
  */
 const config = loadConfigOrExit();
 const container = createContainer(config);
@@ -56,6 +56,8 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) {
     stopping = true;
     logger.info({ signal }, 'shutdown requested');
     container.readiness.markShuttingDown();
+    // Live streams never finish on their own: end them, so the server can.
+    container.realtime.endAll();
     server
       .shutdown()
       .then(() => container.close())
