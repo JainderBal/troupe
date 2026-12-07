@@ -1,3 +1,4 @@
+import type { AgentSession } from '../../domain/agent-sessions.js';
 import type { Membership, Project } from '../../domain/projects.js';
 import type { Note } from '../../domain/notes.js';
 import { titleKey, type TaskProposal } from '../../domain/task-proposals.js';
@@ -12,6 +13,7 @@ import {
   type TaskRepository,
   taskNotFound,
 } from '../tasks.js';
+import { AGENT_SESSIONS } from './agent-sessions.js';
 import { MemoryAssetTables } from './assets.js';
 import { NOTES } from './notes.js';
 import type { MemoryStore } from './store.js';
@@ -52,6 +54,7 @@ export class MemoryTaskRepository implements TaskRepository {
   /** Its notes go with it; a proposal it was made from lets go of it (#29). */
   readonly #notes: MemoryTable<Note>;
   readonly #proposals: MemoryTable<TaskProposal>;
+  readonly #sessions: MemoryTable<AgentSession>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -66,6 +69,7 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#assets = new MemoryAssetTables(store);
     this.#notes = new MemoryTable(store, NOTES);
     this.#proposals = new MemoryTable(store, TASK_PROPOSALS);
+    this.#sessions = new MemoryTable(store, AGENT_SESSIONS);
   }
 
   nextNumber(projectId: string): Promise<number> {
@@ -90,6 +94,15 @@ export class MemoryTaskRepository implements TaskRepository {
   get(projectId: string, id: string): Promise<Task | null> {
     const task = this.#rows.get(id);
     return Promise.resolve(task?.projectId === projectId ? task : null);
+  }
+
+  getMany(projectId: string, ids: readonly string[]): Promise<Task[]> {
+    return Promise.resolve(
+      [...new Set(ids)].flatMap((id) => {
+        const task = this.#rows.get(id);
+        return task?.projectId === projectId ? [task] : [];
+      }),
+    );
   }
 
   getByNumber(projectId: string, number: number): Promise<Task | null> {
@@ -120,8 +133,8 @@ export class MemoryTaskRepository implements TaskRepository {
 
   delete(projectId: string, id: string): Promise<void> {
     if (this.#rows.get(id)?.projectId !== projectId) return Promise.reject(taskNotFound());
-    // What Postgres cascades: the task's ops details, checklist, chat thread and attachments go
-    // with it.
+    // What Postgres cascades: the task's ops details, checklist, chat thread, attachments and
+    // agent sessions go with it.
     this.#opsDetails.delete(id);
     this.#assets.removeTask(id);
     for (const item of this.#checklistItems.all()) {
@@ -142,6 +155,9 @@ export class MemoryTaskRepository implements TaskRepository {
     }
     for (const proposal of this.#proposals.all()) {
       if (proposal.taskId === id) this.#proposals.update({ ...proposal, taskId: null });
+    }
+    for (const session of this.#sessions.all()) {
+      if (session.taskId === id) this.#sessions.delete(session.id);
     }
     this.#rows.delete(id);
     return Promise.resolve();

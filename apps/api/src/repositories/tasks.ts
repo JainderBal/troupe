@@ -62,6 +62,8 @@ export interface TaskRepository {
   nextNumber(projectId: string): Promise<number>;
   insert(task: Task): Promise<void>;
   get(projectId: string, id: string): Promise<Task | null>;
+  /** The project's tasks among these ids (#30), in no particular order: missing ones left out. */
+  getMany(projectId: string, ids: readonly string[]): Promise<Task[]>;
   /** The project's task with this number (#28), or null. */
   getByNumber(projectId: string, number: number): Promise<Task | null>;
   /**

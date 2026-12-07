@@ -68,6 +68,15 @@ export class PostgresTaskRepository implements TaskRepository {
     return row ?? null;
   }
 
+  async getMany(projectId: string, ids: readonly string[]): Promise<Task[]> {
+    if (ids.length === 0) return [];
+    return this.#uow
+      .executor()
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), inArray(tasks.id, [...new Set(ids)])));
+  }
+
   async update(task: Task): Promise<void> {
     const { id, projectId, ...changes } = task;
     const updated = await this.#uow

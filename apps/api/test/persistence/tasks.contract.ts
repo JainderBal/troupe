@@ -161,6 +161,20 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
       expect(await tasks.get(projectId, randomUUID())).toBeNull();
     });
 
+    it('finds several of a project’s tasks by id at once', async () => {
+      const ada = await user();
+      const projectId = await project(ada);
+      const first = task(projectId, ada);
+      const second = task(projectId, ada, { title: 'Cut the teaser' });
+      const elsewhere = task(await project(ada), ada);
+      await insert(first, second, elsewhere);
+
+      const found = await tasks.getMany(projectId, [second.id, first.id, second.id, elsewhere.id]);
+      expect(found.sort((a, b) => a.number - b.number)).toEqual([first, second]);
+      expect(await tasks.getMany(projectId, [randomUUID()])).toEqual([]);
+      expect(await tasks.getMany(projectId, [])).toEqual([]);
+    });
+
     it('changes and deletes a task, and refuses ones it does not have', async () => {
       const ada = await user();
       const projectId = await project(ada);
