@@ -958,6 +958,7 @@ kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (�
 | `message.post`      | yes   | yes    | write |
 | `message.edit`      | own   | own    | write |
 | `message.delete`    | yes   | own    | write |
+| `chat.mark_read`    | yes   | yes    | read  |
 
 `decide` checks, in order:
 
@@ -985,7 +986,9 @@ The server checks every request regardless.
 - The route permission matrix (`src/http/route-permissions.test.ts`) lists every operation with
   who may call it: `public`, `signed-in`, `member` or `owner`. A project route must answer 404 to
   a stranger, 403 to a member when it is owners-only, and let its role through. Only routes under
-  `/api/v1/projects/{projectId}` may need a role, and every one of them must.
+  `/api/v1/projects/{projectId}` may need a role, and every one of them must. In a done project
+  reads go on and writes get 409 `project_done`, apart from marking chat read (§24), which only
+  records the caller's own reading.
 - The project contract runs memory and Postgres: paging, the status filter, the cascade and the
   one-membership rule.
 
@@ -1529,7 +1532,51 @@ someone else's lane. Through the containers, chat runs on memory data with nothi
 member's feed, and in Postgres members opening chat at the same moment get one channel of each
 kind, and a busy channel pages whole.
 
-## 24. Conventions
+## 24. Read state (#22)
+
+Each member's place in each channel they see, and what is unread for them.
+
+- **Markers.** A marker names the last message the member read in a channel; everything up to it,
+  by time and then id, is read. It only moves forward: the upsert changes the row only when the
+  new place is later, so of two tabs marking at once the later message wins, whichever commits
+  first, and a tab left open on older messages does not unread what another read since. A channel
+  nobody has written in has no marker.
+- **Unread.** A message is unread for a member when it comes after their marker, no earlier than
+  they joined the project, is not deleted, and was not typed by them in the web app. What their
+  own Claude Code wrote counts, since they have not read it yet, and so does what Troupe posts.
+  Counts cover each channel the member sees in the projects they are in now, with how many of
+  those messages mention them, grouped by project with sums.
+- **Only the person marks.** `chat.mark_read` is a `read` action, open to every member and in done
+  projects, and refused to agents: Claude Code reading a channel for its creator must not mark it
+  read for them. Reading records no events and takes no project lock, since it changes nothing
+  anyone else sees. A member's other tabs learn of it when they next fetch their unread counts.
+- **Storage.** `channel_reads` is keyed by channel and member. It references its channel by
+  project and channel together, like messages, so a marker stays in its channel's project and goes
+  with the channel through its primary key. The message read is a place, never joined, so it has
+  no foreign key: messages go only with their channel, which takes the marker too, and the key
+  would need an index that every marker move pays for. Unread counts start from the member's
+  memberships (`project_members_user_project_idx`) and read, for each channel, the range of
+  `messages_channel_idx` after the marker, or after joining.
+- **Marking a project read** moves every channel the member sees to its latest message in one
+  statement: an insert from the channels, each joined laterally to its newest message, with the
+  same forward-only upsert.
+
+| Endpoint                                                                  | Who                            | Result                        |
+| ------------------------------------------------------------------------- | ------------------------------ | ----------------------------- |
+| `POST /api/v1/projects/{id}/channels/{channelId}/read` (`{ messageId? }`) | members who see it, not agents | Where you have read it up to  |
+| `POST /api/v1/projects/{id}/channels/read`                                | members, not agents            | All read                      |
+| `GET /api/v1/me/unread`                                                   | anyone signed in               | Unread by project and channel |
+
+The domain tests cover the order of places, `isUnread` and the summary as tables. The repository
+contract runs on memory and Postgres: markers only move forward with ties by id, a channel that
+went, marking a project read, counts across projects with members who joined late or left, and
+the cascades. Postgres also refuses a marker in another project's channel, deletes markers through
+an index, and keeps the later message when two moves meet, in both orders. Service tests cover
+agents, strangers, someone else's lane, messages of other channels, done projects, and that
+nothing is recorded. Through the containers, unread falls as members read and rises with new
+messages, and in Postgres a dozen tabs marking at once leave the marker on the latest message.
+
+## 25. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1541,7 +1588,7 @@ kind, and a busy channel pages whole.
   Foreign keys to people need none, as people are anonymized, never deleted.
 - Indexes for newest-first lists are ascending, read backwards (§23's Paging).
 
-## 25. Decision records
+## 26. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |
