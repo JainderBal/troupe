@@ -4,9 +4,11 @@ import {
   canSee,
   createEvent,
   type DomainEvent,
+  EVENT_CHANNELS,
   InvalidEvent,
   projectStream,
   streamsOf,
+  systemActor,
   userStream,
   type Viewer,
 } from './events.js';
@@ -17,6 +19,7 @@ function event(overrides: Partial<DomainEvent> = {}): DomainEvent {
     type: 'task.created',
     projectId: 'p1',
     actorId: 'u1',
+    via: 'web',
     audience: { kind: 'members' },
     payload: { taskId: 't1' },
     occurredAt: new Date('2026-02-01T10:00:00.000Z'),
@@ -84,5 +87,12 @@ describe('streamsOf', () => {
     expect(streamsOf({ projectId: null, audience: { kind: 'users', userIds: ['u9'] } })).toEqual([
       userStream('u9'),
     ]);
+  });
+});
+
+describe('event channels', () => {
+  it("are a request's channels, and Troupe acting for someone", () => {
+    expect(EVENT_CHANNELS).toEqual(['web', 'claude_code', 'system']);
+    expect(systemActor('u1')).toEqual({ userId: 'u1', via: 'system' });
   });
 });

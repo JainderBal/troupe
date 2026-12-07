@@ -36,14 +36,14 @@ describe('EventRecorder', () => {
         {
           type: 'task.created',
           projectId,
-          actorId: 'user-1',
+          actor: { userId: 'user-1', via: 'web' },
           audience: { kind: 'members' },
           payload: { taskId: 't1' },
         },
         {
           type: 'invitation.sent',
           projectId: null,
-          actorId: 'user-1',
+          actor: { userId: 'user-1', via: 'claude_code' },
           audience: { kind: 'users', userIds: ['user-2'] },
         },
       ),
@@ -53,11 +53,12 @@ describe('EventRecorder', () => {
       type: 'task.created',
       projectId,
       actorId: 'user-1',
+      via: 'web',
       audience: { kind: 'members' },
       payload: { taskId: 't1' },
       occurredAt: new Date('2026-02-01T10:00:00.000Z'),
     });
-    expect(invited?.payload).toEqual({});
+    expect(invited).toMatchObject({ actorId: 'user-1', via: 'claude_code', payload: {} });
     expect(await outbox.get(created?.id ?? '')).toMatchObject({ type: 'task.created' });
   });
 
@@ -66,7 +67,7 @@ describe('EventRecorder', () => {
     const bad = {
       type: 'created',
       projectId,
-      actorId: 'user-1',
+      actor: { userId: 'user-1', via: 'web' },
       audience: { kind: 'members' },
     } as const;
     await expect(uow.run(() => recorder.record(bad))).rejects.toBeInstanceOf(InvalidEvent);
@@ -83,7 +84,7 @@ describe('EventConsumption', () => {
       harness.recorder.record({
         type: 'task.created',
         projectId,
-        actorId: 'user-1',
+        actor: { userId: 'user-1', via: 'web' },
         audience: { kind: 'members' },
       }),
     );

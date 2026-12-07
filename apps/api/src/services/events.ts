@@ -2,6 +2,7 @@ import {
   type Audience,
   createEvent,
   type DomainEvent,
+  type EventActor,
   type EventPayload,
 } from '../domain/events.js';
 import type { Clock } from '../ports/clock.js';
@@ -18,7 +19,8 @@ import type { UnitOfWork } from '../repositories/unit-of-work.js';
 export interface NewEvent {
   readonly type: string;
   readonly projectId: string | null;
-  readonly actorId: string;
+  /** Who caused it and how: the request's actor, or `systemActor(...)` in a job. */
+  readonly actor: EventActor;
   readonly audience: Audience;
   readonly payload?: EventPayload;
 }
@@ -46,7 +48,8 @@ export class EventRecorder {
         id: this.#deps.ids.next(),
         type: event.type,
         projectId: event.projectId,
-        actorId: event.actorId,
+        actorId: event.actor.userId,
+        via: event.actor.via,
         audience: event.audience,
         payload: event.payload ?? {},
         occurredAt,

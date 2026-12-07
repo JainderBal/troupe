@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NumberedEvent } from '../domain/events.js';
-import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
-import type { InvitationService } from '../services/invitations.js';
-import type { MaintenanceService } from '../services/maintenance.js';
-import type { MembershipService } from '../services/memberships.js';
+import { stubJobServices } from '../testing/jobs.js';
 import { consumerJob, consumerQueue, type EventConsumer, subscriptionOf } from './consumers.js';
 
 const EVENT_ID = '00000000-0000-7000-8000-000000000001';
@@ -28,13 +25,7 @@ describe('event consumer jobs', () => {
       (_consumer: string, _eventId: string, handle: (e: NumberedEvent) => Promise<void>) =>
         handle(event).then(() => 'processed' as const),
     );
-    const services = {
-      maintenance: {} as MaintenanceService,
-      memberships: {} as MembershipService,
-      invitations: {} as InvitationService,
-      events: { consume } as unknown as EventConsumption,
-      email: {} as EmailService,
-    };
+    const services = stubJobServices({ events: { consume } as unknown as EventConsumption });
     const context = {
       id: 'job-1',
       name: 'events.activity',

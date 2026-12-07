@@ -122,7 +122,7 @@ export class ProjectService {
       await events.record({
         type: 'project.created',
         projectId: project.id,
-        actorId: user.id,
+        actor,
         audience: { kind: 'members' },
         payload: { title: project.title },
       });
@@ -184,7 +184,7 @@ export class ProjectService {
       await events.record({
         type: 'project.updated',
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: { fields },
       });
@@ -228,7 +228,7 @@ export class ProjectService {
       await events.record({
         type: 'project.deleted',
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'users', userIds: [actor.userId] },
         payload: { title: project.title },
       });

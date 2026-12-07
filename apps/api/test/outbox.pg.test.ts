@@ -78,6 +78,7 @@ describe('the outbox in Postgres', () => {
       type: 'task.created',
       projectId: P1,
       actorId: 'user-1',
+      via: 'web',
       audience: { kind: 'members' },
       payload: {},
       occurredAt: clock.now(),

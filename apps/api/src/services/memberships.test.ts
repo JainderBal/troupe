@@ -267,6 +267,17 @@ describe('MembershipService', () => {
         'account_deleted',
         'account_deleted',
       ]);
+      // Troupe ended them for the deleted account, and handed the project over itself.
+      const outbox = [...identity.store.table<OutboxEvent>('outbox_events').values()];
+      expect(
+        outbox
+          .filter(({ type }) => type === 'member.left' || type === 'member.role_changed')
+          .map(({ type, actorId, via }) => [type, actorId, via]),
+      ).toEqual([
+        ['member.left', ada.userId, 'system'],
+        ['member.role_changed', ada.userId, 'system'],
+        ['member.left', ada.userId, 'system'],
+      ]);
     });
 
     it('leaves a project with nobody in it when its only member is deleted', async () => {

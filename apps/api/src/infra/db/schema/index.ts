@@ -12,3 +12,4 @@ export * from './projects.js';
 export * from './invitations.js';
 export * from './terms.js';
 export * from './agreements.js';
+export * from './activity.js';

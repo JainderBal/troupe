@@ -49,6 +49,7 @@ export class PostgresOutboxRepository implements OutboxRepository {
         type: event.type,
         projectId: event.projectId,
         actorId: event.actorId,
+        via: event.via,
         audience: event.audience,
         payload: event.payload,
         occurredAt: event.occurredAt,
@@ -181,6 +182,6 @@ export class PostgresProcessedEventRepository implements ProcessedEventRepositor
 }
 
 function domainEvent(row: EventRow): DomainEvent {
-  const { id, type, projectId, actorId, audience, payload, occurredAt } = row;
-  return { id, type, projectId, actorId, audience, payload, occurredAt };
+  const { id, type, projectId, actorId, via, audience, payload, occurredAt } = row;
+  return { id, type, projectId, actorId, via, audience, payload, occurredAt };
 }

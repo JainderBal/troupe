@@ -1,3 +1,4 @@
+import type { ActivityService } from '../services/activity.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { InvitationService } from '../services/invitations.js';
@@ -11,4 +12,5 @@ export interface JobServices {
   readonly email: EmailService;
   readonly memberships: MembershipService;
   readonly invitations: InvitationService;
+  readonly activity: ActivityService;
 }

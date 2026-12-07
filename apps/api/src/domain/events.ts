@@ -1,3 +1,26 @@
+import { ACTOR_CHANNELS } from './users.js';
+
+/**
+ * How a change was made: in the web app, by a member's own Claude Code (#27), or by Troupe itself
+ * (a job, or a webhook it was sent).
+ */
+export const EVENT_CHANNELS = [...ACTOR_CHANNELS, 'system'] as const;
+export type EventChannel = (typeof EVENT_CHANNELS)[number];
+
+/** Who caused an event, and how. A request's `Actor` is one; Troupe acting alone is another. */
+export interface EventActor {
+  readonly userId: string;
+  readonly via: EventChannel;
+}
+
+/**
+ * Troupe acting on its own on behalf of `userId`: the inviter of an invitation that expired, the
+ * owner of an account that was deleted.
+ */
+export function systemActor(userId: string): EventActor {
+  return { userId, via: 'system' };
+}
+
 /**
  * Who may see an event. Every consumer filters by it: private lane messages and member-only data
  * never reach anyone else.
@@ -22,6 +45,8 @@ export interface DomainEvent {
   readonly projectId: string | null;
   /** The user who caused it. */
   readonly actorId: string;
+  /** How they did: in the web app, through their Claude Code, or Troupe did it for them. */
+  readonly via: EventChannel;
   readonly audience: Audience;
   readonly payload: EventPayload;
   readonly occurredAt: Date;

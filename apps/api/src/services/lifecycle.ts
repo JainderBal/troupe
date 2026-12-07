@@ -53,7 +53,7 @@ export class LifecycleService {
       await events.record({
         type: 'project.activated',
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: { agreementVersion: agreement.version },
       });
@@ -77,11 +77,11 @@ export class LifecycleService {
       });
       const completed = transition(project, 'complete', clock.now());
       await projects.update(completed);
-      await proposals.cancelOpen(projectId, actor.userId, 'project_completed');
+      await proposals.cancelOpen(projectId, actor, 'project_completed');
       await events.record({
         type: 'project.completed',
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: {},
       });

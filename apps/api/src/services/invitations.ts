@@ -1,4 +1,5 @@
 import { Conflict, Forbidden, InvalidState, NotFound } from '../domain/errors.js';
+import { type EventActor, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import {
   assertTransition,
@@ -162,7 +163,7 @@ export class InvitationService {
       invitation = { ...invitation, tokenHash: token?.hash ?? null };
       await invitations.insert(invitation);
       if (sends) {
-        await this.#send(invitation, access.project, token?.token ?? null, target.user);
+        await this.#send(actor, invitation, access.project, token?.token ?? null, target.user);
       } else {
         await this.#record('invitation.suggested', actor, invitation);
       }
@@ -201,7 +202,13 @@ export class InvitationService {
         const token = this.#token(pending);
         const sent: Invitation = { ...pending, tokenHash: token?.hash ?? null };
         await this.#deps.invitations.update(sent);
-        await this.#send(sent, project, token?.token ?? null, await this.#user(sent.inviteeUserId));
+        await this.#send(
+          actor,
+          sent,
+          project,
+          token?.token ?? null,
+          await this.#user(sent.inviteeUserId),
+        );
         return sent;
       },
     );
@@ -265,6 +272,7 @@ export class InvitationService {
         const resent: Invitation = { ...reopened, tokenHash: token?.hash ?? null };
         await this.#deps.invitations.update(resent);
         await this.#send(
+          actor,
           resent,
           project,
           token?.token ?? null,
@@ -353,12 +361,12 @@ export class InvitationService {
         updatedAt: now,
       };
       await invitations.update(accepted);
-      await this.#deps.proposals.cancelOpen(project.id, actor.userId, 'member_joined');
+      await this.#deps.proposals.cancelOpen(project.id, actor, 'member_joined');
       await this.#record('invitation.accepted', actor, accepted);
       await this.#deps.events.record({
         type: 'member.joined',
         projectId: project.id,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: { membershipId: membership.id, userId: actor.userId, invitationId },
       });
@@ -474,7 +482,7 @@ export class InvitationService {
         await events.record({
           type: 'invitation.expired',
           projectId: invitation.projectId,
-          actorId: invitation.invitedBy,
+          actor: systemActor(invitation.invitedBy),
           audience: { kind: 'owners' },
           payload: { invitationId: invitation.id },
         });
@@ -571,6 +579,7 @@ export class InvitationService {
 
   /** Emails the invitee (at the invited address, or a handle's verified one) and records it. */
   async #send(
+    actor: EventActor,
     invitation: Invitation,
     project: Project,
     token: string | null,
@@ -596,18 +605,14 @@ export class InvitationService {
         },
       });
     }
-    await this.#record(
-      'invitation.sent',
-      { userId: invitation.approvedBy ?? invitation.invitedBy },
-      invitation,
-    );
+    await this.#record('invitation.sent', actor, invitation);
   }
 
-  async #record(type: string, actor: Pick<Actor, 'userId'>, invitation: Invitation): Promise<void> {
+  async #record(type: string, actor: EventActor, invitation: Invitation): Promise<void> {
     await this.#deps.events.record({
       type,
       projectId: invitation.projectId,
-      actorId: actor.userId,
+      actor,
       audience: type === 'invitation.accepted' ? { kind: 'members' } : { kind: 'owners' },
       payload: { invitationId: invitation.id, status: invitation.status },
     });

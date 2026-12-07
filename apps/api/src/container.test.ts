@@ -104,7 +104,7 @@ describe('createContainer', () => {
     const event = (type: string) => ({
       type,
       projectId: '00000000-0000-7000-8000-0000000000aa',
-      actorId: 'user-1',
+      actor: { userId: 'user-1', via: 'web' } as const,
       audience: { kind: 'members' } as const,
     });
     await container.unitOfWork.run(() =>
@@ -119,6 +119,50 @@ describe('createContainer', () => {
 
     await expect.poll(() => seen, { timeout: 5_000 }).toEqual(['task.created']);
     await container.close();
+  });
+
+  it("turns a project's events into its activity feed in the API process with memory data", async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    await container.start();
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Feed' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const { version } = (await (await call('grace', 'GET', '/api/v1/me')).json()) as {
+        version: number;
+      };
+      await call('grace', 'PATCH', '/api/v1/me/profile', { handle: 'grace_feed' }, version);
+      const invited = await call('ada', 'POST', `/api/v1/projects/${projectId}/invitations`, {
+        handle: 'grace_feed',
+      });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      const feed = async (name: string) => {
+        const response = await call(name, 'GET', `/api/v1/projects/${projectId}/activity`);
+        const { items } = (await response.json()) as { items: { type: string }[] };
+        return items.map(({ type }) => type);
+      };
+
+      await expect
+        .poll(() => feed('ada'), { timeout: 5_000 })
+        .toEqual(['member.joined', 'invitation.accepted', 'invitation.sent', 'project.created']);
+      expect(await feed('grace')).toEqual([
+        'member.joined',
+        'invitation.accepted',
+        'project.created',
+      ]);
+    } finally {
+      await container.close();
+    }
   });
 
   it('runs jobs in the worker, and in the API only with memory data', () => {

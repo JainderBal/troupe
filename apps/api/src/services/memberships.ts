@@ -2,6 +2,7 @@ import { NotFound, Validation } from '../domain/errors.js';
 import { isUuid } from '../domain/ids.js';
 import { assertOwnerRemains, type LeaveReason } from '../domain/memberships.js';
 import type { Membership, Role } from '../domain/projects.js';
+import { type EventActor, systemActor } from '../domain/events.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
@@ -96,7 +97,7 @@ export class MembershipService {
     await unitOfWork.run(async () => {
       await authz.require(actor, projectId, 'member.manage', { forUpdate: true });
       const target = await this.#member(projectId, membershipId);
-      await this.#end(actor.userId, target, target.userId === actor.userId ? 'left' : 'removed');
+      await this.#end(actor, target, target.userId === actor.userId ? 'left' : 'removed');
     });
     logger.info({ projectId, membershipId }, 'member removed');
   }
@@ -112,7 +113,7 @@ export class MembershipService {
       const { membership } = await authz.require(actor, projectId, 'project.leave', {
         forUpdate: true,
       });
-      await this.#end(actor.userId, membership, 'left');
+      await this.#end(actor, membership, 'left');
     });
     logger.info({ projectId }, 'member left');
   }
@@ -162,7 +163,7 @@ export class MembershipService {
       await projects.getForUpdate(projectId);
       const membership = await memberships.get(projectId, userId);
       if (membership === null) continue;
-      await this.#end(userId, membership, 'account_deleted', { handOver: true });
+      await this.#end(systemActor(userId), membership, 'account_deleted', { handOver: true });
       logger.info({ projectId, membershipId: membership.id }, 'membership ended: account deleted');
     }
   }
@@ -183,13 +184,13 @@ export class MembershipService {
     return listing;
   }
 
-  async #setRole(actor: Actor, membership: Membership, role: Role): Promise<Membership> {
+  async #setRole(actor: EventActor, membership: Membership, role: Role): Promise<Membership> {
     const changed: Membership = { ...membership, role };
     await this.#deps.memberships.update(changed);
     await this.#deps.events.record({
       type: 'member.role_changed',
       projectId: membership.projectId,
-      actorId: actor.userId,
+      actor,
       audience: { kind: 'members' },
       payload: {
         membershipId: membership.id,
@@ -206,7 +207,7 @@ export class MembershipService {
    * (an account deletion), which passes the project to the earliest-joined member left.
    */
   async #end(
-    actorId: string,
+    actor: EventActor,
     membership: Membership,
     reason: LeaveReason,
     options: { readonly handOver?: boolean } = {},
@@ -217,14 +218,14 @@ export class MembershipService {
       (await memberships.countOwners(projectId)) - (membership.role === 'owner' ? 1 : 0);
     if (options.handOver !== true) assertOwnerRemains(ownersAfter);
     await memberships.update({ ...membership, leftAt: clock.now() });
-    await proposals.cancelOpen(projectId, actorId, 'member_left');
+    await proposals.cancelOpen(projectId, actor, 'member_left');
 
     const remaining = await memberships.list(projectId);
     const heir = ownersAfter === 0 ? remaining[0] : undefined;
     await events.record({
       type: 'member.left',
       projectId,
-      actorId,
+      actor,
       // The member who left is told too, though no longer a member.
       audience: {
         kind: 'users',
@@ -233,7 +234,7 @@ export class MembershipService {
       payload: { membershipId: membership.id, userId: membership.userId, reason },
     });
     if (heir !== undefined) {
-      await this.#setRole({ userId: actorId, via: 'web' }, heir.membership, 'owner');
+      await this.#setRole(actor, heir.membership, 'owner');
     }
   }
 }

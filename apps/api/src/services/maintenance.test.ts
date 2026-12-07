@@ -93,6 +93,7 @@ describe('MaintenanceService.purgeExpired', () => {
       type: 'task.created',
       projectId: ids.next(),
       actorId: 'user-1',
+      via: 'web' as const,
       audience: { kind: 'members' } as const,
       payload: {},
       occurredAt: clock.now(),

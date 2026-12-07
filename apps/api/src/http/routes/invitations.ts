@@ -7,7 +7,7 @@ import { PUBLIC } from '../openapi.js';
 import { PageQuerySchema, problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
 
-const PersonSchema = z
+export const PersonSchema = z
   .object({
     userId: z.uuid(),
     displayName: z.string(),
@@ -244,7 +244,7 @@ const claimInvitation = createRoute({
   },
 });
 
-function toPerson(user: User | null): z.infer<typeof PersonSchema> | null {
+export function toPerson(user: User | null): z.infer<typeof PersonSchema> | null {
   if (user === null) return null;
   return {
     userId: user.id,

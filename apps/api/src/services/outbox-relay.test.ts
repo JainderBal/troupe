@@ -44,6 +44,7 @@ function setup(subscriptions: readonly EventSubscription[], batchSize?: number) 
     type,
     projectId: '00000000-0000-7000-8000-0000000000aa',
     actorId: 'user-1',
+    via: 'web',
     audience: { kind: 'members' },
     payload: {},
     occurredAt: clock.now(),

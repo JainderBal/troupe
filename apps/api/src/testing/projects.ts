@@ -2,6 +2,7 @@ import type { Membership, Role } from '../domain/projects.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
@@ -9,6 +10,7 @@ import {
   MemoryMembershipRepository,
   MemoryProjectRepository,
 } from '../repositories/memory/projects.js';
+import { ActivityService } from '../services/activity.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
 import { Authz } from '../services/authz.js';
 import { EventRecorder } from '../services/events.js';
@@ -23,8 +25,9 @@ import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
- * Projects, members, invitations, terms, agreements and the lifecycle over the same memory store and unit of work as `identity`,
- * as the container wires them. `mail` keeps the email they queue.
+ * Projects, members, invitations, terms, agreements, the lifecycle and the activity feed over the
+ * same memory store and unit of work as `identity`, as the container wires them. `mail` keeps the
+ * email they queue; `relayActivity` delivers recorded events to the feed, as the relay would.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
@@ -61,6 +64,22 @@ export function createMemoryProjects(
     ...deps,
   });
   const agreements = new AgreementService({ agreements: agreementRepository, authz });
+  const activityRepository = new MemoryActivityRepository(store);
+  const activity = new ActivityService({
+    activities: activityRepository,
+    projects: projectRepository,
+    users,
+    authz,
+  });
+  /** Hands every event not yet relayed to the activity feed, each in a unit of its own. */
+  async function relayActivity(): Promise<void> {
+    const pending = await unitOfWork.run(() => outbox.sequencePending(1_000, deps.clock.now()));
+    for (const event of pending) await unitOfWork.run(() => activity.record(event));
+    await outbox.markRelayed(
+      pending.map(({ id }) => id),
+      deps.clock.now(),
+    );
+  }
   const lifecycle = new LifecycleService({
     unitOfWork,
     ...repositories,
@@ -100,11 +119,14 @@ export function createMemoryProjects(
     terms,
     agreements,
     lifecycle,
+    activity,
+    relayActivity,
     projectRepository,
     membershipRepository,
     invitationRepository,
     termsRepository,
     agreementRepository,
+    activityRepository,
     mail,
     authz,
     refCodes,

@@ -190,6 +190,6 @@ function streamEventId(stream: string, sequence: number): string {
 }
 
 function domainEvent(row: EventRow): DomainEvent {
-  const { id, type, projectId, actorId, audience, payload, occurredAt } = row;
-  return { id, type, projectId, actorId, audience, payload, occurredAt };
+  const { id, type, projectId, actorId, via, audience, payload, occurredAt } = row;
+  return { id, type, projectId, actorId, via, audience, payload, occurredAt };
 }

@@ -531,8 +531,12 @@ committed, never twice in effect, and only for the people allowed to see it.
 
 ### Events
 
-- A `DomainEvent` has an id, a type (`task.created`), the project (or none), the actor, an
-  audience, a small payload of ids and facts (never secrets), and the time.
+- A `DomainEvent` has an id, a type (`task.created`), the project (or none), the actor and how
+  they acted (`via`), an audience, a small payload of ids and facts (never secrets), and the
+  time.
+- `via` is `web` or `claude_code` for a request: services pass their `Actor` as the event's actor.
+  Jobs and webhooks pass `systemActor(userId)`, the person Troupe acted for, with `via: system`:
+  the inviter of an invitation that expired, the owner of an account that was deleted.
 - The audience is every member of the project, its owners only, or named users (the two sides of
   a private lane). `canSee(event, viewer)` decides; every consumer filters with it.
 - Services record events with `EventRecorder.record(...)` inside their unit of work. The events
@@ -587,8 +591,9 @@ sequenceDiagram
 - **Retention.** Relayed events and processed records are deleted after 30 days. Stream counters
   stay, so numbers never repeat.
 
-Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16). Activity (#18),
-realtime (#23) and notifications (#25) add theirs to `EVENT_CONSUMERS`.
+Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16), and `activity`
+(#18) builds each project's feed (§20). Realtime (#23) and notifications (#25) add theirs to
+`EVENT_CONSUMERS`.
 
 `test/outbox.pg.test.ts` checks the acceptance criteria against Postgres:
 
@@ -1245,7 +1250,47 @@ Members' own Claude Code may read agreements too (`project.read`), to know what 
 Events, all to members: `agreement.created` (`agreementId`, `version`, `proposalVersion`,
 `effectiveFrom`), `project.activated` (`agreementVersion`) and `project.completed`.
 
-## 20. Conventions
+## 20. Activity feed (#18)
+
+Every project has a feed of what happened in it, built from its domain events (§10).
+
+- **One entry per event.** The `activity` consumer takes every event that has a project and adds
+  an entry with the event's id, type, actor, `via`, object, payload (`data`) and audience. The
+  entry's id is the event's, so a redelivered event adds nothing, even after its processed record
+  is purged. An event outside any project (`user.deleted`), or of a project deleted since, has no
+  feed and is skipped. Entries go with their project.
+- **What it is about.** `object` is what the app links to: the project for `project.*` events;
+  otherwise the object of the event's subject whose id the payload holds. That is `membership`
+  for `member.*` (`membershipId`), `proposal` for `terms.*` (`proposalId`), `invitation` and
+  `agreement`, and later `task` (`taskId`) with no change. It is null when the payload holds none.
+- **Who sees it.** An entry keeps its event's audience, and every read filters by it in SQL, as
+  `canSee` decides, by the reader's role at that moment. Members see `members` entries. Owners
+  also see `owners` entries (invitations, until one is accepted). A `users` entry (a private lane,
+  a member leaving) shows only to the people it names. ADR 0013 explains why the audience is
+  copied rather than fanned out per reader.
+- **How it was done.** `via` says `web`, `claude_code` (a member's own Claude Code, #27) or
+  `system` (Troupe acting for someone), taken from the event.
+- **Order and pages.** Newest first by time, ties by id, on an index of
+  `(project_id, created_at desc, id desc)`. The cursor is the last entry's time and id. Entries
+  appear a moment after the change, once the relay has delivered its event.
+- **Filters.** `type` takes a whole type (`terms.proposed`) or a subject (`terms`) for all of its
+  types. It matches with `starts_with`, so an underscore is never a wildcard. `actorId` narrows
+  to one person.
+
+| Endpoint                                                           | Who     | Result                                |
+| ------------------------------------------------------------------ | ------- | ------------------------------------- |
+| `GET /api/v1/projects/{id}/activity?type=&actorId=&limit=&cursor=` | members | The entries you may see, newest first |
+
+Each entry names its actor as a `Person`; a deleted account reads "Deleted user". Members' own
+Claude Code may read the feed too (`project.read`).
+
+The repository contract runs the same cases on memory and Postgres. They include every audience
+checked against `canSee`, ties in time, and the type filter's edge cases. In Postgres, checks
+refuse an unknown `via`, half an object, and an audience whose kind and ids disagree. A consumer
+job delivered twice adds one entry. The API and worker containers build a feed from real
+requests, in order, with the owners' invitation hidden from the member.
+
+## 21. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1253,7 +1298,7 @@ Events, all to members: `agreement.created` (`agreementId`, `version`, `proposal
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 21. Decision records
+## 22. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |
@@ -1269,3 +1314,4 @@ Events, all to members: `agreement.created` (`agreementId`, `version`, `proposal
 | [0010](adr/0010-one-permission-policy.md)                   | One permission policy, checked in services |
 | [0011](adr/0011-hashed-link-tokens.md)                      | Hashed link tokens, kept out of URLs       |
 | [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md) | Agreements frozen in the accepting unit    |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)       | Activity keeps its event's audience        |

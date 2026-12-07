@@ -1,0 +1,18 @@
+import type { JobServices } from '../jobs/services.js';
+
+/**
+ * Job services for a test: the ones it passes, and an empty stand-in for each of the others, so
+ * a job that calls one the test did not expect fails with a TypeError.
+ */
+export function stubJobServices(services: Partial<JobServices> = {}): JobServices {
+  const unused = {} as never;
+  return {
+    maintenance: unused,
+    events: unused,
+    email: unused,
+    memberships: unused,
+    invitations: unused,
+    activity: unused,
+    ...services,
+  };
+}
