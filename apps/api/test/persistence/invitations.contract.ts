@@ -63,6 +63,8 @@ export function invitationContract(name: string, create: () => Promise<Invitatio
         story: null,
         timezone: 'Europe/London',
         status: 'forming',
+        activatedAt: null,
+        completedAt: null,
         createdBy: ownerId,
         createdAt: at,
         updatedAt: at,

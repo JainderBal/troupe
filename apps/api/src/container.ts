@@ -30,6 +30,7 @@ import {
 } from './infra/db/project-repository.js';
 import { PostgresInvitationRepository } from './infra/db/invitation-repository.js';
 import { PostgresTermsRepository } from './infra/db/terms-repository.js';
+import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -68,6 +69,8 @@ import {
 } from './repositories/memory/projects.js';
 import { MemoryInvitationRepository } from './repositories/memory/invitations.js';
 import { MemoryTermsRepository } from './repositories/memory/terms.js';
+import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
+import type { AgreementRepository } from './repositories/agreements.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -83,6 +86,8 @@ import { EventConsumption, EventRecorder } from './services/events.js';
 import { IdentityService } from './services/identity.js';
 import { InvitationService } from './services/invitations.js';
 import { ProposalCanceller, TermsService } from './services/terms.js';
+import { AgreementRecorder, AgreementService } from './services/agreements.js';
+import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -287,6 +292,14 @@ function createTermsRepository(persistence: Persistence): TermsRepository {
   return new MemoryTermsRepository(persistence.store, persistence.unitOfWork);
 }
 
+/** Agreements, in the unit of work's database. */
+function createAgreementRepository(persistence: Persistence): AgreementRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresAgreementRepository(persistence.unitOfWork);
+  }
+  return new MemoryAgreementRepository(persistence.store, persistence.unitOfWork);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -457,13 +470,26 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   const termsRepository = createTermsRepository(persistence);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
+  const agreementRepository = createAgreementRepository(persistence);
   const terms = new TermsService({
     unitOfWork,
     terms: termsRepository,
     memberships: projectRepositories.memberships,
     authz,
     events,
+    agreements: new AgreementRecorder({ agreements: agreementRepository, events, ids }),
     ids,
+    clock,
+    logger,
+  });
+  const agreements = new AgreementService({ agreements: agreementRepository, authz });
+  const lifecycle = new LifecycleService({
+    unitOfWork,
+    ...projectRepositories,
+    agreements: agreementRepository,
+    authz,
+    proposals,
+    events,
     clock,
     logger,
   });
@@ -557,6 +583,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     members,
     invitations,
     terms,
+    agreements,
+    lifecycle,
     settings: httpSettings(config),
   });
 

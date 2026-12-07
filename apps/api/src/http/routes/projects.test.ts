@@ -61,6 +61,8 @@ describe('POST /api/v1/projects', () => {
       story: 'Two channels, one film.',
       timezone: 'Europe/London',
       status: 'forming',
+      activatedAt: null,
+      completedAt: null,
       createdBy: expect.any(String) as string,
       createdAt: '2026-02-01T10:00:00.000Z',
       updatedAt: '2026-02-01T10:00:00.000Z',

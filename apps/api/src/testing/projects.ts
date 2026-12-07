@@ -2,15 +2,18 @@ import type { Membership, Role } from '../domain/projects.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
 import {
   MemoryMembershipRepository,
   MemoryProjectRepository,
 } from '../repositories/memory/projects.js';
+import { AgreementRecorder, AgreementService } from '../services/agreements.js';
 import { Authz } from '../services/authz.js';
 import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
+import { LifecycleService } from '../services/lifecycle.js';
 import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
@@ -20,7 +23,7 @@ import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
- * Projects, members, invitations and terms over the same memory store and unit of work as `identity`,
+ * Projects, members, invitations, terms, agreements and the lifecycle over the same memory store and unit of work as `identity`,
  * as the container wires them. `mail` keeps the email they queue.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
@@ -47,11 +50,23 @@ export function createMemoryProjects(
   });
   const termsRepository = new MemoryTermsRepository(store, unitOfWork);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock: deps.clock });
+  const agreementRepository = new MemoryAgreementRepository(store, unitOfWork);
   const terms = new TermsService({
     unitOfWork,
     terms: termsRepository,
     memberships: membershipRepository,
     authz,
+    events,
+    agreements: new AgreementRecorder({ agreements: agreementRepository, events, ids: deps.ids }),
+    ...deps,
+  });
+  const agreements = new AgreementService({ agreements: agreementRepository, authz });
+  const lifecycle = new LifecycleService({
+    unitOfWork,
+    ...repositories,
+    agreements: agreementRepository,
+    authz,
+    proposals,
     events,
     ...deps,
   });
@@ -83,10 +98,13 @@ export function createMemoryProjects(
     members,
     invitations,
     terms,
+    agreements,
+    lifecycle,
     projectRepository,
     membershipRepository,
     invitationRepository,
     termsRepository,
+    agreementRepository,
     mail,
     authz,
     refCodes,

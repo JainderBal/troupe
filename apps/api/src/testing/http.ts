@@ -78,6 +78,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     members: memoryProjects.members,
     invitations: memoryProjects.invitations,
     terms: memoryProjects.terms,
+    agreements: memoryProjects.agreements,
+    lifecycle: memoryProjects.lifecycle,
     settings: testHttpSettings(options.settings),
   };
   return {

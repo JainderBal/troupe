@@ -11,9 +11,9 @@ import { actorOf } from '../middleware/authentication.js';
 import { PageQuerySchema, problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
 
-const IsoDate = z.iso.date().openapi({ example: '2026-04-30' });
+export const IsoDate = z.iso.date().openapi({ example: '2026-04-30' });
 
-const DeliverableSchema = z
+export const DeliverableSchema = z
   .object({
     key: z.string().openapi({
       description: 'Stays the same across versions; send it back to keep a deliverable.',
@@ -25,7 +25,7 @@ const DeliverableSchema = z
   })
   .openapi('Deliverable');
 
-const SplitLineSchema = z
+export const SplitLineSchema = z
   .object({
     userId: z.uuid(),
     bps: z.int().openapi({ description: 'Basis points: 10,000 is 100%.', example: 5_000 }),
@@ -239,7 +239,7 @@ const diffProposal = createRoute({
   },
 });
 
-function toDeliverable(item: Deliverable): z.infer<typeof DeliverableSchema> {
+export function toDeliverable(item: Deliverable): z.infer<typeof DeliverableSchema> {
   return { ...item };
 }
 

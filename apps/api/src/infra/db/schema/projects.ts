@@ -16,6 +16,8 @@ export const projects = pgTable(
     story: text(),
     timezone: text().notNull(),
     status: text().$type<ProjectStatus>().notNull(),
+    activatedAt: timestamp({ withTimezone: true }),
+    completedAt: timestamp({ withTimezone: true }),
     createdBy: uuid()
       .notNull()
       .references(() => users.id),
@@ -25,6 +27,13 @@ export const projects = pgTable(
   },
   (table) => [
     check('projects_status_check', sql`${table.status} in ('forming', 'active', 'done')`),
+    // The lifecycle (#17): each status has exactly the timestamps of the steps that led to it.
+    check(
+      'projects_lifecycle_check',
+      sql`(${table.status} = 'forming' and ${table.activatedAt} is null and ${table.completedAt} is null)
+        or (${table.status} = 'active' and ${table.activatedAt} is not null and ${table.completedAt} is null)
+        or (${table.status} = 'done' and ${table.activatedAt} is not null and ${table.completedAt} is not null)`,
+    ),
   ],
 );
 

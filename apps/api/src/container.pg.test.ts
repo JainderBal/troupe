@@ -303,7 +303,7 @@ describe('createContainer with Postgres', () => {
     }
   });
 
-  it('agrees on terms once when the last two members accept at the same moment', async () => {
+  it('agrees on terms once, in one agreement, when the last two members accept at the same moment', async () => {
     const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
       logger: new MemoryLogger(),
     });
@@ -393,6 +393,11 @@ describe('createContainer with Postgres', () => {
         sql`select status from terms_proposals where id = ${proposalId}`,
       );
       expect(stored.rows).toEqual([{ status: 'accepted' }]);
+      // And one agreement from it (#17).
+      const agreements = await testDatabase.database.db.execute<{ version: number }>(
+        sql`select version from agreements where project_id = ${projectId}`,
+      );
+      expect(agreements.rows).toEqual([{ version: 1 }]);
     } finally {
       await container.close();
     }

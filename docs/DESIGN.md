@@ -929,23 +929,23 @@ invitations (#15), as members (§16).
 ### The policy
 
 `domain/policies.ts` is the one place that says who may do what in a project. Each action has a
-grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and
-says whether a done project still allows it.
+grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and a
+kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (§19).
 
-| Action             | Owner | Member | Once done |
-| ------------------ | ----- | ------ | --------- |
-| `project.read`     | yes   | yes    | allowed   |
-| `project.update`   | yes   | no     | refused   |
-| `project.delete`   | yes   | no     | refused   |
-| `project.activate` | yes   | no     | refused   |
-| `project.complete` | yes   | no     | refused   |
-| `project.leave`    | yes   | yes    | refused   |
-| `member.manage`    | yes   | no     | refused   |
-| `invite.create`    | yes   | no     | refused   |
-| `invite.suggest`   | yes   | yes    | refused   |
-| `terms.propose`    | yes   | yes    | refused   |
-| `terms.respond`    | yes   | yes    | refused   |
-| `terms.withdraw`   | yes   | own    | refused   |
+| Action             | Owner | Member | Kind  |
+| ------------------ | ----- | ------ | ----- |
+| `project.read`     | yes   | yes    | read  |
+| `project.update`   | yes   | no     | write |
+| `project.delete`   | yes   | no     | write |
+| `project.activate` | yes   | no     | write |
+| `project.complete` | yes   | no     | write |
+| `project.leave`    | yes   | yes    | write |
+| `member.manage`    | yes   | no     | write |
+| `invite.create`    | yes   | no     | write |
+| `invite.suggest`   | yes   | yes    | write |
+| `terms.propose`    | yes   | yes    | write |
+| `terms.respond`    | yes   | yes    | write |
+| `terms.withdraw`   | yes   | own    | write |
 
 `decide` checks, in order:
 
@@ -953,7 +953,7 @@ says whether a done project still allows it.
    actions on the agent allowlist, for now just `project.read`. Accepting terms, approving work,
    managing members and money need the creator in the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
-3. **A done project.** 409 `project_done`.
+3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
 Services call it through `Authz`. `access` loads the membership first: someone outside the project
 gets 404 `project_not_found`, the same as for a project that does not exist, and never waits on or
@@ -1105,8 +1105,8 @@ out of logs.
 Events go to the owners: `invitation.suggested`, `.sent` (also on approval and resend),
 `.revoked`, `.declined` and `.expired`. `invitation.accepted` and `member.joined` go to all
 members. Joining cancels the project's open terms proposal in the same unit, since it no longer
-covers everyone (§18); a creator who joins an active project starts with 0 bps until the
-next agreement (#17).
+covers everyone (§18); a creator who joins an active project has no share until an amendment
+names them (§19).
 
 ## 18. Terms proposals (#16)
 
@@ -1157,7 +1157,7 @@ stateDiagram-v2
 - **When the members change**, the open version no longer covers everyone. Joining (§17), leaving,
   being removed and a deleted account (§16) cancel it in the same unit of work as the membership
   change, with `terms.cancelled` naming the reason (`member_joined` or `member_left`), so the two
-  never disagree. A version whose members changed some other way cannot be accepted: 409
+  never disagree. Completing the project cancels it too (`project_completed`, §19). A version whose members changed some other way cannot be accepted: 409
   `proposal_outdated`.
 - **Agents** never propose or answer: the policy keeps terms to the web app (403
   `agent_not_allowed`). A done project takes no changes (409 `project_done`).
@@ -1181,15 +1181,71 @@ version's order, then any who left it (going to 0). A version that answers no ot
 **Events**, all to members: `terms.proposed` (`proposalId`, `version`, `parentVersion`,
 `supersededVersion`), `terms.member_accepted` and `terms.declined` / `terms.withdrawn`
 (`proposalId`, `version`, `userId`), `terms.accepted` (`proposalId`, `version`) and
-`terms.cancelled` (`proposalId`, `version`, `reason`). Lifecycle and agreements (#17) turn
-`terms.accepted` into the project's agreement.
+`terms.cancelled` (`proposalId`, `version`, `reason`). The unit that records `terms.accepted` also
+freezes the terms into the project's next agreement (§19).
 
 **Storage.** `terms_proposals` holds a row per version (unique per project and version; a partial
 unique index allows one open), with `terms_deliverables` (in order), `terms_split_lines` and
 `terms_acceptances` as children. A version is written whole in one unit of work, and goes with
 its project.
 
-## 19. Conventions
+## 19. Project lifecycle and agreements (#17)
+
+Accepted terms become a frozen agreement, and work and money follow it. A project moves forming →
+active → done, never back; owners take each step.
+
+```mermaid
+stateDiagram-v2
+  [*] --> forming: a creator creates it
+  forming --> [*]: its owner deletes it, alone in it
+  forming --> active: an owner activates it (an agreement, two members)
+  active --> done: an owner completes it
+  note right of active: accepted amendments become the next agreement version
+  note right of done: read-only, apart from money and privacy requests
+```
+
+- **Agreements.** When the last member accepts a proposal, the same unit of work freezes it into
+  the project's next agreement: version 1, then one more per accepted amendment. It is a copy of
+  the dates, notes, deliverables, split and who accepted, in force from that moment (and never
+  before the previous version). Nothing changes it: the repository has no update, and in Postgres
+  a trigger refuses every `UPDATE` on the four agreement tables. It goes only with its project. An
+  outbox consumer of `terms.accepted` would leave a moment where accepted terms have no agreement
+  (ADR 0012).
+- **In force.** `agreements/at?time=` returns the latest version that had taken effect by then.
+  Revenue (#39) splits each sale by the agreement in force when it happened, so an amendment never
+  reaches back. Members who joined after an agreement have no share in it until an amendment names
+  them; members who left keep theirs until an amendment drops them, since an amendment covers
+  exactly the current members (§18).
+- **Activating** needs an agreement (409 `agreement_missing`) and at least two current members
+  (409 `too_few_members`). It runs under the project's row lock, so a member leaving at the same
+  moment is counted before or after it, not both. An active project answers 409 `project_active`.
+- **Completing** is for an active project (409 `project_forming` otherwise). It cancels an open
+  proposal, which can no longer be agreed (`terms.cancelled`, reason `project_completed`).
+- **Done is read-only.** A done project refuses the policy's `write` actions with 409
+  `project_done` (§15). It still allows reads, and `ledger` and `privacy` actions: sales, refunds
+  and payouts arrive after the work is over (#39–#41), and so do data requests (#58). Webhook
+  deliveries are nobody's action in a project, so the policy never stops them. The route
+  permission matrix completes a project and checks every project route: reads still work, every
+  write is a 409 `project_done`.
+- **Times.** `activatedAt` and `completedAt` record each step; a check constraint
+  (`projects_lifecycle_check`) gives each status exactly the timestamps of the steps that led to
+  it.
+
+| Endpoint                                        | Who     | Result                              |
+| ----------------------------------------------- | ------- | ----------------------------------- |
+| `POST /api/v1/projects/{id}/activate`           | owners  | Forming → active                    |
+| `POST /api/v1/projects/{id}/complete`           | owners  | Active → done                       |
+| `GET /api/v1/projects/{id}/agreements`          | members | Newest version first, paginated     |
+| `GET /api/v1/projects/{id}/agreements/current`  | members | The latest version (404 before any) |
+| `GET /api/v1/projects/{id}/agreements/{v}`      | members | One version                         |
+| `GET /api/v1/projects/{id}/agreements/at?time=` | members | The version in force at `time`      |
+
+Members' own Claude Code may read agreements too (`project.read`), to know what was agreed.
+
+Events, all to members: `agreement.created` (`agreementId`, `version`, `proposalVersion`,
+`effectiveFrom`), `project.activated` (`agreementVersion`) and `project.completed`.
+
+## 20. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1197,18 +1253,19 @@ its project.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 20. Decision records
+## 21. Decision records
 
-| ADR                                                       | Decision                                   |
-| --------------------------------------------------------- | ------------------------------------------ |
-| [0001](adr/0001-layered-architecture.md)                  | Layered architecture                       |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps              |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests            |
-| [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after  |
-| [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss   |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time         |
-| [0007](adr/0007-transactional-job-enqueue.md)             | Enqueue jobs in the unit's transaction     |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)        | Bearer Clerk sessions, local user records  |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)  | Clerk webhooks: mark once, apply if newer  |
-| [0010](adr/0010-one-permission-policy.md)                 | One permission policy, checked in services |
-| [0011](adr/0011-hashed-link-tokens.md)                    | Hashed link tokens, kept out of URLs       |
+| ADR                                                         | Decision                                   |
+| ----------------------------------------------------------- | ------------------------------------------ |
+| [0001](adr/0001-layered-architecture.md)                    | Layered architecture                       |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)   | Money in cents, splits in bps              |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)   | Unit of work and contract tests            |
+| [0004](adr/0004-idempotency-keys.md)                        | Idempotency keys: claim, then store after  |
+| [0005](adr/0005-jobs-in-postgres.md)                        | Background jobs in Postgres with pg-boss   |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)          | Number outbox events at relay time         |
+| [0007](adr/0007-transactional-job-enqueue.md)               | Enqueue jobs in the unit's transaction     |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)          | Bearer Clerk sessions, local user records  |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)    | Clerk webhooks: mark once, apply if newer  |
+| [0010](adr/0010-one-permission-policy.md)                   | One permission policy, checked in services |
+| [0011](adr/0011-hashed-link-tokens.md)                      | Hashed link tokens, kept out of URLs       |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md) | Agreements frozen in the accepting unit    |

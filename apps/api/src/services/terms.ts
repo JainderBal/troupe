@@ -23,6 +23,7 @@ import type { Logger } from '../ports/logger.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { TermsRepository } from '../repositories/terms.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
+import type { AgreementRecorder } from './agreements.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
 
@@ -32,6 +33,8 @@ export interface TermsServiceDeps {
   readonly memberships: MembershipRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
+  /** Freezes accepted terms into the project's next agreement (#17). */
+  readonly agreements: AgreementRecorder;
   readonly ids: IdGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -307,10 +310,13 @@ export class TermsService {
     return proposal;
   }
 
-  /** Makes the proposal the agreed terms once every member in it has accepted. */
+  /**
+   * Once every member in the proposal has accepted it, closes it as accepted and freezes it into
+   * the project's next agreement (#17), in this same unit: accepted terms always have one.
+   */
   async #agreeIfEveryoneAccepted(actor: Actor, proposal: TermsProposal): Promise<TermsProposal> {
     if (awaitingAcceptance(proposal).length > 0) return proposal;
-    const { terms, events, clock } = this.#deps;
+    const { terms, events, agreements, clock } = this.#deps;
     const now = clock.now();
     await terms.close(proposal.id, 'accepted', now);
     await events.record({
@@ -320,15 +326,19 @@ export class TermsService {
       audience: { kind: 'members' },
       payload: { proposalId: proposal.id, version: proposal.version },
     });
-    return { ...proposal, status: 'accepted', closedAt: now };
+    const accepted: TermsProposal = { ...proposal, status: 'accepted', closedAt: now };
+    await agreements.record(accepted, actor.userId, now);
+    return accepted;
   }
 }
 
-export type MembersChange = 'member_joined' | 'member_left';
+/** Why an open proposal was cancelled: the members changed, or the project is done. */
+export type CancelReason = 'member_joined' | 'member_left' | 'project_completed';
 
 /**
- * Ends the open proposal when the people it covers change (#16): its split no longer names every
- * member. Membership changes call it in their own unit of work, so the two never disagree.
+ * Ends the open proposal when it can no longer be agreed: the people it covers changed (#16), so
+ * its split no longer names every member, or the project was completed (#17). The change calls it
+ * in its own unit of work, so the two never disagree.
  */
 export class ProposalCanceller {
   readonly #deps: Pick<TermsServiceDeps, 'terms' | 'events' | 'clock'>;
@@ -337,7 +347,7 @@ export class ProposalCanceller {
     this.#deps = deps;
   }
 
-  async cancelOpen(projectId: string, actorId: string, reason: MembersChange): Promise<void> {
+  async cancelOpen(projectId: string, actorId: string, reason: CancelReason): Promise<void> {
     const { terms, events, clock } = this.#deps;
     const open = await terms.getOpen(projectId);
     if (open === null) return;

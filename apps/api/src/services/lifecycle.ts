@@ -1,0 +1,93 @@
+import { assertReadyToActivate, transition } from '../domain/lifecycle.js';
+import type { Actor } from '../domain/users.js';
+import type { Clock } from '../ports/clock.js';
+import type { Logger } from '../ports/logger.js';
+import type { AgreementRepository } from '../repositories/agreements.js';
+import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
+import type { UnitOfWork } from '../repositories/unit-of-work.js';
+import type { Authz } from './authz.js';
+import type { EventRecorder } from './events.js';
+import type { ProjectView } from './projects.js';
+import type { ProposalCanceller } from './terms.js';
+
+export interface LifecycleServiceDeps {
+  readonly unitOfWork: UnitOfWork;
+  readonly projects: ProjectRepository;
+  readonly memberships: MembershipRepository;
+  readonly agreements: AgreementRepository;
+  readonly authz: Authz;
+  readonly proposals: ProposalCanceller;
+  readonly events: EventRecorder;
+  readonly clock: Clock;
+  readonly logger: Logger;
+}
+
+/**
+ * The project lifecycle (#17): an owner activates a forming project and completes an active one.
+ * Both take the project's row lock first, so they see the members and agreement as they are.
+ */
+export class LifecycleService {
+  readonly #deps: LifecycleServiceDeps;
+
+  constructor(deps: LifecycleServiceDeps) {
+    this.#deps = deps;
+  }
+
+  /**
+   * Starts the work: the project becomes active under its current agreement.
+   *
+   * @throws InvalidState `project_active` once active, or `agreement_missing`
+   * @throws Conflict `too_few_members` with fewer than two members
+   */
+  async activate(actor: Actor, projectId: string): Promise<ProjectView> {
+    const { unitOfWork, authz, projects, memberships, agreements, events, clock, logger } =
+      this.#deps;
+    const view = await unitOfWork.run(async () => {
+      const { project, membership } = await authz.require(actor, projectId, 'project.activate', {
+        forUpdate: true,
+      });
+      const activated = transition(project, 'activate', clock.now());
+      const agreement = await agreements.current(projectId);
+      assertReadyToActivate(agreement, await memberships.count(projectId));
+      await projects.update(activated);
+      await events.record({
+        type: 'project.activated',
+        projectId,
+        actorId: actor.userId,
+        audience: { kind: 'members' },
+        payload: { agreementVersion: agreement.version },
+      });
+      return { project: activated, role: membership.role };
+    });
+    logger.info({ projectId }, 'project activated');
+    return view;
+  }
+
+  /**
+   * Ends the work: the project is done and read-only from now on. An open proposal can no longer
+   * be agreed, so it is cancelled.
+   *
+   * @throws InvalidState `project_forming` before it is active
+   */
+  async complete(actor: Actor, projectId: string): Promise<ProjectView> {
+    const { unitOfWork, authz, projects, proposals, events, clock, logger } = this.#deps;
+    const view = await unitOfWork.run(async () => {
+      const { project, membership } = await authz.require(actor, projectId, 'project.complete', {
+        forUpdate: true,
+      });
+      const completed = transition(project, 'complete', clock.now());
+      await projects.update(completed);
+      await proposals.cancelOpen(projectId, actor.userId, 'project_completed');
+      await events.record({
+        type: 'project.completed',
+        projectId,
+        actorId: actor.userId,
+        audience: { kind: 'members' },
+        payload: {},
+      });
+      return { project: completed, role: membership.role };
+    });
+    logger.info({ projectId }, 'project completed');
+    return view;
+  }
+}

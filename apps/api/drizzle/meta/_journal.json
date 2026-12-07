@@ -78,6 +78,13 @@
       "when": 1796637302846,
       "tag": "0010_terms_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796638780263,
+      "tag": "0011_agreements_lifecycle",
+      "breakpoints": true
     }
   ]
 }

@@ -21,6 +21,10 @@ export interface Project {
   /** IANA time zone for the project's dates, such as a launch day. */
   readonly timezone: string;
   readonly status: ProjectStatus;
+  /** When an owner activated it (#17); null while it is forming. */
+  readonly activatedAt: Date | null;
+  /** When an owner completed it (#17); null until it is done. */
+  readonly completedAt: Date | null;
   /** The user who created it, and its first owner. */
   readonly createdBy: string;
   readonly createdAt: Date;
