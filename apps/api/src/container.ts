@@ -3,6 +3,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { appInfo } from './app-info.js';
 import { type Config, ConfigError, loadConfig } from './config/env.js';
 import { createApp } from './http/app.js';
+import { createMcpEndpoint } from './mcp/server.js';
 import { ClerkIdentityProvider } from './infra/clerk-identity.js';
 import { ClerkWebhookReceiver } from './infra/clerk-webhooks.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
@@ -220,6 +221,7 @@ export function httpSettings(config: Config): HttpSettings {
     trustProxy: config.http.trustProxy,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
+    agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
 }
@@ -888,6 +890,17 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     return Promise.resolve();
   });
 
+  // Before the pools close, so no tool call is left reading one.
+  const mcp = createMcpEndpoint(
+    { agentCalls, agentTokens, profiles, projects },
+    {
+      onError: (error) => {
+        logger.warn({ err: error.message }, 'mcp request refused');
+      },
+    },
+  );
+  closers.push(() => mcp.close());
+
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
     clock,
@@ -915,6 +928,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     assets,
     notifications,
     agentTokens,
+    mcp,
     localFiles: files.localFiles,
     settings: httpSettings(config),
   });

@@ -51,6 +51,7 @@ describe('loadConfig', () => {
         trustProxy: false,
         bodyLimitBytes: 1_048_576,
         rateLimitPerMinute: 300,
+        agentRateLimitPerMinute: 120,
         shutdownTimeoutMs: 10_000,
       },
       data: { driver: 'memory' },

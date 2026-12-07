@@ -6,6 +6,7 @@ import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { ActivityService } from '../services/activity.js';
+import type { AgentCaller } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AssetService } from '../services/assets.js';
 import type { ChatService } from '../services/chat.js';
@@ -61,8 +62,15 @@ export interface HttpSettings {
   readonly rateLimit: { readonly limit: number; readonly windowMs: number };
   /** Limit per signed-in user on creator search and handle lookups, so handles cannot be walked. */
   readonly lookupRateLimit: { readonly limit: number; readonly windowMs: number };
+  /** Limit per agent token on `/mcp` (#27), so one busy agent cannot crowd out the rest. */
+  readonly agentRateLimit: { readonly limit: number; readonly windowMs: number };
   /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
   readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
+}
+
+/** The MCP endpoint (#27): served at `/mcp` for a caller whose agent token was let in. */
+export interface McpEndpoint {
+  handle(request: Request, caller: AgentCaller): Promise<Response>;
 }
 
 /** Everything the HTTP layer needs, provided by the composition root. */
@@ -92,6 +100,7 @@ export interface HttpDeps {
   readonly assets: AssetService;
   readonly notifications: NotificationService;
   readonly agentTokens: AgentTokenService;
+  readonly mcp: McpEndpoint;
   /** The local storage driver's upload and download URLs; null when files are in a bucket. */
   readonly localFiles: LocalObjectEndpoints | null;
   readonly settings: HttpSettings;

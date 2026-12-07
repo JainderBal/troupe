@@ -3,6 +3,7 @@ import { createApp } from '../http/app.js';
 import type { AppEnv, HttpDeps, HttpSettings } from '../http/types.js';
 import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
+import { createMcpEndpoint } from '../mcp/server.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
@@ -26,6 +27,7 @@ export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSet
     trustProxy: true,
     rateLimit: { limit: 100, windowMs: 60_000 },
     lookupRateLimit: { limit: 60, windowMs: 60_000 },
+    agentRateLimit: { limit: 120, windowMs: 60_000 },
     idempotency: { ttlMs: 24 * 60 * 60_000, leaseMs: 60_000 },
     ...overrides,
   };
@@ -95,6 +97,19 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     assets: memoryProjects.assets,
     notifications: memoryProjects.notifications,
     agentTokens: memoryProjects.agentTokens,
+    mcp: createMcpEndpoint(
+      {
+        agentCalls: memoryProjects.agentCalls,
+        agentTokens: memoryProjects.agentTokens,
+        profiles: memoryIdentity.profiles,
+        projects: memoryProjects.projects,
+      },
+      {
+        onError: (error) => {
+          logger.warn({ err: error.message }, 'mcp request refused');
+        },
+      },
+    ),
     localFiles: options.localFiles === undefined ? memoryProjects.storage : options.localFiles,
     settings: testHttpSettings(options.settings),
   };

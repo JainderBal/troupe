@@ -617,6 +617,7 @@ describe('createContainer', () => {
       WEB_ORIGIN: 'https://app.troupe.test, https://preview.troupe.test',
       TRUST_PROXY: 'true',
       RATE_LIMIT_PER_MINUTE: '120',
+      AGENT_RATE_LIMIT_PER_MINUTE: '30',
       HTTP_BODY_LIMIT_BYTES: '2048',
     });
     expect(httpSettings(config)).toEqual({
@@ -627,6 +628,7 @@ describe('createContainer', () => {
       trustProxy: true,
       rateLimit: { limit: 120, windowMs: 60_000 },
       lookupRateLimit: { limit: 60, windowMs: 60_000 },
+      agentRateLimit: { limit: 30, windowMs: 60_000 },
       idempotency: { ttlMs: 86_400_000, leaseMs: 60_000 },
     });
   });
