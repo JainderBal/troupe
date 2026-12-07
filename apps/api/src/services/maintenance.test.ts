@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
+import { MemoryEmailRepository } from '../repositories/memory/emails.js';
 import {
   MemoryOutboxRepository,
   MemoryProcessedEventRepository,
@@ -10,6 +11,7 @@ import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
+import { EMAIL_RETENTION_MS } from './email/email-service.js';
 import { EVENT_RETENTION_MS, MaintenanceService } from './maintenance.js';
 
 describe('MaintenanceService.purgeExpired', () => {
@@ -18,7 +20,7 @@ describe('MaintenanceService.purgeExpired', () => {
     const idempotencyStore = new MemoryIdempotencyStore();
     const rateLimitStore = new MemoryRateLimitStore();
     const store = new MemoryStore();
-    const uow = new MemoryUnitOfWork(store);
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
     const outbox = new MemoryOutboxRepository(store, uow);
     const processed = new MemoryProcessedEventRepository(store, uow);
     const logger = new MemoryLogger();
@@ -28,6 +30,7 @@ describe('MaintenanceService.purgeExpired', () => {
       rateLimitStore,
       outbox,
       processed,
+      emails: new MemoryEmailRepository(store, uow),
       logger,
     });
 
@@ -47,7 +50,13 @@ describe('MaintenanceService.purgeExpired', () => {
     await rateLimitStore.hit('ip:203.0.113.2', 60_000, new Date('2026-02-01T11:00:00.000Z'));
 
     clock.set('2026-02-01T11:00:30.000Z');
-    const counts = { idempotencyKeys: 1, rateLimitWindows: 1, outboxEvents: 0, processedEvents: 0 };
+    const counts = {
+      idempotencyKeys: 1,
+      rateLimitWindows: 1,
+      outboxEvents: 0,
+      processedEvents: 0,
+      emails: 0,
+    };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
     expect(logger.find('expired rows purged')?.fields).toEqual(counts);
@@ -61,7 +70,7 @@ describe('MaintenanceService.purgeExpired', () => {
   it('deletes events relayed, and processed, longer ago than the retention period', async () => {
     const clock = new FixedClock('2026-02-01T10:00:00.000Z');
     const store = new MemoryStore();
-    const uow = new MemoryUnitOfWork(store);
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
     const outbox = new MemoryOutboxRepository(store, uow);
     const processed = new MemoryProcessedEventRepository(store, uow);
     const service = new MaintenanceService({
@@ -70,6 +79,7 @@ describe('MaintenanceService.purgeExpired', () => {
       rateLimitStore: new MemoryRateLimitStore(),
       outbox,
       processed,
+      emails: new MemoryEmailRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -94,5 +104,41 @@ describe('MaintenanceService.purgeExpired', () => {
     clock.advance({ ms: 1 });
     expect(await service.purgeExpired()).toMatchObject({ outboxEvents: 1, processedEvents: 1 });
     expect(await outbox.get(event.id)).toBeNull();
+  });
+
+  it('deletes emails queued longer ago than the retention period', async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const emails = new MemoryEmailRepository(store, uow);
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails,
+      logger: new MemoryLogger(),
+    });
+    const id = new SequentialIds().next();
+    await uow.run(() =>
+      emails.insert({
+        id,
+        template: 'invitation',
+        source: 'app',
+        recipientHash: 'recipient-1',
+        to: 'ada@example.com',
+        subject: 'You are invited',
+        text: 'Join the project.',
+        html: '<p>Join the project.</p>',
+        createdAt: clock.now(),
+      }),
+    );
+
+    clock.advance({ ms: EMAIL_RETENTION_MS });
+    expect(await service.purgeExpired()).toMatchObject({ emails: 0 });
+    clock.advance({ ms: 1 });
+    expect(await service.purgeExpired()).toMatchObject({ emails: 1 });
+    expect(await emails.get(id)).toBeNull();
   });
 });
