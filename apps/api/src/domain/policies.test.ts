@@ -51,10 +51,11 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'message.edit': { owner: ROLE, member: ROLE },
   // `own`: a member's own messages.
   'message.delete': { owner: ALLOWED, member: ROLE },
+  'chat.mark_read': { owner: ALLOWED, member: ALLOWED },
 };
 
-/** Actions that still work once a project is done: reading it, and nothing else. */
-const OPEN_WHEN_DONE: readonly Action[] = ['project.read'];
+/** Actions that still work once a project is done: reading it and its chat, and nothing else. */
+const OPEN_WHEN_DONE: readonly Action[] = ['project.read', 'chat.mark_read'];
 
 describe('the permission policy', () => {
   it('has an expectation for every action', () => {
@@ -145,6 +146,7 @@ describe('permissionsOf', () => {
         'terms.respond',
         'task.create',
         'message.post',
+        'chat.mark_read',
       ],
       ownActions: [
         'terms.withdraw',
@@ -162,7 +164,7 @@ describe('permissionsOf', () => {
 
   it('leaves only reading in a done project', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
-      actions: ['project.read'],
+      actions: ['project.read', 'chat.mark_read'],
       ownActions: [],
     });
   });
