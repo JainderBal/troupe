@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import {
+  check,
+  foreignKey,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import type { ChannelKind } from '../../../domain/chat.js';
 import type { EventChannel } from '../../../domain/events.js';
 import { versionColumn } from '../columns.js';
@@ -11,6 +21,10 @@ import { users } from './users.js';
  * Chat channels (#21): one for the project, one thread for each task that someone opened, and a
  * private lane for each member who opened the chat. A unique index for each kind keeps them one
  * each, so callers ensuring a channel at the same time end up with the same one.
+ *
+ * Every cascade into and out of it reads an index: `channels_scope_key` leads with the project
+ * (and is what messages and read markers reference, so they stay in their channel's project), and
+ * `channels_task_key` holds every task id, as only threads have one.
  */
 export const channels = pgTable(
   'channels',
@@ -35,9 +49,8 @@ export const channels = pgTable(
     uniqueIndex('channels_lane_key')
       .on(table.projectId, table.ownerId)
       .where(sql`${table.kind} = 'lane'`),
-    uniqueIndex('channels_task_key')
-      .on(table.taskId)
-      .where(sql`${table.kind} = 'task'`),
+    uniqueIndex('channels_task_key').on(table.taskId),
+    unique('channels_scope_key').on(table.projectId, table.id),
     // The project's task threads that people talk in, the most recently active first. Ascending,
     // read backwards: that is exactly `order by last_message_at desc, id desc`.
     index('channels_threads_idx')
@@ -51,18 +64,16 @@ export const channels = pgTable(
 
 /**
  * Chat messages (#21), going with their channel. A deleted message stays, without its words or
- * mentions, so a conversation keeps its shape; who deleted it and when stay with it.
+ * mentions, so a conversation keeps its shape; who deleted it and when stay with it. Its project
+ * and channel reference the channel together, so it is always in its channel's project and goes
+ * with it, through `messages_channel_idx`.
  */
 export const messages = pgTable(
   'messages',
   {
     id: uuid().primaryKey(),
-    projectId: uuid()
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    channelId: uuid()
-      .notNull()
-      .references(() => channels.id, { onDelete: 'cascade' }),
+    projectId: uuid().notNull(),
+    channelId: uuid().notNull(),
     /** Null for a message Troupe posted itself. */
     authorId: uuid().references(() => users.id),
     body: text().notNull(),
@@ -78,6 +89,11 @@ export const messages = pgTable(
   (table) => [
     // A channel's messages, newest first, read backwards like the threads' index.
     index('messages_channel_idx').on(table.channelId, table.createdAt, table.id),
+    foreignKey({
+      name: 'messages_channel_fk',
+      columns: [table.projectId, table.channelId],
+      foreignColumns: [channels.projectId, channels.id],
+    }).onDelete('cascade'),
     check('messages_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
     check('messages_author_check', sql`(${table.authorId} is null) = (${table.via} = 'system')`),
     check(

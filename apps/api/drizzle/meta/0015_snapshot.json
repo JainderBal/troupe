@@ -1,5 +1,5 @@
 {
-  "id": "a3ab06d4-70ae-4320-aed8-c4e8b2c085c9",
+  "id": "881774ba-fc4d-42d8-af0b-668cfc9e79b9",
   "prevId": "1d703982-5831-4db8-a592-a13fd57e523a",
   "version": "7",
   "dialect": "postgresql",
@@ -2919,7 +2919,6 @@
             }
           ],
           "isUnique": true,
-          "where": "\"channels\".\"kind\" = 'task'",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -2995,7 +2994,16 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
+      "uniqueConstraints": {
+        "channels_scope_key": {
+          "name": "channels_scope_key",
+          "nullsNotDistinct": false,
+          "columns": [
+            "project_id",
+            "id"
+          ]
+        }
+      },
       "policies": {},
       "checkConstraints": {
         "channels_kind_check": {
@@ -3121,32 +3129,6 @@
         }
       },
       "foreignKeys": {
-        "messages_project_id_projects_id_fk": {
-          "name": "messages_project_id_projects_id_fk",
-          "tableFrom": "messages",
-          "tableTo": "projects",
-          "columnsFrom": [
-            "project_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "messages_channel_id_channels_id_fk": {
-          "name": "messages_channel_id_channels_id_fk",
-          "tableFrom": "messages",
-          "tableTo": "channels",
-          "columnsFrom": [
-            "channel_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
         "messages_author_id_users_id_fk": {
           "name": "messages_author_id_users_id_fk",
           "tableFrom": "messages",
@@ -3171,6 +3153,21 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "messages_channel_fk": {
+          "name": "messages_channel_fk",
+          "tableFrom": "messages",
+          "tableTo": "channels",
+          "columnsFrom": [
+            "project_id",
+            "channel_id"
+          ],
+          "columnsTo": [
+            "project_id",
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },

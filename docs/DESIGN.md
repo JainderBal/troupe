@@ -1461,8 +1461,8 @@ Each project has a group chat, a thread for each task, and a private lane for ea
 - **Channels.** `project` is the project's group chat. `task` is a task's thread, and goes with
   its task. `lane` is one member's own channel, where they and their own Claude Code work on
   their part; with their tasks (§21's My lane) it makes up the member's lane. There is one of each:
-  partial unique indexes on the project (`project`), the project and member (`lane`), and the
-  task (`task`).
+  partial unique indexes on the project (`project`) and the project and member (`lane`), and a
+  unique index on the task, which only threads have.
 - **Opened when first needed.** Channels are not made with the project, the membership or the
   task. `GET .../channels` ensures the project's channel and the caller's lane, and `?taskId=`
   ensures that task's thread. Ensuring inserts with `on conflict do nothing`, then reads the row,
@@ -1495,6 +1495,12 @@ Each project has a group chat, a thread for each task, and a private lane for ea
 - **Paging.** Newest first by time, ties by id, with the time cursor the activity feed uses. The
   indexes are ascending and read backwards: `order by created_at desc, id desc` is exactly an
   ascending index scanned backwards, while an index declared `desc` (nulls last) is not.
+- **Cascades.** A thread goes with its task, and everything with its project, each through an
+  index: `channels_task_key` holds every task id, and `channels_scope_key` (project, id) leads
+  with the project. Messages reference their channel by project and channel together
+  (`messages_channel_fk`), which keeps each message in its channel's project and deletes them
+  through `messages_channel_idx`. Without these, deleting a task would scan every channel, and
+  deleting a project every message.
 
 | Endpoint                                                                       | Who                              | Result                       |
 | ------------------------------------------------------------------------------ | -------------------------------- | ---------------------------- |
@@ -1516,8 +1522,9 @@ Tests cover channel visibility, the audiences, and mention parsing as tables: co
 trailing punctuation, handles nobody could have. The repository contract runs on memory and
 Postgres: one channel of each kind, threads by latest message, paging with ties, and the cascades
 with the task and the project. Postgres also refuses rows that break the checks (a lane without a
-member, an author on a system message, a deleted message with words), and a lane ensured by two
-units at once comes back the same to both. Service tests cover each permission and the 404s of
+member, an author on a system message, a deleted message with words, a message in another
+project's channel), every cascade into chat has its index, and a lane ensured by two units at once
+comes back the same to both. Service tests cover each permission and the 404s of
 someone else's lane. Through the containers, chat runs on memory data with nothing in either
 member's feed, and in Postgres members opening chat at the same moment get one channel of each
 kind, and a busy channel pages whole.
@@ -1529,6 +1536,10 @@ kind, and a busy channel pages whole.
   Coverage must stay at or above 90% lines for `domain/` and `services/`, and 80% overall.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
+- Every foreign key that cascades has an unconditional index leading with one of its columns, so
+  deleting a parent never scans the child table; `test/support/schema.ts` checks a suite's tables.
+  Foreign keys to people need none, as people are anonymized, never deleted.
+- Indexes for newest-first lists are ascending, read backwards (§23's Paging).
 
 ## 25. Decision records
 

@@ -10,6 +10,7 @@ import { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../../src/infra/db/user-repository.js';
 import { silentLogger } from '../../src/testing/memory-logger.js';
 import { useTestDatabase } from '../../src/testing/postgres.js';
+import { cascadesWithoutIndex } from '../support/schema.js';
 import { chatContract } from './chat.contract.js';
 
 const testDatabase = useTestDatabase();
@@ -142,6 +143,7 @@ describe('chat in Postgres', () => {
     const { db } = testDatabase.database;
     const { userId, projectId, channelId } = await setting();
     const row = {
+      project: projectId,
       channel: channelId,
       author: userId as string | null,
       body: 'Cut is up',
@@ -157,7 +159,7 @@ describe('chat in Postgres', () => {
         db.execute(
           sql`insert into messages (id, project_id, channel_id, author_id, body, mentions, via,
                 created_at, deleted_at, deleted_by, version)
-              values (${randomUUID()}, ${projectId}, ${values.channel}, ${values.author},
+              values (${randomUUID()}, ${values.project}, ${values.channel}, ${values.author},
                 ${values.body}, ${`{${values.mentions.join(',')}}`}::uuid[], ${values.via}, now(),
                 ${values.deletedAt}, ${values.deletedBy}, ${values.version})`,
         ),
@@ -181,9 +183,15 @@ describe('chat in Postgres', () => {
       '23514',
     );
     expect(await insert({ version: 0 })).toBe('23514');
-    // 23503: foreign_key_violation, for a channel or a person that does not exist.
+    // 23503: foreign_key_violation, for a channel or a person that does not exist, or a channel
+    // of another project.
     expect(await insert({ channel: randomUUID() })).toBe('23503');
     expect(await insert({ author: randomUUID() })).toBe('23503');
+    expect(await insert({ project: randomUUID() })).toBe('23503');
+  });
+
+  it('deletes channels and messages with their task or project through indexes', async () => {
+    expect(await cascadesWithoutIndex(testDatabase.database, ['channels', 'messages'])).toEqual([]);
   });
 
   it('gives callers ensuring a channel at the same time the same one', async () => {
