@@ -14,3 +14,4 @@ export * from './terms.js';
 export * from './agreements.js';
 export * from './activity.js';
 export * from './tasks.js';
+export * from './ops.js';

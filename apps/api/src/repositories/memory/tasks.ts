@@ -25,11 +25,16 @@ export class MemoryTaskRepository implements TaskRepository {
   readonly #rows: MemoryTable<Task>;
   readonly #projects: MemoryTable<Project>;
   readonly #memberships: MemoryTable<Membership>;
+  /** What goes with a task (#20): its ops details, keyed by its id, and its checklist. */
+  readonly #opsDetails: MemoryTable<{ readonly id: string }>;
+  readonly #checklistItems: MemoryTable<{ readonly id: string; readonly taskId: string }>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
     this.#projects = new MemoryTable(store, 'projects');
     this.#memberships = new MemoryTable(store, 'project_members');
+    this.#opsDetails = new MemoryTable(store, 'ops_details');
+    this.#checklistItems = new MemoryTable(store, 'checklist_items');
   }
 
   insert(task: Task): Promise<void> {
@@ -51,6 +56,11 @@ export class MemoryTaskRepository implements TaskRepository {
 
   delete(projectId: string, id: string): Promise<void> {
     if (this.#rows.get(id)?.projectId !== projectId) return Promise.reject(taskNotFound());
+    // What Postgres cascades: the task's ops details and checklist go with it.
+    this.#opsDetails.delete(id);
+    for (const item of this.#checklistItems.all()) {
+      if (item.taskId === id) this.#checklistItems.delete(item.id);
+    }
     this.#rows.delete(id);
     return Promise.resolve();
   }

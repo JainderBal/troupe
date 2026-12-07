@@ -1,27 +1,9 @@
 import { sql } from 'drizzle-orm';
-import {
-  boolean,
-  check,
-  customType,
-  date,
-  index,
-  pgTable,
-  text,
-  timestamp,
-  uuid,
-} from 'drizzle-orm/pg-core';
+import { boolean, check, date, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 import type { TaskKind, TaskPriority, TaskStatus } from '../../../domain/tasks.js';
-import { versionColumn } from '../columns.js';
+import { byteOrderedText, versionColumn } from '../columns.js';
 import { projects } from './projects.js';
 import { users } from './users.js';
-
-/**
- * Text that sorts byte by byte whatever the database's default collation is: ranks
- * (`domain/ranks.ts`) put a column in order only when compared that way.
- */
-const byteOrderedText = customType<{ data: string }>({
-  dataType: () => 'text collate "C"',
-});
 
 /**
  * The board (#19): each project's tasks. A task's rank orders it within its status's column, and
