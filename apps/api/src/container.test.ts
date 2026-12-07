@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import {
   createContainer,
   createEmailSender,
@@ -473,6 +476,65 @@ describe('createContainer', () => {
       expect(peek.status).toBe(404);
     } finally {
       await container.close();
+    }
+  });
+
+  it('keeps files on disk with the local driver, through its own URLs, until the cleanup job', async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), 'troupe-files-'));
+    const container = createContainer(testConfig({ STORAGE_LOCAL_DIR: dir }), {
+      logger: new MemoryLogger(),
+    });
+    const call = (name: string, method: string, url: string, body?: unknown) =>
+      container.app.request(url, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const pdf = new TextEncoder().encode('%PDF-1.7\n% Treatment, draft 2\n');
+    await container.start();
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Spring launch' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const requested = await call('ada', 'POST', `${project}/assets/uploads`, {
+        filename: 'Treatment.pdf',
+        size: pdf.length,
+      });
+      const { asset, upload } = (await requested.json()) as {
+        asset: { id: string };
+        upload: { url: string; headers: Record<string, string> };
+      };
+      expect(upload.url.startsWith('http://localhost:4000/api/v1/uploads/')).toBe(true);
+      const sent = await container.app.request(new URL(upload.url).pathname, {
+        method: 'PUT',
+        headers: { ...upload.headers, 'Content-Length': String(pdf.length) },
+        body: pdf,
+      });
+      expect(sent.status).toBe(204);
+      const completed = await call('ada', 'POST', `${project}/assets/${asset.id}/complete`);
+      expect(await completed.json()).toMatchObject({ status: 'ready' });
+
+      const signed = await call('ada', 'GET', `${project}/assets/${asset.id}/download`);
+      const { url } = (await signed.json()) as { url: string };
+      const served = await container.app.request(new URL(url).pathname);
+      expect(served.headers.get('content-disposition')).toContain('filename="Treatment.pdf"');
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(pdf);
+      const folder = path.join(dir, 'projects', projectId, 'assets');
+      expect(await readdir(folder)).toEqual([asset.id, `${asset.id}.meta.json`]);
+
+      expect((await call('ada', 'DELETE', `${project}/assets/${asset.id}`)).status).toBe(204);
+      const queue = container.jobs;
+      if (!(queue instanceof MemoryJobQueue)) throw new Error('expected the memory job queue');
+      await queue.enqueue('assets.clean-up', {});
+      // The feed's and other consumers' jobs run too.
+      expect(await queue.drain()).toMatchObject({ failed: 0 });
+      expect(await readdir(folder)).toEqual([]);
+    } finally {
+      await container.close();
+      await rm(dir, { recursive: true, force: true });
     }
   });
 

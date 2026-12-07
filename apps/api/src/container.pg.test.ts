@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createContainer } from './container.js';
@@ -6,11 +6,13 @@ import { MAX_MEMBERS } from './domain/invitations.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
+import { systemClock } from './infra/system-clock.js';
 import type { EventConsumer } from './jobs/consumers.js';
 import { markup } from './services/email/templates.js';
 import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
 import { testConfig } from './testing/config.js';
 import { RecordingEmailSender } from './testing/email.js';
+import { FakeS3 } from './testing/fake-s3.js';
 import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { useTestDatabase } from './testing/postgres.js';
@@ -563,6 +565,86 @@ describe('createContainer with Postgres', () => {
     } finally {
       await reader?.cancel();
       await Promise.all([api1.close(), api2.close(), worker.close()]);
+    }
+  });
+
+  it('keeps files in an S3 bucket: sent there directly, checked by the API, deleted by the worker', async () => {
+    // Made up for this test alone; the fake checks every request's signature against them.
+    const credentials = {
+      accessKeyId: randomBytes(10).toString('hex'),
+      secretAccessKey: randomBytes(30).toString('base64url'),
+    };
+    const bucket = 'troupe-files-test';
+    const fake = await FakeS3.start({ bucket, region: 'auto', ...credentials, clock: systemClock });
+    const config = postgresConfig({
+      STORAGE_DRIVER: 's3',
+      S3_ENDPOINT: fake.url,
+      S3_BUCKET: bucket,
+      S3_ACCESS_KEY_ID: credentials.accessKeyId,
+      S3_SECRET_ACCESS_KEY: credentials.secretAccessKey,
+      S3_FORCE_PATH_STYLE: 'true',
+    });
+    const api = createContainer(config, { logger: new MemoryLogger() });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+    });
+    const call = (name: string, method: string, path: string, body?: unknown) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const vtt = new TextEncoder().encode('WEBVTT\n\n00:00.000 --> 00:02.000\nHello\n');
+    try {
+      await Promise.all([api.start(), worker.start()]);
+      const ada = `dev-${randomUUID()}`;
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Captions' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const requested = await call(ada, 'POST', `${project}/assets/uploads`, {
+        filename: 'Teaser.vtt',
+        contentType: 'text/vtt',
+        size: vtt.length,
+      });
+      const { asset, upload } = (await requested.json()) as {
+        asset: { id: string };
+        upload: { url: string; headers: Record<string, string> };
+      };
+      expect(upload.url.startsWith(`${fake.url}/${bucket}/projects/${projectId}/`)).toBe(true);
+
+      // The browser's PUT goes to the bucket, never through the API.
+      const sent = await fetch(upload.url, { method: 'PUT', headers: upload.headers, body: vtt });
+      expect(sent.status).toBe(200);
+      const completed = await call(ada, 'POST', `${project}/assets/${asset.id}/complete`);
+      expect(await completed.json()).toMatchObject({ status: 'ready' });
+      const signed = await call(ada, 'GET', `${project}/assets/${asset.id}/download`);
+      const { url } = (await signed.json()) as { url: string };
+      const served = await fetch(url);
+      expect(served.headers.get('content-type')).toBe('text/vtt; charset=utf-8');
+      expect(served.headers.get('content-disposition')).toContain('filename="Teaser.vtt"');
+      expect(new Uint8Array(await served.arrayBuffer())).toEqual(vtt);
+      // The local driver's routes are not there for a bucket.
+      expect((await api.app.request('/api/v1/downloads/anything')).status).toBe(404);
+
+      expect((await call(ada, 'DELETE', `${project}/assets/${asset.id}`)).status).toBe(204);
+      const discarded = async () => {
+        const result = await testDatabase.database.db.execute<{ count: number }>(
+          'select count(*)::int as count from discarded_objects',
+        );
+        return result.rows[0]?.count;
+      };
+      expect(await discarded()).toBeGreaterThan(0);
+      await api.jobs.enqueue('assets.clean-up', {});
+      await expect.poll(() => fake.objects.size, { timeout: 10_000 }).toBe(0);
+      await expect.poll(discarded, { timeout: 10_000 }).toBe(0);
+    } finally {
+      await Promise.all([api.close(), worker.close()]);
+      await fake.stop();
     }
   });
 
