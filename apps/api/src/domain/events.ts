@@ -1,0 +1,103 @@
+/**
+ * Who may see an event. Every consumer filters by it: private lane messages and member-only data
+ * never reach anyone else.
+ */
+export type Audience =
+  /** Every member of the event's project, owners included. */
+  | { readonly kind: 'members' }
+  /** The project's owners only. */
+  | { readonly kind: 'owners' }
+  /** Exactly these people, for example the two creators in a private lane. */
+  | { readonly kind: 'users'; readonly userIds: readonly string[] };
+
+/** Ids and small facts, never secrets or whole records. Stored as JSON. */
+export type EventPayload = Readonly<Record<string, unknown>>;
+
+/** Something that happened, recorded in the same unit of work as the change it describes. */
+export interface DomainEvent {
+  readonly id: string;
+  /** `<subject>.<past-tense verb>`, for example `task.created` or `terms.accepted`. */
+  readonly type: string;
+  /** The project it happened in, or null outside any project (an invitation, a payout account). */
+  readonly projectId: string | null;
+  /** The user who caused it. */
+  readonly actorId: string;
+  readonly audience: Audience;
+  readonly payload: EventPayload;
+  readonly occurredAt: Date;
+}
+
+/** The person an event is about to be shown to, and their place in the event's project. */
+export interface Viewer {
+  readonly userId: string;
+  /** Null when the viewer is not a member of the event's project (or it has none). */
+  readonly membership: 'owner' | 'member' | null;
+}
+
+const EVENT_TYPE = /^[a-z][a-z_]*(?:\.[a-z][a-z_]*)+$/;
+
+/** An event that breaks the rules below: a programming error, never the caller's input. */
+export class InvalidEvent extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'InvalidEvent';
+  }
+}
+
+/**
+ * Checks an event before it is recorded, and removes repeated user ids from its audience.
+ *
+ * @throws InvalidEvent when the type is malformed, a project audience has no project, or a user
+ *   audience names nobody.
+ */
+export function createEvent(event: DomainEvent): DomainEvent {
+  if (!EVENT_TYPE.test(event.type)) {
+    throw new InvalidEvent(`Event type "${event.type}" must look like "task.created".`);
+  }
+  const { audience } = event;
+  if (audience.kind !== 'users') {
+    if (event.projectId === null) {
+      throw new InvalidEvent(
+        `Event ${event.type} is for project ${audience.kind} but has no project.`,
+      );
+    }
+    return event;
+  }
+  const userIds = [...new Set(audience.userIds)];
+  if (userIds.length === 0) {
+    throw new InvalidEvent(`Event ${event.type} is for specific users but names none.`);
+  }
+  return { ...event, audience: { kind: 'users', userIds } };
+}
+
+/** Whether `viewer` may see an event with this audience. */
+export function canSee(event: Pick<DomainEvent, 'audience'>, viewer: Viewer): boolean {
+  switch (event.audience.kind) {
+    case 'members':
+      return viewer.membership !== null;
+    case 'owners':
+      return viewer.membership === 'owner';
+    case 'users':
+      return event.audience.userIds.includes(viewer.userId);
+  }
+}
+
+export function projectStream(projectId: string): string {
+  return `project:${projectId}`;
+}
+
+export function userStream(userId: string): string {
+  return `user:${userId}`;
+}
+
+/**
+ * The streams an event is numbered in: its project's stream (if it has a project) and the stream
+ * of each user it is addressed to. Readers of a stream still filter with `canSee`.
+ */
+export function streamsOf(event: Pick<DomainEvent, 'projectId' | 'audience'>): string[] {
+  const streams = event.projectId === null ? [] : [projectStream(event.projectId)];
+  if (event.audience.kind === 'users') {
+    for (const userId of new Set(event.audience.userIds)) streams.push(userStream(userId));
+  }
+  return streams;
+}
