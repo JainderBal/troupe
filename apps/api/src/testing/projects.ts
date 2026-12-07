@@ -8,6 +8,7 @@ import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
 import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
+import { MemoryAgentSessionRepository } from '../repositories/memory/agent-sessions.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -27,6 +28,8 @@ import {
 import { ActivityService } from '../services/activity.js';
 import { AgentTokenSecrets } from '../services/agent-token-secrets.js';
 import { AgentCallService } from '../services/agent-calls.js';
+import { AgentActivityService } from '../services/agent-activity.js';
+import { ClaudeCodeService } from '../services/claude-code.js';
 import { AgentWorkService } from '../services/agent-work.js';
 import { AgentTokenService } from '../services/agent-tokens.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
@@ -58,10 +61,11 @@ export const TEST_API_URL = 'http://localhost:4000';
 
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat, read state, realtime streams, files, notifications, agent tokens, task proposals and notes
- * over the same memory store and unit of work as `identity`, as the container wires them. `mail` keeps the email they queue; `storage`
- * the files uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers
- * them to the feed, as the relay would; `relayEvents` delivers them to notifications too.
+ * chat, read state, realtime streams, files, notifications, agent tokens and activity, the Claude
+ * Code commands, task proposals and notes over the same memory store and unit of work as
+ * `identity`, as the container wires them. `mail` keeps the email they queue; `storage` the files
+ * uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers them to
+ * the feed, as the relay would; `relayEvents` delivers them to notifications too.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
@@ -273,9 +277,19 @@ export function createMemoryProjects(
   });
   const agentTokenRepository = new MemoryAgentTokenRepository(store);
   const agentToolCallRepository = new MemoryAgentToolCallRepository(store);
+  const agentSessionRepository = new MemoryAgentSessionRepository(store, unitOfWork);
+  const agentActivity = new AgentActivityService({
+    unitOfWork,
+    authz,
+    sessions: agentSessionRepository,
+    tasks: taskRepository,
+    users,
+    ...deps,
+  });
   const agentCalls = new AgentCallService({
     unitOfWork,
     agentToolCalls: agentToolCallRepository,
+    activity: agentActivity,
     ...deps,
   });
   const agentTokens = new AgentTokenService({
@@ -289,6 +303,7 @@ export function createMemoryProjects(
     secrets: new AgentTokenSecrets(randomBytes(32).toString('base64url')),
     ...deps,
   });
+  const claudeCode = new ClaudeCodeService({ agentTokens, board: tasks, apiUrl: TEST_API_URL });
   /**
    * Relays as `relayActivity` does, then hands the same events to the notification center, each
    * in a unit of its own, as its consumer would. The `notification.created` events that records
@@ -316,6 +331,8 @@ export function createMemoryProjects(
     notifications,
     agentTokens,
     agentCalls,
+    agentActivity,
+    claudeCode,
     agentWork,
     taskProposals,
     notes,
@@ -336,6 +353,7 @@ export function createMemoryProjects(
     notificationRepository,
     agentTokenRepository,
     agentToolCallRepository,
+    agentSessionRepository,
     taskProposalRepository,
     noteRepository,
     storage,

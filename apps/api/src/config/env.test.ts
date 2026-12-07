@@ -246,6 +246,8 @@ describe('loadConfig', () => {
     ['WEB_ORIGIN', 'https://app.troupe-fixture.dev/path', /origins such as/],
     ['WEB_ORIGIN', ' , ', /origins such as/],
     ['PUBLIC_API_URL', 'ftp://files.troupe-fixture.dev', /http\(s\) URL/],
+    ['PUBLIC_API_URL', 'https://api.troupe-fixture.dev/?team=1', /plain http\(s\) URL/],
+    ['PUBLIC_API_URL', 'http://[::1]:4000', /plain http\(s\) URL/],
     ['TRUST_PROXY', 'maybe', /true or false/],
     ['HTTP_BODY_LIMIT_BYTES', '10', /at least 1024/],
     ['DATA_DRIVER', 'sqlite', /memory or postgres/],
