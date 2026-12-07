@@ -1,0 +1,245 @@
+import { describe, expect, it } from 'vitest';
+import { Validation } from './errors.js';
+import { type DomainEvent, InvalidEvent } from './events.js';
+import {
+  DEFAULT_SETTING,
+  NOTIFICATION_CREATED,
+  NOTIFICATION_TYPES,
+  noticeOf,
+  NOTIFYING_EVENT_TYPES,
+  parsePreferences,
+  preferencesFrom,
+  settingFor,
+} from './notifications.js';
+
+const projectId = '0190b5c4-0000-7000-8000-000000000001';
+const ada = '0190b5c4-0000-7000-8000-00000000000a';
+const grace = '0190b5c4-0000-7000-8000-00000000000b';
+const linus = '0190b5c4-0000-7000-8000-00000000000c';
+const objectId = '0190b5c4-0000-7000-8000-0000000000f1';
+const otherId = '0190b5c4-0000-7000-8000-0000000000f2';
+
+function event(
+  type: string,
+  payload: Record<string, unknown>,
+  overrides: Partial<DomainEvent> = {},
+): DomainEvent {
+  return {
+    id: '0190b5c4-0000-7000-8000-0000000000e1',
+    type,
+    projectId,
+    actorId: ada,
+    via: 'web',
+    audience: { kind: 'members' },
+    payload,
+    occurredAt: new Date('2026-03-01T09:00:00.000Z'),
+    ...overrides,
+  };
+}
+
+const message = {
+  channelId: objectId,
+  kind: 'task',
+  taskId: otherId,
+  messageId: otherId,
+  authorId: ada,
+  mentions: [grace, linus],
+  assetIds: [],
+};
+
+describe('noticeOf', () => {
+  it('tells the invitee of a sent invitation, found through the invitation', () => {
+    expect(
+      noticeOf(event('invitation.sent', { invitationId: objectId, status: 'pending' })),
+    ).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'invitation_received', data: { invitationId: objectId } },
+      recipients: { kind: 'invitee', invitationId: objectId },
+    });
+  });
+
+  it("tells the owners of a member's suggestion", () => {
+    const suggested = event('invitation.suggested', {
+      invitationId: objectId,
+      status: 'suggested',
+    });
+    expect(noticeOf(suggested)).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'invitation_suggested', data: { invitationId: objectId } },
+      recipients: { kind: 'owners', invitationId: objectId },
+    });
+  });
+
+  it('tells the members a message mentions, and on an edit only those it newly mentions', () => {
+    const data = { channelId: objectId, messageId: otherId, channelKind: 'task', taskId: otherId };
+    expect(noticeOf(event('message.posted', message))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'mentioned', data },
+      recipients: { kind: 'users', userIds: [grace, linus] },
+    });
+    const edited = { ...message, newMentions: [linus] };
+    expect(noticeOf(event('message.edited', edited))).toMatchObject({
+      content: { type: 'mentioned', data },
+      recipients: { kind: 'users', userIds: [linus] },
+    });
+    expect(noticeOf(event('message.posted', { ...message, mentions: [] }))).toBeNull();
+    expect(noticeOf(event('message.edited', { ...edited, newMentions: [] }))).toBeNull();
+    // A project's channel has no task.
+    expect(
+      noticeOf(event('message.posted', { ...message, kind: 'project', taskId: null })),
+    ).toMatchObject({ content: { data: { channelKind: 'project', taskId: null } } });
+  });
+
+  it('tells whoever is given a task or a checklist item, and nobody when it is given to nobody', () => {
+    const task = { taskId: objectId, title: 'Edit the trailer', status: 'todo' };
+    expect(noticeOf(event('task.created', { ...task, assigneeId: grace }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: {
+        type: 'task_assigned',
+        data: { taskId: objectId, title: 'Edit the trailer', itemId: null, itemText: null },
+      },
+      recipients: { kind: 'users', userIds: [grace] },
+    });
+    expect(noticeOf(event('task.created', { ...task, assigneeId: null }))).toBeNull();
+
+    const updated = { taskId: objectId, title: 'Edit the trailer', assigneeId: grace };
+    expect(
+      noticeOf(event('task.updated', { ...updated, fields: ['title', 'assigneeId'] })),
+    ).toMatchObject({ recipients: { kind: 'users', userIds: [grace] } });
+    // Another field changed, or the task was taken from someone.
+    expect(noticeOf(event('task.updated', { ...updated, fields: ['title'] }))).toBeNull();
+    expect(
+      noticeOf(event('task.updated', { ...updated, assigneeId: null, fields: ['assigneeId'] })),
+    ).toBeNull();
+
+    const item = {
+      taskId: objectId,
+      title: 'Book the venue',
+      itemId: otherId,
+      text: 'Call the caterer',
+      assigneeId: linus,
+      done: false,
+    };
+    const itemData = {
+      taskId: objectId,
+      title: 'Book the venue',
+      itemId: otherId,
+      itemText: 'Call the caterer',
+    };
+    expect(noticeOf(event('checklist.item_added', item))).toMatchObject({
+      content: { type: 'task_assigned', data: itemData },
+      recipients: { kind: 'users', userIds: [linus] },
+    });
+    expect(
+      noticeOf(event('checklist.item_changed', { ...item, fields: ['assigneeId'] })),
+    ).toMatchObject({ content: { data: itemData } });
+    expect(noticeOf(event('checklist.item_changed', { ...item, fields: ['done'] }))).toBeNull();
+  });
+
+  it('tells the members yet to accept proposed terms', () => {
+    const proposed = event('terms.proposed', {
+      proposalId: objectId,
+      version: 2,
+      parentVersion: 1,
+      supersededVersion: 1,
+    });
+    expect(noticeOf(proposed)).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'terms_waiting', data: { proposalId: objectId, version: 2 } },
+      recipients: { kind: 'awaiting_acceptance', version: 2 },
+    });
+  });
+
+  it('forgets what a member who left was told, and everything of a deleted account', () => {
+    const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
+    expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });
+    const deleted = event('user.deleted', { userId: grace }, { projectId: null });
+    expect(noticeOf(deleted)).toEqual({ kind: 'forget_user', userId: grace });
+  });
+
+  it('asks nothing of other events, its own included', () => {
+    for (const type of ['task.moved', 'terms.accepted', 'project.created', NOTIFICATION_CREATED]) {
+      expect(noticeOf(event(type, {}))).toBeNull();
+    }
+    expect(NOTIFYING_EVENT_TYPES).not.toContain(NOTIFICATION_CREATED);
+  });
+
+  it('refuses a notifying event that lacks what its type carries: a bug', () => {
+    expect(() => noticeOf(event('invitation.sent', {}))).toThrow(InvalidEvent);
+    expect(() => noticeOf(event('message.posted', { ...message, mentions: ['ada'] }))).toThrow(
+      'no valid "mentions"',
+    );
+    expect(() => noticeOf(event('message.posted', { ...message, kind: 'dm' }))).toThrow(
+      'no valid "kind"',
+    );
+    expect(() => noticeOf(event('task.updated', { taskId: objectId, assigneeId: grace }))).toThrow(
+      'no valid "fields"',
+    );
+    expect(() =>
+      noticeOf(event('task.created', { taskId: objectId, title: 7, assigneeId: grace })),
+    ).toThrow('no valid "title"');
+    expect(() => noticeOf(event('terms.proposed', { proposalId: objectId, version: 0 }))).toThrow(
+      'no valid "version"',
+    );
+    expect(() =>
+      noticeOf(event('invitation.sent', { invitationId: objectId }, { projectId: null })),
+    ).toThrow('has no project');
+  });
+});
+
+describe('preferences', () => {
+  it('has every type in the app and by email until its person turns it off', () => {
+    expect(DEFAULT_SETTING).toEqual({ inApp: true, email: true });
+    expect(preferencesFrom([])).toEqual(
+      NOTIFICATION_TYPES.map((type) => ({ type, inApp: true, email: true })),
+    );
+    const saved = [{ type: 'mentioned', inApp: true, email: false }] as const;
+    expect(preferencesFrom(saved).find(({ type }) => type === 'mentioned')).toEqual(saved[0]);
+    expect(settingFor(saved, 'mentioned')).toEqual({ inApp: true, email: false });
+    expect(settingFor(saved, 'terms_waiting')).toEqual(DEFAULT_SETTING);
+  });
+
+  it('takes a change of known types, each named once', () => {
+    expect(
+      parsePreferences([
+        { type: 'terms_waiting', inApp: false, email: true },
+        { type: 'mentioned', inApp: true, email: false },
+      ]),
+    ).toEqual([
+      { type: 'terms_waiting', inApp: false, email: true },
+      { type: 'mentioned', inApp: true, email: false },
+    ]);
+
+    const refusal = (items: Parameters<typeof parsePreferences>[0]) => {
+      try {
+        parsePreferences(items);
+      } catch (error) {
+        expect(error).toBeInstanceOf(Validation);
+        expect((error as Validation).code).toBe('preferences_invalid');
+        return (error as Validation).fieldErrors[0];
+      }
+      throw new Error('accepted');
+    };
+    expect(refusal([])).toMatchObject({ path: 'items', code: 'preferences_empty' });
+    expect(refusal([{ type: 'digest', inApp: true, email: true }])).toMatchObject({
+      path: 'items.0.type',
+      code: 'type_unknown',
+      message: expect.stringContaining('invitation_received') as string,
+    });
+    expect(
+      refusal([
+        { type: 'mentioned', inApp: true, email: true },
+        { type: 'mentioned', inApp: false, email: false },
+      ]),
+    ).toEqual({
+      path: 'items.1.type',
+      code: 'type_repeated',
+      message: 'mentioned is there twice.',
+    });
+  });
+});
