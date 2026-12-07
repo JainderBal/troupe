@@ -40,6 +40,12 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'terms.respond': { owner: ALLOWED, member: ALLOWED },
   // `own`: a member's own proposals only, so not without one.
   'terms.withdraw': { owner: ALLOWED, member: ROLE },
+  'task.create': { owner: ALLOWED, member: ALLOWED },
+  // `own`: tasks the member created or is assigned to.
+  'task.update': { owner: ALLOWED, member: ROLE },
+  // `own`: tasks the member created.
+  'task.delete': { owner: ALLOWED, member: ROLE },
+  'task.waive_review': { owner: ALLOWED, member: ROLE },
 };
 
 /** Actions that still work once a project is done: reading it, and nothing else. */
@@ -106,7 +112,12 @@ describe('the permission policy', () => {
 
     it('is listed among the actions allowed on the actor’s own items', () => {
       const permissions = permissionsOf(member, policy);
-      expect(permissions.ownActions).toEqual(['project.update', 'terms.withdraw']);
+      expect(permissions.ownActions).toEqual([
+        'project.update',
+        'terms.withdraw',
+        'task.update',
+        'task.delete',
+      ]);
       expect(permissions.actions).not.toContain('project.update');
     });
   });
@@ -122,8 +133,9 @@ describe('permissionsOf', () => {
         'invite.suggest',
         'terms.propose',
         'terms.respond',
+        'task.create',
       ],
-      ownActions: ['terms.withdraw'],
+      ownActions: ['terms.withdraw', 'task.update', 'task.delete'],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: ['project.read'],

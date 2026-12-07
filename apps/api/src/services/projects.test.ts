@@ -305,6 +305,7 @@ describe('ProjectService', () => {
           'invite.suggest',
           'terms.propose',
           'terms.respond',
+          'task.create',
         ],
       });
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({

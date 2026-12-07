@@ -69,7 +69,7 @@ export class ActivityService {
   /**
    * Adds an event to its project's feed, once however often it is delivered. Runs in the
    * consumer's unit of work. An event outside any project, or of a project deleted since, has no
-   * feed to go to.
+   * feed to go to; an unlisted one (`UNLISTED_TYPES`) is left out.
    */
   async record(event: DomainEvent): Promise<RecordOutcome> {
     const activity = activityFrom(event);

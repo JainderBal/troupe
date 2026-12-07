@@ -165,6 +165,75 @@ describe('createContainer', () => {
     }
   });
 
+  it('runs the board through the API with memory data, and unassigns a member who leaves', async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    await container.start();
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Board' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const me = (await (await call('grace', 'GET', '/api/v1/me')).json()) as {
+        id: string;
+        version: number;
+      };
+      await call('grace', 'PATCH', '/api/v1/me/profile', { handle: 'grace_board' }, me.version);
+      const invited = await call('ada', 'POST', `/api/v1/projects/${projectId}/invitations`, {
+        handle: 'grace_board',
+      });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+
+      const tasks = `/api/v1/projects/${projectId}/tasks`;
+      const made = await call('ada', 'POST', tasks, { title: 'Cut', assigneeId: me.id });
+      expect(made.status).toBe(201);
+      const { id: taskId } = (await made.json()) as { id: string };
+      const moved = await call('grace', 'POST', `${tasks}/${taskId}/move`, {
+        status: 'in_progress',
+        afterId: null,
+      });
+      expect(moved.status).toBe(200);
+      const mine = (await (await call('grace', 'GET', '/api/v1/me/tasks')).json()) as {
+        items: { task: { id: string } }[];
+      };
+      expect(mine.items.map(({ task }) => task.id)).toEqual([taskId]);
+
+      expect((await call('grace', 'POST', `/api/v1/projects/${projectId}/leave`)).status).toBe(204);
+      expect(await (await call('ada', 'GET', `${tasks}/${taskId}`)).json()).toMatchObject({
+        assigneeId: null,
+        status: 'in_progress',
+        version: 3,
+      });
+      const feed = async () => {
+        const response = await call('ada', 'GET', `/api/v1/projects/${projectId}/activity`);
+        const { items } = (await response.json()) as { items: { type: string }[] };
+        return items.map(({ type }) => type);
+      };
+      await expect
+        .poll(feed, { timeout: 5_000 })
+        .toEqual([
+          'member.left',
+          'task.updated',
+          'task.moved',
+          'task.created',
+          'member.joined',
+          'invitation.accepted',
+          'invitation.sent',
+          'project.created',
+        ]);
+    } finally {
+      await container.close();
+    }
+  });
+
   it('runs jobs in the worker, and in the API only with memory data', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });

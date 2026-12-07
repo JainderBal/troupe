@@ -1,0 +1,159 @@
+import type { Membership, Project } from '../../domain/projects.js';
+import { type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
+import { nextVersion } from '../../domain/versioning.js';
+import {
+  type AssignedQuery,
+  type AssignedTask,
+  type BoardQuery,
+  byBoardOrder,
+  NO_DUE_DATE,
+  type TaskRepository,
+  taskNotFound,
+} from '../tasks.js';
+import type { MemoryStore } from './store.js';
+import { MemoryTable } from './table.js';
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function dueKey(task: Task): string {
+  return task.dueDate ?? NO_DUE_DATE;
+}
+
+export class MemoryTaskRepository implements TaskRepository {
+  readonly #rows: MemoryTable<Task>;
+  readonly #projects: MemoryTable<Project>;
+  readonly #memberships: MemoryTable<Membership>;
+
+  constructor(store: MemoryStore) {
+    this.#rows = new MemoryTable(store, 'tasks');
+    this.#projects = new MemoryTable(store, 'projects');
+    this.#memberships = new MemoryTable(store, 'project_members');
+  }
+
+  insert(task: Task): Promise<void> {
+    this.#rows.insert(task);
+    return Promise.resolve();
+  }
+
+  get(projectId: string, id: string): Promise<Task | null> {
+    const task = this.#rows.get(id);
+    return Promise.resolve(task?.projectId === projectId ? task : null);
+  }
+
+  update(task: Task): Promise<void> {
+    const stored = this.#rows.get(task.id);
+    if (stored?.projectId !== task.projectId) return Promise.reject(taskNotFound());
+    this.#rows.update(task);
+    return Promise.resolve();
+  }
+
+  delete(projectId: string, id: string): Promise<void> {
+    if (this.#rows.get(id)?.projectId !== projectId) return Promise.reject(taskNotFound());
+    this.#rows.delete(id);
+    return Promise.resolve();
+  }
+
+  list(projectId: string, query: BoardQuery): Promise<Task[]> {
+    const { status, assignee, kind, label, dueBefore, after, limit } = query;
+    return Promise.resolve(
+      this.#project(projectId)
+        .filter(
+          (task) =>
+            (status === null || task.status === status) &&
+            (assignee === null ||
+              task.assigneeId === (assignee === UNASSIGNED ? null : assignee)) &&
+            (kind === null || task.kind === kind) &&
+            (label === null || task.labels.includes(label)) &&
+            (dueBefore === null || (task.dueDate !== null && task.dueDate < dueBefore)) &&
+            (after === null ||
+              compare(task.rank, after.rank) > 0 ||
+              (task.rank === after.rank && task.id > after.id)),
+        )
+        .sort(byBoardOrder)
+        .slice(0, limit + 1),
+    );
+  }
+
+  lastRank(projectId: string, status: TaskStatus): Promise<string | null> {
+    const column = this.#column(projectId, status);
+    return Promise.resolve(column.at(-1)?.rank ?? null);
+  }
+
+  nextRank(
+    projectId: string,
+    status: TaskStatus,
+    after: string | null,
+    excludeId: string,
+  ): Promise<string | null> {
+    const next = this.#column(projectId, status).find(
+      (task) => task.id !== excludeId && (after === null || task.rank > after),
+    );
+    return Promise.resolve(next?.rank ?? null);
+  }
+
+  listAssigned(userId: string, query: AssignedQuery): Promise<AssignedTask[]> {
+    const { projectId, statuses, after, limit } = query;
+    // The projects whose tasks count: the person is a current member, and the work goes on.
+    const projects = new Map(
+      this.#memberships
+        .all()
+        .filter((membership) => membership.userId === userId && membership.leftAt === null)
+        .flatMap((membership) => {
+          const project = this.#projects.get(membership.projectId);
+          return project === null || project.status === 'done' ? [] : [[project.id, project]];
+        }),
+    );
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (task) =>
+            task.assigneeId === userId &&
+            projects.has(task.projectId) &&
+            (projectId === null || task.projectId === projectId) &&
+            statuses.includes(task.status) &&
+            (after === null ||
+              compare(dueKey(task), after.dueDate) > 0 ||
+              (dueKey(task) === after.dueDate && task.id > after.id)),
+        )
+        .sort((a, b) => compare(dueKey(a), dueKey(b)) || compare(a.id, b.id))
+        .slice(0, limit + 1)
+        .map((task) => ({ task, projectTitle: projects.get(task.projectId)!.title })),
+    );
+  }
+
+  listLinked(projectId: string, deliverableKeys: readonly string[]): Promise<Task[]> {
+    return Promise.resolve(
+      this.#project(projectId)
+        .filter(
+          (task) => task.deliverableKey !== null && deliverableKeys.includes(task.deliverableKey),
+        )
+        .sort(byBoardOrder),
+    );
+  }
+
+  unassign(projectId: string, userId: string, at: Date): Promise<Task[]> {
+    const unassigned = this.#project(projectId)
+      .filter((task) => task.assigneeId === userId)
+      .map((task) => ({
+        ...task,
+        assigneeId: null,
+        updatedAt: at,
+        version: nextVersion(task.version),
+      }));
+    for (const task of unassigned) this.#rows.update(task);
+    return Promise.resolve(unassigned.sort(byBoardOrder));
+  }
+
+  #project(projectId: string): Task[] {
+    return this.#rows.all().filter((task) => task.projectId === projectId);
+  }
+
+  #column(projectId: string, status: TaskStatus): Task[] {
+    return this.#project(projectId)
+      .filter((task) => task.status === status)
+      .sort(byBoardOrder);
+  }
+}

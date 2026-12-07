@@ -31,6 +31,7 @@ import {
 import { PostgresInvitationRepository } from './infra/db/invitation-repository.js';
 import { PostgresTermsRepository } from './infra/db/terms-repository.js';
 import { PostgresActivityRepository } from './infra/db/activity-repository.js';
+import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
@@ -71,8 +72,10 @@ import {
 import { MemoryInvitationRepository } from './repositories/memory/invitations.js';
 import { MemoryTermsRepository } from './repositories/memory/terms.js';
 import { MemoryActivityRepository } from './repositories/memory/activity.js';
+import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import type { ActivityRepository } from './repositories/activity.js';
+import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
@@ -94,6 +97,7 @@ import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
+import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
 import { ProfileService } from './services/profiles.js';
@@ -311,6 +315,12 @@ function createActivityRepository(persistence: Persistence): ActivityRepository 
   return new MemoryActivityRepository(persistence.store);
 }
 
+/** Each project's board, in the unit of work's database. */
+function createTaskRepository(persistence: Persistence): TaskRepository {
+  if (persistence.kind === 'postgres') return new PostgresTaskRepository(persistence.unitOfWork);
+  return new MemoryTaskRepository(persistence.store);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -510,12 +520,25 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const taskRepository = createTaskRepository(persistence);
+  const tasks = new TaskService({
+    unitOfWork,
+    tasks: taskRepository,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    authz,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...projectRepositories,
     authz,
     events,
     proposals,
+    tasks: new TaskUnassigner({ tasks: taskRepository, events, clock }),
     clock,
     logger,
   });
@@ -603,6 +626,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements,
     lifecycle,
     activity,
+    tasks,
     settings: httpSettings(config),
   });
 
