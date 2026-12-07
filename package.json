@@ -1,0 +1,28 @@
+{
+  "name": "troupe",
+  "private": true,
+  "type": "module",
+  "description": "Troupe: a collab workspace for creators who bring their own Claude Code.",
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "scripts": {
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint . --max-warnings=0",
+    "typecheck": "tsc -p apps/api/tsconfig.json && tsc -p packages/client/tsconfig.json",
+    "test": "cd apps/api && node --run test",
+    "build": "cd apps/api && node --run build",
+    "verify": "node --run format:check && node --run lint && node --run typecheck && node --run test && node --run build"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  },
+  "packageManager": "pnpm@12.26.0+sha512.5b4e5e08e703dcbc8bfe091e747d1cf70b3449d96da39137b050cb4904f3eaa4ce3cf9e45fb09a3290a64f03d8e8b370f95b90ef9a937fd00fb39f83348345a9"
+}
