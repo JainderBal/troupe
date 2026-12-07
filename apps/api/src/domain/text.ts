@@ -30,7 +30,8 @@ export function cleanText(value: string): string {
 
 /** One line of text: cleaned, with every run of whitespace (line breaks too) made one space. */
 export function cleanLine(value: string): string {
-  return strip(value, false).replace(/\s+/g, ' ').trim();
+  // Tabs and line breaks are whitespace, so they become spaces here rather than disappearing.
+  return strip(value, true).replace(/\s+/g, ' ').trim();
 }
 
 function strip(value: string, keepLines: boolean): string {
