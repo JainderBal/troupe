@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+pnpm-lock.yaml
+apps/api/drizzle
+apps/api/openapi.json
+packages/client/src/schema.d.ts
