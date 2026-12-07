@@ -609,13 +609,19 @@ describe('createContainer', () => {
     }
   });
 
-  it('runs jobs in the worker, and in the API only with memory data', () => {
+  it('runs jobs in the worker, and in the API with memory data or RUN_WORKER', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });
+    const combined = testConfig({
+      DATABASE_URL: 'postgres://localhost:5432/troupe',
+      RUN_WORKER: 'true',
+    });
     expect(runsJobs(memory, 'api')).toBe(true);
     expect(runsJobs(memory, 'worker')).toBe(true);
     expect(runsJobs(postgres, 'api')).toBe(false);
     expect(runsJobs(postgres, 'worker')).toBe(true);
+    expect(runsJobs(combined, 'api')).toBe(true);
+    expect(runsJobs(combined, 'worker')).toBe(true);
   });
 
   it('derives HTTP settings from the configuration', () => {

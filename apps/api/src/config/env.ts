@@ -96,6 +96,11 @@ export interface Config {
   readonly stripe: StripeConfig | null;
   /** Null without an Anthropic key: the daily brief uses templates. */
   readonly anthropic: AnthropicConfig | null;
+  /**
+   * The API runs the worker's jobs too (`RUN_WORKER`), for hosts with no worker service, such as
+   * free plans (#32). With memory data it always does.
+   */
+  readonly runWorker: boolean;
 }
 
 export interface ConfigProblem {
@@ -234,6 +239,7 @@ const VARIABLES = {
   DATA_DRIVER: z.enum(['memory', 'postgres'], { error: 'must be memory or postgres' }).optional(),
   DATABASE_URL: postgresUrl.optional(),
   DATABASE_URL_DIRECT: postgresUrl.optional(),
+  RUN_WORKER: flag.default(false),
 
   AUTH_MODE: z.enum(['clerk', 'dev'], { error: 'must be clerk or dev' }).optional(),
   CLERK_SECRET_KEY: z
@@ -489,6 +495,7 @@ function toConfig(v: Variables, derived: Derived): Config {
     anthropic: v.ANTHROPIC_API_KEY
       ? { apiKey: new Secret(v.ANTHROPIC_API_KEY), model: v.ANTHROPIC_MODEL }
       : null,
+    runWorker: v.RUN_WORKER,
   };
 }
 

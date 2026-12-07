@@ -1,0 +1,16 @@
+# Only what the image is built from goes into the build context. Everything else stays out,
+# .env and local data above all: a secret never reaches an image layer.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!tsconfig.base.json
+!apps/api/package.json
+!apps/api/tsconfig.json
+!apps/api/tsconfig.build.json
+!apps/api/src/
+!apps/api/drizzle/
+!packages/client/package.json
+# Tests and their helpers are not built.
+apps/api/src/**/*.test.ts
+apps/api/src/testing/

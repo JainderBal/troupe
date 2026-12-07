@@ -231,10 +231,11 @@ export interface ContainerOverrides {
 
 /**
  * Whether this process runs jobs. The worker does; so does the API with memory data, since jobs
- * then live in its own memory and no worker can reach them.
+ * then live in its own memory and no worker can reach them, and with `RUN_WORKER`, on hosts that
+ * have no worker service (#32).
  */
 export function runsJobs(config: Config, role: ProcessRole): boolean {
-  return role === 'worker' || config.data.driver === 'memory';
+  return role === 'worker' || config.data.driver === 'memory' || config.runWorker;
 }
 
 export function httpSettings(config: Config): HttpSettings {

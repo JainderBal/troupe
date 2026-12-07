@@ -61,6 +61,7 @@ describe('loadConfig', () => {
       agentTokens: { pepper: null },
       stripe: null,
       anthropic: null,
+      runWorker: false,
     });
   });
 
@@ -137,6 +138,7 @@ describe('loadConfig', () => {
       ANTHROPIC_MODEL: 'claude-sonnet-5-5',
       S3_REGION: 'us-east-1',
       S3_FORCE_PATH_STYLE: 'yes',
+      RUN_WORKER: 'true',
     });
     if (config.data.driver === 'postgres') {
       expect(config.data.directUrl.reveal()).toContain('db-direct.internal');
@@ -150,6 +152,7 @@ describe('loadConfig', () => {
     expect(config.anthropic?.apiKey.reveal()).toBe('sk-ant-123');
     expect(config.anthropic?.model).toBe('claude-sonnet-5-5');
     expect(config.storage).toMatchObject({ region: 'us-east-1', forcePathStyle: true });
+    expect(config.runWorker).toBe(true);
   });
 
   it('picks drivers from the variables that are set', () => {
@@ -252,6 +255,7 @@ describe('loadConfig', () => {
     ['HTTP_BODY_LIMIT_BYTES', '10', /at least 1024/],
     ['DATA_DRIVER', 'sqlite', /memory or postgres/],
     ['DATABASE_URL', 'mysql://db/troupe', /postgres:\/\//],
+    ['RUN_WORKER', 'sometimes', /true or false/],
     ['AUTH_MODE', 'none', /clerk or dev/],
     ['CLERK_SECRET_KEY', 'secret', /Clerk secret key/],
     ['CLERK_PUBLISHABLE_KEY', 'public', /Clerk publishable key/],

@@ -60,6 +60,26 @@ jobs:
       # Testcontainers starts Postgres 16 with the runner's Docker.
       - run: pnpm test:pg
 
+  image:
+    name: Container image (build and start)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build --tag troupe-api:ci .
+      # Memory data and development sign-in: no secret is needed to start it.
+      - name: Start it and check it answers
+        run: |
+          docker run --detach --name troupe-api --publish 127.0.0.1:4000:4000 \
+            --env NODE_ENV=test --env LOG_LEVEL=info troupe-api:ci
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:4000/healthz; then exit 0; fi
+            sleep 1
+          done
+          docker logs troupe-api
+          exit 1
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
