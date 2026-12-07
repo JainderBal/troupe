@@ -1,5 +1,5 @@
 import { normalizeEmailAddress } from '../domain/email.js';
-import { NotFound, Unauthenticated, Validation } from '../domain/errors.js';
+import { Unauthenticated, Validation } from '../domain/errors.js';
 import { type Actor, DEFAULT_TIMEZONE, displayNameFrom, type User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type {
@@ -72,15 +72,6 @@ export class IdentityService {
     if (user === null) return { ok: false, reason: 'invalid' };
     if (user.deletedAt !== null) return { ok: false, reason: 'deleted' };
     return { ok: true, actor: { userId: user.id, via: 'web' }, user };
-  }
-
-  /** The actor's own record. */
-  async me(actor: Actor): Promise<User> {
-    const user = await this.#deps.users.get(actor.userId);
-    if (user === null || user.deletedAt !== null) {
-      throw new NotFound('user_not_found', 'This account no longer exists.');
-    }
-    return user;
   }
 
   /** Creates the user the first time they are seen. Null if the provider no longer knows them. */
