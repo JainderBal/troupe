@@ -884,6 +884,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           invitations,
           activity,
           assets,
+          notifications,
         });
         await listener?.start();
         relayLoop.start();

@@ -5,6 +5,7 @@ import type { EventConsumption } from '../services/events.js';
 import type { InvitationService } from '../services/invitations.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
+import type { NotificationService } from '../services/notifications.js';
 
 /** The services job handlers may call. The composition root builds them. */
 export interface JobServices {
@@ -15,4 +16,5 @@ export interface JobServices {
   readonly invitations: InvitationService;
   readonly activity: ActivityService;
   readonly assets: AssetService;
+  readonly notifications: NotificationService;
 }

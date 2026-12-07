@@ -7,12 +7,17 @@ import { sendEmailJob } from './email.js';
 import { expireInvitationsJob } from './invitations.js';
 import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
+import { notificationsConsumer } from './notifications.js';
 
 /**
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
  * realtime (#23), notifications (#25).
  */
-export const EVENT_CONSUMERS: readonly EventConsumer[] = [membershipsConsumer, activityConsumer];
+export const EVENT_CONSUMERS: readonly EventConsumer[] = [
+  membershipsConsumer,
+  activityConsumer,
+  notificationsConsumer,
+];
 
 /** The jobs a worker runs with these event consumers: the fixed jobs plus one per consumer. */
 export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJob[] {
