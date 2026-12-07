@@ -18,6 +18,8 @@ export interface MemberProjectsQuery {
 export interface ProjectRepository {
   insert(project: Project): Promise<void>;
   get(id: string): Promise<Project | null>;
+  /** The projects with these ids that exist, in no particular order. */
+  getMany(ids: readonly string[]): Promise<Project[]>;
   /** Loads and locks the project until the unit ends. Only inside `uow.run`. */
   getForUpdate(id: string): Promise<Project | null>;
   /** @throws NotFound when there is no such project. */

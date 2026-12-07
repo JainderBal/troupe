@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, isNull, lt, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lt, type SQL } from 'drizzle-orm';
 import { Conflict, NotFound } from '../../domain/errors.js';
 import type { Membership, Project } from '../../domain/projects.js';
 import type {
@@ -32,6 +32,15 @@ export class PostgresProjectRepository implements ProjectRepository {
   async get(id: string): Promise<Project | null> {
     const [row] = await this.#uow.executor().select().from(projects).where(eq(projects.id, id));
     return row ?? null;
+  }
+
+  async getMany(ids: readonly string[]): Promise<Project[]> {
+    if (ids.length === 0) return [];
+    return this.#uow
+      .executor()
+      .select()
+      .from(projects)
+      .where(inArray(projects.id, [...new Set(ids)]));
   }
 
   async getForUpdate(id: string): Promise<Project | null> {

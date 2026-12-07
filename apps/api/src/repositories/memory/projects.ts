@@ -31,7 +31,8 @@ function current(membership: Membership): boolean {
 /** A row of a table that belongs to a project, as far as deleting the project goes. */
 interface ProjectRow {
   readonly id: string;
-  readonly projectId: string;
+  /** Null for a notification about no project (#25). */
+  readonly projectId: string | null;
 }
 
 function byJoined(a: Membership, b: Membership): number {
@@ -51,6 +52,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #channels: MemoryTable<ProjectRow>;
   readonly #messages: MemoryTable<ProjectRow>;
   readonly #reads: MemoryTable<ProjectRow>;
+  readonly #notifications: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -67,6 +69,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#channels = new MemoryTable(store, 'channels');
     this.#messages = new MemoryTable(store, 'messages');
     this.#reads = new MemoryTable(store, 'channel_reads');
+    this.#notifications = new MemoryTable(store, 'notifications');
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -78,6 +81,15 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   get(id: string): Promise<Project | null> {
     return Promise.resolve(this.#rows.get(id));
+  }
+
+  getMany(ids: readonly string[]): Promise<Project[]> {
+    return Promise.resolve(
+      [...new Set(ids)].flatMap((id) => {
+        const project = this.#rows.get(id);
+        return project === null ? [] : [project];
+      }),
+    );
   }
 
   getForUpdate(id: string): Promise<Project | null> {
@@ -93,8 +105,8 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   delete(id: string): Promise<void> {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
-    // activity, tasks and their ops details and checklists, its chat and read markers, and its
-    // files and links (their stored objects discarded) go with it.
+    // activity, tasks and their ops details and checklists, its chat and read markers, its files
+    // and links (their stored objects discarded), and the notifications about it go with it.
     this.#assets.removeProject(id);
     for (const table of [
       this.#memberships,
@@ -108,6 +120,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#channels,
       this.#messages,
       this.#reads,
+      this.#notifications,
     ]) {
       for (const row of table.all()) {
         if (row.projectId === id) table.delete(row.id);
