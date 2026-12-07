@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "cd apps/api && node --run dev",
+    "dev:worker": "cd apps/api && node --run dev:worker",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "lint": "eslint . --max-warnings=0",

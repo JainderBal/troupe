@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createContainer, httpSettings } from './container.js';
+import { createContainer, httpSettings, runsJobs } from './container.js';
+import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { testConfig } from './testing/config.js';
 import { FixedClock } from './testing/fixed-clock.js';
 import { MemoryLogger } from './testing/memory-logger.js';
@@ -45,6 +46,32 @@ describe('createContainer', () => {
 
     await container.close();
     await container.close();
+  });
+
+  it('runs jobs in the API process with memory data, once started', async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    expect(container.role).toBe('api');
+    const queue = container.jobs;
+    if (!(queue instanceof MemoryJobQueue)) throw new Error('expected the memory job queue');
+    expect(queue.schedules.size).toBe(0);
+
+    await container.start();
+    await container.start();
+    expect(queue.schedules).toEqual(
+      new Map([['maintenance.purge-expired', { cron: '*/10 * * * *', payload: {} }]]),
+    );
+    await queue.enqueue('maintenance.purge-expired', {});
+    expect(await queue.drain()).toEqual({ completed: 1, retried: 0, failed: 0 });
+    await container.close();
+  });
+
+  it('runs jobs in the worker, and in the API only with memory data', () => {
+    const memory = testConfig();
+    const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });
+    expect(runsJobs(memory, 'api')).toBe(true);
+    expect(runsJobs(memory, 'worker')).toBe(true);
+    expect(runsJobs(postgres, 'api')).toBe(false);
+    expect(runsJobs(postgres, 'worker')).toBe(true);
   });
 
   it('derives HTTP settings from the configuration', () => {

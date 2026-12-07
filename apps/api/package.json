@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
     "start": "node dist/main.js",
+    "dev:worker": "tsx watch --env-file-if-exists=../../.env src/worker.ts",
+    "start:worker": "node dist/worker.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --coverage",
@@ -37,6 +39,7 @@
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
     "pg": "^8.23.1",
+    "pg-boss": "^12.41.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"
   }

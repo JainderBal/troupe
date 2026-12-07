@@ -1,0 +1,20 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { MaintenanceService } from '../services/maintenance.js';
+import { purgeExpiredJob } from './maintenance.js';
+
+describe('purgeExpiredJob', () => {
+  it('runs every 10 minutes and purges through the maintenance service', async () => {
+    const purgeExpired = vi.fn(() => Promise.resolve({ idempotencyKeys: 2, rateLimitWindows: 3 }));
+    const maintenance = { purgeExpired } as unknown as MaintenanceService;
+    const context = {
+      id: 'j1',
+      name: purgeExpiredJob.name,
+      attempt: 1,
+      signal: AbortSignal.abort(),
+    };
+
+    expect(purgeExpiredJob.cron).toBe('*/10 * * * *');
+    await purgeExpiredJob.handle({}, context, { maintenance });
+    expect(purgeExpired).toHaveBeenCalledOnce();
+  });
+});

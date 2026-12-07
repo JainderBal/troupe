@@ -57,6 +57,13 @@ to `postgres://troupe@localhost:5432/troupe`. Migrations run when the server sta
 docker compose up -d
 ```
 
+With Postgres, background jobs (emails, reminders, clean-up) run in a separate worker process.
+Start it in a second terminal. With memory data the API runs jobs itself, so no worker is needed.
+
+```bash
+corepack pnpm dev:worker
+```
+
 The API listens on http://localhost:4000. The reference docs are at
 http://localhost:4000/api/docs, and `GET /healthz` and `GET /readyz` answer the hosting platform's
 probes. Every variable is described in `.env.example` and in `docs/DESIGN.md`.
