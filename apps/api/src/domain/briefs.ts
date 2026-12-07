@@ -364,3 +364,69 @@ function joinAnd(parts: readonly string[]): string {
     ? parts.join('')
     : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
 }
+
+/** Why a summary a model wrote was turned down. */
+export type SummaryProblem =
+  'empty' | 'too_long' | 'link_or_mention' | 'unknown_task' | 'unknown_number';
+
+export type SummaryCheck =
+  | { readonly ok: true; readonly summary: string }
+  | { readonly ok: false; readonly problem: SummaryProblem };
+
+const TASK_REFS = /\bT-(\d+)\b/gi;
+/** A link, a bare domain such as `example.com`, an email address or an @mention. */
+const LINK_LIKE = /https?:|www\.|@|\b[a-z0-9-]+\.[a-z]{2,}\b/i;
+
+/**
+ * Checks a summary a model wrote against the facts it was given (#31), so that it only words
+ * them: one plain paragraph of at most `MAX_BRIEF_SUMMARY_LENGTH` characters, with no link,
+ * domain, address or mention; every task it names (`T-12`) one of the facts' tasks; and every
+ * number in it one of the facts' totals, or one in the text of the facts. Anything else would be a
+ * claim the facts do not make. The summary comes back on one line.
+ */
+export function checkSummary(summary: string, facts: BriefFacts): SummaryCheck {
+  const text = cleanLine(summary);
+  if (text === '') return { ok: false, problem: 'empty' };
+  if (textLength(text) > MAX_BRIEF_SUMMARY_LENGTH) return { ok: false, problem: 'too_long' };
+  if (LINK_LIKE.test(text)) return { ok: false, problem: 'link_or_mention' };
+
+  const lists: readonly BriefList<BriefTask | BlockedTask>[] = [
+    facts.done,
+    facts.inProgress,
+    facts.blocked,
+    facts.inReview,
+    facts.overdue,
+    facts.dueSoon,
+  ];
+  const refs = new Set(lists.flatMap((list) => list.items.map(({ ref }) => ref.toUpperCase())));
+  const named = [...text.matchAll(TASK_REFS)].map(([ref]) => ref.toUpperCase());
+  if (named.some((ref) => !refs.has(ref))) return { ok: false, problem: 'unknown_task' };
+
+  // What people wrote may hold numbers of its own ("Film 3 reels"), which a summary may quote.
+  const written: string[] = [
+    ...lists.flatMap((list) =>
+      list.items.flatMap((item) => [
+        item.title,
+        item.assignee?.name ?? '',
+        'reason' in item ? item.reason : '',
+      ]),
+    ),
+    ...facts.proposals.items.flatMap((item) => [item.title, item.proposedBy?.name ?? '']),
+    ...(facts.terms?.waitingOn.map(({ name }) => name) ?? []),
+  ];
+  const numbers = new Set<string>([
+    String(DUE_SOON_DAYS),
+    ...[...lists, facts.proposals].map(({ total }) => String(total)),
+    ...(facts.terms === null
+      ? []
+      : [String(facts.terms.version), String(facts.terms.waitingOn.length)]),
+    ...written.flatMap((words) =>
+      (words.match(/\d+/g) ?? []).map((number) => String(Number(number))),
+    ),
+  ]);
+  const used = text.replace(TASK_REFS, ' ').match(/\d+/g) ?? [];
+  if (used.some((number) => !numbers.has(String(Number(number))))) {
+    return { ok: false, problem: 'unknown_number' };
+  }
+  return { ok: true, summary: text };
+}

@@ -4,8 +4,10 @@ import {
   type BriefFacts,
   type BriefSources,
   briefFacts,
+  checkSummary,
   DUE_SOON_DAYS,
   isQuiet,
+  MAX_BRIEF_SUMMARY_LENGTH,
   renderBrief,
   templateSummary,
 } from './briefs.js';
@@ -95,6 +97,48 @@ function sources(overrides: Partial<BriefSources> = {}): BriefSources {
 
 const refs = (list: { readonly items: readonly { readonly ref: string }[] }) =>
   list.items.map(({ ref }) => ref);
+
+/** A board on 10 February 2026, with a little of everything. */
+function knownFacts(): BriefFacts {
+  const after = (minutes: number) => new Date(SINCE.getTime() + minutes * 60_000);
+  return briefFacts(
+    sources({
+      tasks: [
+        task({
+          number: 1,
+          title: 'Cut the trailer',
+          status: 'done',
+          doneAt: after(30),
+          assigneeId: GRACE,
+        }),
+        task({ number: 2, title: 'Write the *launch* post', status: 'done', doneAt: after(90) }),
+        task({
+          number: 3,
+          title: 'Colour grade',
+          status: 'in_progress',
+          assigneeId: GRACE,
+          dueDate: '2026-02-11',
+        }),
+        task({
+          number: 4,
+          title: 'Book the bus',
+          status: 'blocked',
+          blockedReason: 'Waiting for the quote',
+          assigneeId: ALAN,
+          dueDate: '2026-02-08',
+        }),
+        task({ number: 5, title: 'Final mix', status: 'in_review', assigneeId: ADA }),
+        task({ number: 6, title: 'Order the [posters](https://example.com)', dueDate: DAY }),
+      ],
+      proposals: [proposal('00000000-0000-7000-8000-0000000000b1', { title: 'Hire a driver' })],
+      pendingProposals: 1,
+      terms: {
+        version: 2,
+        acceptances: [{ userId: ADA, acceptedAt: AT }],
+      } as unknown as TermsProposal,
+    }),
+  );
+}
 
 describe('briefFacts', () => {
   it('sorts the board into what was done, what is moving or stuck and what waits for review', () => {
@@ -243,48 +287,6 @@ describe('isQuiet', () => {
 });
 
 describe('the template brief', () => {
-  /** A board on 10 February 2026, with a little of everything. */
-  function knownFacts(): BriefFacts {
-    const after = (minutes: number) => new Date(SINCE.getTime() + minutes * 60_000);
-    return briefFacts(
-      sources({
-        tasks: [
-          task({
-            number: 1,
-            title: 'Cut the trailer',
-            status: 'done',
-            doneAt: after(30),
-            assigneeId: GRACE,
-          }),
-          task({ number: 2, title: 'Write the *launch* post', status: 'done', doneAt: after(90) }),
-          task({
-            number: 3,
-            title: 'Colour grade',
-            status: 'in_progress',
-            assigneeId: GRACE,
-            dueDate: '2026-02-11',
-          }),
-          task({
-            number: 4,
-            title: 'Book the bus',
-            status: 'blocked',
-            blockedReason: 'Waiting for the quote',
-            assigneeId: ALAN,
-            dueDate: '2026-02-08',
-          }),
-          task({ number: 5, title: 'Final mix', status: 'in_review', assigneeId: ADA }),
-          task({ number: 6, title: 'Order the [posters](https://example.com)', dueDate: DAY }),
-        ],
-        proposals: [proposal('00000000-0000-7000-8000-0000000000b1', { title: 'Hire a driver' })],
-        pendingProposals: 1,
-        terms: {
-          version: 2,
-          acceptances: [{ userId: ADA, acceptedAt: AT }],
-        } as unknown as TermsProposal,
-      }),
-    );
-  }
-
   it('matches its snapshot for a known board', () => {
     const facts = knownFacts();
     const summary = templateSummary(facts);
@@ -389,5 +391,53 @@ describe('the template brief', () => {
       expect(body).toContain(`**${title}**`);
     }
     expect(body).toMatch(/- and \d+ more/);
+  });
+});
+
+describe('checkSummary', () => {
+  const facts = knownFacts();
+
+  it('takes a summary that only words the facts, on one line', () => {
+    const summary =
+      '2 tasks were finished since the last brief, T-1 among them.\n\nT-4 is blocked and overdue, ' +
+      'and 2 tasks are due in the next 3 days. Terms version 2 wait on 2 members.';
+    expect(checkSummary(summary, facts)).toEqual({
+      ok: true,
+      summary:
+        '2 tasks were finished since the last brief, T-1 among them. T-4 is blocked and overdue, ' +
+        'and 2 tasks are due in the next 3 days. Terms version 2 wait on 2 members.',
+    });
+  });
+
+  it.each([
+    ['nothing', '  \n ', 'empty'],
+    ['too much', 'A'.repeat(MAX_BRIEF_SUMMARY_LENGTH + 1), 'too_long'],
+    ['a link', 'Read https://example.com first.', 'link_or_mention'],
+    ['a web address', 'Read www.example.com first.', 'link_or_mention'],
+    ['a bare domain', 'Pay the deposit at example.com today.', 'link_or_mention'],
+    ['an email address', 'Write to grace@example.com.', 'link_or_mention'],
+    ['a mention', 'Ask @grace about the trailer.', 'link_or_mention'],
+    ['a task that is not in the facts', 'T-99 was finished.', 'unknown_task'],
+    [
+      'a count the facts do not give',
+      '7 tasks were finished since the last brief.',
+      'unknown_number',
+    ],
+    ['a date', 'T-3 is due on 11 February.', 'unknown_number'],
+  ] as const)('turns down %s', (_, summary, problem) => {
+    expect(checkSummary(summary, facts)).toEqual({ ok: false, problem });
+  });
+
+  it('allows the numbers in what people wrote, and reads no number in a task reference', () => {
+    const reels = briefFacts(
+      sources({
+        tasks: [task({ number: 7, title: 'Shoot 12 reels', status: 'in_progress' })],
+      }),
+    );
+    expect(checkSummary('T-7 Shoot 12 reels is in progress.', reels)).toMatchObject({ ok: true });
+    expect(checkSummary('T-7 has 13 reels to go.', reels)).toEqual({
+      ok: false,
+      problem: 'unknown_number',
+    });
   });
 });

@@ -17,3 +17,30 @@ export interface BriefDraft {
 export interface BriefWriter {
   write(facts: BriefFacts, signal: AbortSignal): Promise<BriefDraft>;
 }
+
+/** Why a writer gave no summary. */
+export type BriefWriterFailure =
+  /** The model's service could not be reached, or answered with an error. */
+  | 'unavailable'
+  /** The model declined to write it. */
+  | 'refused'
+  /** The model stopped before it finished. */
+  | 'incomplete'
+  /** The answer was not the summary asked for. */
+  | 'invalid_output'
+  /** The summary claimed something the facts do not say (see `checkSummary`). */
+  | 'unchecked';
+
+/**
+ * A writer could not put the facts into words. The caller words them with the template instead.
+ * The message names the reason, and the HTTP status or the check that failed, never the text.
+ */
+export class BriefWriterFailed extends Error {
+  readonly reason: BriefWriterFailure;
+
+  constructor(reason: BriefWriterFailure, detail?: string, options?: { cause?: unknown }) {
+    super(detail === undefined ? reason : `${reason} (${detail})`, options);
+    this.name = 'BriefWriterFailed';
+    this.reason = reason;
+  }
+}
