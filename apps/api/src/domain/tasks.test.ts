@@ -192,12 +192,11 @@ describe('assertManualMove', () => {
     expect(() =>
       assertManualMove({ status: 'in_progress', requiresReview: false }, 'blocked', 'Footage'),
     ).not.toThrow();
-    const error = thrown(() =>
-      assertManualMove({ status: 'in_progress', requiresReview: false }, 'blocked', null),
-    );
-    expect(error).toBeInstanceOf(Validation);
-    expect(error.code).toBe('blocked_reason_required');
-    expect((error as Validation).fieldErrors.map(({ path }) => path)).toEqual(['blockedReason']);
+    expect(
+      problems(() =>
+        assertManualMove({ status: 'in_progress', requiresReview: false }, 'blocked', null),
+      ),
+    ).toEqual([['blockedReason', 'blocked_reason_required']]);
   });
 
   it.each([

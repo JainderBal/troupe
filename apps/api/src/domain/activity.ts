@@ -68,9 +68,18 @@ export function objectOf(
   return typeof id === 'string' && isUuid(id) ? { kind, id } : null;
 }
 
-/** The entry an event becomes in its project's feed. Null for an event outside any project. */
+/**
+ * Events that change nothing worth reading about later: a task put elsewhere in its own column
+ * (#19). They still reach the outbox, for anything that keeps a board current.
+ */
+export const UNLISTED_TYPES: ReadonlySet<string> = new Set(['task.reordered']);
+
+/**
+ * The entry an event becomes in its project's feed. Null for an event outside any project, or
+ * one of the unlisted types.
+ */
 export function activityFrom(event: DomainEvent): Activity | null {
-  if (event.projectId === null) return null;
+  if (event.projectId === null || UNLISTED_TYPES.has(event.type)) return null;
   return {
     id: event.id,
     projectId: event.projectId,

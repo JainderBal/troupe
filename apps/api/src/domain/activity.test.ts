@@ -38,6 +38,12 @@ describe('activityFrom', () => {
   it('makes no entry of an event outside any project', () => {
     expect(activityFrom(event({ type: 'user.deleted', projectId: null }))).toBeNull();
   });
+
+  it('makes no entry of a task put elsewhere in its own column', () => {
+    const reordered = event({ type: 'task.reordered', payload: { taskId: OBJECT } });
+    expect(activityFrom(reordered)).toBeNull();
+    expect(activityFrom({ ...reordered, type: 'task.moved' })).not.toBeNull();
+  });
 });
 
 describe('objectOf', () => {

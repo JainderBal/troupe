@@ -223,7 +223,7 @@ export function parseTaskFields(input: TaskFields): TaskFields {
  *
  * @throws InvalidState `submission_required` into `in_review`; `task_in_review` out of it;
  *   `review_required` into `done` for a task that needs review
- * @throws Validation `blocked_reason_required` into `blocked` without a reason
+ * @throws Validation `task_invalid` (`blocked_reason_required`) into `blocked` without a reason
  */
 export function assertManualMove(
   task: Pick<Task, 'status' | 'requiresReview'>,
@@ -246,7 +246,7 @@ export function assertManualMove(
     );
   }
   if (to === 'blocked' && blockedReason === null) {
-    throw new Validation('blocked_reason_required', 'Say what the task is waiting for.', [
+    throw new Validation('task_invalid', 'Say what the task is waiting for.', [
       {
         path: 'blockedReason',
         code: 'blocked_reason_required',

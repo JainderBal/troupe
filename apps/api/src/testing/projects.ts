@@ -4,6 +4,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
+import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
 import {
@@ -18,6 +19,7 @@ import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
 import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
+import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
 import type { MemoryIdentity } from './identity.js';
@@ -25,8 +27,8 @@ import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
- * Projects, members, invitations, terms, agreements, the lifecycle and the activity feed over the
- * same memory store and unit of work as `identity`, as the container wires them. `mail` keeps the
+ * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed and the
+ * board over the same memory store and unit of work as `identity`, as the container wires them. `mail` keeps the
  * email they queue; `relayActivity` delivers recorded events to the feed, as the relay would.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
@@ -89,12 +91,23 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const taskRepository = new MemoryTaskRepository(store);
+  const tasks = new TaskService({
+    unitOfWork,
+    tasks: taskRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    authz,
+    events,
+    ...deps,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...repositories,
     authz,
     events,
     proposals,
+    tasks: new TaskUnassigner({ tasks: taskRepository, events, clock: deps.clock }),
     ...deps,
   });
   const mail = createMemoryEmail({ ...deps, store, unitOfWork });
@@ -120,6 +133,7 @@ export function createMemoryProjects(
     agreements,
     lifecycle,
     activity,
+    tasks,
     relayActivity,
     projectRepository,
     membershipRepository,
@@ -127,6 +141,7 @@ export function createMemoryProjects(
     termsRepository,
     agreementRepository,
     activityRepository,
+    taskRepository,
     mail,
     authz,
     refCodes,
