@@ -297,7 +297,67 @@ A second signal exits immediately. `test/main.e2e.test.ts` starts the real entry
 sends SIGTERM and expects exit 0; it also starts it with bad settings and checks that the problem
 list names the variables without printing their values.
 
-## 7. Conventions
+## 7. Persistence (#5)
+
+Repository interfaces live in `src/repositories/`. Each has a memory version in
+`src/repositories/memory/` (tests and `DATA_DRIVER=memory`) and a Postgres version in
+`src/infra/db/` (Drizzle ORM with the `pg` driver). The composition root picks one set.
+
+```mermaid
+flowchart LR
+  S[Service] -->|uow.run| U{UnitOfWork}
+  U -->|memory| MU[MemoryUnitOfWork: one unit at a time, snapshot and restore]
+  U -->|postgres| PU[PostgresUnitOfWork: transaction in AsyncLocalStorage, retries]
+  S --> R[Repository interface]
+  R --> MR[Memory repository: MemoryStore tables]
+  R --> PR[Postgres repository: uow.executor]
+  PU -. current transaction .-> PR
+```
+
+### Units of work
+
+| Behaviour      | Memory                                   | Postgres                                   |
+| -------------- | ---------------------------------------- | ------------------------------------------ |
+| Atomicity      | snapshot before, restore on throw        | one database transaction                   |
+| Concurrency    | units run one at a time                  | read committed by default, row locks       |
+| `getForUpdate` | inside a unit only; the unit is the lock | `select … for update` inside a unit only   |
+| Nested `run`   | joins the outer unit                     | joins the outer transaction (no savepoint) |
+| Conflicts      | cannot happen                            | 40001 and 40P01 retried, up to 5 attempts  |
+| Rows           | plain data, copied in and out            | rows                                       |
+
+Rules:
+
+- Only database work runs inside `uow.run`, because a retry runs it again. Stripe, email and
+  storage calls happen in jobs or after the unit returns.
+- A decision that reads and then writes a row loads it with `getForUpdate`. Calling it outside a
+  unit throws `UnitOfWorkRequiredError` in both versions.
+- Unique violations (23505) become `Conflict`, so services see the same error from both versions.
+
+### Contract tests
+
+Every repository has one contract suite (`test/persistence/*.contract.ts`), and both versions
+must pass it. The memory version runs in the normal test run. The Postgres version runs in
+`node --run test:pg` and in the `postgres` CI job:
+
+1. A global setup starts one Postgres 16 container with Testcontainers, or uses
+   `TEST_DATABASE_URL`.
+2. It builds a template database: every migration, plus test-only fixture tables.
+3. Each test file clones its own database from the template (`useTestDatabase()`) and drops it
+   at the end, so files run in parallel without sharing rows.
+
+The Postgres suites also prove what memory cannot: a forced serialization failure is retried and
+succeeds, deadlock victims are retried, and concurrent `getForUpdate` increments are never lost.
+
+### Migrations
+
+- `node --run db:generate` diffs `src/infra/db/schema` against `apps/api/drizzle` and writes the
+  next SQL migration. Migrations are reviewed like code.
+- The server applies pending migrations before it listens. It uses `DATABASE_URL_DIRECT` and a
+  Postgres advisory lock, so instances starting together migrate once. A failure stops the
+  process. `node --run db:migrate` does the same by hand.
+- `docker compose up -d` starts a local Postgres 16 for development.
+
+## 8. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -305,9 +365,10 @@ list names the variables without printing their values.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 8. Decision records
+## 9. Decision records
 
-| ADR                                                       | Decision                      |
-| --------------------------------------------------------- | ----------------------------- |
-| [0001](adr/0001-layered-architecture.md)                  | Layered architecture          |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps |
+| ADR                                                       | Decision                        |
+| --------------------------------------------------------- | ------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                  | Layered architecture            |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps   |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests |
