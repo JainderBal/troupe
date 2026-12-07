@@ -164,6 +164,10 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   },
   'POST /api/v1/projects/{projectId}/channels/read': { access: 'member', readsWhenDone: true },
   'GET /api/v1/me/unread': { access: 'signed-in' },
+  'POST /api/v1/realtime/tickets': { access: 'signed-in' },
+  // Streams check their single-use ticket themselves: `EventSource` cannot send a session.
+  'GET /api/v1/realtime/projects/{projectId}/stream': { access: 'public' },
+  'GET /api/v1/realtime/me/stream': { access: 'public' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

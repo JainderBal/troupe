@@ -115,6 +115,7 @@ import { MembershipService } from './services/memberships.js';
 import { OpsService } from './services/ops.js';
 import { ChatService } from './services/chat.js';
 import { ReadService } from './services/reads.js';
+import { RealtimeService } from './services/realtime.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -144,11 +145,13 @@ export interface Container {
   readonly identity: IdentityService;
   /** Follows profile changes and deletions reported by Clerk's webhooks. */
   readonly userSync: UserSyncService;
+  /** Live event streams (#23). End them (`endAll`) before the HTTP server shuts down. */
+  readonly realtime: RealtimeService;
   readonly app: OpenAPIHono<AppEnv>;
   /**
-   * Starts the job queue, and where this process runs jobs (see `runsJobs`) registers their
-   * handlers and schedules and starts the outbox relay. Call it once, before serving. Calling it
-   * again does nothing.
+   * Starts the job queue; in the API, starts hearing realtime hints from other instances; and
+   * where this process runs jobs (see `runsJobs`) registers their handlers and schedules and
+   * starts the outbox relay. Call it once, before serving. Calling it again does nothing.
    */
   start(): Promise<void>;
   /** Releases resources (database pools, queues) in reverse order of creation. */
@@ -175,6 +178,8 @@ export interface ContainerOverrides {
   readonly emailSender?: EmailSender;
   /** Replaces the sign-in provider picked from configuration (Clerk or development), for tests. */
   readonly identityProvider?: IdentityProvider;
+  /** How often idle realtime streams send a heartbeat (default 25 seconds), for tests. */
+  readonly realtimeHeartbeatMs?: number;
 }
 
 /**
@@ -702,6 +707,25 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   closers.push(() => relayLoop.stop());
 
+  const realtime = new RealtimeService({
+    tickets: streamTickets,
+    outbox,
+    memberships: projectRepositories.memberships,
+    authz,
+    hub,
+    clock,
+    logger,
+    heartbeatMs: overrides.realtimeHeartbeatMs,
+  });
+  // Before anything else closes, streams end as `shutdown`, so none reads a closing pool.
+  closers.push(async () => {
+    if (hub instanceof PostgresRealtimeHub) await hub.stop();
+  });
+  closers.push(() => {
+    realtime.endAll();
+    return Promise.resolve();
+  });
+
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
     clock,
@@ -725,6 +749,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ops,
     chat,
     reads,
+    realtime,
     settings: httpSettings(config),
   });
 
@@ -743,10 +768,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     email,
     identity,
     userSync,
+    realtime,
     app,
     start() {
       started ??= (async () => {
         await jobs.start();
+        // The API serves streams, so it hears hints; the worker only sends them.
+        if (role === 'api' && hub instanceof PostgresRealtimeHub) await hub.start();
         if (!runsJobs(config, role)) return;
         await registerJobs(jobs, jobList, {
           maintenance,

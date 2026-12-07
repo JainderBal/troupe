@@ -29,6 +29,7 @@ import { registerMeRoutes } from './routes/me.js';
 import { registerInvitationRoutes } from './routes/invitations.js';
 import { registerMemberRoutes } from './routes/members.js';
 import { registerReadRoutes } from './routes/reads.js';
+import { registerRealtimeRoutes } from './routes/realtime.js';
 import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
@@ -76,6 +77,8 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
         'Content-Type',
         'If-Match',
         IDEMPOTENCY_KEY_HEADER,
+        // Sent by `EventSource` when it reconnects to a realtime stream by itself.
+        'Last-Event-ID',
         'X-Request-Id',
         ...(settings.devAuth ? [DEV_USER_HEADER] : []),
       ],
@@ -148,6 +151,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerOpsRoutes(app, deps.ops);
   registerChatRoutes(app, deps.chat);
   registerReadRoutes(app, deps.reads);
+  registerRealtimeRoutes(app, deps.realtime);
   registerWebhookRoutes(app, deps.userSync);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 

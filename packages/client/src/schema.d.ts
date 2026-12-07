@@ -6464,6 +6464,297 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/realtime/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Get a ticket to open a live stream
+         * @description Single use, valid for 30 seconds. Only for the web app: your Claude Code gets 403 `agent_not_allowed`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A new ticket. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StreamTicket"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/projects/{projectId}/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow a project's events live
+         * @description Server-sent events. `EventSource` cannot send your session token, so ask `POST /api/v1/realtime/tickets` for a ticket and put it in the URL; every connection, reconnects included, needs a new one (a used ticket is 401 `ticket_invalid`). Messages, each with JSON `data` and an `id` to resume after:
+         *
+         *     - `ready` (`StreamReady`) first.
+         *     - Unnamed `message`s (`RealtimeEvent`): each event you may see, once and in order.
+         *     - `heartbeat` (`StreamHeartbeat`) when idle.
+         *     - `closed` (`StreamClosed`) when the server ends the stream; close the `EventSource`.
+         *
+         *     If the connection drops, open a new one with a new ticket and `lastEventId`.
+         *
+         *     Events of the project you may see, as in its activity feed. A project you are not in is 404 `project_not_found`; when you leave it, you get your `member.left`, then `closed` with `access_ended`.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description From `POST /api/v1/realtime/tickets`. Used up by this request. */
+                    ticket: string;
+                    /** @description Resume after this event: the `id` of the last message you received. Leave it out to start from now. The `Last-Event-ID` header works too. */
+                    lastEventId?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream, as `text/event-stream`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/realtime/me/stream": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Follow your own events live
+         * @description Server-sent events. `EventSource` cannot send your session token, so ask `POST /api/v1/realtime/tickets` for a ticket and put it in the URL; every connection, reconnects included, needs a new one (a used ticket is 401 `ticket_invalid`). Messages, each with JSON `data` and an `id` to resume after:
+         *
+         *     - `ready` (`StreamReady`) first.
+         *     - Unnamed `message`s (`RealtimeEvent`): each event you may see, once and in order.
+         *     - `heartbeat` (`StreamHeartbeat`) when idle.
+         *     - `closed` (`StreamClosed`) when the server ends the stream; close the `EventSource`.
+         *
+         *     If the connection drops, open a new one with a new ticket and `lastEventId`.
+         *
+         *     Events addressed to you by name, in any project.
+         */
+        get: {
+            parameters: {
+                query: {
+                    /** @description From `POST /api/v1/realtime/tickets`. Used up by this request. */
+                    ticket: string;
+                    /** @description Resume after this event: the `id` of the last message you received. Leave it out to start from now. The `Last-Event-ID` header works too. */
+                    lastEventId?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The stream, as `text/event-stream`. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/event-stream": string;
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/clerk": {
         parameters: {
             query?: never;
@@ -6632,6 +6923,76 @@ export interface components {
             path: string;
             message: string;
             code?: string;
+        };
+        StreamReady: {
+            /** @example project:0190b5c4-7f5e-7a3c-9d2e-6c1f0a8b4e21 */
+            stream: string;
+            /**
+             * @description The number of the last event the stream handled: resume after it.
+             * @example 42
+             */
+            position: number;
+            /** @description You cannot catch up from `lastEventId` (the events were deleted, or it is not a number the stream reached): load what you show again, then follow the stream from here. */
+            reset: boolean;
+            /**
+             * @description How often an idle stream sends `heartbeat`: if none comes, reconnect.
+             * @example 25000
+             */
+            heartbeatMs: number;
+        };
+        RealtimeEvent: {
+            /**
+             * @description The event's number in this stream, also the message's `id`.
+             * @example 43
+             */
+            sequence: number;
+            /**
+             * Format: uuid
+             * @description The event's id, as in the activity feed.
+             */
+            id: string;
+            /**
+             * @description What happened, `<subject>.<verb>`: `message.posted`, `task.updated`, ...
+             * @example message.posted
+             */
+            type: string;
+            /** Format: uuid */
+            projectId: string | null;
+            /**
+             * Format: uuid
+             * @description Who did it.
+             */
+            actorId: string;
+            /**
+             * @description How: in the web app, through their own Claude Code, or Troupe for them.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /** @description The event's facts, by type: ids and the fields that changed. Never secrets. */
+            payload: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            occurredAt: string;
+        };
+        StreamHeartbeat: {
+            /**
+             * @description The number of the last event the stream handled: resume after it.
+             * @example 42
+             */
+            position: number;
+        };
+        StreamClosed: {
+            /**
+             * @description The number of the last event the stream handled: resume after it.
+             * @example 42
+             */
+            position: number;
+            /**
+             * @description `access_ended`: you left the project, or it was deleted; do not reconnect. `expired` (after 15 minutes) or `shutdown`: reconnect with a new ticket and `lastEventId`.
+             * @enum {string}
+             */
+            reason: "access_ended" | "expired" | "shutdown";
         };
         Health: {
             /** @enum {string} */
@@ -7730,6 +8091,15 @@ export interface components {
              * @example 1
              */
             mentions: number;
+        };
+        StreamTicket: {
+            /** @description Shown once. Opens one stream. */
+            ticket: string;
+            /**
+             * Format: date-time
+             * @description Open the stream before this, 30 seconds from now.
+             */
+            expiresAt: string;
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];

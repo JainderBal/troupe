@@ -85,6 +85,131 @@
           "message"
         ]
       },
+      "StreamReady": {
+        "type": "object",
+        "properties": {
+          "stream": {
+            "type": "string",
+            "example": "project:0190b5c4-7f5e-7a3c-9d2e-6c1f0a8b4e21"
+          },
+          "position": {
+            "type": "integer",
+            "description": "The number of the last event the stream handled: resume after it.",
+            "example": 42
+          },
+          "reset": {
+            "type": "boolean",
+            "description": "You cannot catch up from `lastEventId` (the events were deleted, or it is not a number the stream reached): load what you show again, then follow the stream from here."
+          },
+          "heartbeatMs": {
+            "type": "integer",
+            "description": "How often an idle stream sends `heartbeat`: if none comes, reconnect.",
+            "example": 25000
+          }
+        },
+        "required": [
+          "stream",
+          "position",
+          "reset",
+          "heartbeatMs"
+        ]
+      },
+      "RealtimeEvent": {
+        "type": "object",
+        "properties": {
+          "sequence": {
+            "type": "integer",
+            "description": "The event's number in this stream, also the message's `id`.",
+            "example": 43
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The event's id, as in the activity feed."
+          },
+          "type": {
+            "type": "string",
+            "description": "What happened, `<subject>.<verb>`: `message.posted`, `task.updated`, ...",
+            "example": "message.posted"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who did it."
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: in the web app, through their own Claude Code, or Troupe for them."
+          },
+          "payload": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The event's facts, by type: ids and the fields that changed. Never secrets."
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "sequence",
+          "id",
+          "type",
+          "projectId",
+          "actorId",
+          "via",
+          "payload",
+          "occurredAt"
+        ]
+      },
+      "StreamHeartbeat": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "integer",
+            "description": "The number of the last event the stream handled: resume after it.",
+            "example": 42
+          }
+        },
+        "required": [
+          "position"
+        ]
+      },
+      "StreamClosed": {
+        "type": "object",
+        "properties": {
+          "position": {
+            "type": "integer",
+            "description": "The number of the last event the stream handled: resume after it.",
+            "example": 42
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "access_ended",
+              "expired",
+              "shutdown"
+            ],
+            "description": "`access_ended`: you left the project, or it was deleted; do not reconnect. `expired` (after 15 minutes) or `shutdown`: reconnect with a new ticket and `lastEventId`."
+          }
+        },
+        "required": [
+          "position",
+          "reason"
+        ]
+      },
       "Health": {
         "type": "object",
         "properties": {
@@ -2973,6 +3098,24 @@
           "taskId",
           "unread",
           "mentions"
+        ]
+      },
+      "StreamTicket": {
+        "type": "object",
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "description": "Shown once. Opens one stream."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Open the stream before this, 30 seconds from now."
+          }
+        },
+        "required": [
+          "ticket",
+          "expiresAt"
         ]
       },
       "Mailbox": {
@@ -10338,6 +10481,292 @@
           },
           "401": {
             "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/realtime/tickets": {
+      "post": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Get a ticket to open a live stream",
+        "description": "Single use, valid for 30 seconds. Only for the web app: your Claude Code gets 403 `agent_not_allowed`.",
+        "responses": {
+          "201": {
+            "description": "A new ticket.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/realtime/projects/{projectId}/stream": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Follow a project's events live",
+        "description": "Server-sent events. `EventSource` cannot send your session token, so ask `POST /api/v1/realtime/tickets` for a ticket and put it in the URL; every connection, reconnects included, needs a new one (a used ticket is 401 `ticket_invalid`). Messages, each with JSON `data` and an `id` to resume after:\n\n- `ready` (`StreamReady`) first.\n- Unnamed `message`s (`RealtimeEvent`): each event you may see, once and in order.\n- `heartbeat` (`StreamHeartbeat`) when idle.\n- `closed` (`StreamClosed`) when the server ends the stream; close the `EventSource`.\n\nIf the connection drops, open a new one with a new ticket and `lastEventId`.\n\nEvents of the project you may see, as in its activity feed. A project you are not in is 404 `project_not_found`; when you leave it, you get your `member.left`, then `closed` with `access_ended`.",
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "From `POST /api/v1/realtime/tickets`. Used up by this request."
+            },
+            "required": true,
+            "description": "From `POST /api/v1/realtime/tickets`. Used up by this request.",
+            "name": "ticket",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "Resume after this event: the `id` of the last message you received. Leave it out to start from now. The `Last-Event-ID` header works too.",
+              "example": "42"
+            },
+            "required": false,
+            "description": "Resume after this event: the `id` of the last message you received. Leave it out to start from now. The `Last-Event-ID` header works too.",
+            "name": "lastEventId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream, as `text/event-stream`.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/realtime/me/stream": {
+      "get": {
+        "tags": [
+          "Realtime"
+        ],
+        "summary": "Follow your own events live",
+        "description": "Server-sent events. `EventSource` cannot send your session token, so ask `POST /api/v1/realtime/tickets` for a ticket and put it in the URL; every connection, reconnects included, needs a new one (a used ticket is 401 `ticket_invalid`). Messages, each with JSON `data` and an `id` to resume after:\n\n- `ready` (`StreamReady`) first.\n- Unnamed `message`s (`RealtimeEvent`): each event you may see, once and in order.\n- `heartbeat` (`StreamHeartbeat`) when idle.\n- `closed` (`StreamClosed`) when the server ends the stream; close the `EventSource`.\n\nIf the connection drops, open a new one with a new ticket and `lastEventId`.\n\nEvents addressed to you by name, in any project.",
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "description": "From `POST /api/v1/realtime/tickets`. Used up by this request."
+            },
+            "required": true,
+            "description": "From `POST /api/v1/realtime/tickets`. Used up by this request.",
+            "name": "ticket",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 32,
+              "description": "Resume after this event: the `id` of the last message you received. Leave it out to start from now. The `Last-Event-ID` header works too.",
+              "example": "42"
+            },
+            "required": false,
+            "description": "Resume after this event: the `id` of the last message you received. Leave it out to start from now. The `Last-Event-ID` header works too.",
+            "name": "lastEventId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream, as `text/event-stream`.",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
             "content": {
               "application/problem+json": {
                 "schema": {

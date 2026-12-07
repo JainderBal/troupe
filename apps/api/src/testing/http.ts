@@ -85,6 +85,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     ops: memoryProjects.ops,
     chat: memoryProjects.chat,
     reads: memoryProjects.reads,
+    realtime: memoryProjects.realtime,
     settings: testHttpSettings(options.settings),
   };
   return {

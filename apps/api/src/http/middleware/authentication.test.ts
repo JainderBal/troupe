@@ -124,6 +124,12 @@ describe('authentication', () => {
     expect(isPublicApiPath('/api/v1/me')).toBe(false);
     expect(isPublicApiPath('/api/v1/meta/more')).toBe(false);
     expect(isPublicApiPath('/api/v1/publicity')).toBe(false);
+    // Realtime streams check their ticket themselves; asking for one needs a session.
+    expect(isPublicApiPath('/api/v1/realtime/me/stream')).toBe(true);
+    expect(isPublicApiPath(`/api/v1/realtime/projects/${randomUUID()}/stream`)).toBe(true);
+    expect(isPublicApiPath('/api/v1/realtime/tickets')).toBe(false);
+    expect(isPublicApiPath('/api/v1/realtime/projects/a/b/stream')).toBe(false);
+    expect(isPublicApiPath('/api/v1/realtime/me/stream/more')).toBe(false);
   });
 
   it('lets browsers send X-Dev-User only when development sign-in is on', async () => {
