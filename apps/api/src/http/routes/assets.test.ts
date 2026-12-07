@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { NoObjectStorage } from '../../infra/no-storage.js';
 import { createTestApp, type TestAppOptions } from '../../testing/http.js';
 import { signedInAs } from '../../testing/identity.js';
 import { addMember } from '../../testing/projects.js';
@@ -326,6 +327,32 @@ describe('file and link routes', () => {
     expect(refused.status).toBe(400);
     const empty = await call('POST', messages, 'grace', { body: ' ', assetIds: [] });
     expect((await problemOf(empty)).code).toBe('message_invalid');
+  });
+
+  it('answers uploads with 503 on a server with no file storage, and still takes links', async () => {
+    const { call, project, addLink } = await setup({
+      projects: { fileStorage: new NoObjectStorage() },
+      localFiles: null,
+    });
+
+    const refused = await call('POST', `${project}/assets/uploads`, 'grace', {
+      filename: 'Cover art.png',
+      size: 64,
+    });
+    expect(refused.status).toBe(503);
+    expect(await problemOf(refused)).toMatchObject({
+      status: 503,
+      code: 'storage_not_configured',
+      title: 'Not set up on this server',
+    });
+    // Nothing pending was kept for the refused upload.
+    const none = await call('GET', `${project}/assets`, 'grace');
+    expect(((await none.json()) as { items: unknown[] }).items).toEqual([]);
+
+    const link = await addLink('grace');
+    const listed = await call('GET', `${project}/assets`, 'grace');
+    expect(((await listed.json()) as { items: AssetBody[] }).items).toEqual([link]);
+    expect((await call('DELETE', `${project}/assets/${link.id}`, 'grace')).status).toBe(204);
   });
 
   it("answers the local driver's URLs with 404 when files are in a bucket", async () => {

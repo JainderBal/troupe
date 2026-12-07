@@ -12,7 +12,11 @@ import { ReadinessService } from '../services/readiness.js';
 import { FixedClock } from './fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity } from './identity.js';
 import { MemoryLogger } from './memory-logger.js';
-import { createMemoryProjects, type MemoryProjects } from './projects.js';
+import {
+  createMemoryProjects,
+  type MemoryProjects,
+  type MemoryProjectsOptions,
+} from './projects.js';
 import { SequentialIds } from './sequential-ids.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
@@ -49,6 +53,8 @@ export interface TestAppOptions {
    * on the app; null, as with a bucket, to turn them off.
    */
   readonly localFiles?: LocalObjectEndpoints | null;
+  /** What the deployment leaves out, such as email or file storage (#32). */
+  readonly projects?: MemoryProjectsOptions;
 }
 
 export interface TestApp {
@@ -70,7 +76,11 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
   const logger = new MemoryLogger();
   const ids = new SequentialIds();
   const memoryIdentity = options.identity ?? createMemoryIdentity({ clock, ids, logger });
-  const memoryProjects = createMemoryProjects(memoryIdentity, { clock, ids, logger });
+  const memoryProjects = createMemoryProjects(
+    memoryIdentity,
+    { clock, ids, logger },
+    options.projects,
+  );
   const deps: HttpDeps = {
     clock,
     ids,

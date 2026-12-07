@@ -13,7 +13,8 @@ export type ErrorKind =
   | 'precondition_failed'
   | 'rate_limited'
   | 'quota'
-  | 'external_service';
+  | 'external_service'
+  | 'unavailable';
 
 /** One field-level problem, addressed by a dotted path such as `shares.2.bps`. */
 export interface FieldError {
@@ -124,6 +125,14 @@ export class ExternalService extends DomainError {
     super(code, message, { ...options, details: { ...options.details, service } });
     this.service = service;
   }
+}
+
+/**
+ * Something this server is not set up for, such as file uploads without storage (#32): 503 until
+ * its operator sets it up. Unlike `ExternalService`, nothing failed, so retrying will not help.
+ */
+export class Unavailable extends DomainError {
+  readonly kind = 'unavailable';
 }
 
 export function isDomainError(error: unknown): error is DomainError {

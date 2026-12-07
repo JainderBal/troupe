@@ -7,7 +7,12 @@ import { createMemoryEmail } from '../../testing/email.js';
 import { FixedClock } from '../../testing/fixed-clock.js';
 import { MemoryLogger } from '../../testing/memory-logger.js';
 import { SequentialIds } from '../../testing/sequential-ids.js';
-import { type EmailRequest, recipientHashOf, SEND_EMAIL_QUEUE } from './email-service.js';
+import {
+  type EmailRequest,
+  EmailService,
+  recipientHashOf,
+  SEND_EMAIL_QUEUE,
+} from './email-service.js';
 import { type EmailTemplate, markup } from './templates.js';
 
 const invitation: EmailTemplate<{ project: string }> = {
@@ -116,6 +121,41 @@ describe('EmailService.queue', () => {
     expect(await email.unsuppress(ADA)).toBe(true);
     expect(await email.unsuppress(ADA)).toBe(false);
     expect((await queue()).queued).toBe(true);
+  });
+
+  it('keeps and sends nothing while email is turned off, and skips what was queued before', async () => {
+    const on = setup();
+    const emailId = await on.queued();
+    const off = new EmailService({
+      unitOfWork: on.unitOfWork,
+      emails: on.emails,
+      suppressions: on.suppressions,
+      jobs: on.jobs,
+      sender: on.sender,
+      clock: on.clock,
+      ids: new SequentialIds(),
+      logger: on.logger,
+      keepContent: true,
+      disabled: true,
+    });
+
+    const skipped = await on.unitOfWork.run(() =>
+      off.queue({ to: ADA, template: invitation, data: { project: 'Launch' } }),
+    );
+    expect(skipped).toEqual({ queued: false, reason: 'disabled' });
+    expect(on.jobs.jobs.map(({ payload }) => payload)).toEqual([{ emailId }]);
+    expect((await on.emails.listRecent(10)).map(({ id }) => id)).toEqual([emailId]);
+    expect(on.logger.find('email skipped')).toMatchObject({
+      level: 'info',
+      fields: { reason: 'disabled', template: 'invitation', recipient: ADA_HASH.slice(0, 12) },
+    });
+
+    await off.deliver(emailId, { lastAttempt: false });
+    expect(on.sender.sent).toEqual([]);
+    expect(await on.emails.get(emailId)).toMatchObject({
+      status: 'skipped',
+      error: 'Email is turned off.',
+    });
   });
 
   it('drops public-form emails to one address past the throttle, within the window', async () => {

@@ -12,6 +12,7 @@ import {
   RateLimited,
   type DomainError,
   Unauthenticated,
+  Unavailable,
   Validation,
 } from '../domain/errors.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../testing/http.js';
@@ -41,6 +42,7 @@ function setup(overrides: Partial<HttpSettings> = {}) {
     rate_limited: () => new RateLimited('rate_limited', 'Slow down', 42),
     quota: () => new Quota('brief_quota', 'Daily limit reached', 3600),
     external_service: () => new ExternalService('stripe', 'stripe_down', 'Stripe did not answer'),
+    unavailable: () => new Unavailable('storage_not_configured', 'No file storage is set up'),
   };
   app.get('/api/test/throw/:kind', (c) => {
     const make = errors[c.req.param('kind')];
@@ -137,6 +139,7 @@ describe('createApp', () => {
     ['rate_limited', 429],
     ['quota', 429],
     ['external_service', 502],
+    ['unavailable', 503],
   ])('maps %s to %i', async (kind, status) => {
     const response = await ctx.app.request(`/api/test/throw/${kind}`);
     expect(response.status).toBe(status);

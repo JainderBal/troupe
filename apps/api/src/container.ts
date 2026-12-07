@@ -56,6 +56,7 @@ import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
 import { LocalObjectStorage } from './infra/local-storage.js';
+import { NoObjectStorage } from './infra/no-storage.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
 import { ResendEmailSender } from './infra/resend-email.js';
@@ -501,9 +502,13 @@ interface FileStorage {
 
 /**
  * An S3-compatible bucket (R2, S3), or in development a folder whose signed URLs are the API's own.
+ * With `STORAGE_DRIVER=none`, nothing: uploads answer 503 while links still work (#32).
  */
 function createFileStorage(config: Config, clock: Clock): FileStorage {
   const { storage } = config;
+  if (storage.driver === 'none') {
+    return { storage: new NoObjectStorage(), localFiles: null, close: () => Promise.resolve() };
+  }
   if (storage.driver === 's3') {
     const bucket = new S3ObjectStorage({
       endpoint: storage.endpoint,
@@ -563,11 +568,35 @@ export function createIdentityProvider(config: Config): IdentityProvider {
   return new DevIdentityProvider();
 }
 
-/** Resend when a key is configured (always in production); otherwise emails go to the log. */
+/**
+ * Resend with `EMAIL_MODE=resend` (the default with a key, and in production); otherwise emails go
+ * to the log. With email disabled, nothing is queued, so the sender is never called.
+ */
 export function createEmailSender(config: Config, logger: Logger): EmailSender {
-  const { resendApiKey, from } = config.email;
-  if (resendApiKey) return new ResendEmailSender({ apiKey: resendApiKey.reveal(), from });
+  const { mode, resendApiKey, from } = config.email;
+  if (mode === 'resend' && resendApiKey) {
+    return new ResendEmailSender({ apiKey: resendApiKey.reveal(), from });
+  }
   return new ConsoleEmailSender(logger);
+}
+
+/**
+ * Says at start what a deployment left out on purpose (#32): with no email or no file storage,
+ * Troupe still runs, and people need another way to get an invitation's link or share a file.
+ */
+function warnAboutTurnedOffFeatures(config: Config, logger: Logger): void {
+  if (config.email.mode === 'disabled') {
+    logger.warn(
+      {},
+      'EMAIL_MODE=disabled: Troupe sends no email; owners get each invitation link to share',
+    );
+  }
+  if (config.storage.driver === 'none') {
+    logger.warn(
+      {},
+      'STORAGE_DRIVER=none: uploads answer 503 storage_not_configured; links still work',
+    );
+  }
 }
 
 /**
@@ -652,6 +681,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const logger =
     overrides.logger ??
     createPinoLogger({ level: config.logLevel, base: { service: appInfo.name, env: config.env } });
+  // The API serves uploads and invitations, so it says what is off; the worker need not repeat it.
+  if (role === 'api') warnAboutTurnedOffFeatures(config, logger);
 
   // Adapters push their readiness checks and their cleanup here as they are added (#5 onwards).
   const healthChecks: HealthCheck[] = [];
@@ -693,6 +724,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ids,
     logger,
     keepContent: config.env !== 'production',
+    disabled: config.email.mode === 'disabled',
   });
   const users = createUserRepository(persistence);
   const identity = new IdentityService({

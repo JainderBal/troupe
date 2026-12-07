@@ -1931,7 +1931,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Invitation"];
+                        "application/json": components["schemas"]["SentInvitation"];
                     };
                 };
                 /** @description The request does not match the API contract. */
@@ -2039,13 +2039,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The invitation. */
+                /** @description The invitation, sent. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Invitation"];
+                        "application/json": components["schemas"]["SentInvitation"];
                     };
                 };
                 /** @description The request does not match the API contract. */
@@ -2267,13 +2267,13 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description The invitation. */
+                /** @description The invitation, sent again. */
                 200: {
                     headers: {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Invitation"];
+                        "application/json": components["schemas"]["SentInvitation"];
                     };
                 };
                 /** @description The request does not match the API contract. */
@@ -7495,7 +7495,7 @@ export interface paths {
         put?: never;
         /**
          * Start uploading a file
-         * @description Files go to storage directly, in three steps: this, then a PUT of the file to `upload.url` with `upload.headers` (within 15 minutes), then `…/complete`. Images up to 25 MB, PDFs and Office documents up to 100 MB, text and captions up to 10 MB, audio up to 500 MB, video and ZIP files up to 2 GB; 10 GB per project. A file Troupe does not keep, or one too large, is 422 `asset_invalid`; a full project is 409 `storage_full`. The upload counts against the project until it is completed, or for 6 hours.
+         * @description Files go to storage directly, in three steps: this, then a PUT of the file to `upload.url` with `upload.headers` (within 15 minutes), then `…/complete`. Images up to 25 MB, PDFs and Office documents up to 100 MB, text and captions up to 10 MB, audio up to 500 MB, video and ZIP files up to 2 GB; 10 GB per project. A file Troupe does not keep, or one too large, is 422 `asset_invalid`; a full project is 409 `storage_full`. The upload counts against the project until it is completed, or for 6 hours. A server with no file storage answers 503 `storage_not_configured` here, on completing and on downloading; links still work.
          */
         post: {
             parameters: {
@@ -7586,6 +7586,15 @@ export interface paths {
                 };
                 /** @description An upstream service failed. */
                 502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -7700,6 +7709,15 @@ export interface paths {
                 };
                 /** @description An upstream service failed. */
                 502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8187,6 +8205,15 @@ export interface paths {
                 };
                 /** @description An upstream service failed. */
                 502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10250,6 +10277,22 @@ export interface components {
              */
             queryParameter: "ref";
         };
+        SentInvitation: components["schemas"]["Invitation"] & {
+            /**
+             * Format: uri
+             * @description The invitation's link, for an owner to pass on themselves, only while this server sends no email; otherwise null, as for an invitation by handle or a suggestion. Only the invited address can claim it. A response with a link is `Cache-Control: no-store`: a retry with the same `Idempotency-Key` is refused rather than shown it again.
+             * @example https://app.troupe.example/invitations/claim#token=…
+             */
+            link: string | null;
+        };
+        /** @description The invited creator; null for an email invitation nobody has claimed. */
+        Person: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            handle: string | null;
+            avatarUrl: string | null;
+        } | null;
         Invitation: {
             /** Format: uuid */
             id: string;
@@ -10278,14 +10321,6 @@ export interface components {
             /** Format: date-time */
             respondedAt: string | null;
         };
-        /** @description The invited creator; null for an email invitation nobody has claimed. */
-        Person: {
-            /** Format: uuid */
-            userId: string;
-            displayName: string;
-            handle: string | null;
-            avatarUrl: string | null;
-        } | null;
         /** @description Exactly one of a handle (an existing creator) or an email address (anyone; they claim it after signing in with that verified address). */
         NewInvitation: {
             /** @example grace */

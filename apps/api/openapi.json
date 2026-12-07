@@ -959,6 +959,64 @@
           "queryParameter"
         ]
       },
+      "SentInvitation": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Invitation"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "link": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uri",
+                "description": "The invitation's link, for an owner to pass on themselves, only while this server sends no email; otherwise null, as for an invitation by handle or a suggestion. Only the invited address can claim it. A response with a link is `Cache-Control: no-store`: a retry with the same `Idempotency-Key` is refused rather than shown it again.",
+                "example": "https://app.troupe.example/invitations/claim#token=…"
+              }
+            },
+            "required": [
+              "link"
+            ]
+          }
+        ]
+      },
+      "Person": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "handle",
+          "avatarUrl"
+        ],
+        "description": "The invited creator; null for an email invitation nobody has claimed."
+      },
       "Invitation": {
         "type": "object",
         "properties": {
@@ -1053,40 +1111,6 @@
           "createdAt",
           "respondedAt"
         ]
-      },
-      "Person": {
-        "type": [
-          "object",
-          "null"
-        ],
-        "properties": {
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "displayName": {
-            "type": "string"
-          },
-          "handle": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "avatarUrl": {
-            "type": [
-              "string",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "userId",
-          "displayName",
-          "handle",
-          "avatarUrl"
-        ],
-        "description": "The invited creator; null for an email invitation nobody has claimed."
       },
       "NewInvitation": {
         "type": "object",
@@ -7203,7 +7227,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Invitation"
+                  "$ref": "#/components/schemas/SentInvitation"
                 }
               }
             }
@@ -7449,11 +7473,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The invitation.",
+            "description": "The invitation, sent.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Invitation"
+                  "$ref": "#/components/schemas/SentInvitation"
                 }
               }
             }
@@ -7691,11 +7715,11 @@
         ],
         "responses": {
           "200": {
-            "description": "The invitation.",
+            "description": "The invitation, sent again.",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Invitation"
+                  "$ref": "#/components/schemas/SentInvitation"
                 }
               }
             }
@@ -13699,7 +13723,7 @@
           "Files"
         ],
         "summary": "Start uploading a file",
-        "description": "Files go to storage directly, in three steps: this, then a PUT of the file to `upload.url` with `upload.headers` (within 15 minutes), then `…/complete`. Images up to 25 MB, PDFs and Office documents up to 100 MB, text and captions up to 10 MB, audio up to 500 MB, video and ZIP files up to 2 GB; 10 GB per project. A file Troupe does not keep, or one too large, is 422 `asset_invalid`; a full project is 409 `storage_full`. The upload counts against the project until it is completed, or for 6 hours.",
+        "description": "Files go to storage directly, in three steps: this, then a PUT of the file to `upload.url` with `upload.headers` (within 15 minutes), then `…/complete`. Images up to 25 MB, PDFs and Office documents up to 100 MB, text and captions up to 10 MB, audio up to 500 MB, video and ZIP files up to 2 GB; 10 GB per project. A file Troupe does not keep, or one too large, is 422 `asset_invalid`; a full project is 409 `storage_full`. The upload counts against the project until it is completed, or for 6 hours. A server with no file storage answers 503 `storage_not_configured` here, on completing and on downloading; links still work.",
         "parameters": [
           {
             "schema": {
@@ -13804,6 +13828,16 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not set up on this server.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13925,6 +13959,16 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not set up on this server.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -14471,6 +14515,16 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not set up on this server.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -56,7 +56,7 @@ describe('loadConfig', () => {
       },
       data: { driver: 'memory' },
       auth: { mode: 'dev' },
-      email: { from: 'Troupe <no-reply@troupe.localhost>', resendApiKey: null },
+      email: { mode: 'log', from: 'Troupe <no-reply@troupe.localhost>', resendApiKey: null },
       storage: { driver: 'local', dir: '.data/uploads' },
       agentTokens: { pepper: null },
       stripe: null,
@@ -100,6 +100,7 @@ describe('loadConfig', () => {
         PRODUCTION.CLERK_WEBHOOK_SIGNING_SECRET,
       );
     }
+    expect(config.email.mode).toBe('resend');
     expect(config.email.from).toBe('Troupe <hello@troupe-fixture.dev>');
     expect(config.email.resendApiKey?.reveal()).toBe('re_123');
     expect(config.agentTokens.pepper?.reveal()).toBe(PRODUCTION.AGENT_TOKEN_PEPPER);
@@ -213,6 +214,62 @@ describe('loadConfig', () => {
     ]);
   });
 
+  it('sends email through Resend with a key, to the log without one, and never to the log in production', () => {
+    expect(loadConfig({ RESEND_API_KEY: 're_123' }).email.mode).toBe('resend');
+    expect(loadConfig({ RESEND_API_KEY: 're_123', EMAIL_MODE: 'log' }).email.mode).toBe('log');
+    expect(problemsOf({ EMAIL_MODE: 'resend' })).toEqual([
+      { variable: 'RESEND_API_KEY', message: 'is required when EMAIL_MODE=resend' },
+    ]);
+    expect(problemsOf({ ...PRODUCTION, EMAIL_MODE: 'log' })).toEqual([
+      {
+        variable: 'EMAIL_MODE',
+        message: expect.stringMatching(/log is refused in production/) as string,
+      },
+    ]);
+  });
+
+  it('runs in production with email and file storage turned off, until they are set up', () => {
+    const config = loadConfig({
+      ...without(
+        PRODUCTION,
+        'EMAIL_FROM',
+        'RESEND_API_KEY',
+        'S3_ENDPOINT',
+        'S3_BUCKET',
+        'S3_ACCESS_KEY_ID',
+        'S3_SECRET_ACCESS_KEY',
+      ),
+      EMAIL_MODE: 'disabled',
+      STORAGE_DRIVER: 'none',
+    });
+    expect(config.email).toMatchObject({ mode: 'disabled', resendApiKey: null });
+    expect(config.storage).toEqual({ driver: 'none' });
+    // Without them, production asks for both, and says how to turn them off.
+    expect(
+      problemsOf(
+        without(
+          PRODUCTION,
+          'EMAIL_FROM',
+          'RESEND_API_KEY',
+          'S3_ENDPOINT',
+          'S3_BUCKET',
+          'S3_ACCESS_KEY_ID',
+          'S3_SECRET_ACCESS_KEY',
+        ),
+      ),
+    ).toEqual([
+      { variable: 'EMAIL_FROM', message: expect.stringContaining('EMAIL_MODE=disabled') as string },
+      {
+        variable: 'STORAGE_DRIVER',
+        message: expect.stringContaining('none to turn uploads off') as string,
+      },
+      {
+        variable: 'RESEND_API_KEY',
+        message: expect.stringContaining('EMAIL_MODE=disabled') as string,
+      },
+    ]);
+  });
+
   it('refuses memory data in production when no database is configured', () => {
     expect(problemsOf(without(PRODUCTION, 'DATABASE_URL'))).toEqual([
       { variable: 'DATA_DRIVER', message: expect.stringMatching(/memory is refused/) as string },
@@ -266,7 +323,8 @@ describe('loadConfig', () => {
     ['EMAIL_FROM', 'not an email', /sender such as/],
     ['EMAIL_FROM', 'Troupe <nobody>', /sender such as/],
     ['RESEND_API_KEY', 'key', /Resend API key/],
-    ['STORAGE_DRIVER', 'disk', /local or s3/],
+    ['EMAIL_MODE', 'smtp', /resend, log or disabled/],
+    ['STORAGE_DRIVER', 'disk', /local, s3 or none/],
     ['S3_BUCKET', 'Bad_Bucket', /bucket name/],
     ['S3_REGION', 'US East', /region/],
     ['ANTHROPIC_API_KEY', 'abc', /Anthropic API key/],
@@ -304,8 +362,8 @@ describe('loadConfig', () => {
       'AUTH_MODE',
       'AGENT_TOKEN_PEPPER',
       'EMAIL_FROM',
-      'RESEND_API_KEY',
       'STORAGE_DRIVER',
+      'RESEND_API_KEY',
     ]);
     expect(configError.message).toMatch(
       /^Invalid configuration\. Fix these environment variables:/,

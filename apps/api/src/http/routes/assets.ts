@@ -203,7 +203,8 @@ const requestUpload = createRoute({
     `${minutes(UPLOAD_URL_TTL_MS)} minutes), then \`…/complete\`. ${LIMITS} A file Troupe ` +
     'does not keep, or one too large, is 422 `asset_invalid`; a full project is 409 ' +
     '`storage_full`. The upload counts against the project until it is completed, or for ' +
-    `${minutes(PENDING_UPLOAD_TTL_MS) / 60} hours.`,
+    `${minutes(PENDING_UPLOAD_TTL_MS) / 60} hours. A server with no file storage answers 503 ` +
+    '`storage_not_configured` here, on completing and on downloading; links still work.',
   request: {
     params: ProjectParamsSchema,
     body: { required: true, content: { 'application/json': { schema: UploadRequestSchema } } },
@@ -213,7 +214,7 @@ const requestUpload = createRoute({
       description: 'The pending file, and where to send it.',
       content: { 'application/json': { schema: UploadTicketSchema } },
     },
-    ...problemResponses(400, 401, 403, 404, 409, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 409, 422, 429, 502, 503),
   },
 });
 
@@ -231,7 +232,7 @@ const completeUpload = createRoute({
   request: { params: AssetParamsSchema },
   responses: {
     200: assetResponse('The file, now ready.'),
-    ...problemResponses(400, 401, 403, 404, 409, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 409, 422, 429, 502, 503),
   },
 });
 
@@ -295,7 +296,7 @@ const downloadAsset = createRoute({
       description: 'Where to download the file from.',
       content: { 'application/json': { schema: DownloadSchema } },
     },
-    ...problemResponses(400, 401, 404, 409, 429, 502),
+    ...problemResponses(400, 401, 404, 409, 429, 502, 503),
   },
 });
 

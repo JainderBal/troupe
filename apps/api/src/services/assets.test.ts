@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type Asset,
   DOWNLOAD_URL_TTL_MS,
@@ -8,6 +8,7 @@ import {
   PROJECT_STORAGE_BYTES,
   UPLOAD_URL_TTL_MS,
 } from '../domain/assets.js';
+import { Unavailable } from '../domain/errors.js';
 import { encodeCursor } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
 import type { Task } from '../domain/tasks.js';
@@ -463,6 +464,21 @@ describe('AssetService', () => {
         code: 'asset_not_found',
       });
       // The stored object goes with the next cleanup.
+      expect(memory.storage.objects.has(cover.file!.key)).toBe(true);
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 1 });
+      expect(memory.storage.objects.size).toBe(0);
+    });
+
+    it("keeps a deleted file's key while storage refuses to delete it, until it is back", async () => {
+      const cover = await uploaded(alan);
+      await memory.assets.delete(alan, project.id, cover.id);
+
+      // As on a server moved from a bucket to STORAGE_DRIVER=none (#32).
+      const notSetUp = new Unavailable('storage_not_configured', 'No file storage.');
+      vi.spyOn(memory.storage, 'delete').mockRejectedValueOnce(notSetUp);
+      await expect(memory.assets.cleanUp()).rejects.toMatchObject({
+        code: 'storage_not_configured',
+      });
       expect(memory.storage.objects.has(cover.file!.key)).toBe(true);
       expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 1 });
       expect(memory.storage.objects.size).toBe(0);

@@ -40,6 +40,8 @@ export interface MemoryEmailOptions {
   readonly queues?: readonly QueueSpec[];
   readonly keepContent?: boolean;
   readonly publicFormThrottle?: EmailThrottle;
+  /** Email is turned off (`EMAIL_MODE=disabled`): nothing is queued or sent. */
+  readonly disabled?: boolean;
   /** Share another service's store and unit of work, so it can queue email in its units. */
   readonly store?: MemoryStore;
   readonly unitOfWork?: MemoryUnitOfWork;
@@ -73,6 +75,7 @@ export function createMemoryEmail(options: MemoryEmailOptions) {
     logger,
     keepContent: options.keepContent ?? true,
     publicFormThrottle: options.publicFormThrottle,
+    disabled: options.disabled,
   });
   return { store, unitOfWork, emails, suppressions, jobs, sender, email };
 }

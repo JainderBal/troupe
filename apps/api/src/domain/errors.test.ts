@@ -11,6 +11,7 @@ import {
   Quota,
   RateLimited,
   Unauthenticated,
+  Unavailable,
   Validation,
 } from './errors.js';
 
@@ -70,6 +71,12 @@ describe('DomainError hierarchy', () => {
     expect(error.kind).toBe('external_service');
     expect(error.service).toBe('stripe');
     expect(error.details).toEqual({ attempt: 2, service: 'stripe' });
+  });
+
+  it('says what this server is not set up for', () => {
+    const error = new Unavailable('storage_not_configured', 'No file storage is set up');
+    expect(error.kind).toBe('unavailable');
+    expect(isDomainError(error)).toBe(true);
   });
 
   it('does not treat plain errors as domain errors', () => {
