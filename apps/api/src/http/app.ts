@@ -10,12 +10,21 @@ import {
   notFoundHandler,
   payloadTooLarge,
 } from './errors.js';
+import { DEV_USER_HEADER } from '../ports/identity.js';
+import { authenticate, requireSignIn } from './middleware/authentication.js';
 import { IDEMPOTENCY_KEY_HEADER, idempotency, REPLAYED_HEADER } from './middleware/idempotency.js';
 import { callerKey, clientAddress, rateLimit } from './middleware/rate-limit.js';
 import { requestContext } from './middleware/request-context.js';
-import { DOCS_PATH, OPENAPI_PATH, openApiConfig } from './openapi.js';
+import {
+  BEARER_AUTH,
+  bearerAuthScheme,
+  DOCS_PATH,
+  OPENAPI_PATH,
+  openApiConfig,
+} from './openapi.js';
 import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
+import { registerMeRoutes } from './routes/me.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { ProblemSchema } from './schemas.js';
 import type { AppEnv, HttpDeps } from './types.js';
@@ -56,6 +65,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
         'If-Match',
         IDEMPOTENCY_KEY_HEADER,
         'X-Request-Id',
+        ...(settings.devAuth ? [DEV_USER_HEADER] : []),
       ],
       exposeHeaders: [
         'ETag',
@@ -65,6 +75,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
         'RateLimit-Limit',
         'RateLimit-Remaining',
         'RateLimit-Reset',
+        'WWW-Authenticate',
       ],
       maxAge: 600,
     }),
@@ -86,7 +97,11 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
         c.req.method === 'OPTIONS' ? null : `ip:${clientAddress(c, settings.trustProxy)}`,
     }),
   );
-  // Authentication (#10) identifies the caller before this, so keys belong to the user.
+  // After the address limit, so a flood of forged tokens is cut off before it costs a check.
+  app.use('/api/*', authenticate(deps.identity));
+  // Before idempotency, so a request that is refused never claims a key.
+  app.use('/api/v1/*', requireSignIn());
+  // Keys belong to the signed-in user (or to the address, signed out).
   app.use(
     '/api/*',
     idempotency(deps.idempotencyStore, deps.clock, deps.ids, {
@@ -96,8 +111,10 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   );
 
   app.openAPIRegistry.register('Problem', ProblemSchema);
+  app.openAPIRegistry.registerComponent('securitySchemes', BEARER_AUTH, bearerAuthScheme);
   registerHealthRoutes(app, deps.readiness);
   registerMetaRoutes(app);
+  registerMeRoutes(app, deps.identity);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 
   app.doc31(OPENAPI_PATH, openApiConfig);

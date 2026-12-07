@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { appInfo } from '../../app-info.js';
+import { PUBLIC } from '../openapi.js';
 import { problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
 
@@ -14,6 +15,7 @@ const getMeta = createRoute({
   method: 'get',
   path: '/api/v1/meta',
   tags: ['Meta'],
+  security: PUBLIC,
   summary: 'Describe the API',
   description: 'A public, cheap endpoint the web app can use to check that it reaches the API.',
   responses: {

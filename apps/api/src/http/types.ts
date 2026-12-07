@@ -1,17 +1,25 @@
+import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
+import type { IdentityService, SignInRefusal } from '../services/identity.js';
 import type { ReadinessService } from '../services/readiness.js';
 
 /** Values every request handler can read from the Hono context. */
 export interface AppVariables {
   requestId: string;
   logger: Logger;
-  /** The signed-in user, once authentication (#10) has identified the caller. */
+  /** The signed-in user and how they reached Troupe, set by `authenticate`. */
+  actor?: Actor;
+  /** The signed-in user's id, for keys and logs (the same as `actor.userId`). */
   userId?: string;
+  /** Why a request that carried credentials is not signed in. */
+  signInRefusal?: SignInRefusal;
+  /** The identity provider could not be asked; routes that need a user fail with it. */
+  authenticationError?: Error;
 }
 
 export interface AppEnv {
@@ -21,6 +29,8 @@ export interface AppEnv {
 export interface HttpSettings {
   /** Serve the development-only routes (`/api/dev/*`). Never in production. */
   readonly devRoutes: boolean;
+  /** Development sign-in is on: browsers may send the `X-Dev-User` header. Never in production. */
+  readonly devAuth: boolean;
   /** Browser origins allowed to call the API (CORS), for example the web app's URL. */
   readonly webOrigins: readonly string[];
   /** Largest accepted request body, in bytes. */
@@ -42,5 +52,6 @@ export interface HttpDeps {
   readonly rateLimitStore: RateLimitStore;
   readonly readiness: ReadinessService;
   readonly email: EmailService;
+  readonly identity: IdentityService;
   readonly settings: HttpSettings;
 }

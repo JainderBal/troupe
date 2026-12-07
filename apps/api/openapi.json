@@ -3,9 +3,22 @@
   "info": {
     "title": "Troupe API",
     "version": "1.0.0",
-    "description": "Backend for Troupe, the collab workspace for creators who bring their own Claude Code. Errors use RFC 9457 problem details (`application/problem+json`)."
+    "description": "Backend for Troupe, the collab workspace for creators who bring their own Claude Code. Errors use RFC 9457 problem details (`application/problem+json`). Every operation needs a signed-in user unless it says otherwise."
   },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
   "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "The Clerk session token from the web app's `getToken()`, sent as `Authorization: Bearer`."
+      }
+    },
     "schemas": {
       "Problem": {
         "type": "object",
@@ -143,6 +156,61 @@
           "apiVersion"
         ]
       },
+      "Me": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ada@example.com"
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "Only a verified address can accept an email invitation."
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Ada Lovelace"
+          },
+          "handle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Chosen on the profile page."
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": "string",
+            "example": "Europe/London"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "emailVerified",
+          "displayName",
+          "handle",
+          "avatarUrl",
+          "timezone",
+          "createdAt"
+        ]
+      },
       "Mailbox": {
         "type": "object",
         "properties": {
@@ -266,6 +334,7 @@
         "tags": [
           "Health"
         ],
+        "security": [],
         "summary": "Liveness",
         "description": "Answers 200 while the process can serve requests. It checks no dependencies.",
         "responses": {
@@ -287,6 +356,7 @@
         "tags": [
           "Health"
         ],
+        "security": [],
         "summary": "Readiness",
         "description": "Runs every registered dependency check. Answers 503 while a check fails or the server is shutting down.",
         "responses": {
@@ -318,6 +388,7 @@
         "tags": [
           "Meta"
         ],
+        "security": [],
         "summary": "Describe the API",
         "description": "A public, cheap endpoint the web app can use to check that it reaches the API.",
         "responses": {
@@ -344,11 +415,74 @@
         }
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Get the signed-in user",
+        "description": "Troupe's record of the signed-in user. It is created from the Clerk profile on the user's first request, so the web app can call this right after sign-in.",
+        "responses": {
+          "200": {
+            "description": "The signed-in user.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dev/mailbox": {
       "get": {
         "tags": [
           "Development"
         ],
+        "security": [],
         "summary": "Read captured emails",
         "description": "The 100 newest emails, newest first, with their content. Development only: the route does not exist in production.",
         "responses": {
@@ -378,6 +512,7 @@
         "tags": [
           "Development"
         ],
+        "security": [],
         "summary": "Delete captured emails",
         "description": "Deletes every stored email. Development only: the route does not exist in production.",
         "responses": {

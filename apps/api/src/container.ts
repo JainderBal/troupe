@@ -2,6 +2,7 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { appInfo } from './app-info.js';
 import { type Config, ConfigError, loadConfig } from './config/env.js';
 import { createApp } from './http/app.js';
+import { ClerkIdentityProvider } from './infra/clerk-identity.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
 import { ConsoleEmailSender } from './infra/console-email.js';
 import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
@@ -22,6 +23,8 @@ import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
 import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
+import { PostgresUserRepository } from './infra/db/user-repository.js';
+import { DevIdentityProvider } from './infra/dev-identity.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
 import { ResendEmailSender } from './infra/resend-email.js';
@@ -34,6 +37,7 @@ import type { Clock } from './ports/clock.js';
 import type { EmailSender } from './ports/email.js';
 import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
+import type { IdentityProvider } from './ports/identity.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
@@ -49,10 +53,13 @@ import {
 } from './repositories/memory/outbox.js';
 import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
+import { MemoryUserRepository } from './repositories/memory/users.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
+import type { UserRepository } from './repositories/users.js';
 import { EmailService } from './services/email/email-service.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
+import { IdentityService } from './services/identity.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -75,6 +82,8 @@ export interface Container {
   readonly events: EventRecorder;
   /** Queues email in the current unit of work; a job sends it after the commit. */
   readonly email: EmailService;
+  /** Signs requests in (Clerk, or `X-Dev-User` in development) and keeps Troupe's user records. */
+  readonly identity: IdentityService;
   readonly app: OpenAPIHono<AppEnv>;
   /**
    * Starts the job queue, and where this process runs jobs (see `runsJobs`) registers their
@@ -104,6 +113,8 @@ export interface ContainerOverrides {
   readonly eventConsumers?: readonly EventConsumer[];
   /** Replaces the sender picked from configuration (Resend or the log), for tests. */
   readonly emailSender?: EmailSender;
+  /** Replaces the sign-in provider picked from configuration (Clerk or development), for tests. */
+  readonly identityProvider?: IdentityProvider;
 }
 
 /**
@@ -117,6 +128,7 @@ export function runsJobs(config: Config, role: ProcessRole): boolean {
 export function httpSettings(config: Config): HttpSettings {
   return {
     devRoutes: config.env !== 'production',
+    devAuth: config.auth.mode === 'dev',
     webOrigins: config.http.webOrigins,
     bodyLimitBytes: config.http.bodyLimitBytes,
     trustProxy: config.http.trustProxy,
@@ -203,6 +215,27 @@ function createEmailStores(persistence: Persistence): EmailStores {
     emails: new MemoryEmailRepository(store, unitOfWork),
     suppressions: new MemoryEmailSuppressionRepository(store),
   };
+}
+
+/** Troupe's user records, in the unit of work's database. */
+function createUserRepository(persistence: Persistence): UserRepository {
+  if (persistence.kind === 'postgres') return new PostgresUserRepository(persistence.unitOfWork);
+  return new MemoryUserRepository(persistence.store);
+}
+
+/**
+ * Clerk (always in production), trusting sessions from the web app's origins; otherwise
+ * development sign-in with the `X-Dev-User` header.
+ */
+export function createIdentityProvider(config: Config): IdentityProvider {
+  if (config.auth.mode === 'clerk') {
+    return new ClerkIdentityProvider({
+      secretKey: config.auth.secretKey.reveal(),
+      jwtKey: config.auth.jwtKey,
+      authorizedParties: config.http.webOrigins,
+    });
+  }
+  return new DevIdentityProvider();
 }
 
 /** Resend when a key is configured (always in production); otherwise emails go to the log. */
@@ -302,6 +335,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     keepContent: config.env !== 'production',
   });
+  const identity = new IdentityService({
+    unitOfWork,
+    users: createUserRepository(persistence),
+    provider: overrides.identityProvider ?? createIdentityProvider(config),
+    clock,
+    ids,
+    logger,
+  });
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
@@ -359,6 +400,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     rateLimitStore,
     readiness,
     email,
+    identity,
     settings: httpSettings(config),
   });
 
@@ -375,6 +417,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     jobs,
     events,
     email,
+    identity,
     app,
     start() {
       started ??= (async () => {

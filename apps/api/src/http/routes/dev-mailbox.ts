@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { EMAIL_SOURCES, EMAIL_STATUSES } from '../../domain/email.js';
 import type { EmailService } from '../../services/email/email-service.js';
+import { PUBLIC } from '../openapi.js';
 import { problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
 
@@ -34,6 +35,7 @@ const getMailbox = createRoute({
   method: 'get',
   path: '/api/dev/mailbox',
   tags: ['Development'],
+  security: PUBLIC,
   summary: 'Read captured emails',
   description: `The 100 newest emails, newest first, with their content. ${DEVELOPMENT_ONLY}`,
   responses: {
@@ -49,6 +51,7 @@ const clearMailbox = createRoute({
   method: 'delete',
   path: '/api/dev/mailbox',
   tags: ['Development'],
+  security: PUBLIC,
   summary: 'Delete captured emails',
   description: `Deletes every stored email. ${DEVELOPMENT_ONLY}`,
   responses: {
