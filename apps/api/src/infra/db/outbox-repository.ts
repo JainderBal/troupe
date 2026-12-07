@@ -1,11 +1,10 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
-import { type DomainEvent, streamsOf } from '../../domain/events.js';
+import { type DomainEvent, type StreamPosition, streamsOf } from '../../domain/events.js';
 import type {
   OutboxEvent,
   OutboxRepository,
   ProcessedEventRepository,
   StreamEntry,
-  StreamPosition,
 } from '../../repositories/outbox.js';
 import {
   outboxEvents,

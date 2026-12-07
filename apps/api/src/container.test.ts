@@ -65,6 +65,42 @@ describe('createContainer', () => {
     await container.close();
   });
 
+  it('relays committed events to consumers in the API process with memory data', async () => {
+    const seen: string[] = [];
+    const container = createContainer(testConfig(), {
+      logger: new MemoryLogger(),
+      eventConsumers: [
+        {
+          name: 'test-feed',
+          types: ['task.created'],
+          handle: (event) => {
+            seen.push(event.type);
+            return Promise.resolve();
+          },
+        },
+      ],
+    });
+    await container.start();
+    const event = (type: string) => ({
+      type,
+      projectId: '00000000-0000-7000-8000-0000000000aa',
+      actorId: 'user-1',
+      audience: { kind: 'members' } as const,
+    });
+    await container.unitOfWork.run(() =>
+      container.events.record(event('task.created'), event('task.deleted')),
+    );
+    await expect(
+      container.unitOfWork.run(async () => {
+        await container.events.record(event('task.created'));
+        throw new Error('the change failed');
+      }),
+    ).rejects.toThrow('the change failed');
+
+    await expect.poll(() => seen, { timeout: 5_000 }).toEqual(['task.created']);
+    await container.close();
+  });
+
   it('runs jobs in the worker, and in the API only with memory data', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });

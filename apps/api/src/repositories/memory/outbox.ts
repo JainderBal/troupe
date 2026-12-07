@@ -1,10 +1,9 @@
-import { type DomainEvent, streamsOf } from '../../domain/events.js';
+import { type DomainEvent, type StreamPosition, streamsOf } from '../../domain/events.js';
 import type {
   OutboxEvent,
   OutboxRepository,
   ProcessedEventRepository,
   StreamEntry,
-  StreamPosition,
 } from '../outbox.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';

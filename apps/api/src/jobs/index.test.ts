@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { JOB_SPECS, JOBS } from './index.js';
+import { JOBS, queueSpecs } from './index.js';
 
 describe('the job list', () => {
   it('has unique names that pg-boss accepts as queue names', () => {
@@ -18,7 +18,7 @@ describe('the job list', () => {
   });
 
   it('lists the queue of every job, and nothing else', () => {
-    expect(JOB_SPECS).toEqual(
+    expect(queueSpecs(JOBS)).toEqual(
       JOBS.map(({ name, attempts, retryDelaySeconds, timeoutSeconds }) => ({
         name,
         attempts,

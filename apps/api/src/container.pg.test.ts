@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createContainer } from './container.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
+import type { EventConsumer } from './jobs/consumers.js';
 import { testConfig } from './testing/config.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { useTestDatabase } from './testing/postgres.js';
@@ -71,6 +73,57 @@ describe('createContainer with Postgres', () => {
       const queue = worker.jobs;
       if (!(queue instanceof PgBossJobQueue)) throw new Error('expected the pg-boss job queue');
       await expect.poll(() => queue.state('maintenance.purge-expired', id)).toBe('completed');
+    } finally {
+      await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
+  it('relays events recorded by the API to consumers in the worker, once each', async () => {
+    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const seen: string[] = [];
+    const eventConsumers: EventConsumer[] = [
+      {
+        name: 'test-feed',
+        types: '*',
+        handle: (event) => {
+          seen.push(event.type);
+          return Promise.resolve();
+        },
+      },
+    ];
+    const api = createContainer(config, { logger: new MemoryLogger(), eventConsumers });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+      eventConsumers,
+    });
+    try {
+      await api.start();
+      const [recorded] = await api.unitOfWork.run(() =>
+        api.events.record({
+          type: 'task.created',
+          projectId: randomUUID(),
+          actorId: 'user-1',
+          audience: { kind: 'members' },
+        }),
+      );
+      const relayed = async () => {
+        const result = await testDatabase.database.db.execute<{ relayed: boolean }>(
+          sql`select relayed_at is not null as relayed from outbox_events where id = ${recorded?.id}`,
+        );
+        return result.rows[0]?.relayed;
+      };
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      expect(await relayed()).toBe(false);
+
+      await worker.start();
+      await expect.poll(() => seen, { timeout: 15_000 }).toEqual(['task.created']);
+      expect(await relayed()).toBe(true);
+      const processed = await testDatabase.database.db.execute<{ consumer: string }>(
+        sql`select consumer from processed_events where event_id = ${recorded?.id}`,
+      );
+      expect(processed.rows).toEqual([{ consumer: 'test-feed' }]);
     } finally {
       await Promise.all([api.close(), worker.close()]);
     }

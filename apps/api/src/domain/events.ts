@@ -27,6 +27,18 @@ export interface DomainEvent {
   readonly occurredAt: Date;
 }
 
+/** An event's number in one of its streams. */
+export interface StreamPosition {
+  readonly stream: string;
+  readonly sequence: number;
+}
+
+/** An event with its number in each of its streams, as consumers receive it. */
+export interface NumberedEvent extends DomainEvent {
+  /** Empty until the relay has numbered the event. */
+  readonly positions: readonly StreamPosition[];
+}
+
 /** The person an event is about to be shown to, and their place in the event's project. */
 export interface Viewer {
   readonly userId: string;

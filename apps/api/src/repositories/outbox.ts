@@ -1,15 +1,7 @@
-import type { DomainEvent } from '../domain/events.js';
-
-/** An event's number in one of its streams. */
-export interface StreamPosition {
-  readonly stream: string;
-  readonly sequence: number;
-}
+import type { DomainEvent, NumberedEvent } from '../domain/events.js';
 
 /** An event as the outbox holds it. */
-export interface OutboxEvent extends DomainEvent {
-  /** Its number in each of its streams. Empty until the relay numbers it. */
-  readonly positions: readonly StreamPosition[];
+export interface OutboxEvent extends NumberedEvent {
   readonly relayedAt: Date | null;
 }
 
