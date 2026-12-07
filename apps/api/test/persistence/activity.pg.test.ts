@@ -6,8 +6,10 @@ import { sqlStateOf } from '../../src/infra/db/errors.js';
 import { PostgresProjectRepository } from '../../src/infra/db/project-repository.js';
 import { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../../src/infra/db/user-repository.js';
+import type { ActivityPosition } from '../../src/repositories/activity.js';
 import { silentLogger } from '../../src/testing/memory-logger.js';
 import { useTestDatabase } from '../../src/testing/postgres.js';
+import { planOf } from '../support/plans.js';
 import { activityContract } from './activity.contract.js';
 
 const testDatabase = useTestDatabase();
@@ -25,26 +27,26 @@ async function harness() {
 
 activityContract('postgres', harness);
 
-describe('activity in Postgres', () => {
-  it('refuses rows that break its rules', async () => {
-    const { users, projects } = await harness();
-    const { db } = testDatabase.database;
-    const at = new Date('2026-03-01T09:00:00.000Z');
-    const userId = randomUUID();
-    await users.provision({
-      id: userId,
-      clerkUserId: `user_${userId}`,
-      email: null,
-      emailVerified: false,
-      displayName: 'Creator',
-      avatarUrl: null,
-      timezone: 'UTC',
-      clerkUpdatedAt: null,
-      createdAt: at,
-    });
-    const projectId = randomUUID();
+/** A person, inserted directly, and a way to add projects they created. */
+async function setting() {
+  const { users, projects, activities } = await harness();
+  const at = new Date('2026-03-01T09:00:00.000Z');
+  const userId = randomUUID();
+  await users.provision({
+    id: userId,
+    clerkUserId: `user_${userId}`,
+    email: null,
+    emailVerified: false,
+    displayName: 'Creator',
+    avatarUrl: null,
+    timezone: 'UTC',
+    clerkUpdatedAt: null,
+    createdAt: at,
+  });
+  const project = async () => {
+    const id = randomUUID();
     await projects.insert({
-      id: projectId,
+      id,
       title: 'Rules',
       story: null,
       timezone: 'UTC',
@@ -56,6 +58,16 @@ describe('activity in Postgres', () => {
       updatedAt: at,
       version: 1,
     });
+    return id;
+  };
+  return { activities, at, userId, project };
+}
+
+describe('activity in Postgres', () => {
+  it('refuses rows that break its rules', async () => {
+    const { userId, project } = await setting();
+    const { db } = testDatabase.database;
+    const projectId = await project();
     const row = {
       project: projectId,
       actor: userId,
@@ -94,6 +106,38 @@ describe('activity in Postgres', () => {
     // 23503: foreign_key_violation, for a project or a person that does not exist.
     expect(await insert({ project: randomUUID() })).toBe('23503');
     expect(await insert({ actor: randomUUID() })).toBe('23503');
+  });
+
+  it('pages the feed by reading its index backwards, with no sort', async () => {
+    const { activities, at, userId, project } = await setting();
+    const { db } = testDatabase.database;
+    const projectId = await project();
+    const elsewhere = await project();
+    // Enough entries that Postgres would rather not read and sort them all: 2,000 a project,
+    // one a second, a tenth of them for owners only.
+    await db.execute(
+      sql`insert into activities (id, project_id, type, actor_id, via, data, audience_kind,
+            created_at)
+          select gen_random_uuid(), p.id, 'task.created', ${userId}, 'web', '{}',
+            case when g % 10 = 0 then 'owners' else 'members' end,
+            ${at.toISOString()}::timestamptz + make_interval(secs => g)
+          from (values (${projectId}::uuid), (${elsewhere}::uuid)) as p (id),
+            generate_series(1, 2000) as g`,
+    );
+    await db.execute(sql`analyze activities`);
+    const viewer = { userId, membership: 'member' } as const;
+    const page = (before: ActivityPosition | null) => () =>
+      activities.list(projectId, { viewer, type: null, actorId: null, before, limit: 50 });
+
+    // The first page, and one further on.
+    for (const before of [null, { createdAt: new Date(at.getTime() + 1_000_000), id: userId }]) {
+      const plan = await planOf(testDatabase.database, page(before));
+      expect(plan.map((node) => node['Node Type'])).toEqual(['Limit', 'Index Scan']);
+      expect(plan[1]).toMatchObject({
+        'Index Name': 'activities_feed_idx',
+        'Scan Direction': 'Backward',
+      });
+    }
   });
 
   it('refuses an outbox event made in an unknown way', async () => {

@@ -1327,8 +1327,9 @@ Claude Code may read the feed too (`project.read`).
 
 The repository contract runs the same cases on memory and Postgres. They include every audience
 checked against `canSee`, ties in time, and the type filter's edge cases. In Postgres, checks
-refuse an unknown `via`, half an object, and an audience whose kind and ids disagree. A consumer
-job delivered twice adds one entry. The API and worker containers build a feed from real
+refuse an unknown `via`, half an object, and an audience whose kind and ids disagree, and in a
+long feed, a page (the first, or one further on) reads the index backwards with no sort. A
+consumer job delivered twice adds one entry. The API and worker containers build a feed from real
 requests, in order, with the owners' invitation hidden from the member.
 
 ## 21. Board and My lane (#19)
