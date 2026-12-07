@@ -31,6 +31,7 @@ import {
 import { PostgresInvitationRepository } from './infra/db/invitation-repository.js';
 import { PostgresTermsRepository } from './infra/db/terms-repository.js';
 import { PostgresActivityRepository } from './infra/db/activity-repository.js';
+import { PostgresOpsRepository } from './infra/db/ops-repository.js';
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
@@ -72,9 +73,11 @@ import {
 import { MemoryInvitationRepository } from './repositories/memory/invitations.js';
 import { MemoryTermsRepository } from './repositories/memory/terms.js';
 import { MemoryActivityRepository } from './repositories/memory/activity.js';
+import { MemoryOpsRepository } from './repositories/memory/ops.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import type { ActivityRepository } from './repositories/activity.js';
+import type { OpsRepository } from './repositories/ops.js';
 import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
@@ -321,6 +324,11 @@ function createTaskRepository(persistence: Persistence): TaskRepository {
   return new MemoryTaskRepository(persistence.store);
 }
 
+function createOpsRepository(persistence: Persistence): OpsRepository {
+  if (persistence.kind === 'postgres') return new PostgresOpsRepository(persistence.unitOfWork);
+  return new MemoryOpsRepository(persistence.store);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -521,6 +529,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
   });
   const taskRepository = createTaskRepository(persistence);
+  const opsRepository = createOpsRepository(persistence);
   const tasks = new TaskService({
     unitOfWork,
     tasks: taskRepository,
@@ -538,7 +547,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     authz,
     events,
     proposals,
-    tasks: new TaskUnassigner({ tasks: taskRepository, events, clock }),
+    tasks: new TaskUnassigner({ tasks: taskRepository, ops: opsRepository, events, clock }),
     clock,
     logger,
   });
