@@ -45,18 +45,17 @@ describe('createContainer with Postgres', () => {
     });
     const name = `dev-${randomUUID()}`;
     try {
-      const [first, second] = await Promise.all(
-        [1, 2].map(() => container.app.request('/api/v1/me', { headers: signedInAs(name) })),
-      );
-      expect(first?.status).toBe(200);
-      const me = (await first?.json()) as { id: string; email: string };
-      expect(await second?.json()).toEqual(me);
-      expect(me.email).toBe(`${name}@dev.troupe.localhost`);
+      const me = () => container.app.request('/api/v1/me', { headers: signedInAs(name) });
+      const [first, second] = await Promise.all([me(), me()]);
+      expect(first.status).toBe(200);
+      const user = (await first.json()) as { id: string; email: string };
+      expect(await second.json()).toEqual(user);
+      expect(user.email).toBe(`${name}@dev.troupe.localhost`);
 
       const rows = await testDatabase.database.db.execute<{ id: string }>(
         sql`select id from users where clerk_user_id = ${`dev_${name}`}`,
       );
-      expect(rows.rows).toEqual([{ id: me.id }]);
+      expect(rows.rows).toEqual([{ id: user.id }]);
     } finally {
       await container.close();
     }
