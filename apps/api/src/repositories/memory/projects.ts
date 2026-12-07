@@ -1,6 +1,8 @@
 import { Conflict, NotFound } from '../../domain/errors.js';
 import type { Membership, Project } from '../../domain/projects.js';
+import type { User } from '../../domain/users.js';
 import type {
+  MemberListing,
   MemberProject,
   MemberProjectsQuery,
   MembershipRepository,
@@ -13,6 +15,15 @@ import type { MemoryUnitOfWork } from './unit-of-work.js';
 
 function memberships(store: MemoryStore): MemoryTable<Membership> {
   return new MemoryTable(store, 'project_members');
+}
+
+function current(membership: Membership): boolean {
+  return membership.leftAt === null;
+}
+
+/** Earliest joined first; ties (one instant) by id, as in Postgres. */
+function byJoined(a: Membership, b: Membership): number {
+  return a.joinedAt.getTime() - b.joinedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
 export class MemoryProjectRepository implements ProjectRepository {
@@ -58,7 +69,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     const roles = new Map(
       this.#memberships
         .all()
-        .filter((membership) => membership.userId === userId)
+        .filter((membership) => membership.userId === userId && current(membership))
         .map((membership) => [membership.projectId, membership.role]),
     );
     const rows = this.#rows
@@ -76,9 +87,11 @@ export class MemoryProjectRepository implements ProjectRepository {
 
 export class MemoryMembershipRepository implements MembershipRepository {
   readonly #rows: MemoryTable<Membership>;
+  readonly #users: MemoryTable<User>;
 
   constructor(store: MemoryStore) {
     this.#rows = memberships(store);
+    this.#users = new MemoryTable(store, 'users');
   }
 
   insert(membership: Membership): Promise<void> {
@@ -92,22 +105,64 @@ export class MemoryMembershipRepository implements MembershipRepository {
         new Conflict('membership_exists', 'This user is already a member of the project.'),
       );
     }
+    if (this.#rows.all().some((other) => other.refCode === membership.refCode)) {
+      return Promise.reject(new Error(`Referral code ${membership.refCode} is already in use.`));
+    }
     this.#rows.insert(membership);
     return Promise.resolve();
   }
 
   get(projectId: string, userId: string): Promise<Membership | null> {
     return Promise.resolve(
-      this.#rows
-        .all()
-        .find((membership) => membership.projectId === projectId && membership.userId === userId) ??
-        null,
+      this.#current(projectId).find((membership) => membership.userId === userId) ?? null,
     );
   }
 
-  count(projectId: string): Promise<number> {
+  getById(projectId: string, membershipId: string): Promise<Membership | null> {
     return Promise.resolve(
-      this.#rows.all().filter((membership) => membership.projectId === projectId).length,
+      this.#current(projectId).find((membership) => membership.id === membershipId) ?? null,
     );
+  }
+
+  update(membership: Membership): Promise<void> {
+    if (this.#rows.update(membership)) return Promise.resolve();
+    return Promise.reject(new NotFound('member_not_found', 'Member not found.'));
+  }
+
+  count(projectId: string): Promise<number> {
+    return Promise.resolve(this.#current(projectId).length);
+  }
+
+  countOwners(projectId: string): Promise<number> {
+    return Promise.resolve(
+      this.#current(projectId).filter((membership) => membership.role === 'owner').length,
+    );
+  }
+
+  list(projectId: string): Promise<MemberListing[]> {
+    return Promise.resolve(
+      this.#current(projectId)
+        .sort(byJoined)
+        .map((membership) => {
+          const user = this.#users.get(membership.userId);
+          if (user === null) throw new Error(`Member ${membership.id} has no user.`);
+          return { membership, user };
+        }),
+    );
+  }
+
+  listForUser(userId: string): Promise<Membership[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((membership) => membership.userId === userId && current(membership))
+        .sort((a, b) => (a.projectId < b.projectId ? -1 : 1)),
+    );
+  }
+
+  #current(projectId: string): Membership[] {
+    return this.#rows
+      .all()
+      .filter((membership) => membership.projectId === projectId && current(membership));
   }
 }

@@ -1,4 +1,5 @@
 import type { Membership, Project, ProjectStatus, Role } from '../domain/projects.js';
+import type { User } from '../domain/users.js';
 
 /** A project with the role a user has in it. */
 export interface MemberProject {
@@ -30,10 +31,34 @@ export interface ProjectRepository {
   listForMember(userId: string, query: MemberProjectsQuery): Promise<MemberProject[]>;
 }
 
+/** A current member, with their user record. */
+export interface MemberListing {
+  readonly membership: Membership;
+  readonly user: User;
+}
+
+/**
+ * Memberships (#13, #14). Only current memberships (`leftAt` null) are found, counted or listed;
+ * ended ones stay stored for what points at them.
+ */
 export interface MembershipRepository {
-  /** @throws Conflict `membership_exists` when the user is already a member. */
+  /**
+   * @throws Conflict `membership_exists` when the user has a membership of the project, current
+   *   or ended
+   */
   insert(membership: Membership): Promise<void>;
-  /** The user's membership of the project, if they are a member. */
+  /** The user's current membership of the project. */
   get(projectId: string, userId: string): Promise<Membership | null>;
+  /** A current membership of the project, by its id. */
+  getById(projectId: string, membershipId: string): Promise<Membership | null>;
+  /** Saves a changed role, or the end of a membership. @throws NotFound */
+  update(membership: Membership): Promise<void>;
+  /** Current members. */
   count(projectId: string): Promise<number>;
+  /** Current owners. */
+  countOwners(projectId: string): Promise<number>;
+  /** Current members with their user records, earliest joined first. */
+  list(projectId: string): Promise<MemberListing[]>;
+  /** The user's current memberships, in project id order. */
+  listForUser(userId: string): Promise<Membership[]>;
 }
