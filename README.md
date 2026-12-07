@@ -66,7 +66,8 @@ corepack pnpm dev:worker
 
 Outside production, sign-in is faked: the header `X-Dev-User: ada` acts as the development user
 `ada`, created on first use. With `AUTH_MODE=clerk` and the Clerk keys, the web app's Clerk
-session is used instead.
+session is used instead, and Clerk's webhooks keep users current (see `.env.example` for the
+endpoint to add in Clerk).
 
 ```bash
 curl -H 'X-Dev-User: ada' http://localhost:4000/api/v1/me

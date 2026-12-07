@@ -509,11 +509,11 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                               |
-| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made) and emails queued over 30 days ago |
-| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                               |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                            |
+| Job                         | Schedule      | What it does                                                                                                                                                          |
+| --------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                          |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                       |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -714,7 +714,7 @@ sequenceDiagram
 | No credentials                                               | `unauthenticated` |
 | Bad signature, unknown key, other origin, malformed, pending | `session_invalid` |
 | Expired: the web app gets a fresh token and retries          | `session_expired` |
-| The Troupe account was deleted (#11)                         | `account_deleted` |
+| The Troupe account was deleted (§13)                         | `account_deleted` |
 
 - When Clerk itself fails (its keys cannot be fetched, the secret key is refused, the Backend API
   is down), the request fails with a 502 `clerk_unavailable` instead of signing the caller out.
@@ -731,7 +731,7 @@ sequenceDiagram
   the ETag.
 - Two first requests can race: the insert does nothing on a conflict and both read the one row.
   `user provisioned` is logged once, with the user id and never the address.
-- Rows are never deleted. A deleted account is anonymized (#11) and refused at sign-in, so the
+- Rows are never deleted. A deleted account is anonymized (§13) and refused at sign-in, so the
   history of the projects it took part in keeps pointing at it.
 - Only a verified email can match an email invitation (#15).
 
@@ -758,7 +758,83 @@ With `AUTH_MODE=dev` (the default outside production, refused in production) the
 verified address `ada@dev.troupe.localhost`. CORS lets browsers send that header only in this
 mode, and tests sign in the same way (`signedInAs('ada')`).
 
-## 13. Conventions
+## 13. User lifecycle (#11)
+
+Clerk reports changes to its users through webhooks, which Svix delivers to
+`POST /api/webhooks/clerk`: `user.created`, `user.updated` and `user.deleted`. The route is public
+(Svix has no session) and sits outside `/api/v1`; nothing in a delivery is trusted until its
+signature checks out.
+
+```mermaid
+sequenceDiagram
+  participant S as Svix, for Clerk
+  participant R as POST /api/webhooks/clerk
+  participant V as ClerkWebhookReceiver
+  participant U as UserSyncService
+  participant DB as Postgres, one transaction
+  S->>R: svix-id, svix-timestamp, svix-signature + body
+  R->>V: receive(headers, the exact bytes)
+  V->>V: HMAC-SHA256 with the signing secret, timestamp within 5 minutes
+  V-->>U: user changed, user deleted, or another event
+  U->>DB: mark (clerk, svix-id) processed, or stop: a repeat
+  U->>DB: upsert the profile if Clerk's updated_at is newer, or anonymize
+  U->>DB: outbox user.deleted, when a user was anonymized
+  R-->>S: 204
+```
+
+### Receiving
+
+- The body is read as text and checked with Clerk's SDK (`verifyWebhook`, the Standard Webhooks
+  scheme Svix uses): an HMAC-SHA256 of `<svix-id>.<svix-timestamp>.<body>` with the endpoint's
+  signing secret (`CLERK_WEBHOOK_SIGNING_SECRET`), and a timestamp within 5 minutes of now, so a
+  captured delivery cannot be replayed later. Nothing parses the body before the check.
+- A missing, wrong or stale signature is a 400 `webhook_signature_invalid`; a signed delivery that
+  Troupe cannot read is a 400 `webhook_payload_invalid`. Svix retries both and shows them as
+  failed in Clerk's dashboard. Events Troupe does not use get a 204, so they are not retried.
+- The body limit and the per-address rate limit apply as on every `/api` route.
+- Without a signing secret every delivery is refused, and the API warns at start-up. Production
+  requires the secret.
+- Clerk includes the address and browser of the request behind each event. Troupe never logs or
+  keeps them: log lines carry the provider, the delivery id, the event type and the outcome.
+
+### Applying
+
+- Each delivery is one unit of work: mark `(provider, delivery_id)` in `processed_webhooks`, then
+  apply the change. A delivery seen before stops at the mark (the insert does nothing on a
+  conflict), so Svix's retries and racing copies apply once. When applying fails, the mark rolls
+  back too and the retry runs again.
+- Svix does not promise order. Every change carries Clerk's `updated_at`, kept as
+  `users.clerk_updated_at`, and the upsert writes only when the stored time is older or unknown:
+  a `user.updated` overtaken by a newer one is ignored. The check sits in the statement itself
+  (`on conflict ... do update ... where`), so two deliveries for one user cannot interleave.
+- `user.created` and `user.updated` are handled alike: create the user if their first request has
+  not already, otherwise update the email, its verification, the display name and the picture.
+  The time zone and handle are Troupe's own (#12), and webhooks never touch them.
+- `user.deleted` anonymizes the user: email, handle and picture are cleared, the display name
+  becomes `Deleted user`, `deleted_at` is set and the version moves on. The row stays, because
+  memberships, tasks and payments point at it; sign-in is refused with `account_deleted`; and
+  nothing brings it back, since later changes for a deleted user are ignored. A deletion for a
+  user Troupe never saw stores an anonymized placeholder, so a late `user.created` cannot create
+  them.
+- Anonymizing a user records a `user.deleted` event addressed to that user (§10), for the features
+  that keep per-user data to act on as they arrive.
+- Marks are kept for 30 days, long after Svix stops retrying, then purged by
+  `maintenance.purge-expired` (§9).
+
+### Setting it up
+
+In Clerk's dashboard, under Webhooks, add an endpoint at `<PUBLIC_API_URL>/api/webhooks/clerk`
+for `user.created`, `user.updated` and `user.deleted`, and put its signing secret in
+`CLERK_WEBHOOK_SIGNING_SECRET`. Clerk cannot reach `localhost`, so locally users come from their
+first sign-in, as in §12, unless the API is reachable through a tunnel.
+
+`src/infra/clerk-webhooks.test.ts` signs deliveries the way Svix does, with a secret made for each
+run: good, forged, stale and tampered ones. `src/services/user-sync.test.ts` covers ordering,
+repeats, deletions and placeholders; the users and processed-webhook contract tests run the same
+cases on memory and Postgres; `src/http/routes/webhooks.test.ts` goes through HTTP; and
+`src/container.pg.test.ts` races two copies of one delivery against Postgres.
+
+## 14. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -766,7 +842,7 @@ mode, and tests sign in the same way (`signedInAs('ada')`).
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 14. Decision records
+## 15. Decision records
 
 | ADR                                                       | Decision                                  |
 | --------------------------------------------------------- | ----------------------------------------- |
@@ -778,3 +854,4 @@ mode, and tests sign in the same way (`signedInAs('ada')`).
 | [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time        |
 | [0007](adr/0007-transactional-job-enqueue.md)             | Enqueue jobs in the unit's transaction    |
 | [0008](adr/0008-clerk-sessions-and-local-users.md)        | Bearer Clerk sessions, local user records |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)  | Clerk webhooks: mark once, apply if newer |
