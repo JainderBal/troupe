@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Validation } from './errors.js';
 import {
-  canonicalTimezone,
   checkHandle,
   creatorProfileOf,
   isDiscoverable,
@@ -12,6 +11,7 @@ import {
   searchRank,
   type SocialLink,
 } from './profiles.js';
+import { canonicalTimezone } from './timezones.js';
 import type { User } from './users.js';
 
 /** The field errors a profile change is refused with, as `path: code` pairs. */

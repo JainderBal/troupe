@@ -11,6 +11,7 @@ import { createMemoryEmail } from './email.js';
 import { FixedClock } from './fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity } from './identity.js';
 import { MemoryLogger } from './memory-logger.js';
+import { createMemoryProjects, type MemoryProjects } from './projects.js';
 import { SequentialIds } from './sequential-ids.js';
 
 export const TEST_WEB_ORIGIN = 'https://app.troupe.test';
@@ -46,6 +47,10 @@ export interface TestApp {
   readonly app: OpenAPIHono<AppEnv>;
   readonly clock: FixedClock;
   readonly logger: MemoryLogger;
+  /** The app's users and their records, for tests to look into. */
+  readonly identity: MemoryIdentity;
+  /** The app's projects, for tests to set up what the API cannot do yet. */
+  readonly projects: MemoryProjects;
 }
 
 /**
@@ -57,6 +62,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
   const logger = new MemoryLogger();
   const ids = new SequentialIds();
   const memoryIdentity = options.identity ?? createMemoryIdentity({ clock, ids, logger });
+  const memoryProjects = createMemoryProjects(memoryIdentity, { clock, ids, logger });
   const deps: HttpDeps = {
     clock,
     ids,
@@ -68,7 +74,14 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     identity: memoryIdentity.identity,
     userSync: memoryIdentity.userSync,
     profiles: memoryIdentity.profiles,
+    projects: memoryProjects.projects,
     settings: testHttpSettings(options.settings),
   };
-  return { app: createApp(deps), clock, logger };
+  return {
+    app: createApp(deps),
+    clock,
+    logger,
+    identity: memoryIdentity,
+    projects: memoryProjects,
+  };
 }

@@ -41,6 +41,11 @@ export class MemoryTable<T extends { readonly id: string }> {
     return true;
   }
 
+  /** Removes a row. Returns false when there is none. */
+  delete(id: string): boolean {
+    return this.#rows().delete(id);
+  }
+
   /** Every row, in insertion order. */
   all(): T[] {
     return [...this.#rows().values()].map((row) => structuredClone(row));

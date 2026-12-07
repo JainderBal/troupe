@@ -745,8 +745,8 @@ sequenceDiagram
 - The OpenAPI document requires `bearerAuth` on every operation, and public ones declare
   `security: []`. A route permission matrix test walks the document: an operation must be
   documented as public exactly when the server lets signed-out callers reach it, and every other
-  operation must answer 401 signed out and anything but 401 signed in. New routes join the
-  matrix by being registered.
+  operation must answer 401 signed out and anything but 401 signed in. Every operation also
+  states who may call it in the matrix (§15), so a new route fails the test until it does.
 - Handlers get the caller with `actorOf(c)`. Services take the `Actor`: the user id, and `via`
   (`web`, or `claude_code` for calls through MCP from #27).
 - The access log line carries the signed-in user's id.
@@ -896,7 +896,84 @@ versions, conflicts, availability and search; the users contract runs handles in
 search order, paging and wildcards on memory and Postgres; the route tests cover each status,
 including the 429.
 
-## 15. Conventions
+## 15. Projects and permissions (#13)
+
+A project is where a collab lives. Its creator is its first owner; members join through
+invitations (#15) and memberships (#14).
+
+| Status    | Meaning                                                   | Next                               |
+| --------- | --------------------------------------------------------- | ---------------------------------- |
+| `forming` | Created; the creators agree on terms (#16)                | `active` once terms are agreed     |
+| `active`  | Running on an agreement (#17)                             | `done` when the owner completes it |
+| `done`    | Finished and read-only: history and payouts stay readable | none                               |
+
+| Field      | Rule                                                                               |
+| ---------- | ---------------------------------------------------------------------------------- |
+| `title`    | 1 to 120 characters on one line                                                    |
+| `story`    | Up to 10,000 characters, line breaks kept; `null` removes it. The shared narrative |
+| `timezone` | An IANA name (§14); the creator's own when left out                                |
+
+- `project_members` holds one row per user and project (`project_members_project_user_key`), with
+  the role: `owner` or `member`. Rows go when their project does (`on delete cascade`).
+- Projects are listed newest first by id (UUIDv7), optionally by status; the cursor is the last
+  id. Ids from paths and cursors are checked to be UUIDs before any query.
+- Changes need `If-Match` (§8). `project.created` and `project.updated` (with the names of the
+  fields changed) go to members.
+- A project can be deleted only while forming and with nobody in it but its owner (409
+  `project_not_forming`, 409 `project_has_members`). Anything further along is completed instead,
+  so its history stays. `project.deleted` goes to the owner by user id, since the project, and so
+  its member list, is gone.
+
+### The policy
+
+`domain/policies.ts` is the one place that says who may do what in a project. Each action has a
+grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and
+says whether a done project still allows it.
+
+| Action             | Owner | Member | Once done |
+| ------------------ | ----- | ------ | --------- |
+| `project.read`     | yes   | yes    | allowed   |
+| `project.update`   | yes   | no     | refused   |
+| `project.delete`   | yes   | no     | refused   |
+| `project.activate` | yes   | no     | refused   |
+| `project.complete` | yes   | no     | refused   |
+| `member.manage`    | yes   | no     | refused   |
+| `invite.create`    | yes   | no     | refused   |
+| `invite.suggest`   | yes   | yes    | refused   |
+| `terms.propose`    | yes   | yes    | refused   |
+| `terms.respond`    | yes   | yes    | refused   |
+
+`decide` checks, in order:
+
+1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
+   actions on the agent allowlist, for now just `project.read`. Accepting terms, approving work,
+   managing members and money need the creator in the web app: 403 `agent_not_allowed`.
+2. **The role.** 403 `not_allowed`, with the action in `details`.
+3. **A done project.** 409 `project_done`.
+
+Services call it through `Authz`. `access` loads the membership first: someone outside the project
+gets 404 `project_not_found`, the same as for a project that does not exist, and never waits on or
+takes the project's row lock. With `forUpdate` it then locks the project and reads the membership
+again under the lock. `require` adds the policy check. Actions outside any project, such as
+creating one, refuse agents with `assertWebActor`.
+
+`GET /api/v1/projects/{projectId}/permissions` returns the caller's role, the actions it allows
+now and those it allows on their own items, so the web app shows only controls that will work.
+The server checks every request regardless.
+
+### Tests
+
+- `src/domain/policies.test.ts` writes the policy out by hand for every action × role × status ×
+  channel, so changing a grant means changing the table. An `own` grant is tested through a
+  variant policy until a feature (tasks, #19) uses one.
+- The route permission matrix (`src/http/route-permissions.test.ts`) lists every operation with
+  who may call it: `public`, `signed-in`, `member` or `owner`. A project route must answer 404 to
+  a stranger, 403 to a member when it is owners-only, and let its role through. Only routes under
+  `/api/v1/projects/{projectId}` may need a role, and every one of them must.
+- The project contract runs memory and Postgres: paging, the status filter, the cascade and the
+  one-membership rule.
+
+## 16. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -904,16 +981,17 @@ including the 429.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 16. Decision records
+## 17. Decision records
 
-| ADR                                                       | Decision                                  |
-| --------------------------------------------------------- | ----------------------------------------- |
-| [0001](adr/0001-layered-architecture.md)                  | Layered architecture                      |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps             |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests           |
-| [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after |
-| [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss  |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time        |
-| [0007](adr/0007-transactional-job-enqueue.md)             | Enqueue jobs in the unit's transaction    |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)        | Bearer Clerk sessions, local user records |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)  | Clerk webhooks: mark once, apply if newer |
+| ADR                                                       | Decision                                   |
+| --------------------------------------------------------- | ------------------------------------------ |
+| [0001](adr/0001-layered-architecture.md)                  | Layered architecture                       |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps              |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests            |
+| [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after  |
+| [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss   |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time         |
+| [0007](adr/0007-transactional-job-enqueue.md)             | Enqueue jobs in the unit's transaction     |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)        | Bearer Clerk sessions, local user records  |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)  | Clerk webhooks: mark once, apply if newer  |
+| [0010](adr/0010-one-permission-policy.md)                 | One permission policy, checked in services |
