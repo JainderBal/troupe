@@ -1019,8 +1019,9 @@ every member carries a referral code, so what they bring in is credited to them.
 
 Events: `member.role_changed` goes to members; `member.left` (with the reason: `left`,
 `removed` or `account_deleted`) goes by user id to whoever remains and to the member who left,
-who is no longer a member. Later features react to `member.left` to clean up after the member:
-unassign tasks (#19), withdraw submissions (#33), deactivate links.
+who is no longer a member. Ending a membership unassigns the member's tasks in the same unit
+(§21). Later features react to `member.left` to clean up after the member: withdraw submissions
+(#33), deactivate links.
 
 ## 17. Invitations (#15)
 
@@ -1258,11 +1259,13 @@ Every project has a feed of what happened in it, built from its domain events (�
   an entry with the event's id, type, actor, `via`, object, payload (`data`) and audience. The
   entry's id is the event's, so a redelivered event adds nothing, even after its processed record
   is purged. An event outside any project (`user.deleted`), or of a project deleted since, has no
-  feed and is skipped. Entries go with their project.
+  feed and is skipped. So are unlisted types (`UNLISTED_TYPES`): `task.reordered`, a task put
+  elsewhere in its own column, still reaches the outbox for anything that keeps a board live, but
+  is not worth reading about later. Entries go with their project.
 - **What it is about.** `object` is what the app links to: the project for `project.*` events;
   otherwise the object of the event's subject whose id the payload holds. That is `membership`
-  for `member.*` (`membershipId`), `proposal` for `terms.*` (`proposalId`), `invitation` and
-  `agreement`, and later `task` (`taskId`) with no change. It is null when the payload holds none.
+  for `member.*` (`membershipId`), `proposal` for `terms.*` (`proposalId`), `invitation`,
+  `agreement` and `task` (`taskId`, §21). It is null when the payload holds none.
 - **Who sees it.** An entry keeps its event's audience, and every read filters by it in SQL, as
   `canSee` decides, by the reader's role at that moment. Members see `members` entries. Owners
   also see `owners` entries (invitations, until one is accepted). A `users` entry (a private lane,
@@ -1290,7 +1293,95 @@ refuse an unknown `via`, half an object, and an audience whose kind and ids disa
 job delivered twice adds one entry. The API and worker containers build a feed from real
 requests, in order, with the owners' invitation hidden from the member.
 
-## 21. Conventions
+## 21. Board and My lane (#19)
+
+Each project's work lives on a board: tasks in columns by status, each column in order. Each
+member also has a lane: everything in the project that is theirs to do.
+
+- **Tasks.** A title (one line, up to 200 characters), a Markdown description (up to 20,000), a
+  kind (`work` makes what was agreed; `ops` is an errand such as booking a venue, #20), an
+  assignee (a current member, or nobody), a due date (`YYYY-MM-DD` in the project's time zone), a
+  status, a priority (`low`, `normal`, `high`, `urgent`), up to 10 labels (lowercased, each once,
+  up to 30 characters), the agreed deliverable it works towards (by its key, §19), and whether it
+  needs review. Every rule broken is reported at once: 422 `task_invalid`, with a field error and
+  code per problem.
+- **Columns.** `todo`, `in_progress`, `blocked`, `in_review`, `done`. People move tasks between
+  them, except where review decides:
+
+  | Move                                   | Rule                                                                                                |
+  | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
+  | Into `blocked`                         | Needs a reason (422 `blocked_reason_required`), kept while it stays blocked, dropped when it leaves |
+  | Into `in_review`                       | Only by submitting its work (#33): 409 `submission_required`                                        |
+  | Out of `in_review`                     | Only by its review ending (#34, #35): 409 `task_in_review`; reordering within the column is fine    |
+  | Into `done`, for a task needing review | Only through review: 409 `review_required`                                                          |
+
+  A new task starts in `todo` unless it says otherwise, and only where a move from `todo` could
+  take it.
+
+- **Order.** A column is ordered by each task's rank: a base-36 fraction written as a string
+  (`0-9a-z`, never ending in `0`) and compared byte by byte, as `text collate "C"` in Postgres and
+  plain `<` in memory. A move names the task to go after in the target column (or none, for
+  first) and writes one rank between the new neighbours; `rankBetween` always finds room, so no
+  other task is rewritten. A new task goes last in its column. At either end of a column a rank is
+  one step past its neighbour (`i` then `j`), so a column that grows at one end gains a character
+  only every 35 tasks or so (a thousand tasks: 30 characters); moves into one gap add about a
+  character every five. Every change runs under the project's row lock, so two moves at the same
+  moment never share a rank. ADR 0014 explains the choice. A move that leaves a task where it is
+  changes nothing.
+- **Who may change what.** Any member adds tasks. Members change and move the tasks they created
+  or are assigned to, and delete the ones they created; owners any task. Only owners turn off
+  `requiresReview` (`task.waive_review`), because the review guards what was agreed. A change
+  names the version it was made against (`If-Match`, §8); a move does not, since it only places
+  the task. Members' own Claude Code reads the board (`project.read`); its task tools come with
+  #28.
+- **Assignees.** Only a current member (422 `not_a_member`). When a membership ends (left,
+  removed, or the account deleted), the same unit unassigns the member's tasks, each as a new
+  version with its own `task.updated`.
+- **Deliverables.** `deliverableKey` must name a deliverable of the current agreement (422
+  `deliverable_unknown`). An amendment that drops the deliverable leaves the key on the task; the
+  lane shows only current deliverables.
+- **My tasks.** The caller's tasks across the projects they are a current member of, leaving out
+  done projects, soonest due first and undated last (ordered by
+  `coalesce(due_date, '9999-12-31')`, then id). Open statuses unless one is asked for.
+- **My lane.** The caller's open tasks in one project, soonest due first (up to 100, with
+  `moreTasks` when there are more), and the deliverables they agreed to under the current
+  agreement, each with every task linked to it in board order. Submissions (#33) and content
+  (#51) join it later.
+
+| Endpoint                                                                                     | Who             | Result                                  |
+| -------------------------------------------------------------------------------------------- | --------------- | --------------------------------------- |
+| `POST /api/v1/projects/{id}/tasks`                                                           | members         | A new task, last in its column          |
+| `GET /api/v1/projects/{id}/tasks?status=&assigneeId=&kind=&label=&dueBefore=&limit=&cursor=` | members         | The board in rank order, then id        |
+| `GET /api/v1/projects/{id}/tasks/{taskId}`                                                   | members         | One task, with its version as the ETag  |
+| `PATCH /api/v1/projects/{id}/tasks/{taskId}` (If-Match)                                      | own, owners     | The changed task                        |
+| `POST /api/v1/projects/{id}/tasks/{taskId}/move`                                             | own, owners     | The task in its new place               |
+| `DELETE /api/v1/projects/{id}/tasks/{taskId}`                                                | creator, owners | Deleted                                 |
+| `GET /api/v1/me/tasks?projectId=&status=&limit=&cursor=`                                     | signed in       | Your tasks, soonest due first           |
+| `GET /api/v1/projects/{id}/lanes/me`                                                         | members         | Your open tasks and agreed deliverables |
+
+`assigneeId=none` lists unassigned tasks; `dueBefore` leaves out undated ones. The board's cursor
+is the last task's rank and id; my tasks' is its due date (or `9999-12-31`) and id.
+
+| Event            | Payload                                                      |
+| ---------------- | ------------------------------------------------------------ |
+| `task.created`   | `taskId`, `title`, `status`, `assigneeId`                    |
+| `task.updated`   | `taskId`, `title`, `fields` (in a fixed order), `assigneeId` |
+| `task.moved`     | `taskId`, `title`, `from`, `to`                              |
+| `task.reordered` | `taskId`, `status` (not in the activity feed)                |
+| `task.deleted`   | `taskId`, `title`                                            |
+
+All go to the project's members.
+
+Tests cover the move rules and every field error as tables, and ranks with 3,000 random moves in
+a model column, 500 moves into one gap, and growth at either end. The policy tables include the
+task actions. The repository contract runs on memory and Postgres: filters, pages, a column's
+neighbours, my tasks across current projects only, linked tasks and unassigning; Postgres also
+checks the rank column's collation and refuses rows that break the table's checks. A service test
+makes 300 random moves through the board and compares every column with a model. Through the
+containers, a leaver's task is unassigned with memory data, and in Postgres tasks added or moved
+at the same moment get distinct ranks, in order.
+
+## 22. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1298,7 +1389,7 @@ requests, in order, with the owners' invitation hidden from the member.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 22. Decision records
+## 23. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |
@@ -1315,3 +1406,4 @@ requests, in order, with the owners' invitation hidden from the member.
 | [0011](adr/0011-hashed-link-tokens.md)                      | Hashed link tokens, kept out of URLs       |
 | [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md) | Agreements frozen in the accepting unit    |
 | [0013](adr/0013-activity-keeps-the-event-audience.md)       | Activity keeps its event's audience        |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)        | Fractional ranks for board order           |
