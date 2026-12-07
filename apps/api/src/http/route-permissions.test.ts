@@ -35,6 +35,11 @@ interface Expectation {
   readonly body?: (ids: Ids) => unknown;
   /** A query that passes validation, likewise. */
   readonly query?: Readonly<Record<string, string>>;
+  /**
+   * A write that only records the caller's own reading (#22): it goes on in a done project, as
+   * reads do.
+   */
+  readonly readsWhenDone?: boolean;
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -153,6 +158,12 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'DELETE /api/v1/projects/{projectId}/channels/{channelId}/messages/{messageId}': {
     access: 'member',
   },
+  'POST /api/v1/projects/{projectId}/channels/{channelId}/read': {
+    access: 'member',
+    readsWhenDone: true,
+  },
+  'POST /api/v1/projects/{projectId}/channels/read': { access: 'member', readsWhenDone: true },
+  'GET /api/v1/me/unread': { access: 'signed-in' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -307,7 +318,7 @@ describe('route permissions', () => {
 
       // The owner may do everything in a project that is not done.
       const response = await send('ada');
-      if (operation.method === 'get') {
+      if (operation.method === 'get' || expectationOf(operation).readsWhenDone === true) {
         expect([400, 401, 403, 404, 409]).not.toContain(response.status);
       } else {
         expect(response.status).toBe(409);

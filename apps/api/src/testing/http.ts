@@ -84,6 +84,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     tasks: memoryProjects.tasks,
     ops: memoryProjects.ops,
     chat: memoryProjects.chat,
+    reads: memoryProjects.reads,
     settings: testHttpSettings(options.settings),
   };
   return {
