@@ -1,5 +1,5 @@
 {
-  "id": "9f8c22b7-4dd3-421a-a1cf-9e9bb773357f",
+  "id": "1aafe7b5-58df-4fa6-ab83-69e32d7ebce2",
   "prevId": "ff1cdde6-0c7c-496a-bfc5-f4ae56791d8b",
   "version": "7",
   "dialect": "postgresql",
@@ -3878,13 +3878,13 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": false,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "id",
               "isExpression": false,
-              "asc": false,
+              "asc": true,
               "nulls": "last"
             }
           ],
@@ -3905,13 +3905,13 @@
             {
               "expression": "created_at",
               "isExpression": false,
-              "asc": false,
+              "asc": true,
               "nulls": "last"
             },
             {
               "expression": "id",
               "isExpression": false,
-              "asc": false,
+              "asc": true,
               "nulls": "last"
             }
           ],

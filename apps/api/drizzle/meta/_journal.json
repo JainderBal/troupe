@@ -138,8 +138,15 @@
     {
       "idx": 19,
       "version": "7",
-      "when": 1796653158129,
+      "when": 1796654983144,
       "tag": "0019_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796654990056,
+      "tag": "0020_activity_feed_index",
       "breakpoints": true
     }
   ]

@@ -30,7 +30,8 @@ export const activities = pgTable(
     createdAt: timestamp({ withTimezone: true }).notNull(),
   },
   (table) => [
-    index('activities_feed_idx').on(table.projectId, table.createdAt.desc(), table.id.desc()),
+    // Ascending, read backwards for newest first (§23's Paging).
+    index('activities_feed_idx').on(table.projectId, table.createdAt, table.id),
     check('activities_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
     check(
       'activities_object_check',

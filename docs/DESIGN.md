@@ -1302,8 +1302,8 @@ Every project has a feed of what happened in it, built from its domain events (�
 - **How it was done.** `via` says `web`, `claude_code` (a member's own Claude Code, #27) or
   `system` (Troupe acting for someone), taken from the event.
 - **Order and pages.** Newest first by time, ties by id, on an index of
-  `(project_id, created_at desc, id desc)`. The cursor is the last entry's time and id. Entries
-  appear a moment after the change, once the relay has delivered its event.
+  `(project_id, created_at, id)` read backwards (§23's Paging). The cursor is the last entry's
+  time and id. Entries appear a moment after the change, once the relay has delivered its event.
 - **Filters.** `type` takes a whole type (`terms.proposed`) or a subject (`terms`) for all of its
   types. It matches with `starts_with`, so an underscore is never a wildcard. `actorId` narrows
   to one person.
@@ -1892,7 +1892,9 @@ Postgres, a mention goes through the worker into the person's inbox and onto the
 - Every foreign key that cascades has an unconditional index leading with one of its columns, so
   deleting a parent never scans the child table; `test/support/schema.ts` checks a suite's tables.
   Foreign keys to people need none, as people are anonymized, never deleted.
-- Indexes for newest-first lists are ascending, read backwards (§23's Paging).
+- Indexes for newest-first lists are ascending, read backwards (§23's Paging); Drizzle writes
+  `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
+  `test/schema.pg.test.ts` refuses any descending index.
 
 ## 29. Decision records
 

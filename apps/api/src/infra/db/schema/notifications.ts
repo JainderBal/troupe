@@ -44,10 +44,11 @@ export const notifications = pgTable(
   },
   (table) => [
     uniqueIndex('notifications_event_idx').on(table.userId, table.eventId),
-    index('notifications_inbox_idx').on(table.userId, table.createdAt.desc(), table.id.desc()),
+    // Ascending, read backwards for newest first (§23's Paging).
+    index('notifications_inbox_idx').on(table.userId, table.createdAt, table.id),
     // What the unread count and the unread list read: small, as people read what they get.
     index('notifications_unread_idx')
-      .on(table.userId, table.createdAt.desc(), table.id.desc())
+      .on(table.userId, table.createdAt, table.id)
       .where(sql`${table.readAt} is null`),
     index('notifications_project_idx').on(table.projectId, table.userId),
     index('notifications_created_idx').on(table.createdAt),
