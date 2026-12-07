@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createContainer } from './container.js';
+import { MAX_MEMBERS } from './domain/invitations.js';
 import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
+import { RandomRefCodes } from './infra/random-ref-codes.js';
 import type { EventConsumer } from './jobs/consumers.js';
 import { markup } from './services/email/templates.js';
 import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
@@ -166,7 +168,7 @@ describe('createContainer with Postgres', () => {
       const { id: graceId } = (await (await call(grace, 'GET', '/api/v1/me')).json()) as {
         id: string;
       };
-      // A second owner, until invitations (#15) can add one.
+      // A second owner, straight into the table to keep the race short.
       await testDatabase.database.db.execute(
         sql`insert into project_members (id, project_id, user_id, role, ref_code, joined_at)
             values (${randomUUID()}, ${projectId}, ${graceId}, 'owner', 'RACE2222', now())`,
@@ -212,6 +214,90 @@ describe('createContainer with Postgres', () => {
             where project_id = ${projectId} and role = 'owner' and left_at is null`,
       );
       expect(owners.rows).toEqual([{ count: 1 }]);
+    } finally {
+      await container.close();
+    }
+  });
+
+  it("lets only one of two invitees take a project's last place", async () => {
+    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const signIn = async (name: string) =>
+      (await (await call(name, 'GET', '/api/v1/me')).json()) as { id: string; version: number };
+    try {
+      // Sending an invitation queues its email job.
+      await container.start();
+      const ada = `dev-${randomUUID()}`;
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Last place' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      // Fill every place but one, straight into the table.
+      const fillers = Array.from({ length: MAX_MEMBERS - 2 }, () => `dev-${randomUUID()}`);
+      const codes = new RandomRefCodes();
+      for (const { id } of await Promise.all(fillers.map(signIn))) {
+        await testDatabase.database.db.execute(
+          sql`insert into project_members (id, project_id, user_id, role, ref_code, joined_at)
+              values (${randomUUID()}, ${projectId}, ${id}, 'member', ${codes.next()}, now())`,
+        );
+      }
+      // Two creators with handles, each invited.
+      const invitees = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+      const invitationIds: string[] = [];
+      for (const name of invitees) {
+        const { version } = await signIn(name);
+        const handle = `h${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+        const named = await call(name, 'PATCH', '/api/v1/me/profile', { handle }, version);
+        expect(named.status).toBe(200);
+        const invited = await call(ada, 'POST', `/api/v1/projects/${projectId}/invitations`, {
+          handle,
+        });
+        expect(invited.status).toBe(201);
+        invitationIds.push(((await invited.json()) as { id: string }).id);
+      }
+      const accept = (index: number) =>
+        call(invitees[index]!, 'POST', `/api/v1/invitations/${invitationIds[index]!}/accept`);
+
+      // Hold the project row, so both acceptances wait at the lock that orders them: without
+      // it, both would have counted one free place.
+      const blocker = await testDatabase.database.db.$client.connect();
+      let responses: Response[];
+      try {
+        await blocker.query('begin');
+        await blocker.query('select id from projects where id = $1 for update', [projectId]);
+        const racing = Promise.all([accept(0), accept(1)]);
+        await expect
+          .poll(async () => {
+            const waiting = await testDatabase.database.db.execute<{ count: number }>(
+              sql`select count(*)::int as count from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return waiting.rows[0]?.count;
+          })
+          .toBe(2);
+        await blocker.query('commit');
+        responses = await racing;
+      } finally {
+        blocker.release();
+      }
+
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+      const refused = responses.find((response) => response.status === 409)!;
+      expect(((await refused.json()) as { code: string }).code).toBe('project_full');
+      const members = await testDatabase.database.db.execute<{ count: number }>(
+        sql`select count(*)::int as count from project_members
+            where project_id = ${projectId} and left_at is null`,
+      );
+      expect(members.rows).toEqual([{ count: MAX_MEMBERS }]);
     } finally {
       await container.close();
     }
@@ -331,8 +417,18 @@ describe('createContainer with Postgres', () => {
       const result = await db.execute<{ count: number }>(
         `select count(*)::int as count from pgboss.job where name = 'email.send'`,
       );
-      return result.rows[0]?.count;
+      return result.rows[0]?.count ?? 0;
     };
+    const emails = async () => {
+      const result = await db.execute<{ count: number }>(
+        'select count(*)::int as count from emails',
+      );
+      return result.rows[0]?.count ?? 0;
+    };
+    // Other tests share this database and may have queued email of their own: count from here,
+    // and watch only this test's addresses.
+    const [jobsBefore, emailsBefore] = [await sendJobs(), await emails()];
+    const ours = (to: string) => to === 'ada@example.com' || to === 'grace@example.com';
     try {
       await Promise.all([api.start(), worker.start()]);
       await expect(
@@ -346,16 +442,15 @@ describe('createContainer with Postgres', () => {
       );
 
       await expect
-        .poll(() => sender.sent.map((email) => email.to), { timeout: 15_000 })
+        .poll(() => sender.sent.map((email) => email.to).filter(ours), { timeout: 15_000 })
         .toEqual(['ada@example.com']);
-      expect(await sendJobs()).toBe(1);
+      expect(await sendJobs()).toBe(jobsBefore + 1);
       const emailId = result.queued ? result.emailId : '';
       const stored = await db.execute<{ status: string }>(
         sql`select status from emails where id = ${emailId}`,
       );
       expect(stored.rows).toEqual([{ status: 'sent' }]);
-      const all = await db.execute<{ count: number }>('select count(*)::int as count from emails');
-      expect(all.rows).toEqual([{ count: 1 }]);
+      expect(await emails()).toBe(emailsBefore + 1);
     } finally {
       await Promise.all([api.close(), worker.close()]);
     }
