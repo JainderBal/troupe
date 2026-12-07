@@ -1,24 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { MemoryRateLimitStore } from '../../infra/memory-rate-limit-store.js';
 import type { HealthCheck } from '../../ports/health.js';
 import { ReadinessService } from '../../services/readiness.js';
-import { FixedClock } from '../../testing/fixed-clock.js';
+import { createTestApp } from '../../testing/http.js';
 import { MemoryLogger } from '../../testing/memory-logger.js';
-import { SequentialIds } from '../../testing/sequential-ids.js';
-import { createApp } from '../app.js';
 
 function appWith(checks: HealthCheck[], rateLimit = 100) {
   const logger = new MemoryLogger();
   const readiness = new ReadinessService(checks, logger);
-  const app = createApp({
-    clock: new FixedClock(),
-    ids: new SequentialIds(),
-    logger,
-    rateLimitStore: new MemoryRateLimitStore(),
+  const { app } = createTestApp({
     readiness,
     settings: {
       webOrigins: [],
-      bodyLimitBytes: 1024,
       trustProxy: false,
       rateLimit: { limit: rateLimit, windowMs: 60_000 },
     },

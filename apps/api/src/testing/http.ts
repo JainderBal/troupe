@@ -1,7 +1,9 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { createApp } from '../http/app.js';
 import type { AppEnv, HttpDeps, HttpSettings } from '../http/types.js';
+import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
+import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import { ReadinessService } from '../services/readiness.js';
 import { FixedClock } from './fixed-clock.js';
@@ -16,11 +18,13 @@ export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSet
     bodyLimitBytes: 1024,
     trustProxy: true,
     rateLimit: { limit: 100, windowMs: 60_000 },
+    idempotency: { ttlMs: 24 * 60 * 60_000, leaseMs: 60_000 },
     ...overrides,
   };
 }
 
 export interface TestAppOptions {
+  readonly idempotencyStore?: IdempotencyStore;
   readonly rateLimitStore?: RateLimitStore;
   readonly readiness?: ReadinessService;
   readonly settings?: Partial<HttpSettings>;
@@ -43,6 +47,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     clock,
     ids: new SequentialIds(),
     logger,
+    idempotencyStore: options.idempotencyStore ?? new MemoryIdempotencyStore(),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     readiness: options.readiness ?? new ReadinessService([], logger),
     settings: testHttpSettings(options.settings),

@@ -1,4 +1,5 @@
 import type { Clock } from '../ports/clock.js';
+import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
@@ -8,6 +9,8 @@ import type { ReadinessService } from '../services/readiness.js';
 export interface AppVariables {
   requestId: string;
   logger: Logger;
+  /** The signed-in user, once authentication (#10) has identified the caller. */
+  userId?: string;
 }
 
 export interface AppEnv {
@@ -23,6 +26,8 @@ export interface HttpSettings {
   readonly trustProxy: boolean;
   /** Default limit per client address across `/api`. */
   readonly rateLimit: { readonly limit: number; readonly windowMs: number };
+  /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
+  readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
 }
 
 /** Everything the HTTP layer needs, provided by the composition root. */
@@ -30,6 +35,7 @@ export interface HttpDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly logger: Logger;
+  readonly idempotencyStore: IdempotencyStore;
   readonly rateLimitStore: RateLimitStore;
   readonly readiness: ReadinessService;
   readonly settings: HttpSettings;

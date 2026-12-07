@@ -57,3 +57,12 @@ export function clientAddress(c: Context, trustProxy: boolean): string {
   const env = c.env as NodeBindings | undefined;
   return env?.incoming?.socket?.remoteAddress ?? 'unknown';
 }
+
+/**
+ * Who is calling, as a key: `user:<id>` once authentication (#10) has identified the caller,
+ * otherwise `ip:<client address>`.
+ */
+export function callerKey(c: Context<AppEnv>, trustProxy: boolean): string {
+  const userId = c.get('userId');
+  return userId === undefined ? `ip:${clientAddress(c, trustProxy)}` : `user:${userId}`;
+}
