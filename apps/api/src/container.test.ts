@@ -407,6 +407,72 @@ describe('createContainer', () => {
     }
   });
 
+  it('keeps read state through the API with memory data: unread falls as members read, never back', async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const handle = async (name: string) => {
+      const me = (await (await call(name, 'GET', '/api/v1/me')).json()) as { version: number };
+      await call(name, 'PATCH', '/api/v1/me/profile', { handle: `${name}_reads` }, me.version);
+    };
+    const unread = async (name: string) =>
+      (await (await call(name, 'GET', '/api/v1/me/unread')).json()) as {
+        unread: number;
+        mentions: number;
+      };
+    await container.start();
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Spring launch' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      await handle('ada');
+      await handle('grace');
+      const invited = await call('ada', 'POST', `${project}/invitations`, {
+        handle: 'grace_reads',
+      });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      const listed = await call('grace', 'GET', `${project}/channels`);
+      const [general, lane] = ((await listed.json()) as { items: { id: string }[] }).items;
+      const say = async (name: string, channelId: string, body: string) => {
+        const response = await call(name, 'POST', `${project}/channels/${channelId}/messages`, {
+          body,
+        });
+        return ((await response.json()) as { id: string }).id;
+      };
+
+      const first = await say('grace', general!.id, 'Cut 2 is up');
+      await say('grace', general!.id, 'Over to you, @ada_reads');
+      await say('grace', lane!.id, 'Note to self');
+      expect(await unread('ada')).toMatchObject({ unread: 2, mentions: 1 });
+      expect(await unread('grace')).toMatchObject({ unread: 0, mentions: 0 });
+
+      const read = await call('ada', 'POST', `${project}/channels/${general!.id}/read`);
+      expect(read.status).toBe(200);
+      expect(await unread('ada')).toEqual({ unread: 0, mentions: 0, projects: [] });
+      await say('grace', general!.id, 'One more thing');
+      expect(await unread('ada')).toMatchObject({ unread: 1 });
+      // A tab left open on the first message does not unread the rest.
+      await call('ada', 'POST', `${project}/channels/${general!.id}/read`, { messageId: first });
+      expect(await unread('ada')).toMatchObject({ unread: 1 });
+      expect((await call('ada', 'POST', `${project}/channels/read`)).status).toBe(204);
+      expect(await unread('ada')).toMatchObject({ unread: 0 });
+      // Grace's lane is hers alone, to read and to mark.
+      const peek = await call('ada', 'POST', `${project}/channels/${lane!.id}/read`);
+      expect(peek.status).toBe(404);
+    } finally {
+      await container.close();
+    }
+  });
+
   it('runs jobs in the worker, and in the API only with memory data', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });

@@ -33,6 +33,7 @@ import { PostgresTermsRepository } from './infra/db/terms-repository.js';
 import { PostgresActivityRepository } from './infra/db/activity-repository.js';
 import { PostgresOpsRepository } from './infra/db/ops-repository.js';
 import { PostgresChatRepository } from './infra/db/chat-repository.js';
+import { PostgresReadRepository } from './infra/db/read-repository.js';
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
@@ -76,11 +77,13 @@ import { MemoryTermsRepository } from './repositories/memory/terms.js';
 import { MemoryActivityRepository } from './repositories/memory/activity.js';
 import { MemoryOpsRepository } from './repositories/memory/ops.js';
 import { MemoryChatRepository } from './repositories/memory/chat.js';
+import { MemoryReadRepository } from './repositories/memory/reads.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
+import type { ReadRepository } from './repositories/reads.js';
 import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
@@ -105,6 +108,7 @@ import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
 import { OpsService } from './services/ops.js';
 import { ChatService } from './services/chat.js';
+import { ReadService } from './services/reads.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -340,6 +344,12 @@ function createChatRepository(persistence: Persistence): ChatRepository {
   return new MemoryChatRepository(persistence.store);
 }
 
+/** Each member's read markers in each channel, in the unit of work's database. */
+function createReadRepository(persistence: Persistence): ReadRepository {
+  if (persistence.kind === 'postgres') return new PostgresReadRepository(persistence.unitOfWork);
+  return new MemoryReadRepository(persistence.store);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -563,9 +573,10 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const chatRepository = createChatRepository(persistence);
   const chat = new ChatService({
     unitOfWork,
-    chat: createChatRepository(persistence),
+    chat: chatRepository,
     tasks: taskRepository,
     memberships: projectRepositories.memberships,
     users,
@@ -574,6 +585,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ids,
     clock,
     logger,
+  });
+  const reads = new ReadService({
+    unitOfWork,
+    reads: createReadRepository(persistence),
+    chat: chatRepository,
+    authz,
+    clock,
   });
   const members = new MembershipService({
     unitOfWork,
@@ -672,6 +690,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     tasks,
     ops,
     chat,
+    reads,
     settings: httpSettings(config),
   });
 

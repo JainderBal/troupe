@@ -6205,6 +6205,265 @@ export interface paths {
         };
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/channels/{channelId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark a channel read
+         * @description Up to a message, or the channel's latest. You only: your Claude Code reads chat without marking it read (403 `agent_not_allowed`). A marker never moves back, so a tab left open on older messages does not unread newer ones. A channel you do not see is 404 `channel_not_found`. Done projects can still be read.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    channelId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["MarkRead"];
+                };
+            };
+            responses: {
+                /** @description Where you have read the channel up to. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReadState"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/channels/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark the project's chat read
+         * @description Every channel you see, up to its latest message. You only: your Claude Code reads chat without marking it read (403 `agent_not_allowed`). A marker never moves back, so a tab left open on older messages does not unread newer ones.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description All read. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is unread for you
+         * @description Across the projects you are in, by project and channel, with how many messages mention you. What you typed yourself is never unread; what your own Claude Code wrote is, until you read it.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Your unread messages. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UnreadSummary"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/webhooks/clerk": {
         parameters: {
             query?: never;
@@ -6607,12 +6866,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "message.post" | "message.edit" | "message.delete")[];
+            actions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "message.post" | "message.edit" | "message.delete")[];
+            ownActions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -7399,6 +7658,78 @@ export interface components {
              * @example Cut 2 is up, @grace
              */
             body: string;
+        };
+        ReadState: {
+            /** Format: uuid */
+            channelId: string;
+            /**
+             * Format: uuid
+             * @description The last message you have read there; null while you have read none.
+             */
+            lastReadMessageId: string | null;
+            /**
+             * Format: date-time
+             * @description That message's time: everything up to it, by time and then id, is read.
+             */
+            lastReadMessageAt: string | null;
+        };
+        MarkRead: {
+            /**
+             * Format: uuid
+             * @description Read up to this message of the channel (404 `message_not_found` if it is not one). Leave it out, or send no body, to read up to the channel's latest.
+             */
+            messageId?: string;
+        };
+        UnreadSummary: {
+            /**
+             * @description Messages after where you read, since you joined: not deleted, not typed by you.
+             * @example 3
+             */
+            unread: number;
+            /**
+             * @description How many of those mention you.
+             * @example 1
+             */
+            mentions: number;
+            /** @description Each project you are in with anything unread, by id; none when all is read. */
+            projects: components["schemas"]["ProjectUnread"][];
+        };
+        ProjectUnread: {
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * @description Messages after where you read, since you joined: not deleted, not typed by you.
+             * @example 3
+             */
+            unread: number;
+            /**
+             * @description How many of those mention you.
+             * @example 1
+             */
+            mentions: number;
+            /** @description The project's channel, your lane, then the task threads. */
+            channels: components["schemas"]["ChannelUnread"][];
+        };
+        ChannelUnread: {
+            /** Format: uuid */
+            channelId: string;
+            /** @enum {string} */
+            kind: "project" | "task" | "lane";
+            /**
+             * Format: uuid
+             * @description The task whose thread it is.
+             */
+            taskId: string | null;
+            /**
+             * @description Messages after where you read, since you joined: not deleted, not typed by you.
+             * @example 3
+             */
+            unread: number;
+            /**
+             * @description How many of those mention you.
+             * @example 1
+             */
+            mentions: number;
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];

@@ -71,6 +71,38 @@ export interface MessageInput {
   readonly body: string;
 }
 
+/**
+ * A channel of the project that the actor sees. Someone else's lane is as missing as a channel
+ * that does not exist, so its existence never shows.
+ *
+ * @throws NotFound `channel_not_found`
+ */
+export async function visibleChannel(
+  chat: ChatRepository,
+  actor: Actor,
+  projectId: string,
+  channelId: string,
+): Promise<Channel> {
+  const channel = isUuid(channelId) ? await chat.getChannel(projectId, channelId) : null;
+  if (channel === null || !canSeeChannel(channel, actor.userId)) throw channelNotFound();
+  return channel;
+}
+
+/**
+ * A message in the channel, deleted or not.
+ *
+ * @throws NotFound `message_not_found`
+ */
+export async function channelMessage(
+  chat: ChatRepository,
+  channel: Channel,
+  messageId: string,
+): Promise<Message> {
+  const message = isUuid(messageId) ? await chat.getMessage(channel.id, messageId) : null;
+  if (message === null) throw messageNotFound();
+  return message;
+}
+
 /** What message events say: where the message is and whom it names, never its words. */
 function messagePayload(
   channel: Channel,
@@ -316,21 +348,13 @@ export class ChatService {
   }
 
   /** @throws NotFound `channel_not_found`, for someone else's lane too */
-  async #channel(actor: Actor, projectId: string, channelId: string): Promise<Channel> {
-    const channel = isUuid(channelId)
-      ? await this.#deps.chat.getChannel(projectId, channelId)
-      : null;
-    if (channel === null || !canSeeChannel(channel, actor.userId)) throw channelNotFound();
-    return channel;
+  #channel(actor: Actor, projectId: string, channelId: string): Promise<Channel> {
+    return visibleChannel(this.#deps.chat, actor, projectId, channelId);
   }
 
   /** @throws NotFound `message_not_found` */
-  async #message(channel: Channel, messageId: string): Promise<Message> {
-    const message = isUuid(messageId)
-      ? await this.#deps.chat.getMessage(channel.id, messageId)
-      : null;
-    if (message === null) throw messageNotFound();
-    return message;
+  #message(channel: Channel, messageId: string): Promise<Message> {
+    return channelMessage(this.#deps.chat, channel, messageId);
   }
 
   /** The members a body mentions who see the channel, in the order their handles first appear. */

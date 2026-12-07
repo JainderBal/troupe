@@ -661,7 +661,8 @@
                 "task.waive_review",
                 "message.post",
                 "message.edit",
-                "message.delete"
+                "message.delete",
+                "chat.mark_read"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -693,7 +694,8 @@
                 "task.waive_review",
                 "message.post",
                 "message.edit",
-                "message.delete"
+                "message.delete",
+                "chat.mark_read"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -2830,6 +2832,148 @@
           "body"
         ],
         "additionalProperties": false
+      },
+      "ReadState": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lastReadMessageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The last message you have read there; null while you have read none."
+          },
+          "lastReadMessageAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "That message's time: everything up to it, by time and then id, is read."
+          }
+        },
+        "required": [
+          "channelId",
+          "lastReadMessageId",
+          "lastReadMessageAt"
+        ]
+      },
+      "MarkRead": {
+        "type": "object",
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Read up to this message of the channel (404 `message_not_found` if it is not one). Leave it out, or send no body, to read up to the channel's latest."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UnreadSummary": {
+        "type": "object",
+        "properties": {
+          "unread": {
+            "type": "integer",
+            "description": "Messages after where you read, since you joined: not deleted, not typed by you.",
+            "example": 3
+          },
+          "mentions": {
+            "type": "integer",
+            "description": "How many of those mention you.",
+            "example": 1
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProjectUnread"
+            },
+            "description": "Each project you are in with anything unread, by id; none when all is read."
+          }
+        },
+        "required": [
+          "unread",
+          "mentions",
+          "projects"
+        ]
+      },
+      "ProjectUnread": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unread": {
+            "type": "integer",
+            "description": "Messages after where you read, since you joined: not deleted, not typed by you.",
+            "example": 3
+          },
+          "mentions": {
+            "type": "integer",
+            "description": "How many of those mention you.",
+            "example": 1
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelUnread"
+            },
+            "description": "The project's channel, your lane, then the task threads."
+          }
+        },
+        "required": [
+          "projectId",
+          "unread",
+          "mentions",
+          "channels"
+        ]
+      },
+      "ChannelUnread": {
+        "type": "object",
+        "properties": {
+          "channelId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "project",
+              "task",
+              "lane"
+            ]
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The task whose thread it is."
+          },
+          "unread": {
+            "type": "integer",
+            "description": "Messages after where you read, since you joined: not deleted, not typed by you.",
+            "example": 3
+          },
+          "mentions": {
+            "type": "integer",
+            "description": "How many of those mention you.",
+            "example": 1
+          }
+        },
+        "required": [
+          "channelId",
+          "kind",
+          "taskId",
+          "unread",
+          "mentions"
+        ]
       },
       "Mailbox": {
         "type": "object",
@@ -9947,6 +10091,253 @@
           },
           "409": {
             "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/channels/{channelId}/read": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Mark a channel read",
+        "description": "Up to a message, or the channel's latest. You only: your Claude Code reads chat without marking it read (403 `agent_not_allowed`). A marker never moves back, so a tab left open on older messages does not unread newer ones. A channel you do not see is 404 `channel_not_found`. Done projects can still be read.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "channelId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Where you have read the channel up to.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadState"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/channels/read": {
+      "post": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "Mark the project's chat read",
+        "description": "Every channel you see, up to its latest message. You only: your Claude Code reads chat without marking it read (403 `agent_not_allowed`). A marker never moves back, so a tab left open on older messages does not unread newer ones.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "All read."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/unread": {
+      "get": {
+        "tags": [
+          "Chat"
+        ],
+        "summary": "What is unread for you",
+        "description": "Across the projects you are in, by project and channel, with how many messages mention you. What you typed yourself is never unread; what your own Claude Code wrote is, until you read it.",
+        "responses": {
+          "200": {
+            "description": "Your unread messages.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnreadSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
             "content": {
               "application/problem+json": {
                 "schema": {

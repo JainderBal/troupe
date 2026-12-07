@@ -60,6 +60,9 @@ export const POLICY = {
   'message.edit': { owner: 'own', member: 'own', kind: 'write' },
   // Members delete their own messages; owners moderate the project's channel and task threads.
   'message.delete': { owner: 'yes', member: 'own', kind: 'write' },
+  // Marking chat read (#22) is reading: it moves only the reader's own place, so a done project
+  // allows it. Agents may not: what is unread is for the person to see.
+  'chat.mark_read': { owner: 'yes', member: 'yes', kind: 'read' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

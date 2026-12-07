@@ -17,9 +17,18 @@ import { useTestDatabase } from './testing/postgres.js';
 
 const testDatabase = useTestDatabase();
 
+/**
+ * A container's configuration here. These tests share one database, and so one rate-limit window
+ * for their one address, which their requests would add up to: the limit is lifted, as
+ * `request-safety.pg.test.ts` tests it on its own.
+ */
+function postgresConfig(env: Readonly<Record<string, string>> = {}) {
+  return testConfig({ DATABASE_URL: testDatabase.url, RATE_LIMIT_PER_MINUTE: '100000', ...env });
+}
+
 describe('createContainer with Postgres', () => {
   it('registers a database readiness check and closes the pool', async () => {
-    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const container = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const ready = await container.app.request('/readyz');
@@ -43,7 +52,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('creates a user in Postgres on the first signed-in request, once', async () => {
-    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const container = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const name = `dev-${randomUUID()}`;
@@ -67,8 +76,7 @@ describe('createContainer with Postgres', () => {
   it('applies Clerk webhooks to Postgres once each, and anonymizes deleted users', async () => {
     const secret = webhookSecret();
     const container = createContainer(
-      testConfig({
-        DATABASE_URL: testDatabase.url,
+      postgresConfig({
         AUTH_MODE: 'clerk',
         CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
         CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
@@ -120,7 +128,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('gives a handle to one of two creators racing for it, and a 409 to the other', async () => {
-    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const container = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
@@ -149,7 +157,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('leaves exactly one owner when two owners step down at the same moment', async () => {
-    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const container = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
@@ -220,7 +228,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it("lets only one of two invitees take a project's last place", async () => {
-    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const container = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
@@ -304,7 +312,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('agrees on terms once, in one agreement, when the last two members accept at the same moment', async () => {
-    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const container = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const call = (name: string, method: string, path: string, body?: unknown) =>
@@ -404,7 +412,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('enqueues jobs from the API and runs them in the worker', async () => {
-    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const config = postgresConfig();
     const api = createContainer(config, { logger: new MemoryLogger() });
     const worker = createContainer(config, {
       role: 'worker',
@@ -446,7 +454,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('relays events recorded by the API to consumers in the worker, once each', async () => {
-    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const config = postgresConfig();
     const seen: string[] = [];
     const eventConsumers: EventConsumer[] = [
       {
@@ -497,7 +505,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it("builds a project's activity feed in the worker from events the API records", async () => {
-    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const config = postgresConfig();
     const api = createContainer(config, { logger: new MemoryLogger() });
     const worker = createContainer(config, {
       role: 'worker',
@@ -549,7 +557,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('ranks tasks added or moved at the same moment one after another, under the project lock', async () => {
-    const api = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const api = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const ada = `dev-${randomUUID()}`;
@@ -602,7 +610,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('ranks checklist items added or moved at the same moment one after another', async () => {
-    const api = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const api = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const ada = `dev-${randomUUID()}`;
@@ -662,7 +670,7 @@ describe('createContainer with Postgres', () => {
   });
 
   it('opens each channel once for members opening chat at the same moment, and pages it whole', async () => {
-    const api = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+    const api = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),
     });
     const ada = `dev-${randomUUID()}`;
@@ -738,8 +746,74 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('keeps read state in Postgres: tabs marking a channel at once leave it on the latest', async () => {
+    const api = createContainer(postgresConfig(), {
+      logger: new MemoryLogger(),
+    });
+    const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+    const call = async (
+      name: string,
+      method: string,
+      path: string,
+      body?: unknown,
+      version?: number,
+    ) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const unread = async () =>
+      (await (await call(ada, 'GET', '/api/v1/me/unread')).json()) as { unread: number };
+    try {
+      await api.start();
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Reads' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const handle = `reader_${randomUUID().slice(0, 8)}`;
+      const me = (await (await call(grace, 'GET', '/api/v1/me')).json()) as { version: number };
+      await call(grace, 'PATCH', '/api/v1/me/profile', { handle }, me.version);
+      const invited = await call(ada, 'POST', `${project}/invitations`, { handle });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      expect((await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`)).ok).toBe(
+        true,
+      );
+      const listed = await call(grace, 'GET', `${project}/channels`);
+      const [general] = ((await listed.json()) as { items: { id: string }[] }).items;
+      const messages = `${project}/channels/${general!.id}/messages`;
+      const total = 12;
+      const ids: string[] = [];
+      for (let index = 0; index < total; index += 1) {
+        const posted = await call(grace, 'POST', messages, { body: `Take ${index}` });
+        ids.push(((await posted.json()) as { id: string }).id);
+      }
+      expect(await unread()).toMatchObject({ unread: total });
+
+      // A tab for each message marks the channel read up to it, all at once.
+      const read = `${project}/channels/${general!.id}/read`;
+      const marked = await Promise.all(
+        ids.map((messageId) => call(ada, 'POST', read, { messageId })),
+      );
+      expect(marked.map(({ status }) => status)).toEqual(Array.from({ length: total }, () => 200));
+      const newest = (await (await call(ada, 'GET', `${messages}?limit=1`)).json()) as {
+        items: { id: string }[];
+      };
+      const stale = await call(ada, 'POST', read, { messageId: ids[0] });
+      expect(((await stale.json()) as { lastReadMessageId: string }).lastReadMessageId).toBe(
+        newest.items[0]?.id,
+      );
+      expect(await unread()).toMatchObject({ unread: 0 });
+    } finally {
+      await api.close();
+    }
+  });
+
   it('sends an email queued by the API from the worker, only once the unit commits', async () => {
-    const config = testConfig({ DATABASE_URL: testDatabase.url });
+    const config = postgresConfig();
     const sender = new RecordingEmailSender();
     const api = createContainer(config, { logger: new MemoryLogger(), emailSender: sender });
     const worker = createContainer(config, {
