@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { type JobContext, type QueueSpec, UnrecoverableJobError } from '../ports/jobs.js';
+import { MemoryStore } from '../repositories/memory/store.js';
+import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
@@ -21,14 +23,16 @@ const BRIEF: QueueSpec = {
 function setup() {
   const clock = new FixedClock('2026-02-01T10:00:00.000Z');
   const logger = new MemoryLogger();
+  const unitOfWork = new MemoryUnitOfWork(new MemoryStore(), logger);
   const queue = new MemoryJobQueue({
     clock,
     ids: new SequentialIds(),
     logger,
     queues: [EMAIL, BRIEF],
     pollIntervalMs: 5,
+    unitOfWork,
   });
-  return { clock, logger, queue };
+  return { clock, logger, queue, unitOfWork };
 }
 
 describe('MemoryJobQueue', () => {
@@ -183,5 +187,34 @@ describe('MemoryJobQueue', () => {
     const [first, second] = await Promise.all([queue.drain(), queue.drain()]);
     expect(first).toEqual({ completed: 1, retried: 0, failed: 0 });
     expect(second).toBe(first);
+  });
+
+  it('adds a job enqueued inside a unit when the unit commits, and never if it rolls back', async () => {
+    const { queue, unitOfWork } = setup();
+    const committed = await unitOfWork.run(async () => {
+      const id = await queue.enqueue('email.send', { to: 'member-1' }, { key: 'email-1' });
+      expect(queue.jobs).toEqual([]);
+      return id;
+    });
+    expect(queue.jobs.map((job) => [job.id, job.key])).toEqual([[committed, 'email-1']]);
+
+    await expect(
+      unitOfWork.run(async () => {
+        await queue.enqueue('email.send', { to: 'member-2' }, { key: 'email-2' });
+        throw new Error('rule broken');
+      }),
+    ).rejects.toThrow('rule broken');
+    expect(queue.jobs.map((job) => job.key)).toEqual(['email-1']);
+
+    // A key is checked against committed jobs at once, and again when the unit commits.
+    await unitOfWork.run(async () => {
+      expect(await queue.enqueue('email.send', {}, { key: 'email-1' })).toBeNull();
+      expect(await queue.enqueue('email.send', {}, { key: 'email-3' })).not.toBeNull();
+      expect(await queue.enqueue('email.send', {}, { key: 'email-3' })).not.toBeNull();
+    });
+    expect(queue.jobs.map((job) => job.key)).toEqual(['email-1', 'email-3']);
+    await expect(unitOfWork.run(() => queue.enqueue('nope', {}))).rejects.toThrow(
+      'No queue is defined for job nope.',
+    );
   });
 });

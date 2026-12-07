@@ -3,6 +3,7 @@ import { type JobContext, type QueueSpec, UnrecoverableJobError } from '../../po
 import { MemoryLogger } from '../../testing/memory-logger.js';
 import { useTestDatabase } from '../../testing/postgres.js';
 import { PgBossJobQueue, type PgBossJobQueueOptions, uuidFromKey } from './job-queue.js';
+import { PostgresUnitOfWork } from './unit-of-work.js';
 
 const testDatabase = useTestDatabase();
 
@@ -224,5 +225,33 @@ describe('PgBossJobQueue', () => {
     await expect(broken.start()).rejects.toThrow();
     await broken.stop();
     await broken.stop();
+  });
+
+  it('inserts a job enqueued inside a unit of work in the unit transaction', async () => {
+    const uow = new PostgresUnitOfWork(testDatabase.database.db, new MemoryLogger());
+    const { queue } = await startQueue([spec('test.transactional')], {
+      role: 'api',
+      transaction: () => uow.currentClient(),
+    });
+
+    await expect(
+      uow.run(async () => {
+        await queue.enqueue('test.transactional', {}, { key: 'rolled-back' });
+        throw new Error('rule broken');
+      }),
+    ).rejects.toThrow('rule broken');
+    expect(
+      await queue.state('test.transactional', uuidFromKey('test.transactional', 'rolled-back')),
+    ).toBeNull();
+
+    const id = await uow.run(async () => {
+      const enqueued = await queue.enqueue('test.transactional', {}, { key: 'committed' });
+      // pg-boss's own connections cannot see the job before the unit commits.
+      expect(await queue.state('test.transactional', enqueued ?? '')).toBeNull();
+      expect(await queue.enqueue('test.transactional', {}, { key: 'committed' })).toBeNull();
+      return enqueued;
+    });
+    expect(id).toBe(uuidFromKey('test.transactional', 'committed'));
+    expect(await queue.state('test.transactional', id ?? '')).toBe('created');
   });
 });

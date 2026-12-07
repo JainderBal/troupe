@@ -9,6 +9,7 @@ import {
   UnrecoverableJobError,
 } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
+import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { logJobFailure } from './job-failures.js';
 
 export type MemoryJobState = 'created' | 'retry' | 'active' | 'completed' | 'failed';
@@ -39,6 +40,8 @@ export interface MemoryJobQueueOptions {
   readonly queues: readonly QueueSpec[];
   /** How often `start()` drains. Default 1 second. */
   readonly pollIntervalMs?: number;
+  /** Jobs enqueued inside one of its units are added when the unit commits, and dropped if not. */
+  readonly unitOfWork?: UnitOfWork;
 }
 
 /**
@@ -47,6 +50,10 @@ export interface MemoryJobQueueOptions {
  * when a retry is due. `start()` drains on a timer instead, for development without a database.
  *
  * Schedules are recorded but never fire (there is no cron here); attempts have no time limit.
+ *
+ * Inside a unit of work, `enqueue` adds the job when the unit commits, as Postgres would. A key
+ * used twice in one unit is only caught then: both calls return an id, and the second job is
+ * dropped.
  */
 export class MemoryJobQueue implements JobQueue {
   readonly #options: MemoryJobQueueOptions;
@@ -66,9 +73,7 @@ export class MemoryJobQueue implements JobQueue {
     return now(() => {
       this.#spec(name);
       const key = options.key ?? null;
-      if (key !== null && this.#jobs.some((job) => job.name === name && job.key === key)) {
-        return null;
-      }
+      if (this.#hasKey(name, key)) return null;
       const job: MutableJob = {
         id: this.#options.ids.next(),
         name,
@@ -79,7 +84,14 @@ export class MemoryJobQueue implements JobQueue {
         runAfter: options.startAfter ?? this.#options.clock.now(),
         lastError: null,
       };
-      this.#jobs.push(job);
+      const { unitOfWork } = this.#options;
+      if (unitOfWork?.isActive()) {
+        unitOfWork.afterCommit(() => {
+          if (!this.#hasKey(name, key)) this.#jobs.push(job);
+        });
+      } else {
+        this.#jobs.push(job);
+      }
       return job.id;
     });
   }
@@ -177,6 +189,10 @@ export class MemoryJobQueue implements JobQueue {
       job.runAfter = new Date(this.#options.clock.now().getTime() + delayMs);
       return 'retried';
     }
+  }
+
+  #hasKey(name: string, key: string | null): boolean {
+    return key !== null && this.#jobs.some((job) => job.name === name && job.key === key);
   }
 
   #spec(name: string): QueueSpec {

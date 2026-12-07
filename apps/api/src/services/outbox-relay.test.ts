@@ -19,7 +19,7 @@ const spec = (name: string): QueueSpec => ({
 
 function setup(subscriptions: readonly EventSubscription[], batchSize?: number) {
   const store = new MemoryStore();
-  const uow = new MemoryUnitOfWork(store);
+  const uow = new MemoryUnitOfWork(store, new MemoryLogger());
   const outbox = new MemoryOutboxRepository(store, uow);
   const clock = new FixedClock('2026-02-01T10:00:00.000Z');
   const ids = new SequentialIds();

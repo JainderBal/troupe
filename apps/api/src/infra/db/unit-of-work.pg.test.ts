@@ -190,4 +190,131 @@ describe('PostgresUnitOfWork', () => {
     await expect(uow.run(() => Promise.reject(conflict))).rejects.toBe(conflict);
     expect(Date.now() - started).toBeGreaterThanOrEqual(15);
   });
+
+  it('runs after-commit callbacks once the transaction has committed', async () => {
+    const { uow, counterOf } = setup();
+    let visible: Promise<number | undefined> | undefined;
+    let active: boolean | undefined;
+    await uow.run(async () => {
+      await uow.executor().execute(
+        sql`insert into contract_samples (id, name, counter, created_at)
+            values (gen_random_uuid(), 'after-commit', 7, now())`,
+      );
+      uow.afterCommit(() => {
+        active = uow.isActive();
+        // Another connection: it sees the row only if the commit already happened.
+        visible = counterOf('after-commit');
+      });
+      expect(visible).toBeUndefined();
+    });
+    expect(active).toBe(false);
+    expect(await visible).toBe(7);
+  });
+
+  it('drops the callbacks of a rolled-back unit and of a retried attempt', async () => {
+    const { uow, logger } = setup();
+    const called: string[] = [];
+    await expect(
+      uow.run(() => {
+        uow.afterCommit(() => called.push('rolled back'));
+        return Promise.reject(new Error('rule broken'));
+      }),
+    ).rejects.toThrow('rule broken');
+
+    let attempts = 0;
+    await uow.run(() => {
+      attempts += 1;
+      uow.afterCommit(() => called.push(`attempt ${attempts}`));
+      if (attempts === 1) {
+        return Promise.reject(Object.assign(new Error('conflict'), { code: '40001' }));
+      }
+      return Promise.resolve();
+    });
+    uow.afterCommit(() => called.push('outside a unit'));
+    uow.afterCommit(() => {
+      throw new Error('callback broke');
+    });
+    expect(called).toEqual(['attempt 2', 'outside a unit']);
+    expect(logger.find('after-commit callback failed')?.fields).toEqual({ err: 'callback broke' });
+  });
+
+  it('exposes the unit connection for SQL that does not go through Drizzle', async () => {
+    const { uow } = setup();
+    expect(uow.currentClient()).toBeUndefined();
+    await uow.run(async () => {
+      const raw = await uow.currentClient()?.query('select pg_backend_pid() as pid');
+      const drizzled = await uow
+        .executor()
+        .execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      expect(raw?.rows).toEqual(drizzled.rows);
+    });
+  });
+
+  it('retries a unit whose commit fails to serialize', async () => {
+    const { uow, logger } = setup();
+    const firstWrote = gate();
+    const secondWrote = gate();
+    const firstCommitted = gate();
+    // Each unit reads one group and inserts into the other: write skew, which serializable
+    // isolation refuses at the second commit.
+    const readThenInsert = async (read: string, insert: string) => {
+      const db = uow.executor();
+      await db.execute(sql`select count(*) from contract_samples where name like ${read}`);
+      await db.execute(
+        sql`insert into contract_samples (id, name, counter, created_at)
+            values (gen_random_uuid(), ${insert}, 1, now())`,
+      );
+    };
+
+    const first = uow.run(
+      async () => {
+        await readThenInsert('skew-a%', 'skew-b-1');
+        firstWrote.open();
+        await secondWrote.opened;
+      },
+      { isolation: 'serializable' },
+    );
+    let secondAttempts = 0;
+    const second = uow.run(
+      async () => {
+        secondAttempts += 1;
+        if (secondAttempts === 1) await firstWrote.opened;
+        await readThenInsert('skew-b%', 'skew-a-1');
+        if (secondAttempts === 1) {
+          secondWrote.open();
+          await firstCommitted.opened;
+        }
+      },
+      { isolation: 'serializable' },
+    );
+    await first;
+    firstCommitted.open();
+    await second;
+
+    expect(secondAttempts).toBe(2);
+    expect(logger.find('unit of work conflicted; retrying')?.fields).toEqual({
+      attempt: 1,
+      code: SQLSTATE.serializationFailure,
+    });
+  });
+
+  it('closes a connection that drops during a unit instead of reusing it', async () => {
+    const { uow, db } = setup();
+    const pid = async () => {
+      const result = await uow
+        .executor()
+        .execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+      return result.rows[0]?.pid;
+    };
+    let killed: number | undefined;
+    await expect(
+      uow.run(async () => {
+        killed = await pid();
+        await db.execute(sql`select pg_terminate_backend(${killed})`);
+        await pid();
+      }),
+    ).rejects.toThrow();
+    expect(killed).toEqual(expect.any(Number));
+    expect(await uow.run(pid)).not.toBe(killed);
+  });
 });
