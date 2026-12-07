@@ -15,14 +15,16 @@ import type { Problem } from './problem.js';
 type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
 /**
- * Ids for the path and body: a real project, member, invitation and task in the project tests.
- * Each caller gets a task of their own, so one caller deleting theirs leaves the next one theirs.
+ * Ids for the path and body: a real project, member, invitation, task and checklist item in the
+ * project tests. Each caller gets a task (an ops task, with one item) of their own, so one caller
+ * deleting theirs leaves the next one theirs.
  */
 interface Ids {
   readonly projectId: string;
   readonly memberId: string;
   readonly invitationId: string;
   readonly taskId: string;
+  readonly itemId: string;
 }
 
 interface Expectation {
@@ -116,6 +118,25 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'DELETE /api/v1/projects/{projectId}/tasks/{taskId}': { access: 'member' },
   'GET /api/v1/me/tasks': { access: 'signed-in' },
   'GET /api/v1/projects/{projectId}/lanes/me': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/tasks/{taskId}/ops': { access: 'member' },
+  // Grace created the ops tasks, so as a member she sets their details and checklists.
+  'PUT /api/v1/projects/{projectId}/tasks/{taskId}/ops': {
+    access: 'member',
+    body: () => ({ category: 'venue', vendor: null, budgetNote: null }),
+  },
+  'POST /api/v1/projects/{projectId}/tasks/{taskId}/checklist': {
+    access: 'member',
+    body: () => ({ text: 'Matrix step' }),
+  },
+  'PATCH /api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}': {
+    access: 'member',
+    body: () => ({ done: true }),
+  },
+  'POST /api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}/move': {
+    access: 'member',
+    body: () => ({ afterId: null }),
+  },
+  'DELETE /api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}': { access: 'member' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -165,6 +186,7 @@ function request(
     memberId: PARAMETER,
     invitationId: PARAMETER,
     taskId: PARAMETER,
+    itemId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -172,6 +194,7 @@ function request(
     .replace('{memberId}', ids.memberId)
     .replace('{invitationId}', ids.invitationId)
     .replace('{taskId}', ids.taskId)
+    .replace('{itemId}', ids.itemId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -277,7 +300,7 @@ describe('route permissions', () => {
 /**
  * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
- * agreement 1, and created a task for each caller. Linus is not in it.
+ * agreement 1, and created an ops task with a checklist item for each caller. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -316,11 +339,14 @@ async function matrixProject(operation: Operation) {
   });
   expect(proposed.status).toBe(201);
   expect((await call('ada', 'POST', 'terms/proposals/1/accept')).status).toBe(200);
-  const taskIds = new Map<string, string>();
+  const taskIds = new Map<string, { taskId: string; itemId: string }>();
   for (const name of ['linus', 'grace', 'ada']) {
-    const task = await call('grace', 'POST', 'tasks', { title: `For ${name}` });
+    const task = await call('grace', 'POST', 'tasks', { title: `For ${name}`, kind: 'ops' });
     expect(task.status).toBe(201);
-    taskIds.set(name, ((await task.json()) as { id: string }).id);
+    const { id: taskId } = (await task.json()) as { id: string };
+    const item = await call('grace', 'POST', `tasks/${taskId}/checklist`, { text: 'First step' });
+    expect(item.status).toBe(201);
+    taskIds.set(name, { taskId, itemId: ((await item.json()) as { id: string }).id });
   }
   const send = (name: string) =>
     app.request(
@@ -328,7 +354,7 @@ async function matrixProject(operation: Operation) {
         projectId,
         memberId,
         invitationId,
-        taskId: taskIds.get(name)!,
+        ...taskIds.get(name)!,
       }),
     );
   return { send, call };
