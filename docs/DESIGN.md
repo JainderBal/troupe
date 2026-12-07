@@ -156,7 +156,71 @@ errors addressed by path (for example `shares.2.bps`).
 Lists return `{ items, nextCursor }`. Cursors are opaque base64url strings holding the sort key
 values of the last item; repositories fetch `limit + 1` rows to know whether another page exists.
 
-## 5. Conventions
+## 5. HTTP API (#3)
+
+`createApp(deps)` in `src/http/app.ts` builds the Hono app with no side effects, so tests call
+`app.request()` without a socket. Every route is declared with `createRoute` and zod schemas, which
+gives request validation, the OpenAPI 3.1 document and the typed client from one source.
+
+### Request lifecycle
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant W as Web app (typed client)
+  participant M as Middleware
+  participant R as Route (controller)
+  participant S as Service
+  W->>M: request + Bearer token + X-Request-Id?
+  M->>M: request id, child logger, access log (no query string)
+  M->>M: secure headers, CORS (configured origins only)
+  M->>M: body limit (413), rate limit per client (429 + Retry-After)
+  M->>R: matched route
+  R->>R: zod validates path, query, headers, body (400 + field paths)
+  R->>S: typed input
+  S-->>R: result, or throws DomainError
+  R-->>W: JSON, or problem+json mapped from the error kind
+```
+
+### Errors on the wire
+
+Every failure is `application/problem+json` (RFC 9457):
+
+```json
+{
+  "type": "urn:troupe:problem:not_found",
+  "title": "Not found",
+  "status": 404,
+  "detail": "Project not found",
+  "code": "project_not_found",
+  "requestId": "0194d2c1-...",
+  "errors": [{ "path": "body.shares.0.bps", "message": "..." }]
+}
+```
+
+- `type` is a URN so it never depends on where the API is hosted; clients switch on `code`.
+- Request-shape problems (wrong types, missing fields, malformed JSON) are **400**; broken domain
+  rules (`Validation`) are **422**. Field paths start with `body`, `query`, `path` or `header`.
+- `429` responses carry `Retry-After`; every rate-limited route sends `RateLimit-Limit`,
+  `RateLimit-Remaining` and `RateLimit-Reset`.
+- Unexpected errors are **500** `internal_error`: the body never holds a message or stack; the
+  log line does, under the same request id.
+
+### Rate limits
+
+`RateLimitStore` is a port. The in-memory store counts fixed windows per key; a Postgres store
+replaces it in #6 so limits hold across instances. The client address comes from the socket, or
+from the first `X-Forwarded-For` hop only when `trustProxy` is set.
+
+### OpenAPI and the typed client
+
+- The spec is served at `/api/openapi.json` and rendered by Scalar at `/api/docs`.
+- `node --run gen` writes `apps/api/openapi.json` and `packages/client/src/schema.d.ts`.
+  `verify` (and CI) runs `openapi:check`, which fails when either file is stale.
+- `packages/client` wraps `openapi-fetch`: `createTroupeClient({ baseUrl, getToken })` sends the
+  Clerk session token as a Bearer header, and every path, body and response is type-checked.
+
+## 6. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -164,7 +228,7 @@ values of the last item; repositories fetch `limit + 1` rows to know whether ano
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 6. Decision records
+## 7. Decision records
 
 | ADR                                                       | Decision                      |
 | --------------------------------------------------------- | ----------------------------- |
