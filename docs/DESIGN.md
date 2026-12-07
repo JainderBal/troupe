@@ -1,0 +1,172 @@
+# Troupe design
+
+This document explains how Troupe's backend is built and why. It grows with every pull request;
+each section names the issue that introduced it.
+
+## 1. What Troupe is
+
+Troupe is where a group of creators who already know each other run a collab from start to
+finish: they agree on the deal, do the work with their **own Claude Code**, and get paid without
+having to trust each other.
+
+Chat apps are where creators talk. Troupe is where they make the deal, do the work and get paid:
+
+- **Terms before work.** Deliverables, dates and the revenue split are negotiated and frozen
+  into an agreement before anything starts.
+- **Bring your own agent.** Each creator connects their own Claude Code once from the terminal.
+  It works on their tasks through Troupe's MCP tools, while their footage stays on their own
+  computer. Troupe never touches anyone's Claude credentials.
+- **Money by rules.** Stripe Connect splits every sale automatically; shared costs are collected
+  only after unanimous approval and are released or refunded by rules, never by a person.
+- **Proof of delivery.** Work is checked against what was agreed: rule checks and teammates'
+  agents first, then owners approve.
+- **Attribution.** Every lead, RSVP and sale is credited to the creator who brought it.
+
+### Goals
+
+- Production-grade from the start: strict layers, real transactions, idempotent webhooks and
+  jobs, problem+json errors, and tests at every layer.
+- Safe by default: agents can never approve, pay, or change members, terms or reviews; secrets
+  never leave configuration; Stripe runs in test mode only.
+- Easy for Jainder's React UI to consume: an OpenAPI contract and a generated typed client.
+
+### Non-goals
+
+- Editing video. Creators' own Claude Code edits footage locally (ffmpeg and friends); Troupe
+  has no editor and no footage library.
+- Hosting creators' agents. Troupe exposes tools; the agent runs on the creator's machine.
+
+## 2. System context
+
+```mermaid
+flowchart LR
+  subgraph creators[Creators]
+    web[Browser: Troupe web app]
+    cc[Terminal: their own Claude Code]
+  end
+  web -- HTTPS + Clerk session --> api
+  cc -- MCP over HTTP + personal access token --> api
+  subgraph troupe[Troupe backend]
+    api[API process: HTTP + MCP]
+    worker[Worker process: jobs]
+    db[(Postgres)]
+  end
+  api --> db
+  worker --> db
+  clerk[Clerk] -- webhooks --> api
+  stripe[Stripe Connect, test mode] -- webhooks --> api
+  worker --> stripe
+  worker --> email[Email provider]
+```
+
+## 3. Layers (#2)
+
+The backend in `apps/api/src` is split into layers. Dependencies point inwards only.
+
+```mermaid
+flowchart TB
+  subgraph outer[Controllers]
+    http[http/ — Hono routes]
+    mcp[mcp/ — MCP tools]
+    jobs[jobs/ — background handlers]
+  end
+  services[services/ — use cases, permissions, units of work]
+  repos[repositories/ — interfaces + memory/ versions]
+  ports[ports/ — Clock, IdGenerator, payments, email, storage ...]
+  domain[domain/ — entities, rules, errors, money]
+  infra[infra/ — Postgres, Stripe, Clerk, email, storage adapters]
+  root[container.ts — composition root]
+
+  http --> services
+  mcp --> services
+  jobs --> services
+  services --> repos
+  services --> ports
+  repos --> domain
+  ports --> domain
+  services --> domain
+  infra -. implements .-> ports
+  infra -. implements .-> repos
+  root --> infra
+  root --> outer
+```
+
+| Layer                        | May import                                    | Must never import                                   |
+| ---------------------------- | --------------------------------------------- | --------------------------------------------------- |
+| `domain/`                    | `domain/` only (no npm packages, no builtins) | everything else                                     |
+| `ports/`                     | `domain/`                                     | everything else                                     |
+| `repositories/`              | `domain/`, `ports/`                           | services, controllers, jobs, infra, config          |
+| `services/`                  | `domain/`, `ports/`, `repositories/`          | `infra/`, `http/`, `mcp/`, `jobs/`, memory repos    |
+| `http/`, `mcp/`              | `services/`, `domain/`, `ports/`, `config/`   | `repositories/`, `infra/`, `jobs/`                  |
+| `jobs/`                      | `services/`, `domain/`, `ports/`              | `repositories/`, `infra/`, `http/`, `mcp/`          |
+| `config/`                    | `domain/`                                     | every other layer                                   |
+| `infra/`                     | anything it implements                        | (only the composition root and tests may import it) |
+| `container.ts`, entry points | everything                                    | —                                                   |
+
+The rules live in `apps/api/.dependency-cruiser.cjs` and run as `node --run arch` inside
+`verify`. `test/architecture.test.ts` proves they fail on a fixture with forbidden imports.
+Tests (`*.test.ts`, `src/testing/`) are exempt and may import anything; production code may
+never import them or any dev dependency.
+
+## 4. Shared kernel (#2)
+
+### Errors
+
+Services throw `DomainError` subclasses. Controllers translate them; nothing else decides what an
+error means.
+
+| Error                | Kind                  | HTTP |
+| -------------------- | --------------------- | ---- |
+| `NotFound`           | `not_found`           | 404  |
+| `Forbidden`          | `forbidden`           | 403  |
+| `Unauthenticated`    | `unauthenticated`     | 401  |
+| `Validation`         | `validation`          | 422  |
+| `Conflict`           | `conflict`            | 409  |
+| `InvalidState`       | `invalid_state`       | 409  |
+| `PreconditionFailed` | `precondition_failed` | 412  |
+| `RateLimited`        | `rate_limited`        | 429  |
+| `Quota`              | `quota`               | 429  |
+| `ExternalService`    | `external_service`    | 502  |
+
+Every error has a stable `code` (for example `project_not_found`); `Validation` carries field
+errors addressed by path (for example `shares.2.bps`).
+
+### Money and splits
+
+- `Money` is an integer number of **cents** plus a lowercase currency (`usd`, `cad`, `eur`, `gbp`,
+  `aud`). Floats never hold money. See ADR-0002.
+- A `Split` is a list of shares in **basis points** (10,000 = 100%) with unique keys that add up
+  to exactly 10,000.
+- `allocate(amountCents, split)` is the single allocation function, used for revenue splits,
+  refunds and shared costs. It uses the largest remainder method: whole cents first, then the
+  leftover cents to the largest remainders, ties broken by split order. The amounts always add
+  up to exactly the input; a refund (negative amount) is the mirror image of the sale, so a full
+  refund cancels the original allocation cent for cent. Property tests (fast-check) check these
+  guarantees on random splits and amounts.
+
+### Time and ids
+
+- Services never call `new Date()`; they ask the `Clock` port. Tests use `FixedClock`.
+- Ids are UUIDv7 (RFC 9562): time-ordered, so they sort in creation order as strings and as
+  Postgres `uuid` values. The generator is monotonic within a process. Tests use
+  `SequentialIds`.
+
+### Pagination
+
+Lists return `{ items, nextCursor }`. Cursors are opaque base64url strings holding the sort key
+values of the last item; repositories fetch `limit + 1` rows to know whether another page exists.
+
+## 5. Conventions
+
+- TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
+- Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
+  Coverage must stay at or above 90% lines for `domain/` and `services/`, and 80% overall.
+- One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
+  merge. See `CONTRIBUTING.md`.
+
+## 6. Decision records
+
+| ADR                                                       | Decision                      |
+| --------------------------------------------------------- | ----------------------------- |
+| [0001](adr/0001-layered-architecture.md)                  | Layered architecture          |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps |
