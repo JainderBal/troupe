@@ -4,3 +4,4 @@
  * migration.
  */
 export * from './request-safety.js';
+export * from './outbox.js';

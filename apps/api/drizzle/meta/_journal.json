@@ -15,6 +15,13 @@
       "when": 1796625817810,
       "tag": "0001_rate_limit_counters",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796627613288,
+      "tag": "0002_outbox",
+      "breakpoints": true
     }
   ]
 }
