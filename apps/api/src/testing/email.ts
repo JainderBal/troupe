@@ -40,13 +40,16 @@ export interface MemoryEmailOptions {
   readonly queues?: readonly QueueSpec[];
   readonly keepContent?: boolean;
   readonly publicFormThrottle?: EmailThrottle;
+  /** Share another service's store and unit of work, so it can queue email in its units. */
+  readonly store?: MemoryStore;
+  readonly unitOfWork?: MemoryUnitOfWork;
 }
 
 /** An email service on memory stores and a memory job queue, with a recording sender. */
 export function createMemoryEmail(options: MemoryEmailOptions) {
   const { clock, ids, logger } = options;
-  const store = new MemoryStore();
-  const unitOfWork = new MemoryUnitOfWork(store, logger);
+  const store = options.store ?? new MemoryStore();
+  const unitOfWork = options.unitOfWork ?? new MemoryUnitOfWork(store, logger);
   const emails = new MemoryEmailRepository(store, unitOfWork);
   const suppressions = new MemoryEmailSuppressionRepository(store);
   const jobs = new MemoryJobQueue({

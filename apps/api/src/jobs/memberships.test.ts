@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NumberedEvent } from '../domain/events.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
+import type { InvitationService } from '../services/invitations.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
 import { EVENT_CONSUMERS } from './index.js';
@@ -13,6 +14,7 @@ describe('membershipsConsumer', () => {
     events: {} as EventConsumption,
     email: {} as EmailService,
     memberships: { endForDeletedUser } as unknown as MembershipService,
+    invitations: {} as InvitationService,
   });
   const userId = '00000000-0000-7000-8000-000000000042';
   const event = (payload: Record<string, unknown>) =>

@@ -16,6 +16,7 @@ describe('worker with Postgres', () => {
       expect(started.jobs).toEqual([
         'maintenance.purge-expired',
         'email.send',
+        'invitations.expire',
         'events.memberships',
       ]);
       const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
