@@ -1,0 +1,314 @@
+import { readFileSync } from 'node:fs';
+import { parseEnv } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import { CONFIG_VARIABLES, ConfigError, loadConfig } from './env.js';
+import { Secret } from './secret.js';
+
+const PRODUCTION: Readonly<Record<string, string>> = {
+  NODE_ENV: 'production',
+  WEB_ORIGIN: 'https://app.troupe-fixture.dev',
+  PUBLIC_API_URL: 'https://api.troupe-fixture.dev/',
+  TRUST_PROXY: 'true',
+  DATABASE_URL: 'postgres://troupe@db.internal:5432/troupe',
+  CLERK_SECRET_KEY: 'sk_test_123',
+  CLERK_PUBLISHABLE_KEY: 'pk_test_123',
+  EMAIL_FROM: 'Troupe <hello@troupe-fixture.dev>',
+  RESEND_API_KEY: 're_123',
+  S3_ENDPOINT: 'https://storage.troupe-fixture.dev',
+  S3_BUCKET: 'troupe-uploads',
+  S3_ACCESS_KEY_ID: 'key-id',
+  S3_SECRET_ACCESS_KEY: 'key-secret',
+};
+
+function problemsOf(env: Readonly<Record<string, string | undefined>>) {
+  try {
+    loadConfig(env);
+  } catch (error) {
+    if (error instanceof ConfigError) return error.problems;
+    throw error;
+  }
+  return [];
+}
+
+function without(env: Readonly<Record<string, string>>, ...names: string[]) {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !names.includes(name)));
+}
+
+describe('loadConfig', () => {
+  it('uses safe development defaults', () => {
+    const config = loadConfig({});
+    expect(config).toEqual({
+      env: 'development',
+      port: 4000,
+      logLevel: 'debug',
+      http: {
+        webOrigins: ['http://localhost:5173'],
+        publicApiUrl: 'http://localhost:4000',
+        trustProxy: false,
+        bodyLimitBytes: 1_048_576,
+        rateLimitPerMinute: 300,
+        shutdownTimeoutMs: 10_000,
+      },
+      data: { driver: 'memory' },
+      auth: { mode: 'dev' },
+      email: { from: 'Troupe <no-reply@troupe.localhost>', resendApiKey: null },
+      storage: { driver: 'local', dir: '.data/uploads' },
+      stripe: null,
+      anthropic: null,
+    });
+  });
+
+  it('defaults the log level by environment', () => {
+    expect(loadConfig({ NODE_ENV: 'test' }).logLevel).toBe('silent');
+    expect(loadConfig({ ...PRODUCTION }).logLevel).toBe('info');
+    expect(loadConfig({ LOG_LEVEL: 'warn' }).logLevel).toBe('warn');
+  });
+
+  it('treats blank values as unset', () => {
+    const config = loadConfig({ PORT: '', STRIPE_SECRET_KEY: '   ', NODE_ENV: ' test ' });
+    expect(config.port).toBe(4000);
+    expect(config.stripe).toBeNull();
+    expect(config.env).toBe('test');
+  });
+
+  it('accepts a complete production configuration', () => {
+    const config = loadConfig(PRODUCTION);
+    expect(config.env).toBe('production');
+    expect(config.http).toMatchObject({
+      webOrigins: ['https://app.troupe-fixture.dev'],
+      publicApiUrl: 'https://api.troupe-fixture.dev',
+      trustProxy: true,
+    });
+    expect(config.data.driver).toBe('postgres');
+    if (config.data.driver === 'postgres') {
+      expect(config.data.url.reveal()).toBe(PRODUCTION.DATABASE_URL);
+      expect(config.data.directUrl.reveal()).toBe(PRODUCTION.DATABASE_URL);
+    }
+    expect(config.auth.mode).toBe('clerk');
+    if (config.auth.mode === 'clerk') {
+      expect(config.auth.secretKey.reveal()).toBe('sk_test_123');
+      expect(config.auth.publishableKey).toBe('pk_test_123');
+      expect(config.auth.webhookSigningSecret).toBeNull();
+    }
+    expect(config.email.from).toBe('Troupe <hello@troupe-fixture.dev>');
+    expect(config.email.resendApiKey?.reveal()).toBe('re_123');
+    expect(config.storage).toMatchObject({
+      driver: 's3',
+      endpoint: 'https://storage.troupe-fixture.dev',
+      region: 'auto',
+      bucket: 'troupe-uploads',
+      accessKeyId: 'key-id',
+      forcePathStyle: false,
+    });
+    if (config.storage.driver === 's3') {
+      expect(config.storage.secretAccessKey.reveal()).toBe('key-secret');
+    }
+  });
+
+  it('reads the optional integrations when they are set', () => {
+    const config = loadConfig({
+      ...PRODUCTION,
+      DATABASE_URL_DIRECT: 'postgresql://troupe@db-direct.internal:5432/troupe',
+      CLERK_WEBHOOK_SIGNING_SECRET: 'whsec_1',
+      STRIPE_SECRET_KEY: 'sk_test_123',
+      STRIPE_WEBHOOK_SECRET: 'whsec_2',
+      STRIPE_CONNECT_WEBHOOK_SECRET: 'whsec_3',
+      ANTHROPIC_API_KEY: 'sk-ant-123',
+      ANTHROPIC_MODEL: 'claude-sonnet-5-5',
+      S3_REGION: 'us-east-1',
+      S3_FORCE_PATH_STYLE: 'yes',
+    });
+    if (config.data.driver === 'postgres') {
+      expect(config.data.directUrl.reveal()).toContain('db-direct.internal');
+    }
+    if (config.auth.mode === 'clerk') {
+      expect(config.auth.webhookSigningSecret?.reveal()).toBe('whsec_1');
+    }
+    expect(config.stripe?.secretKey.reveal()).toBe('sk_test_123');
+    expect(config.stripe?.webhookSecret?.reveal()).toBe('whsec_2');
+    expect(config.stripe?.connectWebhookSecret?.reveal()).toBe('whsec_3');
+    expect(config.anthropic?.apiKey.reveal()).toBe('sk-ant-123');
+    expect(config.anthropic?.model).toBe('claude-sonnet-5-5');
+    expect(config.storage).toMatchObject({ region: 'us-east-1', forcePathStyle: true });
+  });
+
+  it('picks drivers from the variables that are set', () => {
+    const config = loadConfig({
+      DATABASE_URL: 'postgres://localhost/troupe',
+      S3_BUCKET: 'dev-bucket',
+      S3_ACCESS_KEY_ID: 'id',
+      S3_SECRET_ACCESS_KEY: 'secret',
+    });
+    expect(config.data.driver).toBe('postgres');
+    expect(config.storage.driver).toBe('s3');
+    expect(loadConfig({ DATA_DRIVER: 'memory', DATABASE_URL: 'postgres://x/y' }).data.driver).toBe(
+      'memory',
+    );
+  });
+
+  it('normalizes web origins and the public API URL', () => {
+    const config = loadConfig({
+      WEB_ORIGIN: 'https://App.Troupe-Fixture.dev/ , http://localhost:5173',
+      PUBLIC_API_URL: 'http://localhost:4000///',
+    });
+    expect(config.http.webOrigins).toEqual([
+      'https://app.troupe-fixture.dev',
+      'http://localhost:5173',
+    ]);
+    expect(config.http.publicApiUrl).toBe('http://localhost:4000');
+  });
+
+  it.each([
+    ['AUTH_MODE', { AUTH_MODE: 'dev' }, /dev is refused in production/],
+    ['DATA_DRIVER', { DATA_DRIVER: 'memory' }, /memory is refused in production/],
+    ['STORAGE_DRIVER', { STORAGE_DRIVER: 'local' }, /local is refused in production/],
+    ['EMAIL_FROM', { EMAIL_FROM: 'Troupe <hi@example.com>' }, /real, verified domain/],
+    ['EMAIL_FROM', { EMAIL_FROM: 'hi@troupe.localhost' }, /real, verified domain/],
+    ['WEB_ORIGIN', { WEB_ORIGIN: 'http://app.troupe-fixture.dev' }, /https in production/],
+    ['PUBLIC_API_URL', { PUBLIC_API_URL: 'http://api.troupe-fixture.dev' }, /https/],
+    ['CLERK_PUBLISHABLE_KEY', { CLERK_PUBLISHABLE_KEY: 'pk_live_123' }, /same Clerk instance/],
+  ])('refuses %s %o in production', (variable, change, message) => {
+    expect(problemsOf({ ...PRODUCTION, ...change })).toEqual([
+      { variable, message: expect.stringMatching(message) as string },
+    ]);
+  });
+
+  it.each([
+    ['WEB_ORIGIN', /required in production/],
+    ['PUBLIC_API_URL', /required in production/],
+    ['EMAIL_FROM', /required in production/],
+    ['RESEND_API_KEY', /required in production/],
+    ['CLERK_SECRET_KEY', /required when AUTH_MODE=clerk/],
+    ['CLERK_PUBLISHABLE_KEY', /required when AUTH_MODE=clerk/],
+    ['S3_ACCESS_KEY_ID', /required when STORAGE_DRIVER=s3/],
+    ['S3_SECRET_ACCESS_KEY', /required when STORAGE_DRIVER=s3/],
+  ])('requires %s in production', (variable, message) => {
+    expect(problemsOf(without(PRODUCTION, variable))).toEqual([
+      { variable, message: expect.stringMatching(message) as string },
+    ]);
+  });
+
+  it('refuses memory data in production when no database is configured', () => {
+    expect(problemsOf(without(PRODUCTION, 'DATABASE_URL'))).toEqual([
+      { variable: 'DATA_DRIVER', message: expect.stringMatching(/memory is refused/) as string },
+    ]);
+    expect(problemsOf({ ...without(PRODUCTION, 'DATABASE_URL'), DATA_DRIVER: 'postgres' })).toEqual(
+      [{ variable: 'DATABASE_URL', message: 'is required when DATA_DRIVER=postgres' }],
+    );
+  });
+
+  it.each(['development', 'test', 'production'])(
+    'accepts only Stripe test secret keys in %s',
+    (nodeEnv) => {
+      const base = nodeEnv === 'production' ? PRODUCTION : { NODE_ENV: nodeEnv };
+      for (const key of ['sk_live_123', 'rk_live_123', 'rk_test_123', 'pk_test_123', 'sk_test_']) {
+        expect(problemsOf({ ...base, STRIPE_SECRET_KEY: key })).toEqual([
+          {
+            variable: 'STRIPE_SECRET_KEY',
+            message: expect.stringContaining('test-mode secret key') as string,
+          },
+        ]);
+      }
+      expect(
+        loadConfig({ ...base, STRIPE_SECRET_KEY: 'sk_test_123' }).stripe?.secretKey,
+      ).toBeInstanceOf(Secret);
+    },
+  );
+
+  it.each([
+    ['NODE_ENV', 'staging', /must be one of: development, test, production/],
+    ['PORT', 'abc', /whole number/],
+    ['PORT', '70000', /at most 65535/],
+    ['PORT', '80.5', /whole number/],
+    ['LOG_LEVEL', 'loud', /must be one of/],
+    ['WEB_ORIGIN', 'https://app.troupe-fixture.dev/path', /origins such as/],
+    ['WEB_ORIGIN', ' , ', /origins such as/],
+    ['PUBLIC_API_URL', 'ftp://files.troupe-fixture.dev', /http\(s\) URL/],
+    ['TRUST_PROXY', 'maybe', /true or false/],
+    ['HTTP_BODY_LIMIT_BYTES', '10', /at least 1024/],
+    ['DATA_DRIVER', 'sqlite', /memory or postgres/],
+    ['DATABASE_URL', 'mysql://db/troupe', /postgres:\/\//],
+    ['AUTH_MODE', 'none', /clerk or dev/],
+    ['CLERK_SECRET_KEY', 'secret', /Clerk secret key/],
+    ['CLERK_PUBLISHABLE_KEY', 'public', /Clerk publishable key/],
+    ['CLERK_WEBHOOK_SIGNING_SECRET', 'abc', /whsec_/],
+    ['EMAIL_FROM', 'not an email', /sender such as/],
+    ['EMAIL_FROM', 'Troupe <nobody>', /sender such as/],
+    ['RESEND_API_KEY', 'key', /Resend API key/],
+    ['STORAGE_DRIVER', 'disk', /local or s3/],
+    ['S3_BUCKET', 'Bad_Bucket', /bucket name/],
+    ['S3_REGION', 'US East', /region/],
+    ['ANTHROPIC_API_KEY', 'abc', /Anthropic API key/],
+    ['ANTHROPIC_MODEL', 'Claude Opus', /model id/],
+  ])('rejects %s=%s', (variable, value, message) => {
+    expect(problemsOf({ [variable]: value })).toContainEqual({
+      variable,
+      message: expect.stringMatching(message) as string,
+    });
+  });
+
+  it('lists every problem at once, by name, without printing any value', () => {
+    const env = {
+      NODE_ENV: 'production',
+      PORT: 'port-LEAK1',
+      AUTH_MODE: 'dev',
+      STRIPE_SECRET_KEY: 'sk_live_LEAKME42',
+      DATABASE_URL: 'mysql://admin:hunter2@db/troupe',
+    };
+    let error: unknown;
+    try {
+      loadConfig(env);
+    } catch (caught) {
+      error = caught;
+    }
+    expect(error).toBeInstanceOf(ConfigError);
+    const configError = error as ConfigError;
+    expect(configError.problems.map((problem) => problem.variable)).toEqual([
+      'PORT',
+      'DATABASE_URL',
+      'STRIPE_SECRET_KEY',
+      'WEB_ORIGIN',
+      'PUBLIC_API_URL',
+      'AUTH_MODE',
+      'EMAIL_FROM',
+      'RESEND_API_KEY',
+      'STORAGE_DRIVER',
+    ]);
+    expect(configError.message).toMatch(
+      /^Invalid configuration\. Fix these environment variables:/,
+    );
+    expect(configError.message).toContain('  - STRIPE_SECRET_KEY: must be a Stripe test-mode');
+    for (const value of ['LEAK1', 'LEAKME42', 'hunter2', 'mysql://']) {
+      expect(configError.message).not.toContain(value);
+      expect(JSON.stringify(configError.problems)).not.toContain(value);
+    }
+  });
+
+  it('documents every variable in .env.example, and the example itself is valid', () => {
+    const example = readFileSync(new URL('../../../../.env.example', import.meta.url), 'utf8');
+    for (const name of CONFIG_VARIABLES) {
+      expect(example, `${name} is missing from .env.example`).toMatch(
+        new RegExp(`^#? ?${name}=`, 'm'),
+      );
+    }
+    expect(() => loadConfig(parseEnv(example))).not.toThrow();
+  });
+});
+
+describe('Secret', () => {
+  it('never prints its value', async () => {
+    const { inspect, format } = await import('node:util');
+    const secret = new Secret('sk_test_hidden');
+    for (const printed of [
+      String(secret),
+      `${secret.toString()}`,
+      JSON.stringify({ secret }),
+      inspect({ secret }),
+      format('%o %s %j', secret, secret, secret),
+    ]) {
+      expect(printed).not.toContain('hidden');
+      expect(printed).toContain('[redacted]');
+    }
+    expect(secret.reveal()).toBe('sk_test_hidden');
+  });
+});
