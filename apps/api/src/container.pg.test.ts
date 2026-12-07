@@ -661,6 +661,83 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('opens each channel once for members opening chat at the same moment, and pages it whole', async () => {
+    const api = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const ada = `dev-${randomUUID()}`;
+    const call = async (method: string, path: string, body?: unknown) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(ada),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      await api.start();
+      const created = await call('POST', '/api/v1/projects', { title: 'Chat' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const made = await call('POST', `${project}/tasks`, { title: 'Edit the trailer' });
+      const { id: taskId } = (await made.json()) as { id: string };
+      const count = 8;
+      const opened = async (query: string) => {
+        const responses = await Promise.all(
+          Array.from({ length: count }, () => call('GET', `${project}/channels${query}`)),
+        );
+        expect(responses.map(({ status }) => status)).toEqual(
+          Array.from({ length: count }, () => 200),
+        );
+        return Promise.all(
+          responses.map(async (response) =>
+            ((await response.json()) as { items: { id: string }[] }).items.map(({ id }) => id),
+          ),
+        );
+      };
+
+      // The project's channel, the lane and the task's thread: one each, however many open them.
+      const lists = await opened('');
+      expect(new Set(lists.map((ids) => ids.join())).size).toBe(1);
+      expect(lists[0]).toHaveLength(2);
+      const threads = await opened(`?taskId=${taskId}`);
+      expect(new Set(threads.map((ids) => ids.join())).size).toBe(1);
+
+      const [general] = lists[0]!;
+      const messages = `${project}/channels/${general}/messages`;
+      const total = 25;
+      const posted = await Promise.all(
+        Array.from({ length: total }, (_, index) =>
+          call('POST', messages, { body: `Message ${index}` }),
+        ),
+      );
+      expect(posted.map(({ status }) => status)).toEqual(Array.from({ length: total }, () => 201));
+
+      // Every message once, newest first, across pages.
+      const read: { id: string; createdAt: string }[] = [];
+      let cursor: string | null = null;
+      do {
+        const query: string = cursor === null ? '?limit=7' : `?limit=7&cursor=${cursor}`;
+        const page = (await (await call('GET', `${messages}${query}`)).json()) as {
+          items: { id: string; createdAt: string }[];
+          nextCursor: string | null;
+        };
+        read.push(...page.items);
+        cursor = page.nextCursor;
+      } while (cursor !== null);
+      expect(new Set(read.map(({ id }) => id)).size).toBe(total);
+      const times = read.map(({ createdAt }) => createdAt);
+      expect(times).toEqual([...times].sort().reverse());
+      const listed = (await (await call('GET', `${project}/channels`)).json()) as {
+        items: { lastMessageAt: string | null }[];
+      };
+      expect(listed.items[0]?.lastMessageAt).toBe(times[0]);
+    } finally {
+      await api.close();
+    }
+  });
+
   it('sends an email queued by the API from the worker, only once the unit commits', async () => {
     const config = testConfig({ DATABASE_URL: testDatabase.url });
     const sender = new RecordingEmailSender();
