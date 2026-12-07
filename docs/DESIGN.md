@@ -537,8 +537,8 @@ committed, never twice in effect, and only for the people allowed to see it.
 - `via` is `web` or `claude_code` for a request: services pass their `Actor` as the event's actor.
   Jobs and webhooks pass `systemActor(userId)`, the person Troupe acted for, with `via: system`:
   the inviter of an invitation that expired, the owner of an account that was deleted.
-- The audience is every member of the project, its owners only, or named users (the two sides of
-  a private lane). `canSee(event, viewer)` decides; every consumer filters with it.
+- The audience is every member of the project, its owners only, or named users (a member's own
+  lane, §23). `canSee(event, viewer)` decides; every consumer filters with it.
 - Services record events with `EventRecorder.record(...)` inside their unit of work. The events
   are appended to the outbox in the same transaction as the change, so a rolled-back change
   leaves no event behind.
@@ -937,20 +937,27 @@ invitations (#15), as members (§16).
 grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and a
 kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (§19).
 
-| Action             | Owner | Member | Kind  |
-| ------------------ | ----- | ------ | ----- |
-| `project.read`     | yes   | yes    | read  |
-| `project.update`   | yes   | no     | write |
-| `project.delete`   | yes   | no     | write |
-| `project.activate` | yes   | no     | write |
-| `project.complete` | yes   | no     | write |
-| `project.leave`    | yes   | yes    | write |
-| `member.manage`    | yes   | no     | write |
-| `invite.create`    | yes   | no     | write |
-| `invite.suggest`   | yes   | yes    | write |
-| `terms.propose`    | yes   | yes    | write |
-| `terms.respond`    | yes   | yes    | write |
-| `terms.withdraw`   | yes   | own    | write |
+| Action              | Owner | Member | Kind  |
+| ------------------- | ----- | ------ | ----- |
+| `project.read`      | yes   | yes    | read  |
+| `project.update`    | yes   | no     | write |
+| `project.delete`    | yes   | no     | write |
+| `project.activate`  | yes   | no     | write |
+| `project.complete`  | yes   | no     | write |
+| `project.leave`     | yes   | yes    | write |
+| `member.manage`     | yes   | no     | write |
+| `invite.create`     | yes   | no     | write |
+| `invite.suggest`    | yes   | yes    | write |
+| `terms.propose`     | yes   | yes    | write |
+| `terms.respond`     | yes   | yes    | write |
+| `terms.withdraw`    | yes   | own    | write |
+| `task.create`       | yes   | yes    | write |
+| `task.update`       | yes   | own    | write |
+| `task.delete`       | yes   | own    | write |
+| `task.waive_review` | yes   | no     | write |
+| `message.post`      | yes   | yes    | write |
+| `message.edit`      | own   | own    | write |
+| `message.delete`    | yes   | own    | write |
 
 `decide` checks, in order:
 
@@ -1262,7 +1269,8 @@ Every project has a feed of what happened in it, built from its domain events (�
   feed and is skipped. So are unlisted types (`UNLISTED_TYPES`): `task.reordered` (a task put
   elsewhere in its own column) and `checklist.item_moved` (an item elsewhere in its checklist)
   still reach the outbox for anything that keeps a board live, but are not worth reading about
-  later. Entries go with their project.
+  later. Chat messages (`message.*`, §23) are read in their channel, so the feed does not repeat
+  them. Entries go with their project.
 - **What it is about.** `object` is what the app links to: the project for `project.*` events;
   otherwise the object of the event's subject whose id the payload holds. That is `membership`
   for `member.*` (`membershipId`), `proposal` for `terms.*` (`proposalId`), `invitation`,
@@ -1446,15 +1454,94 @@ random moves with a model list and cover each permission, the item assignee's in
 the containers, an ops task runs on memory data with item moves left out of the feed, and in
 Postgres items added or moved at the same moment get distinct ranks, in order.
 
-## 23. Conventions
+## 23. Chat (#21)
+
+Each project has a group chat, a thread for each task, and a private lane for each member.
+
+- **Channels.** `project` is the project's group chat. `task` is a task's thread, and goes with
+  its task. `lane` is one member's own channel, where they and their own Claude Code work on
+  their part; with their tasks (§21's My lane) it makes up the member's lane. There is one of each:
+  partial unique indexes on the project (`project`) and the project and member (`lane`), and a
+  unique index on the task, which only threads have.
+- **Opened when first needed.** Channels are not made with the project, the membership or the
+  task. `GET .../channels` ensures the project's channel and the caller's lane, and `?taskId=`
+  ensures that task's thread. Ensuring inserts with `on conflict do nothing`, then reads the row,
+  so members opening chat at the same moment get the same channel. Nothing needs a backfill, and
+  a member who rejoins finds their lane as they left it.
+- **Who sees what.** Members see the project's channel and every task thread. A lane is its
+  member's alone: anyone else, owners included, gets 404 `channel_not_found`, as for a channel
+  that does not exist. The list shows the project's channel, your lane, then up to 100 task
+  threads that have messages, the most recently active first (`lastMessageAt`, kept by every
+  post).
+- **Messages.** Markdown, up to 4,000 characters (code points), cleaned like other text but with
+  line breaks kept; a blank one is 422 `message_invalid`. `via` says `web`, `claude_code`, or
+  `system` for a message Troupe posts, which has no author. The web app renders bodies as
+  untrusted Markdown.
+- **Mentions.** An `@handle` outside code, and not inside a word or an email address, mentions
+  the member with that handle if they see the channel. `mentions` holds their user ids in the
+  order they first appear, up to 20. Unknown handles, people outside the project and members who
+  cannot see a lane stay plain text. Mentions are stored on the message (`uuid[]`); notifications
+  (#25) take them from the events.
+- **Editing and deleting.** Only its author edits a message, owners included, against its version
+  (`If-Match`). Its mentions follow the new words, and the same words change nothing. A deleted
+  message cannot be edited (409 `message_deleted`). Its author deletes it, and owners may delete
+  any message in the project's channel and the task threads. Deleting clears the body and the
+  mentions but keeps the message's place, its author, and who deleted it and when; deleting it
+  again changes nothing.
+- **Locks and status.** Posts, edits and deletes run under the project's row lock like every other
+  change, so a message never lands in a project its author just left, or in a thread whose task is
+  going. A done project's chat is read-only (409 `project_done`). Members' own Claude Code reads
+  chat (`project.read`); it posts with the chat tools (#29).
+- **Paging.** Newest first by time, ties by id, with the time cursor the activity feed uses. The
+  indexes are ascending and read backwards: `order by created_at desc, id desc` is exactly an
+  ascending index scanned backwards, while an index declared `desc` (nulls last) is not.
+- **Cascades.** A thread goes with its task, and everything with its project, each through an
+  index: `channels_task_key` holds every task id, and `channels_scope_key` (project, id) leads
+  with the project. Messages reference their channel by project and channel together
+  (`messages_channel_fk`), which keeps each message in its channel's project and deletes them
+  through `messages_channel_idx`. Without these, deleting a task would scan every channel, and
+  deleting a project every message.
+
+| Endpoint                                                                       | Who                              | Result                       |
+| ------------------------------------------------------------------------------ | -------------------------------- | ---------------------------- |
+| `GET /api/v1/projects/{id}/channels?taskId=`                                   | members                          | Your channels, or one thread |
+| `GET /api/v1/projects/{id}/channels/{channelId}/messages?limit=&cursor=`       | members who see it               | Messages, newest first       |
+| `POST /api/v1/projects/{id}/channels/{channelId}/messages`                     | members who see it               | The message                  |
+| `PATCH /api/v1/projects/{id}/channels/{channelId}/messages/{msgId}` (If-Match) | its author                       | The message as it reads now  |
+| `DELETE /api/v1/projects/{id}/channels/{channelId}/messages/{msgId}`           | its author; owners outside lanes | Deleted                      |
+
+| Event                               | Payload                                                                   |
+| ----------------------------------- | ------------------------------------------------------------------------- |
+| `message.posted`, `message.deleted` | `channelId`, `kind`, `taskId`, `messageId`, `authorId`, `mentions`        |
+| `message.edited`                    | The same, with `newMentions` (members it now mentions for the first time) |
+
+Each goes to the people who see its channel: the members, or a lane's member alone. None carries
+the words, since events also feed realtime (#23) and notifications (#25).
+
+Tests cover channel visibility, the audiences, and mention parsing as tables: code, emails,
+trailing punctuation, handles nobody could have. The repository contract runs on memory and
+Postgres: one channel of each kind, threads by latest message, paging with ties, and the cascades
+with the task and the project. Postgres also refuses rows that break the checks (a lane without a
+member, an author on a system message, a deleted message with words, a message in another
+project's channel), every cascade into chat has its index, and a lane ensured by two units at once
+comes back the same to both. Service tests cover each permission and the 404s of
+someone else's lane. Through the containers, chat runs on memory data with nothing in either
+member's feed, and in Postgres members opening chat at the same moment get one channel of each
+kind, and a busy channel pages whole.
+
+## 24. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
   Coverage must stay at or above 90% lines for `domain/` and `services/`, and 80% overall.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
+- Every foreign key that cascades has an unconditional index leading with one of its columns, so
+  deleting a parent never scans the child table; `test/support/schema.ts` checks a suite's tables.
+  Foreign keys to people need none, as people are anonymized, never deleted.
+- Indexes for newest-first lists are ascending, read backwards (§23's Paging).
 
-## 24. Decision records
+## 25. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |

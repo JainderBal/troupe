@@ -2,15 +2,9 @@ import { type Activity, activityFrom, TYPE_FILTER } from '../domain/activity.js'
 import { Validation } from '../domain/errors.js';
 import type { DomainEvent } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
-import {
-  type CursorValue,
-  invalidCursor,
-  type Page,
-  pageRequest,
-  toPage,
-} from '../domain/pagination.js';
+import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import type { Actor, User } from '../domain/users.js';
-import type { ActivityPosition, ActivityRepository } from '../repositories/activity.js';
+import type { ActivityRepository } from '../repositories/activity.js';
 import type { ProjectRepository } from '../repositories/projects.js';
 import type { UserRepository } from '../repositories/users.js';
 import type { Authz } from './authz.js';
@@ -38,16 +32,6 @@ export interface ActivityView {
   readonly activity: Activity;
   /** Null only for an account that no longer exists; a deleted one is named "Deleted user". */
   readonly actor: User | null;
-}
-
-function positionOf(values: readonly CursorValue[]): ActivityPosition {
-  const [time, id] = values;
-  if (values.length !== 2 || typeof time !== 'string' || typeof id !== 'string' || !isUuid(id)) {
-    throw invalidCursor();
-  }
-  const createdAt = new Date(time);
-  if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== time) throw invalidCursor();
-  return { createdAt, id };
 }
 
 function invalidFilter(path: 'type' | 'actorId', message: string): Validation {
@@ -104,7 +88,7 @@ export class ActivityService {
       viewer: { userId: actor.userId, membership: membership.role },
       type,
       actorId,
-      before: page.after === null ? null : positionOf(page.after),
+      before: page.after === null ? null : timePosition(page.after),
       limit: page.limit,
     });
     const users = await this.#deps.users.getMany(rows.map((row) => row.actorId));
@@ -112,7 +96,7 @@ export class ActivityService {
     return toPage(
       rows.map((activity) => ({ activity, actor: byId.get(activity.actorId) ?? null })),
       page.limit,
-      ({ activity }) => [activity.createdAt.toISOString(), activity.id],
+      ({ activity }) => timeCursor(activity),
     );
   }
 }

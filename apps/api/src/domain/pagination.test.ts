@@ -7,6 +7,8 @@ import {
   encodeCursor,
   MAX_PAGE_LIMIT,
   pageRequest,
+  timeCursor,
+  timePosition,
   toPage,
 } from './pagination.js';
 
@@ -60,5 +62,28 @@ describe('toPage', () => {
     expect(last.items).toHaveLength(3);
     expect(last.nextCursor).toBeNull();
     expect(toPage([], 3, () => ['x']).nextCursor).toBeNull();
+  });
+});
+
+describe('time cursors', () => {
+  const item = {
+    createdAt: new Date('2026-02-01T10:00:00.000Z'),
+    id: '00000000-0000-7000-8000-000000000001',
+  };
+
+  it('give back the time and id they were made of', () => {
+    expect(timeCursor(item)).toEqual(['2026-02-01T10:00:00.000Z', item.id]);
+    expect(timePosition(timeCursor(item))).toEqual(item);
+  });
+
+  it.each([
+    ['a number', [1]],
+    ['a time alone', ['2026-02-01T10:00:00.000Z']],
+    ['an id that is none', ['2026-02-01T10:00:00.000Z', 'not-an-id']],
+    ['a time that is none', ['yesterday', item.id]],
+    ['a time not written as they are', ['2026-02-01T10:00:00Z', item.id]],
+    ['a value too many', ['2026-02-01T10:00:00.000Z', item.id, 'x']],
+  ])('refuse %s', (_name, values) => {
+    expect(() => timePosition(values)).toThrow(Validation);
   });
 });

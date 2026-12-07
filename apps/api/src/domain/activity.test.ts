@@ -50,6 +50,13 @@ describe('activityFrom', () => {
     expect(activityFrom(moved)).toBeNull();
     expect(activityFrom({ ...moved, type: 'checklist.item_checked' })).not.toBeNull();
   });
+
+  it.each(['message.posted', 'message.edited', 'message.deleted'])(
+    'makes no entry of chat: %s is read in its channel',
+    (type) => {
+      expect(activityFrom(event({ type, payload: { messageId: OBJECT } }))).toBeNull();
+    },
+  );
 });
 
 describe('objectOf', () => {

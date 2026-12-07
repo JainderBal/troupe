@@ -15,9 +15,9 @@ import type { Problem } from './problem.js';
 type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
 /**
- * Ids for the path and body: a real project, member, invitation, task and checklist item in the
- * project tests. Each caller gets a task (an ops task, with one item) of their own, so one caller
- * deleting theirs leaves the next one theirs.
+ * Ids for the path and body: a real project, member, invitation, task, checklist item, channel and
+ * message in the project tests. Each caller gets a task (an ops task, with one item) and a message
+ * of their own, so one caller deleting theirs leaves the next one theirs.
  */
 interface Ids {
   readonly projectId: string;
@@ -25,6 +25,8 @@ interface Ids {
   readonly invitationId: string;
   readonly taskId: string;
   readonly itemId: string;
+  readonly channelId: string;
+  readonly messageId: string;
 }
 
 interface Expectation {
@@ -137,6 +139,20 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: () => ({ afterId: null }),
   },
   'DELETE /api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/channels': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/channels/{channelId}/messages': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/channels/{channelId}/messages': {
+    access: 'member',
+    body: () => ({ body: 'Matrix message' }),
+  },
+  // Each caller wrote the message they edit or delete: only its author edits it, owners too.
+  'PATCH /api/v1/projects/{projectId}/channels/{channelId}/messages/{messageId}': {
+    access: 'member',
+    body: () => ({ body: 'Edited' }),
+  },
+  'DELETE /api/v1/projects/{projectId}/channels/{channelId}/messages/{messageId}': {
+    access: 'member',
+  },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -187,6 +203,8 @@ function request(
     invitationId: PARAMETER,
     taskId: PARAMETER,
     itemId: PARAMETER,
+    channelId: PARAMETER,
+    messageId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -195,6 +213,8 @@ function request(
     .replace('{invitationId}', ids.invitationId)
     .replace('{taskId}', ids.taskId)
     .replace('{itemId}', ids.itemId)
+    .replace('{channelId}', ids.channelId)
+    .replace('{messageId}', ids.messageId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -300,7 +320,8 @@ describe('route permissions', () => {
 /**
  * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
- * agreement 1, and created an ops task with a checklist item for each caller. Linus is not in it.
+ * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
+ * wrote a message in the project's channel (Grace's also stands for Linus's). Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -348,6 +369,21 @@ async function matrixProject(operation: Operation) {
     expect(item.status).toBe(201);
     taskIds.set(name, { taskId, itemId: ((await item.json()) as { id: string }).id });
   }
+  const channels = await call('ada', 'GET', 'channels');
+  expect(channels.status).toBe(200);
+  const [general] = ((await channels.json()) as { items: { id: string }[] }).items;
+  const messageIds = new Map<string, string>();
+  for (const [name, author] of [
+    ['linus', 'grace'],
+    ['grace', 'grace'],
+    ['ada', 'ada'],
+  ] as const) {
+    const posted = await call(author, 'POST', `channels/${general!.id}/messages`, {
+      body: `For ${name}`,
+    });
+    expect(posted.status).toBe(201);
+    messageIds.set(name, ((await posted.json()) as { id: string }).id);
+  }
   const send = (name: string) =>
     app.request(
       request(operation, signedInAs(name), {
@@ -355,6 +391,8 @@ async function matrixProject(operation: Operation) {
         memberId,
         invitationId,
         ...taskIds.get(name)!,
+        channelId: general!.id,
+        messageId: messageIds.get(name)!,
       }),
     );
   return { send, call };

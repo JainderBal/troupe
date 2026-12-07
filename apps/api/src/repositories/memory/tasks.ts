@@ -28,6 +28,9 @@ export class MemoryTaskRepository implements TaskRepository {
   /** What goes with a task (#20): its ops details, keyed by its id, and its checklist. */
   readonly #opsDetails: MemoryTable<{ readonly id: string }>;
   readonly #checklistItems: MemoryTable<{ readonly id: string; readonly taskId: string }>;
+  /** And its chat thread (#21), with the thread's messages. */
+  readonly #channels: MemoryTable<{ readonly id: string; readonly taskId: string | null }>;
+  readonly #messages: MemoryTable<{ readonly id: string; readonly channelId: string }>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -35,6 +38,8 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#memberships = new MemoryTable(store, 'project_members');
     this.#opsDetails = new MemoryTable(store, 'ops_details');
     this.#checklistItems = new MemoryTable(store, 'checklist_items');
+    this.#channels = new MemoryTable(store, 'channels');
+    this.#messages = new MemoryTable(store, 'messages');
   }
 
   insert(task: Task): Promise<void> {
@@ -56,10 +61,17 @@ export class MemoryTaskRepository implements TaskRepository {
 
   delete(projectId: string, id: string): Promise<void> {
     if (this.#rows.get(id)?.projectId !== projectId) return Promise.reject(taskNotFound());
-    // What Postgres cascades: the task's ops details and checklist go with it.
+    // What Postgres cascades: the task's ops details, checklist and chat thread go with it.
     this.#opsDetails.delete(id);
     for (const item of this.#checklistItems.all()) {
       if (item.taskId === id) this.#checklistItems.delete(item.id);
+    }
+    for (const channel of this.#channels.all()) {
+      if (channel.taskId !== id) continue;
+      for (const message of this.#messages.all()) {
+        if (message.channelId === channel.id) this.#messages.delete(message.id);
+      }
+      this.#channels.delete(channel.id);
     }
     this.#rows.delete(id);
     return Promise.resolve();

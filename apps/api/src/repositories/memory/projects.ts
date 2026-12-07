@@ -47,6 +47,8 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #tasks: MemoryTable<Task>;
   readonly #opsDetails: MemoryTable<ProjectRow>;
   readonly #checklistItems: MemoryTable<ProjectRow>;
+  readonly #channels: MemoryTable<ProjectRow>;
+  readonly #messages: MemoryTable<ProjectRow>;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
@@ -59,6 +61,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#tasks = new MemoryTable(store, 'tasks');
     this.#opsDetails = new MemoryTable(store, 'ops_details');
     this.#checklistItems = new MemoryTable(store, 'checklist_items');
+    this.#channels = new MemoryTable(store, 'channels');
+    this.#messages = new MemoryTable(store, 'messages');
     this.#uow = uow;
   }
 
@@ -84,7 +88,7 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   delete(id: string): Promise<void> {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
-    // activity, tasks and their ops details and checklists go with it.
+    // activity, tasks and their ops details and checklists, and its chat go with it.
     for (const table of [
       this.#memberships,
       this.#invitations,
@@ -94,6 +98,8 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#tasks,
       this.#opsDetails,
       this.#checklistItems,
+      this.#channels,
+      this.#messages,
     ]) {
       for (const row of table.all()) {
         if (row.projectId === id) table.delete(row.id);

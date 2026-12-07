@@ -30,7 +30,7 @@ export type Audience =
   | { readonly kind: 'members' }
   /** The project's owners only. */
   | { readonly kind: 'owners' }
-  /** Exactly these people, for example the two creators in a private lane. */
+  /** Exactly these people, for example a member alone, in their own lane (#21). */
   | { readonly kind: 'users'; readonly userIds: readonly string[] };
 
 /** Ids and small facts, never secrets or whole records. Stored as JSON. */

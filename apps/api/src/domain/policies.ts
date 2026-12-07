@@ -54,6 +54,12 @@ export const POLICY = {
   'task.delete': { owner: 'yes', member: 'own', kind: 'write' },
   // Lifting the review a task needs is for owners: the review guards what was agreed.
   'task.waive_review': { owner: 'yes', member: 'no', kind: 'write' },
+  // Chat (#21): which channels someone may post in or read is the channel's rule, not the role's.
+  'message.post': { owner: 'yes', member: 'yes', kind: 'write' },
+  // Only its author rewrites a message, owners included: nobody puts words in another's mouth.
+  'message.edit': { owner: 'own', member: 'own', kind: 'write' },
+  // Members delete their own messages; owners moderate the project's channel and task threads.
+  'message.delete': { owner: 'yes', member: 'own', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

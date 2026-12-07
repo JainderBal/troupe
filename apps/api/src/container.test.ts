@@ -331,6 +331,82 @@ describe('createContainer', () => {
     }
   });
 
+  it('runs chat through the API with memory data: lanes stay private, chat stays out of the feed', async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    await container.start();
+    try {
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Spring launch' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const me = (await (await call('grace', 'GET', '/api/v1/me')).json()) as {
+        id: string;
+        version: number;
+      };
+      await call('grace', 'PATCH', '/api/v1/me/profile', { handle: 'grace_chat' }, me.version);
+      const invited = await call('ada', 'POST', `${project}/invitations`, { handle: 'grace_chat' });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+
+      type Channel = { id: string; kind: string };
+      const channels = async (name: string) =>
+        ((await (await call(name, 'GET', `${project}/channels`)).json()) as { items: Channel[] })
+          .items;
+      const [general, lane] = await channels('grace');
+      expect([general?.kind, lane?.kind]).toEqual(['project', 'lane']);
+      const messages = (channel: Channel) => `${project}/channels/${channel.id}/messages`;
+
+      expect(
+        (await call('grace', 'POST', messages(lane!), { body: 'Trim the intro' })).status,
+      ).toBe(201);
+      const peek = await call('ada', 'GET', messages(lane!));
+      expect(peek.status).toBe(404);
+      expect(((await peek.json()) as { code: string }).code).toBe('channel_not_found');
+
+      const posted = await call('ada', 'POST', messages(general!), {
+        body: 'Cut 2 is up, @grace_chat. Not @nobody.',
+      });
+      expect(await posted.json()).toMatchObject({ mentions: [me.id] });
+      const offTopic = await call('grace', 'POST', messages(general!), { body: 'Off topic' });
+      const { id: offTopicId } = (await offTopic.json()) as { id: string };
+      expect((await call('ada', 'DELETE', `${messages(general!)}/${offTopicId}`)).status).toBe(204);
+      const read = await call('grace', 'GET', messages(general!));
+      const { items } = (await read.json()) as { items: { body: string | null }[] };
+      expect(items.map(({ body }) => body)).toEqual([
+        null,
+        'Cut 2 is up, @grace_chat. Not @nobody.',
+      ]);
+
+      // A task created after the chat: once it is in the feed, the chat before it was relayed.
+      // Only owners see invitations.
+      await call('ada', 'POST', `${project}/tasks`, { title: 'Edit the trailer' });
+      for (const [name, invitations] of [
+        ['ada', ['invitation.accepted', 'invitation.sent']],
+        ['grace', ['invitation.accepted']],
+      ] as const) {
+        const feed = async () => {
+          const response = await call(name, 'GET', `${project}/activity`);
+          const { items: entries } = (await response.json()) as { items: { type: string }[] };
+          return entries.map(({ type }) => type);
+        };
+        await expect
+          .poll(feed, { timeout: 2_000 })
+          .toEqual(['task.created', 'member.joined', ...invitations, 'project.created']);
+      }
+    } finally {
+      await container.close();
+    }
+  });
+
   it('runs jobs in the worker, and in the API only with memory data', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });
