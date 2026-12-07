@@ -8,7 +8,8 @@ const testDatabase = useTestDatabase();
 
 userContract('postgres', async () => {
   const { db } = testDatabase.database;
-  await db.execute('truncate users, social_links');
+  // Cascade: every table that points at users (social links, projects, ...) empties too.
+  await db.execute('truncate users cascade');
   const uow = new PostgresUnitOfWork(db, silentLogger);
   return { uow, users: new PostgresUserRepository(uow) };
 });

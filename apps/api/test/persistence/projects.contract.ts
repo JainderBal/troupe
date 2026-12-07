@@ -1,0 +1,174 @@
+import { randomUUID } from 'node:crypto';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { Conflict, NotFound } from '../../src/domain/errors.js';
+import type { Membership, Project, ProjectStatus, Role } from '../../src/domain/projects.js';
+import type { MembershipRepository, ProjectRepository } from '../../src/repositories/projects.js';
+import { UnitOfWorkRequiredError, type UnitOfWork } from '../../src/repositories/unit-of-work.js';
+import type { UserRepository } from '../../src/repositories/users.js';
+
+export interface ProjectHarness {
+  readonly projects: ProjectRepository;
+  readonly memberships: MembershipRepository;
+  /** For the users that projects and memberships point at. */
+  readonly users: UserRepository;
+  readonly uow: UnitOfWork;
+}
+
+/** The contract every project store passes. `create` returns an empty store for each test. */
+export function projectContract(name: string, create: () => Promise<ProjectHarness>): void {
+  describe(`ProjectRepository and MembershipRepository contract (${name})`, () => {
+    let projects: ProjectRepository;
+    let memberships: MembershipRepository;
+    let users: UserRepository;
+    let uow: UnitOfWork;
+    const at = new Date('2026-03-01T09:00:00.000Z');
+    let sequence = 0;
+
+    beforeEach(async () => {
+      ({ projects, memberships, users, uow } = await create());
+    });
+
+    /** Time-ordered ids, like production's UUIDv7 ones. */
+    function nextId(): string {
+      sequence += 1;
+      return `00000000-0000-7000-8000-${sequence.toString(16).padStart(12, '0')}`;
+    }
+
+    async function user(): Promise<string> {
+      const id = randomUUID();
+      await users.provision({
+        id,
+        clerkUserId: `user_${id}`,
+        email: null,
+        emailVerified: false,
+        displayName: 'Creator',
+        avatarUrl: null,
+        timezone: 'UTC',
+        clerkUpdatedAt: null,
+        createdAt: at,
+      });
+      return id;
+    }
+
+    async function project(createdBy: string, overrides: Partial<Project> = {}): Promise<Project> {
+      const created: Project = {
+        id: nextId(),
+        title: 'Spring launch',
+        story: null,
+        timezone: 'Europe/London',
+        status: 'forming',
+        createdBy,
+        createdAt: at,
+        updatedAt: at,
+        version: 1,
+        ...overrides,
+      };
+      await projects.insert(created);
+      await join(created.id, createdBy, 'owner');
+      return created;
+    }
+
+    async function join(projectId: string, userId: string, role: Role): Promise<Membership> {
+      const membership: Membership = { id: randomUUID(), projectId, userId, role, joinedAt: at };
+      await memberships.insert(membership);
+      return membership;
+    }
+
+    it('stores a project and finds it by id', async () => {
+      const created = await project(await user(), { story: 'Two channels, one film.' });
+      expect(await projects.get(created.id)).toEqual(created);
+      expect(await projects.get(randomUUID())).toBeNull();
+    });
+
+    it('updates a project, and refuses one that does not exist', async () => {
+      const created = await project(await user());
+      const later = new Date('2026-03-02T09:00:00.000Z');
+      const changed: Project = {
+        ...created,
+        title: 'Summer launch',
+        story: 'Now in summer.',
+        timezone: 'America/New_York',
+        status: 'active',
+        updatedAt: later,
+        version: 2,
+      };
+
+      await projects.update(changed);
+
+      expect(await projects.get(created.id)).toEqual(changed);
+      await expect(projects.update({ ...changed, id: randomUUID() })).rejects.toThrow(NotFound);
+    });
+
+    it('locks a project only inside a unit of work', async () => {
+      const created = await project(await user());
+      await expect(projects.getForUpdate(created.id)).rejects.toThrow(UnitOfWorkRequiredError);
+      expect(await uow.run(() => projects.getForUpdate(created.id))).toEqual(created);
+      expect(await uow.run(() => projects.getForUpdate(randomUUID()))).toBeNull();
+    });
+
+    it('stores memberships, one per user and project', async () => {
+      const [owner, member] = [await user(), await user()];
+      const created = await project(owner);
+      const membership = await join(created.id, member, 'member');
+
+      expect(await memberships.get(created.id, member)).toEqual(membership);
+      expect(await memberships.get(created.id, await user())).toBeNull();
+      expect(await memberships.count(created.id)).toBe(2);
+      await expect(join(created.id, member, 'owner')).rejects.toThrow(Conflict);
+      await expect(join(created.id, member, 'owner')).rejects.toMatchObject({
+        code: 'membership_exists',
+      });
+    });
+
+    it('deletes a project with its memberships, leaving other projects alone', async () => {
+      const [owner, member] = [await user(), await user()];
+      const doomed = await project(owner);
+      await join(doomed.id, member, 'member');
+      const kept = await project(owner);
+
+      await projects.delete(doomed.id);
+
+      expect(await projects.get(doomed.id)).toBeNull();
+      expect(await memberships.get(doomed.id, owner)).toBeNull();
+      expect(await memberships.count(doomed.id)).toBe(0);
+      expect(await projects.get(kept.id)).toEqual(kept);
+      expect(await memberships.count(kept.id)).toBe(1);
+    });
+
+    it("lists a user's projects newest first, with their role, a page at a time", async () => {
+      const [ada, grace] = [await user(), await user()];
+      const first = await project(ada);
+      const graces = await project(grace);
+      await join(graces.id, ada, 'member');
+      const third = await project(ada, { status: 'active' });
+      await project(grace);
+
+      const all = await projects.listForMember(ada, { status: null, after: null, limit: 10 });
+      expect(all).toEqual([
+        { project: third, role: 'owner' },
+        { project: graces, role: 'member' },
+        { project: first, role: 'owner' },
+      ]);
+
+      const page = await projects.listForMember(ada, { status: null, after: null, limit: 1 });
+      expect(page.map(({ project }) => project.id)).toEqual([third.id, graces.id]);
+      const rest = await projects.listForMember(ada, { status: null, after: graces.id, limit: 1 });
+      expect(rest.map(({ project }) => project.id)).toEqual([first.id]);
+    });
+
+    it('lists only projects in the state asked for', async () => {
+      const ada = await user();
+      const statuses: ProjectStatus[] = ['forming', 'active', 'done'];
+      const created = [];
+      for (const status of statuses) created.push(await project(ada, { status }));
+
+      for (const [index, status] of statuses.entries()) {
+        const rows = await projects.listForMember(ada, { status, after: null, limit: 10 });
+        expect(rows.map(({ project }) => project.id)).toEqual([created[index]!.id]);
+      }
+      expect(
+        await projects.listForMember(await user(), { status: null, after: null, limit: 10 }),
+      ).toEqual([]);
+    });
+  });
+}

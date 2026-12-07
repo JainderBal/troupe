@@ -1,22 +1,54 @@
 import { describe, expect, it } from 'vitest';
 import { createTestApp } from '../testing/http.js';
 import { signedInAs } from '../testing/identity.js';
+import { addMember } from '../testing/projects.js';
 import { isPublicApiPath } from './middleware/authentication.js';
 import { openApiDocument } from './openapi.js';
+import type { Problem } from './problem.js';
 
 /**
- * The route permission matrix: every operation in the OpenAPI document is either public (it says
- * `security: []`) or needs a signed-in user, and the server agrees with the document. New routes
- * join the matrix by being registered; nothing here lists them.
+ * The route permission matrix (#13): every operation in the OpenAPI document says who may call it,
+ * and the server agrees. A new route fails here until it is added to `EXPECTATIONS`.
  */
 
+/** Anyone; any signed-in user; a project's members (owners too); its owners only. */
+type Access = 'public' | 'signed-in' | 'member' | 'owner';
+
+interface Expectation {
+  readonly access: Access;
+  /** A body that passes validation, so the request reaches the permission check. */
+  readonly body?: unknown;
+}
+
+const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
+  'GET /healthz': { access: 'public' },
+  'GET /readyz': { access: 'public' },
+  'GET /api/v1/meta': { access: 'public' },
+  'POST /api/webhooks/clerk': { access: 'public' },
+  'GET /api/dev/mailbox': { access: 'public' },
+  'DELETE /api/dev/mailbox': { access: 'public' },
+  'GET /api/v1/me': { access: 'signed-in' },
+  'PATCH /api/v1/me/profile': { access: 'signed-in' },
+  'PUT /api/v1/me/social-links': { access: 'signed-in' },
+  'GET /api/v1/handles/{handle}/availability': { access: 'signed-in' },
+  'GET /api/v1/creators/{handle}': { access: 'signed-in' },
+  'GET /api/v1/creators': { access: 'signed-in' },
+  'GET /api/v1/projects': { access: 'signed-in' },
+  'POST /api/v1/projects': { access: 'signed-in' },
+  'GET /api/v1/projects/{projectId}': { access: 'member' },
+  'PATCH /api/v1/projects/{projectId}': { access: 'owner', body: { title: 'Renamed' } },
+  'DELETE /api/v1/projects/{projectId}': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/permissions': { access: 'member' },
+};
+
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
-/** A well-formed value for every path parameter: real ids are UUIDs. */
+/** A well-formed value for every other path parameter: real ids are UUIDs. */
 const PARAMETER = '00000000-0000-7000-8000-00000000abcd';
 
 interface Operation {
   readonly method: (typeof METHODS)[number];
   readonly path: string;
+  /** The document says `security: []`. */
   readonly public: boolean;
 }
 
@@ -38,37 +70,58 @@ function operations(): Operation[] {
   );
 }
 
-function request(operation: Operation, headers: Record<string, string> = {}): Request {
-  const url = `http://troupe.test${operation.path.replace(/\{[^}]+\}/g, PARAMETER)}`;
+const label = (operation: Operation) => `${operation.method.toUpperCase()} ${operation.path}`;
+
+function expectationOf(operation: Operation): Expectation {
+  const expectation = EXPECTATIONS[label(operation)];
+  if (expectation === undefined) throw new Error(`${label(operation)} is not in the matrix.`);
+  return expectation;
+}
+
+function request(
+  operation: Operation,
+  headers: Record<string, string> = {},
+  projectId = PARAMETER,
+): Request {
+  const path = operation.path.replace('{projectId}', projectId).replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
-  return new Request(url, {
+  const body = EXPECTATIONS[label(operation)]?.body ?? {};
+  return new Request(`http://troupe.test${path}`, {
     method: operation.method.toUpperCase(),
     headers: {
       ...headers,
       'If-Match': '"1"',
       ...(writes ? { 'Content-Type': 'application/json' } : {}),
     },
-    ...(writes ? { body: '{}' } : {}),
+    ...(writes ? { body: JSON.stringify(body) } : {}),
   });
 }
 
 const all = operations();
 const signedIn = all.filter((operation) => !operation.public);
-const label = (operation: Operation) => `${operation.method.toUpperCase()} ${operation.path}`;
+const projectScoped = all.filter((operation) => {
+  const { access } = EXPECTATIONS[label(operation)] ?? { access: 'public' };
+  return access === 'member' || access === 'owner';
+});
 
 describe('route permissions', () => {
-  it('finds the operations, and some of them need a signed-in user', () => {
-    expect(all.length).toBeGreaterThan(0);
-    expect(signedIn.map(label)).toContain('GET /api/v1/me');
+  it('has an expectation for every operation, and an operation for every expectation', () => {
+    expect(Object.keys(EXPECTATIONS).sort()).toEqual(all.map(label).sort());
+    expect(projectScoped.map(label)).toContain('GET /api/v1/projects/{projectId}');
   });
 
   it.each(all.map((operation) => [label(operation), operation] as const))(
-    '%s is documented as public exactly when the server lets signed-out callers in',
+    '%s is documented as public exactly when the matrix and the server say so',
     (_label, operation) => {
+      const { access } = expectationOf(operation);
+      expect(operation.public).toBe(access === 'public');
       // Sign-in is enforced on /api/v1, outside its public paths; health checks and the
       // development routes live elsewhere.
       const open = !operation.path.startsWith('/api/v1/') || isPublicApiPath(operation.path);
       expect(operation.public).toBe(open);
+      // Project routes live under the project, and only they need a role in one.
+      const underProject = operation.path.startsWith('/api/v1/projects/{projectId}');
+      expect(underProject).toBe(access === 'member' || access === 'owner');
     },
   );
 
@@ -83,6 +136,41 @@ describe('route permissions', () => {
 
       const withUser = await app.request(request(operation, signedInAs('ada')));
       expect(withUser.status).not.toBe(401);
+    },
+  );
+
+  it.each(projectScoped.map((operation) => [label(operation), operation] as const))(
+    '%s is a 404 to a stranger, a 403 to a member below its role, and open to its role',
+    async (_label, operation) => {
+      const { access } = expectationOf(operation);
+      const { app, projects } = createTestApp();
+      // Ada owns a forming project; Grace is in it as a member; Linus is not.
+      const created = await app.request('/api/v1/projects', {
+        method: 'POST',
+        headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Matrix' }),
+      });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const grace = (await (
+        await app.request('/api/v1/me', { headers: signedInAs('grace') })
+      ).json()) as { id: string };
+      await addMember(projects, projectId, grace.id);
+      const send = (name: string) => app.request(request(operation, signedInAs(name), projectId));
+
+      const asStranger = await send('linus');
+      expect(asStranger.status).toBe(404);
+      expect(((await asStranger.json()) as Problem).code).toBe('project_not_found');
+
+      const asMember = await send('grace');
+      if (access === 'owner') {
+        expect(asMember.status).toBe(403);
+        expect(((await asMember.json()) as Problem).code).toBe('not_allowed');
+      } else {
+        expect([400, 401, 403, 404]).not.toContain(asMember.status);
+      }
+
+      const asOwner = await send('ada');
+      expect([400, 401, 403, 404]).not.toContain(asOwner.status);
     },
   );
 });

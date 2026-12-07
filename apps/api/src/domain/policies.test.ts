@@ -1,0 +1,129 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ACTIONS,
+  type Action,
+  AGENT_ALLOWED_ACTIONS,
+  decide,
+  type Decision,
+  permissionsOf,
+  POLICY,
+  type Policy,
+  type PolicySubject,
+} from './policies.js';
+import { PROJECT_STATUSES, ROLES } from './projects.js';
+
+const ALLOWED: Decision = { allowed: true };
+const ROLE: Decision = { allowed: false, refusal: 'role' };
+const DONE: Decision = { allowed: false, refusal: 'done' };
+const AGENT: Decision = { allowed: false, refusal: 'agent' };
+
+function subject(overrides: Partial<PolicySubject> = {}): PolicySubject {
+  return { actorId: 'ada', via: 'web', role: 'owner', status: 'forming', ...overrides };
+}
+
+/**
+ * The policy written out by hand: for each action, what an owner and a member get in the web app
+ * in a forming project. A change to `POLICY` must change this table too.
+ */
+const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
+  'project.read': { owner: ALLOWED, member: ALLOWED },
+  'project.update': { owner: ALLOWED, member: ROLE },
+  'project.delete': { owner: ALLOWED, member: ROLE },
+  'project.activate': { owner: ALLOWED, member: ROLE },
+  'project.complete': { owner: ALLOWED, member: ROLE },
+  'member.manage': { owner: ALLOWED, member: ROLE },
+  'invite.create': { owner: ALLOWED, member: ROLE },
+  'invite.suggest': { owner: ALLOWED, member: ALLOWED },
+  'terms.propose': { owner: ALLOWED, member: ALLOWED },
+  'terms.respond': { owner: ALLOWED, member: ALLOWED },
+};
+
+/** Actions that still work once a project is done: reading it, and nothing else. */
+const OPEN_WHEN_DONE: readonly Action[] = ['project.read'];
+
+describe('the permission policy', () => {
+  it('has an expectation for every action', () => {
+    expect(Object.keys(EXPECTED).sort()).toEqual([...ACTIONS].sort());
+  });
+
+  describe.each(ROLES)('for an %s in the web app', (role) => {
+    it.each(ACTIONS)('decides %s as the table says, in a forming or active project', (action) => {
+      for (const status of ['forming', 'active'] as const) {
+        expect(decide(action, subject({ role, status }))).toEqual(EXPECTED[action][role]);
+      }
+    });
+
+    it.each(ACTIONS)('decides %s in a done project', (action) => {
+      const expected = EXPECTED[action][role];
+      const done = !expected.allowed || OPEN_WHEN_DONE.includes(action) ? expected : DONE;
+      expect(decide(action, subject({ role, status: 'done' }))).toEqual(done);
+    });
+  });
+
+  it.each(ACTIONS)("refuses an agent %s unless it is on the agents' allowlist", (action) => {
+    for (const role of ROLES) {
+      for (const status of PROJECT_STATUSES) {
+        const decision = decide(action, subject({ via: 'claude_code', role, status }));
+        if (AGENT_ALLOWED_ACTIONS.has(action)) {
+          expect(decision).toEqual(decide(action, subject({ role, status })));
+        } else {
+          expect(decision).toEqual(AGENT);
+        }
+      }
+    }
+  });
+
+  it('lets agents only read', () => {
+    expect([...AGENT_ALLOWED_ACTIONS]).toEqual(['project.read']);
+  });
+
+  it('freezes every change to a done project', () => {
+    const frozen = ACTIONS.filter((action) => POLICY[action].frozenWhenDone);
+    expect(frozen).toEqual(ACTIONS.filter((action) => !OPEN_WHEN_DONE.includes(action)));
+  });
+
+  describe('an `own` grant', () => {
+    const policy: Policy = {
+      ...POLICY,
+      'project.update': { owner: 'yes', member: 'own', frozenWhenDone: true },
+    };
+    const member = subject({ actorId: 'grace', role: 'member' });
+
+    it('allows the action only on what the actor created or is assigned to', () => {
+      const decideOn = (resource?: { createdBy: string; assigneeIds?: string[] }) =>
+        decide('project.update', member, resource, policy);
+      expect(decideOn({ createdBy: 'grace' })).toEqual(ALLOWED);
+      expect(decideOn({ createdBy: 'ada', assigneeIds: ['linus', 'grace'] })).toEqual(ALLOWED);
+      expect(decideOn({ createdBy: 'ada', assigneeIds: ['linus'] })).toEqual(ROLE);
+      expect(decideOn({ createdBy: 'ada' })).toEqual(ROLE);
+      expect(decideOn()).toEqual(ROLE);
+    });
+
+    it('is listed among the actions allowed on the actor’s own items', () => {
+      const permissions = permissionsOf(member, policy);
+      expect(permissions.ownActions).toEqual(['project.update']);
+      expect(permissions.actions).not.toContain('project.update');
+    });
+  });
+});
+
+describe('permissionsOf', () => {
+  it('lists what an owner, a member and an agent may do', () => {
+    expect(permissionsOf(subject())).toEqual({ actions: [...ACTIONS], ownActions: [] });
+    expect(permissionsOf(subject({ role: 'member' }))).toEqual({
+      actions: ['project.read', 'invite.suggest', 'terms.propose', 'terms.respond'],
+      ownActions: [],
+    });
+    expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
+      actions: ['project.read'],
+      ownActions: [],
+    });
+  });
+
+  it('leaves only reading in a done project', () => {
+    expect(permissionsOf(subject({ status: 'done' }))).toEqual({
+      actions: ['project.read'],
+      ownActions: [],
+    });
+  });
+});
