@@ -258,10 +258,11 @@ verified there; config rejects local and example domains outright.
 ### Composition root
 
 `src/container.ts` is the only module that chooses implementations.
-`createContainer(config, overrides)` returns the config, clock, ids, logger, readiness service and
-the HTTP app, plus `close()`. Adapters added later register a readiness check and a cleanup
-function there. `main.ts` (HTTP server) and `worker.ts` (jobs, #7) load the config, build the
-container and run.
+`createContainer(config, overrides)` returns the config, clock, ids, logger, readiness service,
+job queue and the HTTP app, plus `start()` and `close()`. Adapters register a readiness check and
+a cleanup function there; cleanups run in reverse order, so the job queue stops before the pool
+closes. `main.ts` (HTTP server) and `worker.ts` (jobs, §9) load the config, build the container
+with their role (`api` or `worker`), call `start()` and run.
 
 ### Logging
 
@@ -437,14 +438,73 @@ explains why that window is accepted.
   `RATE_LIMIT_PER_MINUTE` per client; features add their own, such as public RSVPs (#47).
 - If the store fails, the request is let through and a warning is logged: a counter outage must
   not take the API down.
-- Ended windows and expired keys are deleted by `purgeExpired`, which the jobs issue (#7)
-  schedules.
+- Ended windows and expired keys are deleted by the `maintenance.purge-expired` job every 10
+  minutes (§9).
 
 `test/request-safety.pg.test.ts` runs two app instances, each with its own container and pool,
 against one database: the rate limit holds across them, a create retried on the other instance
 is replayed, and six concurrent duplicates spread over both run once.
 
-## 9. Conventions
+## 9. Background jobs (#7)
+
+Work that should not hold up a request, or that runs on a schedule, is a job: sending email,
+following up on webhooks, daily briefs, reminders, clean-up. Jobs live in Postgres through
+[pg-boss](https://github.com/timgit/pg-boss), so there is no Redis to run and a job survives
+restarts and deploys. [ADR 0005](adr/0005-jobs-in-postgres.md) explains the choice.
+
+```mermaid
+flowchart LR
+  api[API process] -- enqueue --> boss[(pgboss schema)]
+  boss -- claim --> worker[Worker process]
+  worker -- services --> db[(app tables)]
+  worker -- "cron (UTC)" --> boss
+```
+
+### Defining a job
+
+- A job is a `defineJob({...})` in `src/jobs/`, listed in `JOBS` (`src/jobs/index.ts`). It has a
+  name (`maintenance.purge-expired`), attempts, a first retry delay, a timeout, a zod payload
+  schema, an optional cron expression (UTC) and `run(payload, job, services)`.
+- Each job name is its own pg-boss queue with those settings. Retries back off exponentially
+  (pg-boss adds jitter). An attempt that outlives its timeout counts as failed and is retried.
+- `run` calls services only (the layer rules forbid repositories and infra in `jobs/`) and must
+  be safe to run twice: an attempt can finish its work and then fail to report it.
+- Payloads carry ids, never secrets or whole records. A payload that fails its schema throws
+  `UnrecoverableJobError`, which fails the job at once; the message names the fields, not their
+  values. A handler throws the same error when no retry can help.
+- `enqueue(name, payload, { key })` dedupes: the key becomes the job id (a version-5-layout UUID
+  of queue and key), so a duplicate is refused by the primary key while the job waits, runs, or
+  is kept (7 days after it finishes). `startAfter` delays a job.
+
+### Processes
+
+| Data     | API process                                       | Worker process                          |
+| -------- | ------------------------------------------------- | --------------------------------------- |
+| Postgres | Enqueues only                                     | Runs jobs, fires schedules, maintenance |
+| Memory   | Enqueues and runs jobs on a 1-second timer itself | Logs that it is not needed, exits 0     |
+
+- `worker.ts` runs migrations (under the same advisory lock as the API), starts the queue,
+  registers every job and its schedule, and logs `worker started`. On SIGTERM it stops taking
+  jobs, waits up to 30 seconds for running ones, closes the pools and exits 0. A second signal
+  exits 1.
+- Every failed attempt is logged with the job name, job id and attempt number: a warning while
+  retries remain, an error when the job has failed for good.
+- The memory queue records schedules but never fires them (there is no cron in memory); tests
+  call `drain()` and move a `FixedClock` to make retries due.
+
+### Jobs so far
+
+| Job                         | Schedule      | What it does                                                  |
+| --------------------------- | ------------- | ------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys and ended rate-limit windows |
+
+`src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
+instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
+unrecoverable one fails at once, `startAfter` holds, schedules are stored in UTC, and `stop()`
+waits for a running job. `test/worker.pg.test.ts` starts the real worker process, checks its
+schedule and sends SIGTERM.
+
+## 10. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -452,7 +512,7 @@ is replayed, and six concurrent duplicates spread over both run once.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 10. Decision records
+## 11. Decision records
 
 | ADR                                                       | Decision                                  |
 | --------------------------------------------------------- | ----------------------------------------- |
@@ -460,3 +520,4 @@ is replayed, and six concurrent duplicates spread over both run once.
 | [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps             |
 | [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests           |
 | [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after |
+| [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss  |
