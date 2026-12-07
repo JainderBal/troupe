@@ -1,6 +1,8 @@
+import { MAX_MESSAGE_LENGTH } from './chat.js';
 import type { TaskProposal } from './task-proposals.js';
 import { type Task, taskRef } from './tasks.js';
 import type { TermsProposal } from './terms.js';
+import { cleanLine, textLength } from './text.js';
 import { addDays } from './timezones.js';
 
 /**
@@ -186,4 +188,179 @@ function byNumber(a: Pick<Task, 'number'>, b: Pick<Task, 'number'>): number {
 
 function compareText(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Who put a brief into words: Troupe's template, or Claude when a key is set (#31). */
+export const BRIEF_WRITERS = ['template', 'claude'] as const;
+export type BriefWriterName = (typeof BRIEF_WRITERS)[number];
+
+/** The longest summary a brief may lead with. */
+export const MAX_BRIEF_SUMMARY_LENGTH = 600;
+/** How much of a title, reason or name a brief shows. */
+const TITLE_SHOWN = 80;
+const REASON_SHOWN = 120;
+const NAME_SHOWN = 40;
+/** The people a brief names in one line before it counts the rest. */
+const NAMES_SHOWN = 5;
+
+/**
+ * The summary a brief leads with when no model writes it, or the model's will not do. Every
+ * number in it is one of the facts' totals, and it names nobody.
+ */
+export function templateSummary(facts: BriefFacts): string {
+  const { done, inProgress, blocked, inReview, overdue, dueSoon, proposals, terms } = facts;
+  const sentences = [
+    done.total === 0
+      ? 'No tasks were finished since the last brief.'
+      : `${count(done.total, 'task')} ${done.total === 1 ? 'was' : 'were'} finished since the last brief.`,
+  ];
+  const board = [
+    inProgress.total > 0 ? `${String(inProgress.total)} in progress` : '',
+    blocked.total > 0 ? `${String(blocked.total)} blocked` : '',
+    inReview.total > 0 ? `${String(inReview.total)} waiting for review` : '',
+  ].filter((part) => part !== '');
+  if (board.length > 0) sentences.push(`On the board: ${joinAnd(board)}.`);
+  const dates = [
+    overdue.total > 0 ? `${String(overdue.total)} overdue` : '',
+    dueSoon.total > 0
+      ? `${String(dueSoon.total)} due in the next ${String(DUE_SOON_DAYS)} days`
+      : '',
+  ].filter((part) => part !== '');
+  if (dates.length > 0) sentences.push(`Dates: ${joinAnd(dates)}.`);
+  if (proposals.total > 0) {
+    sentences.push(
+      `${count(proposals.total, 'proposed task')} ${proposals.total === 1 ? 'waits' : 'wait'} for a decision.`,
+    );
+  }
+  if (terms !== null) {
+    sentences.push(
+      terms.waitingOn.length === 0
+        ? `Terms version ${String(terms.version)} are open.`
+        : `Terms version ${String(terms.version)} wait on ${count(terms.waitingOn.length, 'member')}.`,
+    );
+  }
+  return sentences.join(' ');
+}
+
+/** A brief as it is posted: its kind, its facts, and the summary a writer gave it. */
+export interface BriefContent {
+  readonly kind: BriefKind;
+  readonly facts: BriefFacts;
+  readonly summary: string;
+}
+
+/**
+ * The Markdown message a brief is posted as: a title with its date, the summary, then each list
+ * with anything in it. What people wrote (titles, reasons, names) is cut short and escaped, so it
+ * reads as text and never as a link or formatting. When a message would run too long, the lists
+ * name fewer items and count the rest.
+ */
+export function renderBrief(content: BriefContent): string {
+  for (let shown = BRIEF_LIST_LIMIT; shown > 0; shown -= 1) {
+    const body = render(content, shown);
+    if (textLength(body) <= MAX_MESSAGE_LENGTH) return body;
+  }
+  return render(content, 0);
+}
+
+function render({ kind, facts, summary }: BriefContent, shown: number): string {
+  const task = (item: BriefTask, ...more: string[]): string =>
+    [
+      `${item.ref} ${userText(item.title, TITLE_SHOWN)}`,
+      item.assignee === null ? '' : userText(item.assignee.name, NAME_SHOWN),
+      ...more,
+    ]
+      .filter((part) => part !== '')
+      .join(' · ');
+  const due = (item: BriefTask): string =>
+    item.dueDate === null ? '' : `due ${dateLabel(item.dueDate, false)}`;
+  const sections = [
+    section('Done', facts.done, shown, 'task', (item) => task(item)),
+    section('In progress', facts.inProgress, shown, 'task', (item) => task(item, due(item))),
+    section(
+      'Blocked',
+      facts.blocked,
+      shown,
+      'task',
+      (item) => `${task(item)} — ${userText(item.reason, REASON_SHOWN)}`,
+    ),
+    section('Waiting for review', facts.inReview, shown, 'task', (item) => task(item)),
+    section('Overdue', facts.overdue, shown, 'task', (item) => task(item, due(item))),
+    section('Due soon', facts.dueSoon, shown, 'task', (item) => task(item, due(item))),
+    section('Proposed tasks', facts.proposals, shown, 'proposal', (item) =>
+      [
+        userText(item.title, TITLE_SHOWN),
+        item.proposedBy === null ? '' : `proposed by ${userText(item.proposedBy.name, NAME_SHOWN)}`,
+      ]
+        .filter((part) => part !== '')
+        .join(' · '),
+    ),
+    facts.terms === null ? '' : termsSection(facts.terms, shown),
+  ].filter((part) => part !== '');
+  const title = `**${kind === 'daily' ? 'Daily brief' : 'Brief'} · ${dateLabel(facts.day, true)}**`;
+  return [title, escapeMarkdown(cleanLine(summary)), ...sections].join('\n\n');
+}
+
+function section<T>(
+  title: string,
+  list: BriefList<T>,
+  shown: number,
+  noun: string,
+  line: (item: T) => string,
+): string {
+  if (list.total === 0) return '';
+  const items = list.items.slice(0, shown);
+  const rest = list.total - items.length;
+  const lines = items.map((item) => `- ${line(item)}`);
+  if (items.length === 0) lines.push(`- ${count(list.total, noun)}`);
+  else if (rest > 0) lines.push(`- and ${String(rest)} more`);
+  return [`**${title}**`, ...lines].join('\n');
+}
+
+function termsSection(terms: BriefTerms, shown: number): string {
+  const version = `Version ${String(terms.version)}`;
+  if (terms.waitingOn.length === 0) return `**Terms**\n- ${version} is open.`;
+  const names = shown === 0 ? [] : terms.waitingOn.slice(0, NAMES_SHOWN);
+  const rest = terms.waitingOn.length - names.length;
+  const named = names.map(({ name }) => userText(name, NAME_SHOWN));
+  if (rest > 0) named.push(names.length === 0 ? count(rest, 'member') : count(rest, 'other'));
+  return `**Terms**\n- ${version} waits on ${joinAnd(named)} to accept.`;
+}
+
+/** Text a person wrote, on one line, cut to `max` characters and escaped for Markdown. */
+function userText(text: string, max: number): string {
+  const line = cleanLine(text);
+  return escapeMarkdown(
+    textLength(line) > max
+      ? `${[...line]
+          .slice(0, max - 1)
+          .join('')
+          .trimEnd()}…`
+      : line,
+  );
+}
+
+/** Text with every character Markdown could act on escaped, so it shows as written. */
+function escapeMarkdown(text: string): string {
+  return text.replace(/[\\`*_[\]<>~|#!]/g, (character) => `\\${character}`);
+}
+
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** `2026-02-10` as `10 Feb`, or `Tue 10 Feb` with its weekday: the same in every locale. */
+function dateLabel(day: string, weekday: boolean): string {
+  const date = new Date(`${day}T00:00:00.000Z`);
+  const label = `${String(date.getUTCDate())} ${MONTHS[date.getUTCMonth()] ?? ''}`;
+  return weekday ? `${WEEKDAYS[date.getUTCDay()] ?? ''} ${label}` : label;
+}
+
+function count(n: number, one: string): string {
+  return `${String(n)} ${n === 1 ? one : `${one}s`}`;
+}
+
+function joinAnd(parts: readonly string[]): string {
+  return parts.length <= 1
+    ? parts.join('')
+    : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1) ?? ''}`;
 }
