@@ -1,0 +1,10 @@
+import type { AgentToolCall } from '../domain/agent-calls.js';
+
+/** The audit of agents' tool calls (#27). Rows are written once and never changed. */
+export interface AgentToolCallRepository {
+  insert(call: AgentToolCall): Promise<void>;
+  /** A token's calls, newest first, ties by id, at most `limit` of them. */
+  listForToken(tokenId: string, limit: number): Promise<AgentToolCall[]>;
+  /** Deletes the calls made before `before`, and returns how many. */
+  purgeBefore(before: Date): Promise<number>;
+}
