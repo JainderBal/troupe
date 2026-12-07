@@ -13,6 +13,7 @@ import type {
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import type { ProposalCanceller } from './terms.js';
 
 export interface MembershipServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -20,6 +21,8 @@ export interface MembershipServiceDeps {
   readonly memberships: MembershipRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
+  /** Ends the open terms proposal when someone leaves: it no longer covers the members. */
+  readonly proposals: ProposalCanceller;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -208,12 +211,13 @@ export class MembershipService {
     reason: LeaveReason,
     options: { readonly handOver?: boolean } = {},
   ): Promise<void> {
-    const { memberships, events, clock } = this.#deps;
+    const { memberships, events, proposals, clock } = this.#deps;
     const { projectId } = membership;
     const ownersAfter =
       (await memberships.countOwners(projectId)) - (membership.role === 'owner' ? 1 : 0);
     if (options.handOver !== true) assertOwnerRemains(ownersAfter);
     await memberships.update({ ...membership, leftAt: clock.now() });
+    await proposals.cancelOpen(projectId, actorId, 'member_left');
 
     const remaining = await memberships.list(projectId);
     const heir = ownersAfter === 0 ? remaining[0] : undefined;

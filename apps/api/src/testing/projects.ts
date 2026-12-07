@@ -3,6 +3,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
+import { MemoryTermsRepository } from '../repositories/memory/terms.js';
 import {
   MemoryMembershipRepository,
   MemoryProjectRepository,
@@ -12,13 +13,14 @@ import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
 import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
+import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
 import type { MemoryIdentity } from './identity.js';
 import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
- * Projects, members and invitations over the same memory store and unit of work as `identity`,
+ * Projects, members, invitations and terms over the same memory store and unit of work as `identity`,
  * as the container wires them. `mail` keeps the email they queue.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
@@ -43,7 +45,24 @@ export function createMemoryProjects(
     refCodes,
     ...deps,
   });
-  const members = new MembershipService({ unitOfWork, ...repositories, authz, events, ...deps });
+  const termsRepository = new MemoryTermsRepository(store, unitOfWork);
+  const proposals = new ProposalCanceller({ terms: termsRepository, events, clock: deps.clock });
+  const terms = new TermsService({
+    unitOfWork,
+    terms: termsRepository,
+    memberships: membershipRepository,
+    authz,
+    events,
+    ...deps,
+  });
+  const members = new MembershipService({
+    unitOfWork,
+    ...repositories,
+    authz,
+    events,
+    proposals,
+    ...deps,
+  });
   const mail = createMemoryEmail({ ...deps, store, unitOfWork });
   const invitationRepository = new MemoryInvitationRepository(store, unitOfWork);
   const invitations = new InvitationService({
@@ -53,6 +72,7 @@ export function createMemoryProjects(
     users,
     authz,
     events,
+    proposals,
     email: mail.email,
     refCodes,
     webUrl: TEST_WEB_ORIGIN,
@@ -62,9 +82,11 @@ export function createMemoryProjects(
     projects,
     members,
     invitations,
+    terms,
     projectRepository,
     membershipRepository,
     invitationRepository,
+    termsRepository,
     mail,
     authz,
     refCodes,
