@@ -52,19 +52,26 @@ export function createMcpTestbed(options: TestAppOptions = {}) {
       secret: string;
     };
 
-  const connect = async (secret: string, era: Era = 'legacy') => {
+  /** Connects as Claude Code does once `claude mcp add` gave it an endpoint and its headers. */
+  const connectTo = async (
+    endpoint: string,
+    headers: Record<string, string>,
+    era: Era = 'legacy',
+  ) => {
     const client = new Client(
       { name: 'troupe-tests', version: '1.0.0' },
       { versionNegotiation: { mode: era } },
     );
-    const transport = new StreamableHTTPClientTransport(new URL(`${MCP_ORIGIN}/mcp`), {
+    const transport = new StreamableHTTPClientTransport(new URL(endpoint), {
       fetch: fetchApp,
-      requestInit: { headers: { Authorization: `Bearer ${secret}` } },
+      requestInit: { headers },
     });
     await client.connect(transport);
     clients.push(client);
     return client;
   };
+  const connect = (secret: string, era: Era = 'legacy') =>
+    connectTo(`${MCP_ORIGIN}/mcp`, { Authorization: `Bearer ${secret}` }, era);
   const calls = (tokenId: string) => projects.agentToolCallRepository.listForToken(tokenId, 50);
 
   /** A `tools/call` posted by hand, for what a client would not send or would not show. */
@@ -84,7 +91,7 @@ export function createMcpTestbed(options: TestAppOptions = {}) {
       }),
     });
 
-  return { ...testApp, fetchApp, api, userId, project, issue, connect, calls, post };
+  return { ...testApp, fetchApp, api, userId, project, issue, connect, connectTo, calls, post };
 }
 
 export function outputOf(result: CallToolResult): Record<string, unknown> {
