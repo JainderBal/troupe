@@ -24,6 +24,10 @@ import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
 import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
+import {
+  PostgresMembershipRepository,
+  PostgresProjectRepository,
+} from './infra/db/project-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
@@ -55,19 +59,26 @@ import {
 } from './repositories/memory/outbox.js';
 import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
+import {
+  MemoryMembershipRepository,
+  MemoryProjectRepository,
+} from './repositories/memory/projects.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
+import type { MembershipRepository, ProjectRepository } from './repositories/projects.js';
 import type { UserRepository } from './repositories/users.js';
 import type { ProcessedWebhookRepository } from './repositories/webhooks.js';
 import { EmailService } from './services/email/email-service.js';
+import { Authz } from './services/authz.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
 import { IdentityService } from './services/identity.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
 import { ProfileService } from './services/profiles.js';
+import { ProjectService } from './services/projects.js';
 import { UserSyncService } from './services/user-sync.js';
 
 /**
@@ -235,6 +246,23 @@ function createUserRepository(persistence: Persistence): UserRepository {
   return new MemoryUserRepository(persistence.store, persistence.unitOfWork);
 }
 
+/** Projects and who is in them, in the unit of work's database. */
+function createProjectRepositories(persistence: Persistence): {
+  projects: ProjectRepository;
+  memberships: MembershipRepository;
+} {
+  if (persistence.kind === 'postgres') {
+    return {
+      projects: new PostgresProjectRepository(persistence.unitOfWork),
+      memberships: new PostgresMembershipRepository(persistence.unitOfWork),
+    };
+  }
+  return {
+    projects: new MemoryProjectRepository(persistence.store, persistence.unitOfWork),
+    memberships: new MemoryMembershipRepository(persistence.store),
+  };
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -389,6 +417,17 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
   });
   const profiles = new ProfileService({ unitOfWork, users, clock, logger });
+  const projectRepositories = createProjectRepositories(persistence);
+  const projects = new ProjectService({
+    unitOfWork,
+    ...projectRepositories,
+    users,
+    authz: new Authz(projectRepositories),
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
@@ -450,6 +489,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     identity,
     userSync,
     profiles,
+    projects,
     settings: httpSettings(config),
   });
 
