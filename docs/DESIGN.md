@@ -175,6 +175,7 @@ sequenceDiagram
   M->>M: request id, child logger, access log (no query string)
   M->>M: secure headers, CORS (configured origins only)
   M->>M: body limit (413), rate limit per client (429 + Retry-After)
+  M->>M: POST + Idempotency-Key: replay the stored response, or claim the key
   M->>R: matched route
   R->>R: zod validates path, query, headers, body (400 + field paths)
   R->>S: typed input
@@ -208,9 +209,9 @@ Every failure is `application/problem+json` (RFC 9457):
 
 ### Rate limits
 
-`RateLimitStore` is a port. The in-memory store counts fixed windows per key; a Postgres store
-replaces it in #6 so limits hold across instances. The client address comes from the socket, or
-from the first `X-Forwarded-For` hop only when `trustProxy` is set.
+Every `/api` request counts against a fixed window per client (see §8 for where the counters
+live). The client address comes from the socket, or from the first `X-Forwarded-For` hop only
+when `trustProxy` is set.
 
 ### OpenAPI and the typed client
 
@@ -357,7 +358,93 @@ succeeds, deadlock victims are retried, and concurrent `getForUpdate` increments
   process. `node --run db:migrate` does the same by hand.
 - `docker compose up -d` starts a local Postgres 16 for development.
 
-## 8. Conventions
+## 8. Request safety (#6)
+
+Three everyday accidents, handled once for every feature:
+
+| Accident                                         | Guard                    | Answer                                       |
+| ------------------------------------------------ | ------------------------ | -------------------------------------------- |
+| Two people edit the same task                    | `version` and `If-Match` | **412** `stale_version` with the current one |
+| A submit is double-clicked, or a call is retried | `Idempotency-Key`        | the first response, replayed                 |
+| A public form is flooded                         | rate limits in Postgres  | **429** with `Retry-After`                   |
+
+### Optimistic concurrency
+
+- Every resource that several people edit has a `version`: 1 when created, one more with every
+  change. Tables use `versionColumn()`; JSON bodies include `version`.
+- Responses send it as a strong ETag (`ETag: "3"`). A change sends it back in `If-Match`. Routes
+  declare `IfMatchHeaderSchema`, so the typed client requires the header and a missing or
+  malformed value is a 400 before the handler runs. `W/"3"` is accepted, because proxies weaken
+  ETags when they compress; `*` is refused, because a change must name the version it saw.
+- The service loads the row with `getForUpdate`, calls `assertVersion(row.version, expected,
+'task')` and saves `nextVersion`. A stale version throws `PreconditionFailed`: **412** with
+  `details.currentVersion`, so the web app can say that someone else changed it and reload.
+- MCP tools (#27) take the same version as an argument. The rule lives in the service, not in
+  HTTP.
+- The sample repository contract runs six concurrent edits of one version, against memory and
+  Postgres: exactly one wins and five get 412.
+
+### Idempotency keys
+
+```mermaid
+sequenceDiagram
+  participant C as Client
+  participant I as Idempotency middleware
+  participant S as IdempotencyStore
+  participant R as Route and service
+  C->>I: POST with Idempotency-Key
+  I->>S: claim(scope, key, fingerprint)
+  alt claimed
+    I->>R: run
+    R-->>I: response
+    I->>S: 2xx: complete(response), otherwise release
+    I-->>C: response
+  else completed earlier
+    I-->>C: stored response, Idempotent-Replayed: true
+  else still running
+    I-->>C: 409 idempotency_key_in_use, Retry-After: 1
+  else used for another request
+    I-->>C: 422 idempotency_key_reused
+  end
+```
+
+- It applies to POST requests under `/api` that carry the header: 1 to 255 visible ASCII
+  characters, normally a fresh UUID per user action. Other requests are untouched.
+- A key belongs to a scope: `user:<id>` once authentication (#10) identifies the caller,
+  otherwise `ip:<address>`. The fingerprint is a SHA-256 of the method, path, query and body.
+- Only 2xx responses are stored (status, body, `content-type`, `location`, `etag`), for 24
+  hours. Any other response releases the key: the unit of work rolled back, so nothing happened
+  and a retry runs again.
+- A claim holds its key for a 60-second lease. If the process dies mid-request, a retry of the
+  same request takes the key over once the lease ends. Only the claim that holds a key can
+  complete or release it.
+- If the store fails after the route ran, the failure is logged and the response is sent
+  unchanged.
+- In Postgres, `idempotency_keys` has the primary key `(scope, key)`. A claim is one
+  `insert … on conflict do update … where`, which inserts the key or takes over an expired or
+  abandoned row atomically. The store queries through the pool, never the request's transaction.
+
+The response is stored after the route's transaction commits. If the process dies between the
+two, a retry after the lease runs the request again; [ADR 0004](adr/0004-idempotency-keys.md)
+explains why that window is accepted.
+
+### Rate limits in Postgres
+
+- `RateLimitStore` has a memory version (one process) and a Postgres version
+  (`rate_limit_counters`: one row per key and fixed window, one upsert per hit). With
+  `DATA_DRIVER=postgres`, which production requires, every instance counts in the same rows.
+- Keys are `<limit>:<caller>`, for example `global:ip:203.0.113.7`. The global limit is
+  `RATE_LIMIT_PER_MINUTE` per client; features add their own, such as public RSVPs (#47).
+- If the store fails, the request is let through and a warning is logged: a counter outage must
+  not take the API down.
+- Ended windows and expired keys are deleted by `purgeExpired`, which the jobs issue (#7)
+  schedules.
+
+`test/request-safety.pg.test.ts` runs two app instances, each with its own container and pool,
+against one database: the rate limit holds across them, a create retried on the other instance
+is replayed, and six concurrent duplicates spread over both run once.
+
+## 9. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -365,10 +452,11 @@ succeeds, deadlock victims are retried, and concurrent `getForUpdate` increments
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 9. Decision records
+## 10. Decision records
 
-| ADR                                                       | Decision                        |
-| --------------------------------------------------------- | ------------------------------- |
-| [0001](adr/0001-layered-architecture.md)                  | Layered architecture            |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps   |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests |
+| ADR                                                       | Decision                                  |
+| --------------------------------------------------------- | ----------------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                  | Layered architecture                      |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md) | Money in cents, splits in bps             |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md) | Unit of work and contract tests           |
+| [0004](adr/0004-idempotency-keys.md)                      | Idempotency keys: claim, then store after |
