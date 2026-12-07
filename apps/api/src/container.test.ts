@@ -80,6 +80,7 @@ describe('createContainer', () => {
       new Map([
         ['maintenance.purge-expired', { cron: '*/10 * * * *', payload: {} }],
         ['invitations.expire', { cron: '*/15 * * * *', payload: {} }],
+        ['assets.clean-up', { cron: '*/15 * * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});

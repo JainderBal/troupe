@@ -2,11 +2,10 @@ import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { DomainError } from '../../src/domain/errors.js';
 import { LocalObjectStorage } from '../../src/infra/local-storage.js';
-import type { OutgoingObject } from '../../src/ports/storage.js';
 import { FixedClock } from '../../src/testing/fixed-clock.js';
-import { objectStorageContract, type StorageResponse } from './object-storage.contract.js';
+import { objectStorageContract } from './object-storage.contract.js';
+import { throughApi, tokenOf } from './through-api.js';
 
 const PUBLIC_URL = 'http://localhost:3000';
 const folders: string[] = [];
@@ -21,30 +20,6 @@ async function folder(): Promise<string> {
   return made;
 }
 
-/** The token at the end of one of the store's URLs. */
-function tokenOf(url: string): string {
-  return url.slice(url.lastIndexOf('/') + 1);
-}
-
-/** What the API's routes answer when the store refuses. */
-function refused(error: unknown): StorageResponse {
-  if (!(error instanceof DomainError)) throw error;
-  const status = { forbidden: 403, not_found: 404 }[error.kind as string];
-  if (status === undefined) throw error;
-  return { status, headers: new Headers(), body: new Uint8Array() };
-}
-
-async function served(object: OutgoingObject): Promise<StorageResponse> {
-  return {
-    status: 200,
-    headers: new Headers({
-      'content-type': object.contentType,
-      'content-disposition': object.contentDisposition,
-    }),
-    body: new Uint8Array(await new Response(object.body).arrayBuffer()),
-  };
-}
-
 async function local(clock = new FixedClock()) {
   const storage = new LocalObjectStorage({ dir: await folder(), publicUrl: PUBLIC_URL, clock });
   return { storage, clock };
@@ -52,30 +27,7 @@ async function local(clock = new FixedClock()) {
 
 objectStorageContract('local disk', async () => {
   const { storage, clock } = await local();
-  return {
-    storage,
-    clock,
-    async upload(signed, body, headers = {}) {
-      const sent = new Headers({ ...signed.headers, ...headers });
-      try {
-        await storage.receive(tokenOf(signed.url), {
-          contentType: sent.get('content-type'),
-          contentLength: body.length,
-          body: new Response(body).body,
-        });
-        return { status: 200, headers: new Headers(), body: new Uint8Array() };
-      } catch (error) {
-        return refused(error);
-      }
-    },
-    async download(url) {
-      try {
-        return await served(await storage.open(tokenOf(url)));
-      } catch (error) {
-        return refused(error);
-      }
-    },
-  };
+  return throughApi(storage, clock);
 });
 
 describe('LocalObjectStorage', () => {

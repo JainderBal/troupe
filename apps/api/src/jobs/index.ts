@@ -1,5 +1,6 @@
 import type { QueueSpec } from '../ports/jobs.js';
 import { activityConsumer } from './activity.js';
+import { cleanUpAssetsJob } from './assets.js';
 import { consumerJob, type EventConsumer } from './consumers.js';
 import type { DefinedJob } from './definition.js';
 import { sendEmailJob } from './email.js';
@@ -15,7 +16,13 @@ export const EVENT_CONSUMERS: readonly EventConsumer[] = [membershipsConsumer, a
 
 /** The jobs a worker runs with these event consumers: the fixed jobs plus one per consumer. */
 export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJob[] {
-  return [purgeExpiredJob, sendEmailJob, expireInvitationsJob, ...consumers.map(consumerJob)];
+  return [
+    purgeExpiredJob,
+    sendEmailJob,
+    expireInvitationsJob,
+    cleanUpAssetsJob,
+    ...consumers.map(consumerJob),
+  ];
 }
 
 /** Every job the worker runs. A new job is added here (or as a consumer) and nowhere else. */

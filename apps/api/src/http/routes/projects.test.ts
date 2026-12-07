@@ -218,6 +218,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'task.create',
         'message.post',
         'chat.mark_read',
+        'asset.add',
       ],
       ownActions: [
         'terms.withdraw',
@@ -225,6 +226,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'task.delete',
         'message.edit',
         'message.delete',
+        'asset.delete',
       ],
     });
   });

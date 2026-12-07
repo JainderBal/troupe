@@ -308,6 +308,7 @@ describe('ProjectService', () => {
           'task.create',
           'message.post',
           'chat.mark_read',
+          'asset.add',
         ],
       });
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({

@@ -1,3 +1,4 @@
+import type { Asset } from '../domain/assets.js';
 import {
   assertNotDeleted,
   type Channel,
@@ -7,9 +8,11 @@ import {
   editedMessage,
   type Message,
   mentionedHandles,
+  messageAssetIds,
   messageOwnership,
   parseMessageBody,
 } from '../domain/chat.js';
+import { Validation } from '../domain/errors.js';
 import type { EventPayload } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
@@ -18,6 +21,7 @@ import { assertVersion, FIRST_VERSION } from '../domain/versioning.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { AssetRepository } from '../repositories/assets.js';
 import { type ChatRepository, channelNotFound, messageNotFound } from '../repositories/chat.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import { type TaskRepository, taskNotFound } from '../repositories/tasks.js';
@@ -30,6 +34,7 @@ export interface ChatServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly chat: ChatRepository;
   readonly tasks: TaskRepository;
+  readonly assets: AssetRepository;
   readonly memberships: MembershipRepository;
   readonly users: UserRepository;
   readonly authz: Authz;
@@ -54,11 +59,13 @@ export interface ChannelsInput {
   readonly taskId?: string | null;
 }
 
-/** A message, with its author to name them by. */
+/** A message, with its author to name them by and the files and links it carries. */
 export interface MessageView {
   readonly message: Message;
   /** Null for a message Troupe posted, and for an account that no longer exists. */
   readonly author: User | null;
+  /** In the order they were attached; any deleted since are left out. */
+  readonly attachments: readonly Asset[];
 }
 
 export interface MessagesInput {
@@ -67,8 +74,13 @@ export interface MessagesInput {
 }
 
 export interface MessageInput {
-  /** Markdown. */
+  /** Markdown. Empty is fine for a message that carries files or links. */
   readonly body: string;
+}
+
+export interface NewMessageInput extends MessageInput {
+  /** Ready files and links of the project to attach, at most `MAX_MESSAGE_ATTACHMENTS`. */
+  readonly assetIds?: readonly string[];
 }
 
 /**
@@ -116,6 +128,7 @@ function messagePayload(
     messageId: message.id,
     authorId: message.authorId,
     mentions: [...message.mentions],
+    assetIds: [...message.assetIds],
     ...extra,
   };
 }
@@ -190,12 +203,15 @@ export class ChatService {
       before: page.after === null ? null : timePosition(page.after),
       limit: page.limit,
     });
-    return toPage(await this.#views(rows), page.limit, ({ message }) => timeCursor(message));
+    return toPage(await this.#views(projectId, rows), page.limit, ({ message }) =>
+      timeCursor(message),
+    );
   }
 
   /**
    * Posts a message in a channel the actor sees. It mentions the members it names by handle who
-   * see the channel too; other handles stay plain text.
+   * see the channel too; other handles stay plain text. It may carry ready files and links of the
+   * project, with or without words.
    *
    * @throws NotFound `channel_not_found`
    * @throws Validation `message_invalid`
@@ -205,14 +221,16 @@ export class ChatService {
     actor: Actor,
     projectId: string,
     channelId: string,
-    input: MessageInput,
+    input: NewMessageInput,
   ): Promise<MessageView> {
-    const body = parseMessageBody(input.body);
+    const assetIds = messageAssetIds(input.assetIds ?? []);
+    const body = parseMessageBody(input.body, assetIds.length);
     const { unitOfWork, authz, chat, events, ids, clock, logger } = this.#deps;
     const message = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const channel = await this.#channel(actor, projectId, channelId);
       assertAllowed(actor, access, 'message.post');
+      await this.#assertAttachable(projectId, assetIds);
       const posted: Message = {
         id: ids.next(),
         projectId,
@@ -220,6 +238,7 @@ export class ChatService {
         authorId: actor.userId,
         body,
         mentions: await this.#mentions(projectId, channel, body),
+        assetIds,
         via: actor.via,
         createdAt: clock.now(),
         editedAt: null,
@@ -247,7 +266,8 @@ export class ChatService {
   /**
    * Rewrites one of the actor's own messages, against the version they last loaded. Its mentions
    * follow the new words; the event names the members it mentions for the first time. The same
-   * words change nothing.
+   * words change nothing. What it carries stays as posted, so a message with files or links may
+   * lose its words.
    *
    * @throws NotFound `channel_not_found` or `message_not_found`
    * @throws Forbidden `not_allowed` for someone else's message
@@ -263,7 +283,8 @@ export class ChatService {
     expectedVersion: number,
     input: MessageInput,
   ): Promise<MessageView> {
-    const body = parseMessageBody(input.body);
+    // Words alone are checked here; whether none will do depends on what the message carries.
+    const body = parseMessageBody(input.body, 1);
     const { unitOfWork, authz, chat, events, clock, logger } = this.#deps;
     const result = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
@@ -272,6 +293,7 @@ export class ChatService {
       assertAllowed(actor, access, 'message.edit', messageOwnership(message));
       assertNotDeleted(message);
       assertVersion(message.version, expectedVersion, 'message');
+      parseMessageBody(body, message.assetIds.length);
       if (message.body === body) return { message, edited: false };
 
       const mentions = await this.#mentions(projectId, channel, body);
@@ -373,20 +395,51 @@ export class ChatService {
     });
   }
 
-  async #views(messages: readonly Message[]): Promise<MessageView[]> {
+  /**
+   * @throws Validation `message_invalid` (`asset_not_found`) unless every id is of a ready file or
+   *   link of the project
+   */
+  async #assertAttachable(projectId: string, assetIds: readonly string[]): Promise<void> {
+    if (assetIds.length === 0) return;
+    const ready = assetIds.every(isUuid)
+      ? await this.#deps.assets.getReady(projectId, assetIds)
+      : [];
+    if (ready.length === assetIds.length) return;
+    const found = new Set(ready.map(({ id }) => id));
+    const missing = assetIds.filter((id) => !found.has(id));
+    throw new Validation('message_invalid', 'Some files or links cannot be attached.', [
+      {
+        path: 'assetIds',
+        code: 'asset_not_found',
+        message: `Not an uploaded file or a link of this project: ${missing.join(', ')}.`,
+      },
+    ]);
+  }
+
+  async #views(projectId: string, messages: readonly Message[]): Promise<MessageView[]> {
+    const { users, assets } = this.#deps;
     const authorIds = [
       ...new Set(messages.flatMap(({ authorId }) => (authorId === null ? [] : [authorId]))),
     ];
-    const authors = authorIds.length === 0 ? [] : await this.#deps.users.getMany(authorIds);
+    const assetIds = [...new Set(messages.flatMap((message) => message.assetIds))];
+    const [authors, attached] = await Promise.all([
+      authorIds.length === 0 ? [] : users.getMany(authorIds),
+      assetIds.length === 0 ? [] : assets.getReady(projectId, assetIds),
+    ]);
     const byId = new Map(authors.map((user) => [user.id, user]));
+    const assetsById = new Map(attached.map((asset) => [asset.id, asset]));
     return messages.map((message) => ({
       message,
       author: message.authorId === null ? null : (byId.get(message.authorId) ?? null),
+      attachments: message.assetIds.flatMap((id) => {
+        const asset = assetsById.get(id);
+        return asset === undefined ? [] : [asset];
+      }),
     }));
   }
 
   async #view(message: Message): Promise<MessageView> {
-    const [view] = await this.#views([message]);
+    const [view] = await this.#views(message.projectId, [message]);
     return view!;
   }
 }
