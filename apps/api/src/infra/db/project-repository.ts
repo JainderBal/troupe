@@ -105,6 +105,15 @@ export class PostgresMembershipRepository implements MembershipRepository {
     return row ?? null;
   }
 
+  async getIncludingEnded(projectId: string, userId: string): Promise<Membership | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(projectMembers)
+      .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)));
+    return row ?? null;
+  }
+
   async getById(projectId: string, membershipId: string): Promise<Membership | null> {
     const [row] = await this.#uow
       .executor()

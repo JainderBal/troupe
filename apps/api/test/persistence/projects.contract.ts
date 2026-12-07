@@ -232,6 +232,17 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         await expect(join(created.id, member, 'member')).rejects.toMatchObject({
           code: 'membership_exists',
         });
+        // Someone who comes back is found on their old row, to reuse it.
+        expect(await memberships.get(created.id, member)).toBeNull();
+        expect(await memberships.getIncludingEnded(created.id, member)).toEqual({
+          ...membership,
+          leftAt: later(1),
+        });
+        expect(await memberships.getIncludingEnded(created.id, owner)).toMatchObject({
+          role: 'owner',
+          leftAt: null,
+        });
+        expect(await memberships.getIncludingEnded(created.id, randomUUID())).toBeNull();
       });
 
       it('gives every membership its own referral code', async () => {

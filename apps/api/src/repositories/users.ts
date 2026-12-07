@@ -55,6 +55,8 @@ export interface CreatorMatch {
 export interface UserRepository {
   get(id: string): Promise<User | null>;
   /** Loads and locks the user until the unit ends. Only inside `uow.run`. */
+  /** The users with these ids that exist, in no particular order. */
+  getMany(ids: readonly string[]): Promise<User[]>;
   getForUpdate(id: string): Promise<User | null>;
   getByClerkUserId(clerkUserId: string): Promise<User | null>;
   /** The user holding this handle (as `normalizeHandle` returns it), if any. */

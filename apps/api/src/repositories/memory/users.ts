@@ -51,6 +51,15 @@ export class MemoryUserRepository implements UserRepository {
     return Promise.resolve(this.#rows.get(id));
   }
 
+  getMany(ids: readonly string[]): Promise<User[]> {
+    return Promise.resolve(
+      [...new Set(ids)].flatMap((id) => {
+        const user = this.#rows.get(id);
+        return user === null ? [] : [user];
+      }),
+    );
+  }
+
   getForUpdate(id: string): Promise<User | null> {
     // Units run one at a time, so holding the unit is holding the lock.
     if (!this.#uow.isActive()) return Promise.reject(new UnitOfWorkRequiredError('getForUpdate'));

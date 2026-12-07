@@ -55,6 +55,17 @@ export function userContract(name: string, create: () => Promise<UserHarness>): 
       expect(await users.getByClerkUserId('user_unknown')).toBeNull();
     });
 
+    it('finds many users by id at once, leaving out unknown ids', async () => {
+      const ada = await users.provision(newUser());
+      const grace = await users.provision(newUser({ displayName: 'Grace Hopper' }));
+
+      const found = await users.getMany([grace.id, randomUUID(), ada.id, grace.id]);
+
+      expect(found.map(({ id }) => id).sort()).toEqual([ada.id, grace.id].sort());
+      expect(found.find(({ id }) => id === grace.id)).toEqual(grace);
+      expect(await users.getMany([])).toEqual([]);
+    });
+
     it('returns the existing user when the same Clerk id is provisioned again', async () => {
       const first = await users.provision(newUser());
       const again = await users.provision(
