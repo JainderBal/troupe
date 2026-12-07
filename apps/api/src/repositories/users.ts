@@ -1,3 +1,5 @@
+import { Conflict } from '../domain/errors.js';
+import type { SocialLink } from '../domain/profiles.js';
 import type { User } from '../domain/users.js';
 
 export interface NewUser {
@@ -38,9 +40,25 @@ export type AnonymizeOutcome =
   | { readonly outcome: 'placeholder' }
   | { readonly outcome: 'already_deleted' };
 
+/** Where a search page starts: after the creator with this rank and handle. */
+export interface SearchPosition {
+  readonly rank: number;
+  readonly handle: string;
+}
+
+/** A creator found by a search, with their rank (see `searchRank`). */
+export interface CreatorMatch {
+  readonly user: User & { readonly handle: string };
+  readonly rank: number;
+}
+
 export interface UserRepository {
   get(id: string): Promise<User | null>;
+  /** Loads and locks the user until the unit ends. Only inside `uow.run`. */
+  getForUpdate(id: string): Promise<User | null>;
   getByClerkUserId(clerkUserId: string): Promise<User | null>;
+  /** The user holding this handle (as `normalizeHandle` returns it), if any. */
+  getByHandle(handle: string): Promise<User | null>;
   /**
    * Stores a new user unless one with the same Clerk id exists, and returns the stored user
    * either way, so two first requests from one person create one user.
@@ -63,4 +81,31 @@ export interface UserRepository {
     clerkUserId: string,
     placeholder: { readonly id: string; readonly timezone: string; readonly at: Date },
   ): Promise<AnonymizeOutcome>;
+  /**
+   * Saves the profile of a user loaded with `getForUpdate`: display name (and whether it was
+   * chosen), handle, bio, niches, time zone, `updatedAt` and `version`.
+   *
+   * @throws Conflict `handle_taken` when another user holds the handle
+   */
+  saveProfile(user: User): Promise<void>;
+  /** The user's links, in the order they show. */
+  socialLinks(userId: string): Promise<SocialLink[]>;
+  /** Replaces all of the user's links with these, in this order. Only inside `uow.run`. */
+  replaceSocialLinks(userId: string, links: readonly SocialLink[]): Promise<void>;
+  /**
+   * Discoverable creators (see `isDiscoverable`) matching a normalized query, by rank then handle,
+   * after `after`: up to `limit + 1`, so the caller can tell whether another page exists.
+   */
+  searchCreators(
+    query: string,
+    after: SearchPosition | null,
+    limit: number,
+  ): Promise<CreatorMatch[]>;
+}
+
+/** The error for a handle someone else holds. */
+export function handleTaken(handle: string | null): Conflict {
+  return new Conflict('handle_taken', 'That handle is taken. Pick another.', {
+    details: { handle },
+  });
 }

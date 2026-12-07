@@ -1,14 +1,25 @@
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { NotFound } from '../../domain/errors.js';
+import type { SocialLink } from '../../domain/profiles.js';
 import { ANONYMIZED, type User } from '../../domain/users.js';
-import type {
-  AnonymizeOutcome,
-  ClerkChangeOutcome,
-  ClerkProfileChange,
-  NewUser,
-  UserRepository,
+import {
+  type AnonymizeOutcome,
+  type ClerkChangeOutcome,
+  type ClerkProfileChange,
+  type CreatorMatch,
+  handleTaken,
+  type NewUser,
+  type SearchPosition,
+  type UserRepository,
 } from '../../repositories/users.js';
-import { users } from './schema/users.js';
+import { SQLSTATE, sqlStateOf } from './errors.js';
+import { socialLinks, users } from './schema/users.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
+
+/** Escapes LIKE's wildcards (and its escape character), so the text matches only itself. */
+function likeLiteral(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
 
 export class PostgresUserRepository implements UserRepository {
   readonly #uow: PostgresUnitOfWork;
@@ -22,12 +33,31 @@ export class PostgresUserRepository implements UserRepository {
     return row ?? null;
   }
 
+  async getForUpdate(id: string): Promise<User | null> {
+    const [row] = await this.#uow
+      .transaction('UserRepository.getForUpdate')
+      .select()
+      .from(users)
+      .where(eq(users.id, id))
+      .for('update');
+    return row ?? null;
+  }
+
   async getByClerkUserId(clerkUserId: string): Promise<User | null> {
     const [row] = await this.#uow
       .executor()
       .select()
       .from(users)
       .where(eq(users.clerkUserId, clerkUserId));
+    return row ?? null;
+  }
+
+  async getByHandle(handle: string): Promise<User | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(users)
+      .where(sql`lower(${users.handle}) = lower(${handle})`);
     return row ?? null;
   }
 
@@ -66,7 +96,13 @@ export class PostgresUserRepository implements UserRepository {
       })
       .onConflictDoUpdate({
         target: users.clerkUserId,
-        set: { ...fields, updatedAt: create.at, version: sql`${users.version} + 1` },
+        set: {
+          ...fields,
+          // A name the creator chose in Troupe stays.
+          displayName: sql`case when ${users.displayNameChosen} then ${users.displayName} else excluded.display_name end`,
+          updatedAt: create.at,
+          version: sql`${users.version} + 1`,
+        },
         setWhere: sql`${users.deletedAt} is null and (${users.clerkUpdatedAt} is null or ${users.clerkUpdatedAt} < ${change.clerkUpdatedAt.toISOString()})`,
       })
       .returning({ id: users.id });
@@ -79,13 +115,14 @@ export class PostgresUserRepository implements UserRepository {
     placeholder: { readonly id: string; readonly timezone: string; readonly at: Date },
   ): Promise<AnonymizeOutcome> {
     const { at } = placeholder;
-    const [row] = await this.#uow
-      .executor()
+    const anonymized = { ...ANONYMIZED, niches: [] };
+    const db = this.#uow.executor();
+    const [row] = await db
       .insert(users)
       .values({
         id: placeholder.id,
         clerkUserId,
-        ...ANONYMIZED,
+        ...anonymized,
         timezone: placeholder.timezone,
         deletedAt: at,
         createdAt: at,
@@ -93,13 +130,91 @@ export class PostgresUserRepository implements UserRepository {
       })
       .onConflictDoUpdate({
         target: users.clerkUserId,
-        set: { ...ANONYMIZED, deletedAt: at, updatedAt: at, version: sql`${users.version} + 1` },
+        set: { ...anonymized, deletedAt: at, updatedAt: at, version: sql`${users.version} + 1` },
         setWhere: sql`${users.deletedAt} is null`,
       })
       .returning();
     if (!row) return { outcome: 'already_deleted' };
-    return row.id === placeholder.id
-      ? { outcome: 'placeholder' }
-      : { outcome: 'anonymized', user: row };
+    if (row.id === placeholder.id) return { outcome: 'placeholder' };
+    await db.delete(socialLinks).where(eq(socialLinks.userId, row.id));
+    return { outcome: 'anonymized', user: row };
+  }
+
+  async saveProfile(user: User): Promise<void> {
+    let updated: { id: string }[];
+    try {
+      updated = await this.#uow
+        .executor()
+        .update(users)
+        .set({
+          displayName: user.displayName,
+          displayNameChosen: user.displayNameChosen,
+          handle: user.handle,
+          bio: user.bio,
+          niches: [...user.niches],
+          timezone: user.timezone,
+          updatedAt: user.updatedAt,
+          version: user.version,
+        })
+        .where(eq(users.id, user.id))
+        .returning({ id: users.id });
+    } catch (error) {
+      // The handle is the only unique value a profile change can collide on.
+      if (sqlStateOf(error) === SQLSTATE.uniqueViolation) throw handleTaken(user.handle);
+      throw error;
+    }
+    if (updated.length === 0) throw new NotFound('user_not_found', 'No such user.');
+  }
+
+  socialLinks(userId: string): Promise<SocialLink[]> {
+    return this.#uow
+      .executor()
+      .select({ platform: socialLinks.platform, url: socialLinks.url })
+      .from(socialLinks)
+      .where(eq(socialLinks.userId, userId))
+      .orderBy(socialLinks.position);
+  }
+
+  async replaceSocialLinks(userId: string, links: readonly SocialLink[]): Promise<void> {
+    const tx = this.#uow.transaction('UserRepository.replaceSocialLinks');
+    await tx.delete(socialLinks).where(eq(socialLinks.userId, userId));
+    if (links.length === 0) return;
+    await tx
+      .insert(socialLinks)
+      .values(links.map((link, position) => ({ userId, position, ...link })));
+  }
+
+  async searchCreators(
+    query: string,
+    after: SearchPosition | null,
+    limit: number,
+  ): Promise<CreatorMatch[]> {
+    const literal = likeLiteral(query);
+    // Byte order, as in memory: collations disagree on where `_` and `.` sort.
+    const handle = sql`${users.handle} collate "C"`;
+    const rank = sql<number>`(case when ${users.handle} = ${query} then 0 when ${users.handle} like ${`${literal}%`} then 1 else 2 end)`;
+    const rows = await this.#uow
+      .executor()
+      .select({ user: getTableColumns(users), rank })
+      .from(users)
+      .where(
+        and(
+          isNull(users.deletedAt),
+          isNotNull(users.handle),
+          or(
+            sql`${users.handle} like ${`%${literal}%`}`,
+            sql`lower(${users.displayName}) like ${`%${literal}%`}`,
+          ),
+          after === null
+            ? undefined
+            : sql`(${rank}, ${handle}) > (${after.rank}::int, ${after.handle}::text collate "C")`,
+        ),
+      )
+      .orderBy(rank, handle)
+      .limit(limit + 1);
+    return rows.map((row) => ({
+      user: { ...row.user, handle: row.user.handle ?? '' },
+      rank: Number(row.rank),
+    }));
   }
 }
