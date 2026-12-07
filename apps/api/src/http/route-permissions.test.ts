@@ -25,6 +25,8 @@ interface Expectation {
   readonly access: Access;
   /** A body that passes validation, so the request reaches the permission check. */
   readonly body?: (ids: Ids) => unknown;
+  /** A query that passes validation, likewise. */
+  readonly query?: Readonly<Record<string, string>>;
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -82,6 +84,15 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   // Members withdraw their own proposals (Grace proposed it); owners any.
   'POST /api/v1/projects/{projectId}/terms/proposals/{version}/withdraw': { access: 'member' },
   'GET /api/v1/projects/{projectId}/terms/proposals/{version}/diff': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/activate': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/complete': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/agreements': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/agreements/current': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/agreements/at': {
+    access: 'member',
+    query: { time: '2100-01-01T00:00:00Z' },
+  },
+  'GET /api/v1/projects/{projectId}/agreements/{version}': { access: 'member' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -135,8 +146,10 @@ function request(
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
-  const body = EXPECTATIONS[label(operation)]?.body?.(ids) ?? {};
-  return new Request(`http://troupe.test${path}`, {
+  const expectation = EXPECTATIONS[label(operation)];
+  const body = expectation?.body?.(ids) ?? {};
+  const query = new URLSearchParams(expectation?.query ?? {}).toString();
+  return new Request(`http://troupe.test${path}${query === '' ? '' : `?${query}`}`, {
     method: operation.method.toUpperCase(),
     headers: {
       ...headers,
@@ -193,44 +206,7 @@ describe('route permissions', () => {
     '%s is a 404 to a stranger, a 403 to a member below its role, and open to its role',
     async (_label, operation) => {
       const { access } = expectationOf(operation);
-      const { app, projects } = createTestApp();
-      // Ada owns a forming project; Grace is in it as a member (and the member in member
-      // routes), has suggested inviting someone by email and has proposed terms (version 1);
-      // Linus is not in it.
-      const created = await app.request('/api/v1/projects', {
-        method: 'POST',
-        headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ title: 'Matrix' }),
-      });
-      const { id: projectId } = (await created.json()) as { id: string };
-      const grace = (await (
-        await app.request('/api/v1/me', { headers: signedInAs('grace') })
-      ).json()) as { id: string };
-      const { id: memberId } = await addMember(projects, projectId, grace.id);
-      const suggested = await app.request(`/api/v1/projects/${projectId}/invitations`, {
-        method: 'POST',
-        headers: { ...signedInAs('grace'), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: 'invitee@example.com' }),
-      });
-      expect(suggested.status).toBe(201);
-      const { id: invitationId } = (await suggested.json()) as { id: string };
-      const ada = (await (
-        await app.request('/api/v1/me', { headers: signedInAs('ada') })
-      ).json()) as { id: string };
-      const proposed = await app.request(`/api/v1/projects/${projectId}/terms/proposals`, {
-        method: 'POST',
-        headers: { ...signedInAs('grace'), 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          deliverables: [],
-          split: [
-            { userId: ada.id, bps: 5_000 },
-            { userId: grace.id, bps: 5_000 },
-          ],
-        }),
-      });
-      expect(proposed.status).toBe(201);
-      const send = (name: string) =>
-        app.request(request(operation, signedInAs(name), { projectId, memberId, invitationId }));
+      const { send } = await matrixProject(operation);
 
       const asStranger = await send('linus');
       expect(asStranger.status).toBe(404);
@@ -248,4 +224,70 @@ describe('route permissions', () => {
       expect([400, 401, 403, 404]).not.toContain(asOwner.status);
     },
   );
+
+  it.each(projectScoped.map((operation) => [label(operation), operation] as const))(
+    '%s still reads a done project, or refuses to change it with a 409',
+    async (_label, operation) => {
+      const { send, call } = await matrixProject(operation);
+      for (const step of ['activate', 'complete']) {
+        expect((await call('ada', 'POST', step)).status).toBe(200);
+      }
+
+      // The owner may do everything in a project that is not done.
+      const response = await send('ada');
+      if (operation.method === 'get') {
+        expect([400, 401, 403, 404, 409]).not.toContain(response.status);
+      } else {
+        expect(response.status).toBe(409);
+        expect(((await response.json()) as Problem).code).toBe('project_done');
+      }
+    },
+  );
 });
+
+/**
+ * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
+ * suggested inviting someone by email, and proposed terms (version 1) that Ada accepted: they
+ * have agreement 1. Linus is not in it.
+ */
+async function matrixProject(operation: Operation) {
+  const { app, projects } = createTestApp();
+  const created = await app.request('/api/v1/projects', {
+    method: 'POST',
+    headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: 'Matrix' }),
+  });
+  const { id: projectId } = (await created.json()) as { id: string };
+  const call = (name: string, method: string, path: string, body?: unknown) =>
+    app.request(`/api/v1/projects/${projectId}/${path}`, {
+      method,
+      headers: {
+        ...signedInAs(name),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const idOf = async (name: string) =>
+    (
+      (await (await app.request('/api/v1/me', { headers: signedInAs(name) })).json()) as {
+        id: string;
+      }
+    ).id;
+  const [ada, grace] = [await idOf('ada'), await idOf('grace')];
+  const { id: memberId } = await addMember(projects, projectId, grace);
+  const suggested = await call('grace', 'POST', 'invitations', { email: 'invitee@example.com' });
+  expect(suggested.status).toBe(201);
+  const { id: invitationId } = (await suggested.json()) as { id: string };
+  const proposed = await call('grace', 'POST', 'terms/proposals', {
+    deliverables: [],
+    split: [
+      { userId: ada, bps: 5_000 },
+      { userId: grace, bps: 5_000 },
+    ],
+  });
+  expect(proposed.status).toBe(201);
+  expect((await call('ada', 'POST', 'terms/proposals/1/accept')).status).toBe(200);
+  const send = (name: string) =>
+    app.request(request(operation, signedInAs(name), { projectId, memberId, invitationId }));
+  return { send, call };
+}
