@@ -16,6 +16,7 @@ export const users = pgTable('users', {
   avatarUrl: text(),
   timezone: text().notNull().default(DEFAULT_TIMEZONE),
   deletedAt: timestamp({ withTimezone: true }),
+  clerkUpdatedAt: timestamp({ withTimezone: true }),
   createdAt: timestamp({ withTimezone: true }).notNull(),
   updatedAt: timestamp({ withTimezone: true }).notNull(),
   version: versionColumn(),
