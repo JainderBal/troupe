@@ -1,19 +1,53 @@
 # Troupe
 
-Troupe is a workspace for creators who already know who they want to work with. A group of creators can run a shared project from start to finish in one place:
+Troupe is a workspace for creators who already know who they want to work with. A group of
+creators can run a shared project from start to finish in one place:
 
 - agree on terms (deliverables, dates, revenue split) before anyone commits
-- plan and do the work: board, group chat, task threads, a private lane with a project agent
-- submit work for review, checked by the agent first and then the owners
-- run events (meetups, workshops, livestreams, launches) with RSVPs, waitlist and check-in
-- plan one story across every creator's content, from idea to posted
-- share a lead magnet where every signup is credited to the creator whose link brought it in
-- sell through a payment link per creator and see who is owed what (Stripe test mode)
+- plan and do the work: board, group chat, task threads, a private lane for each creator
+- bring their own Claude Code: each creator connects their own agent from the terminal, and it
+  works on their tasks through Troupe's MCP tools while their footage stays on their computer
+- submit work for review, checked by rules and teammates' agents first, then approved by owners
+- get paid automatically: Stripe Connect splits every sale between the creators (test mode)
+- share costs safely: everyone approves first, then rules release or refund the money
+- run events, plan one story across every creator's content, and share lead magnets where
+  every signup is credited to the creator who brought it
 
 ## Status
 
-The backend is being built first, one feature per pull request. The roadmap is in the
-[milestones](../../milestones) and [issues](../../issues).
+The backend is being built one feature per pull request. The roadmap is in the
+[milestones](../../milestones) and [issues](../../issues). Jainder builds the React UI on top of
+the typed client in `packages/client`.
 
-Setup instructions, architecture notes and the design doc (`docs/DESIGN.md`) arrive with the
-first pull requests.
+## Setup
+
+Requirements: Node 24 (see `.nvmrc`) and Corepack, which ships with Node. pnpm is pinned in
+`package.json` and run through Corepack, so nothing else needs to be installed globally.
+
+```bash
+corepack pnpm install
+```
+
+```bash
+corepack pnpm verify
+```
+
+`verify` runs, in order: Prettier, ESLint, TypeScript, the tests with coverage, and the build.
+CI runs the same command on every pull request, plus a gitleaks secret scan and a dependency
+audit.
+
+Copy `.env.example` to `.env` for local settings. `.env` is git-ignored and must never be
+committed.
+
+## Repository layout
+
+| Path              | What it is                                                     |
+| ----------------- | -------------------------------------------------------------- |
+| `apps/api`        | The backend: HTTP API, MCP endpoint and background worker.     |
+| `packages/client` | The typed API client for the web app (generated from OpenAPI). |
+| `docs`            | Design doc, architecture decision records and guides.          |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md): every change starts from an issue, lives on a
+`feat/<n>-slug` branch and lands through a squash-merged pull request that says `Closes #n`.
