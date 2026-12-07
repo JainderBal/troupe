@@ -1,4 +1,6 @@
 import { type FieldError, Validation } from './errors.js';
+import { cleanLine, cleanText, textLength } from './text.js';
+import { canonicalTimezone } from './timezones.js';
 import { MAX_DISPLAY_NAME_LENGTH, type User } from './users.js';
 
 /**
@@ -151,39 +153,6 @@ function handleFormatProblem(handle: string): string | null {
   return null;
 }
 
-// --- Text ------------------------------------------------------------------------------------
-
-/**
- * Characters that never belong in profile text: control characters (Postgres text cannot even
- * hold NUL), zero-width spaces and byte-order marks, and the bidirectional overrides that can make
- * a name read as something else. Tabs and line breaks are kept where `keepLines` is set.
- */
-function isUnwanted(codePoint: number, keepLines: boolean): boolean {
-  if (keepLines && (codePoint === 0x09 || codePoint === 0x0a)) return false;
-  return (
-    codePoint <= 0x1f ||
-    (codePoint >= 0x7f && codePoint <= 0x9f) ||
-    codePoint === 0x200b ||
-    (codePoint >= 0x202a && codePoint <= 0x202e) ||
-    (codePoint >= 0x2066 && codePoint <= 0x2069) ||
-    codePoint === 0xfeff
-  );
-}
-
-function clean(value: string, keepLines: boolean): string {
-  const text = value.toWellFormed().normalize('NFC').replace(/\r\n?/g, '\n');
-  return [...text].filter((char) => !isUnwanted(char.codePointAt(0) ?? 0, keepLines)).join('');
-}
-
-/** One line of text: cleaned, with every run of whitespace (line breaks too) made one space. */
-function cleanLine(value: string): string {
-  return clean(value, false).replace(/\s+/g, ' ').trim();
-}
-
-function lengthOf(value: string): number {
-  return [...value].length;
-}
-
 // --- Profile fields --------------------------------------------------------------------------
 
 export const MAX_BIO_LENGTH = 500;
@@ -191,7 +160,6 @@ export const MAX_NICHES = 10;
 export const NICHE_MIN_LENGTH = 2;
 export const NICHE_MAX_LENGTH = 30;
 const NICHE_PATTERN = /^[\p{L}\p{M}\p{N}](?:[\p{L}\p{M}\p{N} &'+./-]*[\p{L}\p{M}\p{N}+])?$/u;
-const TIMEZONE_NAME = /^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+)*$/;
 
 /** The profile fields a creator can change; each one left out stays as it is. */
 export interface ProfileChanges {
@@ -219,7 +187,7 @@ export function parseProfileChanges(input: ProfileChanges): ProfileChanges {
     const name = cleanLine(input.displayName);
     if (name.length === 0) {
       errors.push({ path: 'displayName', code: 'display_name_empty', message: 'Enter a name.' });
-    } else if (lengthOf(name) > MAX_DISPLAY_NAME_LENGTH) {
+    } else if (textLength(name) > MAX_DISPLAY_NAME_LENGTH) {
       errors.push({
         path: 'displayName',
         code: 'display_name_too_long',
@@ -237,8 +205,8 @@ export function parseProfileChanges(input: ProfileChanges): ProfileChanges {
   }
 
   if (input.bio !== undefined) {
-    const bio = input.bio === null ? '' : clean(input.bio, true).trim();
-    if (lengthOf(bio) > MAX_BIO_LENGTH) {
+    const bio = input.bio === null ? '' : cleanText(input.bio);
+    if (textLength(bio) > MAX_BIO_LENGTH) {
       errors.push({
         path: 'bio',
         code: 'bio_too_long',
@@ -280,7 +248,7 @@ function parseNiches(input: readonly string[], errors: FieldError[]): string[] |
   let refused = false;
   input.forEach((value, index) => {
     const niche = cleanLine(value).toLowerCase();
-    const length = lengthOf(niche);
+    const length = textLength(niche);
     if (length < NICHE_MIN_LENGTH || length > NICHE_MAX_LENGTH || !NICHE_PATTERN.test(niche)) {
       refused = true;
       errors.push({
@@ -301,21 +269,6 @@ function parseNiches(input: readonly string[], errors: FieldError[]): string[] |
     return null;
   }
   return refused ? null : niches;
-}
-
-/**
- * The canonical spelling of an IANA time zone (`america/new_york` becomes `America/New_York`,
- * and the runtime may resolve a legacy alias to its zone), or null for anything else, including
- * UTC offsets such as `+02:00`.
- */
-export function canonicalTimezone(input: string): string | null {
-  const name = input.trim();
-  if (name.length > 64 || !TIMEZONE_NAME.test(name)) return null;
-  try {
-    return new Intl.DateTimeFormat('en-US', { timeZone: name }).resolvedOptions().timeZone;
-  } catch {
-    return null;
-  }
 }
 
 // --- Social links ----------------------------------------------------------------------------
