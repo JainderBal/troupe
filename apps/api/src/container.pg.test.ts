@@ -548,6 +548,59 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('ranks tasks added or moved at the same moment one after another, under the project lock', async () => {
+    const api = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const ada = `dev-${randomUUID()}`;
+    const call = async (method: string, path: string, body?: unknown) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(ada),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      await api.start();
+      const created = await call('POST', '/api/v1/projects', { title: 'Board' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const tasks = `/api/v1/projects/${projectId}/tasks`;
+      const count = 8;
+      const ranksIn = async (status: string) => {
+        const response = await call('GET', `${tasks}?status=${status}`);
+        const { items } = (await response.json()) as { items: { rank: string }[] };
+        return items.map(({ rank }) => rank);
+      };
+
+      const made = await Promise.all(
+        Array.from({ length: count }, (_, index) =>
+          call('POST', tasks, { title: `Task ${index}` }),
+        ),
+      );
+      expect(made.map(({ status }) => status)).toEqual(Array.from({ length: count }, () => 201));
+      const ids = await Promise.all(
+        made.map(async (response) => ((await response.json()) as { id: string }).id),
+      );
+      const todo = await ranksIn('todo');
+      expect(new Set(todo).size).toBe(count);
+
+      // Every task to the top of the next column at once: each lands above the one before.
+      const moved = await Promise.all(
+        ids.map((id) =>
+          call('POST', `${tasks}/${id}/move`, { status: 'in_progress', afterId: null }),
+        ),
+      );
+      expect(moved.map(({ status }) => status)).toEqual(Array.from({ length: count }, () => 200));
+      const inProgress = await ranksIn('in_progress');
+      expect(new Set(inProgress).size).toBe(count);
+      expect(inProgress).toEqual([...inProgress].sort());
+    } finally {
+      await api.close();
+    }
+  });
+
   it('sends an email queued by the API from the worker, only once the unit commits', async () => {
     const config = testConfig({ DATABASE_URL: testDatabase.url });
     const sender = new RecordingEmailSender();
