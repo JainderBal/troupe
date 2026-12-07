@@ -43,6 +43,7 @@ import { PostgresAgreementRepository } from './infra/db/agreement-repository.js'
 import { PostgresAssetRepository } from './infra/db/asset-repository.js';
 import { PostgresNotificationRepository } from './infra/db/notification-repository.js';
 import { PostgresAgentTokenRepository } from './infra/db/agent-token-repository.js';
+import { PostgresAgentToolCallRepository } from './infra/db/agent-tool-call-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -95,6 +96,7 @@ import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import { MemoryAssetRepository } from './repositories/memory/assets.js';
 import { MemoryNotificationRepository } from './repositories/memory/notifications.js';
 import { MemoryAgentTokenRepository } from './repositories/memory/agent-tokens.js';
+import { MemoryAgentToolCallRepository } from './repositories/memory/agent-tool-calls.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
@@ -105,6 +107,7 @@ import type { AgreementRepository } from './repositories/agreements.js';
 import type { AssetRepository } from './repositories/assets.js';
 import type { NotificationRepository } from './repositories/notifications.js';
 import type { AgentTokenRepository } from './repositories/agent-tokens.js';
+import type { AgentToolCallRepository } from './repositories/agent-tool-calls.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -125,6 +128,7 @@ import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
+import { AgentCallService } from './services/agent-calls.js';
 import { AgentTokenService } from './services/agent-tokens.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
@@ -401,6 +405,13 @@ function createNotificationRepository(persistence: Persistence): NotificationRep
 }
 
 /** Agent tokens (#26), by their hash only, in the unit of work's database. */
+function createAgentToolCallRepository(persistence: Persistence): AgentToolCallRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresAgentToolCallRepository(persistence.unitOfWork);
+  }
+  return new MemoryAgentToolCallRepository(persistence.store);
+}
+
 function createAgentTokenRepository(persistence: Persistence): AgentTokenRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresAgentTokenRepository(persistence.unitOfWork);
@@ -793,6 +804,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const agentToolCallRepository = createAgentToolCallRepository(persistence);
+  const agentCalls = new AgentCallService({
+    unitOfWork,
+    agentToolCalls: agentToolCallRepository,
+    ids,
+    clock,
+    logger,
+  });
   const streamTickets = createStreamTicketRepository(persistence);
   const maintenance = new MaintenanceService({
     clock,
@@ -805,6 +824,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     streamTickets,
     notifications: notificationRepository,
     agentTokens: agentTokenRepository,
+    agentToolCalls: agentToolCallRepository,
     logger,
   });
 
