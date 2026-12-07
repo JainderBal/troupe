@@ -186,11 +186,7 @@ export class LocalObjectStorage implements ObjectStorage, LocalObjectEndpoints {
     try {
       await mkdir(path.dirname(file), { recursive: true });
       const body = upload.body ?? new ReadableStream<Uint8Array>({ start: (c) => c.close() });
-      await pipeline(
-        Readable.fromWeb(body),
-        counted,
-        createWriteStream(partial, { flags: 'wx' }),
-      );
+      await pipeline(Readable.fromWeb(body), counted, createWriteStream(partial, { flags: 'wx' }));
       if (received !== claims.s) throw headersMismatch(`Send exactly ${claims.s} bytes.`);
       await writeFile(`${file}.meta.json`, JSON.stringify({ contentType: claims.t }));
       await rename(partial, file);
