@@ -1,7 +1,13 @@
 import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import type { ZodError } from 'zod';
-import { type FieldError, isDomainError, RateLimited, Quota } from '../domain/errors.js';
+import {
+  type FieldError,
+  isDomainError,
+  Quota,
+  RateLimited,
+  Unauthenticated,
+} from '../domain/errors.js';
 import type { Logger } from '../ports/logger.js';
 import { problemFromDomainError, problemResponse, problemType } from './problem.js';
 import type { AppEnv } from './types.js';
@@ -71,6 +77,16 @@ export function payloadTooLarge(c: Context, limitBytes: number): Response {
   });
 }
 
+/**
+ * The `WWW-Authenticate` challenge on a 401 (RFC 6750): `error="invalid_token"` when credentials
+ * were sent and refused, none when there were none.
+ */
+export function bearerChallenge(code: string): string {
+  return code === 'unauthenticated'
+    ? 'Bearer realm="troupe"'
+    : 'Bearer realm="troupe", error="invalid_token"';
+}
+
 const HTTP_EXCEPTION_CODES: Readonly<Record<number, { code: string; title: string }>> = {
   400: { code: 'malformed_request', title: 'Bad request' },
   401: { code: 'unauthenticated', title: 'Unauthenticated' },
@@ -87,6 +103,9 @@ export function errorHandler(baseLogger: Logger): ErrorHandler<AppEnv> {
       const headers: Record<string, string> = {};
       if (error instanceof RateLimited || (error instanceof Quota && error.retryAfterSeconds)) {
         headers['Retry-After'] = String(error.retryAfterSeconds);
+      }
+      if (error instanceof Unauthenticated) {
+        headers['WWW-Authenticate'] = bearerChallenge(error.code);
       }
       const log = problem.status >= 500 ? logger.warn.bind(logger) : logger.debug.bind(logger);
       log({ code: error.code, status: problem.status }, 'domain error');

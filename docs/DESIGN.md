@@ -175,6 +175,8 @@ sequenceDiagram
   M->>M: request id, child logger, access log (no query string)
   M->>M: secure headers, CORS (configured origins only)
   M->>M: body limit (413), rate limit per client (429 + Retry-After)
+  M->>M: authenticate: Bearer token to actor (§12)
+  M->>M: under /api/v1, outside public paths: no actor is a 401
   M->>M: POST + Idempotency-Key: replay the stored response, or claim the key
   M->>R: matched route
   R->>R: zod validates path, query, headers, body (400 + field paths)
@@ -420,8 +422,8 @@ sequenceDiagram
 
 - It applies to POST requests under `/api` that carry the header: 1 to 255 visible ASCII
   characters, normally a fresh UUID per user action. Other requests are untouched.
-- A key belongs to a scope: `user:<id>` once authentication (#10) identifies the caller,
-  otherwise `ip:<address>`. The fingerprint is a SHA-256 of the method, path, query and body.
+- A key belongs to a scope: `user:<id>` for a signed-in caller (§12), otherwise
+  `ip:<address>`. A request refused at sign-in never claims a key. The fingerprint is a SHA-256 of the method, path, query and body.
 - Only 2xx responses are stored (status, body, `content-type`, `location`, `etag`), for 24
   hours. Any other response releases the key: the unit of work rolled back, so nothing happened
   and a retry runs again.
@@ -667,7 +669,96 @@ Outside production, `GET /api/dev/mailbox` lists the 100 newest emails with thei
 `DELETE /api/dev/mailbox` empties it. The routes are not registered in production. They appear
 in the committed OpenAPI document (tagged Development) so the web app can show a local inbox.
 
-## 12. Conventions
+## 12. Authentication (#10)
+
+Clerk owns sign-in: passwords, social logins, email verification and sessions. The web app signs
+people in with Clerk's components and sends the session token on every request as
+`Authorization: Bearer` (the typed client's `getToken`). Troupe checks the token, then works with
+its own user record, so memberships, tasks and money point at an id Troupe controls.
+
+```mermaid
+sequenceDiagram
+  participant W as Web app
+  participant A as authenticate (middleware)
+  participant C as ClerkIdentityProvider
+  participant I as IdentityService
+  participant DB as users
+  W->>A: GET /api/v1/me + Bearer session token
+  A->>C: verify(headers)
+  C->>C: RS256 signature, exp and nbf, azp is a web origin
+  C-->>I: Clerk user id
+  I->>DB: user by clerk_user_id
+  opt first request
+    I->>C: fetchUser (Clerk Backend API)
+    I->>DB: insert, on conflict (clerk_user_id) do nothing, then select
+  end
+  I-->>A: actor { userId, via: web }
+  A->>A: under /api/v1, outside public paths: no actor is a 401
+```
+
+### Checking the session
+
+- `ClerkIdentityProvider` checks tokens with Clerk's SDK (`verifyToken`): an RS256 signature by
+  the instance's key, expiry and not-before with 5 seconds of leeway, and `azp` (the origin that
+  asked for the token) in `WEB_ORIGIN`. With `CLERK_JWT_KEY` the key is the PEM public key and
+  no call to Clerk is needed; without it the SDK fetches Clerk's JWKS with the secret key and
+  caches it for an hour. A session with pending tasks (`sts: pending`, such as a password reset
+  Clerk requires) counts as signed out, as it does in Clerk's own middleware.
+- Only the `Authorization` header is read, never cookies, so a request that another site makes
+  the browser send carries no session: there is nothing for cross-site request forgery to ride on.
+- Refusals are 401s with `WWW-Authenticate: Bearer realm="troupe"`, plus `error="invalid_token"`
+  when a token was sent and refused (RFC 6750):
+
+| Situation                                                    | `code`            |
+| ------------------------------------------------------------ | ----------------- |
+| No credentials                                               | `unauthenticated` |
+| Bad signature, unknown key, other origin, malformed, pending | `session_invalid` |
+| Expired: the web app gets a fresh token and retries          | `session_expired` |
+| The Troupe account was deleted (#11)                         | `account_deleted` |
+
+- When Clerk itself fails (its keys cannot be fetched, the secret key is refused, the Backend API
+  is down), the request fails with a 502 `clerk_unavailable` instead of signing the caller out.
+  Public routes keep working: `authenticate` keeps the error, and only routes that need a user
+  throw it.
+
+### Users
+
+- `users` has one row per person, keyed by a unique `clerk_user_id`. The first signed-in request
+  creates it from Clerk's profile (`GET /v1/users/{id}`): the primary email and whether it is
+  verified, a display name (first and last name, else the username, else the part of the email
+  before the `@`, else `Creator`; at most 80 characters) and the picture only when one was
+  uploaded. The time zone starts as UTC. `GET /api/v1/me` returns the record with its version as
+  the ETag.
+- Two first requests can race: the insert does nothing on a conflict and both read the one row.
+  `user provisioned` is logged once, with the user id and never the address.
+- Rows are never deleted. A deleted account is anonymized (#11) and refused at sign-in, so the
+  history of the projects it took part in keeps pointing at it.
+- Only a verified email can match an email invitation (#15).
+
+### Deny by default
+
+- `authenticate` runs on `/api/*` after the per-address rate limit, so a flood of forged tokens is
+  cut off before it costs a check, and before idempotency, so keys belong to the user. Then
+  `requireSignIn` refuses every request under `/api/v1` without an actor, except the public paths
+  (`/api/v1/meta` and `/api/v1/public/*`). That includes paths no route matches: a stranger gets
+  a 401, never a 404 that confirms what exists.
+- The OpenAPI document requires `bearerAuth` on every operation, and public ones declare
+  `security: []`. A route permission matrix test walks the document: an operation must be
+  documented as public exactly when the server lets signed-out callers reach it, and every other
+  operation must answer 401 signed out and anything but 401 signed in. New routes join the
+  matrix by being registered.
+- Handlers get the caller with `actorOf(c)`. Services take the `Actor`: the user id, and `via`
+  (`web`, or `claude_code` for calls through MCP from #27).
+- The access log line carries the signed-in user's id.
+
+### Development sign-in
+
+With `AUTH_MODE=dev` (the default outside production, refused in production) the header
+`X-Dev-User: ada` signs a request in as the development user `ada`, created on first use with the
+verified address `ada@dev.troupe.localhost`. CORS lets browsers send that header only in this
+mode, and tests sign in the same way (`signedInAs('ada')`).
+
+## 13. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -675,7 +766,7 @@ in the committed OpenAPI document (tagged Development) so the web app can show a
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 13. Decision records
+## 14. Decision records
 
 | ADR                                                       | Decision                                  |
 | --------------------------------------------------------- | ----------------------------------------- |
@@ -686,3 +777,4 @@ in the committed OpenAPI document (tagged Development) so the web app can show a
 | [0005](adr/0005-jobs-in-postgres.md)                      | Background jobs in Postgres with pg-boss  |
 | [0006](adr/0006-outbox-numbering-at-relay-time.md)        | Number outbox events at relay time        |
 | [0007](adr/0007-transactional-job-enqueue.md)             | Enqueue jobs in the unit's transaction    |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)        | Bearer Clerk sessions, local user records |

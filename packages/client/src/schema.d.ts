@@ -138,6 +138,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the signed-in user
+         * @description Troupe's record of the signed-in user. It is created from the Clerk profile on the user's first request, so the web app can call this right after sign-in.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The signed-in user. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Me"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/dev/mailbox": {
         parameters: {
             query?: never;
@@ -262,6 +330,23 @@ export interface components {
             name: string;
             /** @example v1 */
             apiVersion: string;
+        };
+        Me: {
+            /** Format: uuid */
+            id: string;
+            /** @example ada@example.com */
+            email: string | null;
+            /** @description Only a verified address can accept an email invitation. */
+            emailVerified: boolean;
+            /** @example Ada Lovelace */
+            displayName: string;
+            /** @description Chosen on the profile page. */
+            handle: string | null;
+            avatarUrl: string | null;
+            /** @example Europe/London */
+            timezone: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         Mailbox: {
             emails: components["schemas"]["MailboxEmail"][];

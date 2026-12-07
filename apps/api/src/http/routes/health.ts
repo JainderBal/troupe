@@ -1,5 +1,6 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import type { ReadinessService } from '../../services/readiness.js';
+import { PUBLIC } from '../openapi.js';
 import type { AppEnv } from '../types.js';
 
 const HealthSchema = z.object({ status: z.literal('ok') }).openapi('Health');
@@ -20,6 +21,7 @@ const getHealth = createRoute({
   method: 'get',
   path: '/healthz',
   tags: ['Health'],
+  security: PUBLIC,
   summary: 'Liveness',
   description: 'Answers 200 while the process can serve requests. It checks no dependencies.',
   responses: {
@@ -31,6 +33,7 @@ const getReadiness = createRoute({
   method: 'get',
   path: '/readyz',
   tags: ['Health'],
+  security: PUBLIC,
   summary: 'Readiness',
   description:
     'Runs every registered dependency check. Answers 503 while a check fails or the server is shutting down.',

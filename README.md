@@ -64,6 +64,14 @@ Start it in a second terminal. With memory data the API runs jobs itself, so no 
 corepack pnpm dev:worker
 ```
 
+Outside production, sign-in is faked: the header `X-Dev-User: ada` acts as the development user
+`ada`, created on first use. With `AUTH_MODE=clerk` and the Clerk keys, the web app's Clerk
+session is used instead.
+
+```bash
+curl -H 'X-Dev-User: ada' http://localhost:4000/api/v1/me
+```
+
 Without `RESEND_API_KEY`, emails are written to the log instead of being sent. Outside
 production, http://localhost:4000/api/dev/mailbox lists them with their content, and a `DELETE`
 on the same URL empties it.

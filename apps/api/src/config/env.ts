@@ -1,3 +1,4 @@
+import { createPublicKey } from 'node:crypto';
 import { z } from 'zod';
 import { Secret } from './secret.js';
 
@@ -36,6 +37,8 @@ export type AuthConfig =
       readonly mode: 'clerk';
       readonly secretKey: Secret;
       readonly publishableKey: string;
+      /** Clerk's PEM public key: sessions are then verified without fetching keys from Clerk. */
+      readonly jwtKey: string | null;
       readonly webhookSigningSecret: Secret | null;
     };
 
@@ -132,6 +135,25 @@ const webhookSecret = z
   .string()
   .regex(/^whsec_\S+$/, { error: 'must be a webhook signing secret (whsec_…)' });
 
+/**
+ * The JWT public key from the Clerk dashboard, as PEM. In a one-line value `\n` stands for a line
+ * break. Normalized to a standard PEM.
+ */
+const rsaPublicKey = z.string().transform((value, ctx) => {
+  try {
+    const key = createPublicKey(value.replaceAll('\\n', '\n'));
+    if (key.asymmetricKeyType === 'rsa')
+      return key.export({ type: 'spki', format: 'pem' }).toString();
+  } catch {
+    // Reported below.
+  }
+  ctx.addIssue({
+    code: 'custom',
+    message: 'must be the PEM public key from the Clerk dashboard (-----BEGIN PUBLIC KEY-----…)',
+  });
+  return z.NEVER;
+});
+
 function toOrigin(value: string): string | null {
   if (!URL.canParse(value)) return null;
   const url = new URL(value);
@@ -208,6 +230,7 @@ const VARIABLES = {
       error: 'must be a Clerk publishable key (pk_test_… or pk_live_…)',
     })
     .optional(),
+  CLERK_JWT_KEY: rsaPublicKey.optional(),
   CLERK_WEBHOOK_SIGNING_SECRET: webhookSecret.optional(),
 
   STRIPE_SECRET_KEY: z
@@ -400,6 +423,7 @@ function toConfig(v: Variables, derived: Derived): Config {
             mode: 'clerk',
             secretKey: new Secret(present(v.CLERK_SECRET_KEY, 'CLERK_SECRET_KEY')),
             publishableKey: present(v.CLERK_PUBLISHABLE_KEY, 'CLERK_PUBLISHABLE_KEY'),
+            jwtKey: v.CLERK_JWT_KEY ?? null,
             webhookSigningSecret: secretOrNull(v.CLERK_WEBHOOK_SIGNING_SECRET),
           }
         : { mode: 'dev' },

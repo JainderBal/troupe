@@ -8,6 +8,7 @@ import type { EventConsumer } from './jobs/consumers.js';
 import { markup } from './services/email/templates.js';
 import { testConfig } from './testing/config.js';
 import { RecordingEmailSender } from './testing/email.js';
+import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { useTestDatabase } from './testing/postgres.js';
 
@@ -36,6 +37,28 @@ describe('createContainer with Postgres', () => {
       status: 'not_ready',
       checks: [{ name: 'database', status: 'failing' }],
     });
+  });
+
+  it('creates a user in Postgres on the first signed-in request, once', async () => {
+    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const name = `dev-${randomUUID()}`;
+    try {
+      const me = () => container.app.request('/api/v1/me', { headers: signedInAs(name) });
+      const [first, second] = await Promise.all([me(), me()]);
+      expect(first.status).toBe(200);
+      const user = (await first.json()) as { id: string; email: string };
+      expect(await second.json()).toEqual(user);
+      expect(user.email).toBe(`${name}@dev.troupe.localhost`);
+
+      const rows = await testDatabase.database.db.execute<{ id: string }>(
+        sql`select id from users where clerk_user_id = ${`dev_${name}`}`,
+      );
+      expect(rows.rows).toEqual([{ id: user.id }]);
+    } finally {
+      await container.close();
+    }
   });
 
   it('enqueues jobs from the API and runs them in the worker', async () => {

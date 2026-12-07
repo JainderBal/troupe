@@ -15,6 +15,12 @@ describe('main', () => {
       expect(health.status).toBe(200);
       const meta = await fetch(`http://127.0.0.1:${port}/api/v1/meta`);
       expect(await meta.json()).toEqual({ name: 'troupe-api', apiVersion: 'v1' });
+      const signedOut = await fetch(`http://127.0.0.1:${port}/api/v1/me`);
+      expect(signedOut.status).toBe(401);
+      const me = await fetch(`http://127.0.0.1:${port}/api/v1/me`, {
+        headers: { 'X-Dev-User': 'ada' },
+      });
+      expect(await me.json()).toMatchObject({ email: 'ada@dev.troupe.localhost' });
 
       run.child.kill('SIGTERM');
       const [code] = await run.closed;
