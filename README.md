@@ -23,6 +23,11 @@ The backend is being built one feature per pull request. The roadmap is in the
 [milestones](../../milestones) and [issues](../../issues). Jainder builds the React UI on top of
 the typed client in `packages/client`.
 
+## Guides
+
+- [Connect your Claude Code](docs/creator-guide-claude-code.md): install it, sign in with your
+  own account, connect it to Troupe once, then start it on a task with one command.
+
 ## Setup
 
 Requirements: Node 24 (see `.nvmrc`) and Corepack, which ships with Node. pnpm is pinned in
