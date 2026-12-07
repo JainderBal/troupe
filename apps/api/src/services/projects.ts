@@ -142,9 +142,20 @@ export class ProjectService {
     return { project, role: membership.role };
   }
 
-  /** The actor's projects, newest first. */
+  /** The actor's projects, newest first; for an agent token limited to one (#26), that one. */
   async list(actor: Actor, input: ProjectListInput = {}): Promise<Page<ProjectView>> {
     const page = pageRequest(input);
+    if (actor.projectId !== undefined) {
+      if (page.after !== null) return { items: [], nextCursor: null };
+      const { projects, memberships } = this.#deps;
+      const membership = await memberships.get(actor.projectId, actor.userId);
+      const project = membership === null ? null : await projects.get(actor.projectId);
+      const shown =
+        membership !== null &&
+        project !== null &&
+        (input.status === undefined || input.status === null || project.status === input.status);
+      return { items: shown ? [{ project, role: membership.role }] : [], nextCursor: null };
+    }
     const rows = await this.#deps.projects.listForMember(actor.userId, {
       status: input.status ?? null,
       after: page.after === null ? null : projectCursor(page.after),

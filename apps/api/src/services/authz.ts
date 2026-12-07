@@ -2,7 +2,7 @@ import { type DomainError, Forbidden, InvalidState, NotFound } from '../domain/e
 import { isUuid } from '../domain/ids.js';
 import { type Action, decide, type OwnedResource, type Refusal } from '../domain/policies.js';
 import type { Membership, Project } from '../domain/projects.js';
-import type { Actor } from '../domain/users.js';
+import { type Actor, reaches } from '../domain/users.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 
 /** A project and the actor's place in it. */
@@ -95,7 +95,8 @@ export class Authz {
   /**
    * The project and the actor's membership.
    *
-   * @throws NotFound `project_not_found` when there is no such project or the actor is not in it
+   * @throws NotFound `project_not_found` when there is no such project, the actor is not in it,
+   *   or the actor's agent token is limited to another project (#26)
    */
   async access(
     actor: Actor,
@@ -103,7 +104,7 @@ export class Authz {
     options: Pick<AccessOptions, 'forUpdate'> = {},
   ): Promise<ProjectAccess> {
     const { projects, memberships } = this.#deps;
-    if (!isUuid(projectId)) throw projectNotFound();
+    if (!isUuid(projectId) || !reaches(actor, projectId)) throw projectNotFound();
     // Membership first: someone outside the project never waits on, or holds, its lock.
     const membership = await memberships.get(projectId, actor.userId);
     if (membership === null) throw projectNotFound();

@@ -15,6 +15,7 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     activity: unused,
     assets: unused,
     notifications: unused,
+    agentTokens: unused,
     ...services,
   };
 }

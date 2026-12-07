@@ -73,6 +73,12 @@ export interface AnthropicConfig {
   readonly model: string;
 }
 
+/** Agent tokens (#26) are kept as an HMAC keyed with this pepper. */
+export interface AgentTokenConfig {
+  /** Null outside production when unset: the API then makes one that lasts until it stops. */
+  readonly pepper: Secret | null;
+}
+
 export interface Config {
   readonly env: NodeEnv;
   readonly port: number;
@@ -82,6 +88,7 @@ export interface Config {
   readonly auth: AuthConfig;
   readonly email: EmailConfig;
   readonly storage: StorageConfig;
+  readonly agentTokens: AgentTokenConfig;
   /** Null when Stripe is not configured: payment features answer 503 until it is. */
   readonly stripe: StripeConfig | null;
   /** Null without an Anthropic key: the daily brief uses templates. */
@@ -233,6 +240,11 @@ const VARIABLES = {
   CLERK_JWT_KEY: rsaPublicKey.optional(),
   CLERK_WEBHOOK_SIGNING_SECRET: webhookSecret.optional(),
 
+  AGENT_TOKEN_PEPPER: z
+    .string()
+    .regex(/^\S{32,}$/, { error: 'must be at least 32 characters, without spaces' })
+    .optional(),
+
   STRIPE_SECRET_KEY: z
     .string()
     .regex(/^sk_test_\S+$/, {
@@ -354,6 +366,12 @@ function checkProductionGuards(values: Partial<Variables>, derived: Derived, rep
       'is required in production: account deletions and profile changes arrive as Clerk webhooks',
     );
   }
+  if (!values.AGENT_TOKEN_PEPPER) {
+    report(
+      'AGENT_TOKEN_PEPPER',
+      'is required in production: agent tokens are kept hashed with it, and a new one ends them all',
+    );
+  }
   if (!values.EMAIL_FROM) {
     report('EMAIL_FROM', 'is required in production: a sender on a domain verified in Resend');
   } else if (RESERVED_EMAIL_DOMAIN.test(values.EMAIL_FROM.domain)) {
@@ -448,6 +466,7 @@ function toConfig(v: Variables, derived: Derived): Config {
             forcePathStyle: v.S3_FORCE_PATH_STYLE,
           }
         : { driver: 'local', dir: v.STORAGE_LOCAL_DIR },
+    agentTokens: { pepper: secretOrNull(v.AGENT_TOKEN_PEPPER) },
     stripe: v.STRIPE_SECRET_KEY
       ? {
           secretKey: new Secret(v.STRIPE_SECRET_KEY),

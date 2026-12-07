@@ -22,7 +22,7 @@ import {
 } from '../domain/pagination.js';
 import { decide } from '../domain/policies.js';
 import type { Membership, Project } from '../domain/projects.js';
-import type { Actor, User } from '../domain/users.js';
+import { type Actor, reaches, type User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -293,7 +293,7 @@ export class InvitationService {
     const { invitations, projects, clock } = this.#deps;
     const now = clock.now();
     const pending = (await invitations.listPendingForUser(actor.userId)).filter(
-      (invitation) => !hasLapsed(invitation, now),
+      (invitation) => !hasLapsed(invitation, now) && reaches(actor, invitation.projectId),
     );
     const found = await Promise.all(
       [...new Set(pending.map(({ projectId }) => projectId))].map((id) => projects.get(id)),

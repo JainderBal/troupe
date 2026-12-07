@@ -59,7 +59,7 @@ export interface SearchInput {
   readonly cursor?: string | null;
 }
 
-function accountGone(): NotFound {
+export function accountGone(): NotFound {
   return new NotFound('user_not_found', 'This account no longer exists.');
 }
 

@@ -115,6 +115,15 @@ describe('IdentityService', () => {
     expect(await identity.authenticate(request)).toEqual({ ok: false, reason: 'deleted' });
   });
 
+  it('refuses an agent token without asking the provider: it works only at /mcp', async () => {
+    provider.signIn('user_ada');
+    for (const credential of [`trp_${'a'.repeat(8)}_${'b'.repeat(32)}`, 'trp_anything']) {
+      const headers = new Headers({ Authorization: `Bearer ${credential}` });
+      expect(await identity.authenticate(headers)).toEqual({ ok: false, reason: 'agent_token' });
+    }
+    expect(provider.fetched).toEqual([]);
+  });
+
   it('lets a provider outage through as ExternalService', async () => {
     provider.failure = new ExternalService('clerk', 'clerk_unavailable', 'Clerk is down.');
     await expect(identity.authenticate(request)).rejects.toBeInstanceOf(ExternalService);
@@ -127,6 +136,7 @@ describe('signInRequired', () => {
     ['invalid', 'session_invalid'],
     ['expired', 'session_expired'],
     ['deleted', 'account_deleted'],
+    ['agent_token', 'agent_token_not_accepted'],
   ] as const)('turns %s into an Unauthenticated error coded %s', (reason, code) => {
     const error = signInRequired(reason);
     expect(error).toBeInstanceOf(Unauthenticated);

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
@@ -5,6 +6,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
+import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -20,6 +22,8 @@ import {
   MemoryProjectRepository,
 } from '../repositories/memory/projects.js';
 import { ActivityService } from '../services/activity.js';
+import { AgentTokenSecrets } from '../services/agent-token-secrets.js';
+import { AgentTokenService } from '../services/agent-tokens.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
 import { AssetService } from '../services/assets.js';
 import { Authz } from '../services/authz.js';
@@ -46,8 +50,8 @@ export const TEST_API_URL = 'http://localhost:4000';
 
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat, read state, realtime streams, files and notifications over the same memory store and unit
- * of work as `identity`, as the container wires them. `mail` keeps the email they queue; `storage`
+ * chat, read state, realtime streams, files, notifications and agent tokens over the same memory
+ * store and unit of work as `identity`, as the container wires them. `mail` keeps the email they queue; `storage`
  * the files uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers
  * them to the feed, as the relay would; `relayEvents` delivers them to notifications too.
  */
@@ -219,6 +223,18 @@ export function createMemoryProjects(
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
+  const agentTokenRepository = new MemoryAgentTokenRepository(store);
+  const agentTokens = new AgentTokenService({
+    unitOfWork,
+    agentTokens: agentTokenRepository,
+    users,
+    projects: projectRepository,
+    authz,
+    events,
+    // A pepper made for each test run, as no real token is ever checked against it.
+    secrets: new AgentTokenSecrets(randomBytes(32).toString('base64url')),
+    ...deps,
+  });
   /**
    * Relays as `relayActivity` does, then hands the same events to the notification center, each
    * in a unit of its own, as its consumer would. The `notification.created` events that records
@@ -244,6 +260,7 @@ export function createMemoryProjects(
     realtime,
     assets,
     notifications,
+    agentTokens,
     relayActivity,
     relayEvents,
     projectRepository,
@@ -258,6 +275,7 @@ export function createMemoryProjects(
     readRepository,
     assetRepository,
     notificationRepository,
+    agentTokenRepository,
     storage,
     streamTickets,
     hub,
