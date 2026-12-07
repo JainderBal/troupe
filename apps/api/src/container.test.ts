@@ -1,13 +1,22 @@
 import { describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { createContainer, createEmailSender, httpSettings, runsJobs } from './container.js';
+import {
+  createContainer,
+  createEmailSender,
+  createIdentityProvider,
+  httpSettings,
+  runsJobs,
+} from './container.js';
+import { ClerkIdentityProvider } from './infra/clerk-identity.js';
 import { ConsoleEmailSender } from './infra/console-email.js';
+import { DevIdentityProvider } from './infra/dev-identity.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { ResendEmailSender } from './infra/resend-email.js';
 import { markup } from './services/email/templates.js';
 import { testConfig } from './testing/config.js';
 import { RecordingEmailSender } from './testing/email.js';
 import { FixedClock } from './testing/fixed-clock.js';
+import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { SequentialIds } from './testing/sequential-ids.js';
 
@@ -124,6 +133,7 @@ describe('createContainer', () => {
     });
     expect(httpSettings(config)).toEqual({
       devRoutes: true,
+      devAuth: true,
       webOrigins: ['https://app.troupe.test', 'https://preview.troupe.test'],
       bodyLimitBytes: 2048,
       trustProxy: true,
@@ -135,6 +145,35 @@ describe('createContainer', () => {
   it('serves development routes everywhere but production', () => {
     expect(httpSettings({ ...testConfig(), env: 'production' }).devRoutes).toBe(false);
     expect(httpSettings({ ...testConfig(), env: 'development' }).devRoutes).toBe(true);
+  });
+
+  it('signs requests in with Clerk when configured, and with X-Dev-User otherwise', () => {
+    expect(createIdentityProvider(testConfig())).toBeInstanceOf(DevIdentityProvider);
+    expect(httpSettings(testConfig()).devAuth).toBe(true);
+
+    const clerk = testConfig({
+      AUTH_MODE: 'clerk',
+      CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
+      CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
+    });
+    expect(createIdentityProvider(clerk)).toBeInstanceOf(ClerkIdentityProvider);
+    expect(httpSettings(clerk).devAuth).toBe(false);
+  });
+
+  it('provisions a development user on the first signed-in request', async () => {
+    const container = createContainer(testConfig(), { logger: new MemoryLogger() });
+    try {
+      const response = await container.app.request('/api/v1/me', { headers: signedInAs('ada') });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        email: 'ada@dev.troupe.localhost',
+        emailVerified: true,
+        displayName: 'ada',
+      });
+      expect((await container.app.request('/api/v1/me')).status).toBe(401);
+    } finally {
+      await container.close();
+    }
   });
 
   it('sends email with Resend when a key is configured, and to the log otherwise', () => {

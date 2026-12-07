@@ -14,6 +14,7 @@ import {
   Validation,
 } from '../domain/errors.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../testing/http.js';
+import { signedInAs } from '../testing/identity.js';
 import type { HttpSettings } from './types.js';
 
 const WEB_ORIGIN = TEST_WEB_ORIGIN;
@@ -202,10 +203,16 @@ describe('createApp', () => {
     expect((await problemOf(response)).code).toBe('malformed_request');
   });
 
-  it('returns a 404 problem for unknown routes', async () => {
-    const response = await ctx.app.request('/api/v1/nope');
-    expect(response.status).toBe(404);
-    expect((await problemOf(response)).code).toBe('route_not_found');
+  it('returns a 404 problem for unknown routes, signed in under /api/v1', async () => {
+    const outside = await ctx.app.request('/api/nope');
+    expect(outside.status).toBe(404);
+    expect((await problemOf(outside)).code).toBe('route_not_found');
+
+    const signedOut = await ctx.app.request('/api/v1/nope');
+    expect(signedOut.status).toBe(401);
+    const signedIn = await ctx.app.request('/api/v1/nope', { headers: signedInAs('ada') });
+    expect(signedIn.status).toBe(404);
+    expect((await problemOf(signedIn)).code).toBe('route_not_found');
   });
 
   it('hides internals of unexpected errors and logs them', async () => {
