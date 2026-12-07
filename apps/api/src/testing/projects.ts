@@ -4,6 +4,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
+import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
@@ -15,6 +16,7 @@ import {
 import { ActivityService } from '../services/activity.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
 import { Authz } from '../services/authz.js';
+import { ChatService } from '../services/chat.js';
 import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
@@ -29,9 +31,10 @@ import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
- * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed and the
- * board over the same memory store and unit of work as `identity`, as the container wires them. `mail` keeps the
- * email they queue; `relayActivity` delivers recorded events to the feed, as the relay would.
+ * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board
+ * and chat over the same memory store and unit of work as `identity`, as the container wires
+ * them. `mail` keeps the email they queue; `relayActivity` delivers recorded events to the feed,
+ * as the relay would.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
@@ -113,6 +116,17 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const chatRepository = new MemoryChatRepository(store);
+  const chat = new ChatService({
+    unitOfWork,
+    chat: chatRepository,
+    tasks: taskRepository,
+    memberships: membershipRepository,
+    users,
+    authz,
+    events,
+    ...deps,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...repositories,
@@ -152,6 +166,7 @@ export function createMemoryProjects(
     activity,
     tasks,
     ops,
+    chat,
     relayActivity,
     projectRepository,
     membershipRepository,
@@ -161,6 +176,7 @@ export function createMemoryProjects(
     activityRepository,
     taskRepository,
     opsRepository,
+    chatRepository,
     mail,
     authz,
     refCodes,

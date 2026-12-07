@@ -1,4 +1,5 @@
 import { Validation } from './errors.js';
+import { isUuid } from './ids.js';
 
 /** One page of results. `nextCursor` is null on the last page. */
 export interface Page<T> {
@@ -73,4 +74,30 @@ export function toPage<T>(
     items,
     nextCursor: rows.length > limit && last !== undefined ? encodeCursor(cursorOf(last)) : null,
   };
+}
+
+/** A place in a list ordered by time, then id: where a feed or a conversation resumes. */
+export interface TimePosition {
+  readonly createdAt: Date;
+  readonly id: string;
+}
+
+/** The cursor values of an item in such a list: its time, exactly, and its id. */
+export function timeCursor(item: TimePosition): CursorValue[] {
+  return [item.createdAt.toISOString(), item.id];
+}
+
+/**
+ * The position that `timeCursor` values give back.
+ *
+ * @throws Validation `invalid_cursor` for values no page handed out
+ */
+export function timePosition(values: readonly CursorValue[]): TimePosition {
+  const [time, id] = values;
+  if (values.length !== 2 || typeof time !== 'string' || typeof id !== 'string' || !isUuid(id)) {
+    throw invalidCursor();
+  }
+  const createdAt = new Date(time);
+  if (Number.isNaN(createdAt.getTime()) || createdAt.toISOString() !== time) throw invalidCursor();
+  return { createdAt, id };
 }
