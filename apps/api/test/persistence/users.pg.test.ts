@@ -8,6 +8,7 @@ const testDatabase = useTestDatabase();
 
 userContract('postgres', async () => {
   const { db } = testDatabase.database;
-  await db.execute('truncate users');
-  return new PostgresUserRepository(new PostgresUnitOfWork(db, silentLogger));
+  await db.execute('truncate users, social_links');
+  const uow = new PostgresUnitOfWork(db, silentLogger);
+  return { uow, users: new PostgresUserRepository(uow) };
 });

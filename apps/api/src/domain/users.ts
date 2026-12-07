@@ -13,9 +13,18 @@ export interface User {
   /** Only a verified email may match an email invitation. */
   readonly emailVerified: boolean;
   readonly displayName: string;
-  /** Unique, chosen by the creator (#12). */
+  /**
+   * The creator chose their display name in Troupe (#12): Clerk's name no longer replaces it.
+   * Until then the name follows Clerk.
+   */
+  readonly displayNameChosen: boolean;
+  /** Unique (case aside), chosen by the creator; others find and invite them by it (#12). */
   readonly handle: string | null;
   readonly avatarUrl: string | null;
+  /** A few lines about the creator, up to 500 characters (#12). */
+  readonly bio: string | null;
+  /** Up to 10 lowercase tags, such as `fitness` or `personal finance` (#12). */
+  readonly niches: readonly string[];
   /** IANA time zone, for due dates and briefs. */
   readonly timezone: string;
   /** Set when the account was deleted: the user is anonymized and can no longer sign in. */
@@ -68,8 +77,9 @@ export function displayNameFrom(parts: NameParts): string {
 }
 
 /**
- * The user with everything that identifies them removed: email, name, picture and handle (which
- * someone else may then take). The id stays, so projects, tasks and payouts still point at it.
+ * The user with everything that identifies them removed: email, name, picture, bio, niches and
+ * handle (which someone else may then take). The id stays, so projects, tasks and payouts still
+ * point at it. Social links are deleted with it.
  */
 export function anonymizeUser(user: User, at: Date): User {
   return {
@@ -88,4 +98,6 @@ export const ANONYMIZED = {
   displayName: DELETED_USER_NAME,
   handle: null,
   avatarUrl: null,
+  bio: null,
+  niches: [],
 } as const satisfies Partial<User>;

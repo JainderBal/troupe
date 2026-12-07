@@ -67,6 +67,7 @@ import { IdentityService } from './services/identity.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
+import { ProfileService } from './services/profiles.js';
 import { UserSyncService } from './services/user-sync.js';
 
 /**
@@ -140,9 +141,13 @@ export function httpSettings(config: Config): HttpSettings {
     bodyLimitBytes: config.http.bodyLimitBytes,
     trustProxy: config.http.trustProxy,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
+    lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
 }
+
+/** Creator searches and handle lookups one signed-in user may make per minute. */
+export const LOOKUPS_PER_MINUTE = 60;
 
 /** Responses to `Idempotency-Key` requests are replayed for a day. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
@@ -227,7 +232,7 @@ function createEmailStores(persistence: Persistence): EmailStores {
 /** Troupe's user records, in the unit of work's database. */
 function createUserRepository(persistence: Persistence): UserRepository {
   if (persistence.kind === 'postgres') return new PostgresUserRepository(persistence.unitOfWork);
-  return new MemoryUserRepository(persistence.store);
+  return new MemoryUserRepository(persistence.store, persistence.unitOfWork);
 }
 
 /** Webhook deliveries already handled, in the unit of work's database. */
@@ -383,6 +388,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ids,
     logger,
   });
+  const profiles = new ProfileService({ unitOfWork, users, clock, logger });
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
@@ -443,6 +449,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     email,
     identity,
     userSync,
+    profiles,
     settings: httpSettings(config),
   });
 

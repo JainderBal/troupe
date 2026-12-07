@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ExternalService, NotFound, Unauthenticated } from '../domain/errors.js';
+import { ExternalService, Unauthenticated } from '../domain/errors.js';
 import type { User } from '../domain/users.js';
 import type { MemoryStore } from '../repositories/memory/store.js';
 import type { MemoryUserRepository } from '../repositories/memory/users.js';
@@ -54,8 +54,11 @@ describe('IdentityService', () => {
       email: 'ada@example.com',
       emailVerified: true,
       displayName: 'Ada Lovelace',
+      displayNameChosen: false,
       handle: null,
       avatarUrl: 'https://img.clerk.test/ada.png',
+      bio: null,
+      niches: [],
       timezone: 'UTC',
       deletedAt: null,
       clerkUpdatedAt: new Date('2026-01-31T09:00:00.000Z'),
@@ -110,23 +113,11 @@ describe('IdentityService', () => {
     store.table<User>('users').set(result.user.id, { ...result.user, deletedAt: clock.now() });
 
     expect(await identity.authenticate(request)).toEqual({ ok: false, reason: 'deleted' });
-    await expect(identity.me(result.actor)).rejects.toBeInstanceOf(NotFound);
   });
 
   it('lets a provider outage through as ExternalService', async () => {
     provider.failure = new ExternalService('clerk', 'clerk_unavailable', 'Clerk is down.');
     await expect(identity.authenticate(request)).rejects.toBeInstanceOf(ExternalService);
-  });
-
-  it("returns the actor's own record, and NotFound for an id that has none", async () => {
-    provider.signIn('user_ada');
-    const result = await identity.authenticate(request);
-    if (!result.ok) throw new Error('expected a signed-in user');
-
-    expect(await identity.me(result.actor)).toEqual(result.user);
-    await expect(
-      identity.me({ userId: '00000000-0000-7000-8000-0000000000ff', via: 'web' }),
-    ).rejects.toMatchObject({ code: 'user_not_found' });
   });
 });
 

@@ -808,10 +808,12 @@ sequenceDiagram
   a `user.updated` overtaken by a newer one is ignored. The check sits in the statement itself
   (`on conflict ... do update ... where`), so two deliveries for one user cannot interleave.
 - `user.created` and `user.updated` are handled alike: create the user if their first request has
-  not already, otherwise update the email, its verification, the display name and the picture.
-  The time zone and handle are Troupe's own (#12), and webhooks never touch them.
-- `user.deleted` anonymizes the user: email, handle and picture are cleared, the display name
-  becomes `Deleted user`, `deleted_at` is set and the version moves on. The row stays, because
+  not already, otherwise update the email, its verification, the picture and, until the creator
+  chooses their own (§14), the display name. The handle, bio, niches, links and time zone are
+  Troupe's own, and webhooks never touch them.
+- `user.deleted` anonymizes the user: email, handle, picture, bio and niches are cleared, links
+  are deleted, the display name becomes `Deleted user`, `deleted_at` is set and the version moves
+  on. The row stays, because
   memberships, tasks and payments point at it; sign-in is refused with `account_deleted`; and
   nothing brings it back, since later changes for a deleted user are ignored. A deletion for a
   user Troupe never saw stores an anonymized placeholder, so a late `user.created` cannot create
@@ -834,7 +836,67 @@ repeats, deletions and placeholders; the users and processed-webhook contract te
 cases on memory and Postgres; `src/http/routes/webhooks.test.ts` goes through HTTP; and
 `src/container.pg.test.ts` races two copies of one delivery against Postgres.
 
-## 14. Conventions
+## 14. Creator profiles (#12)
+
+Creators find and invite each other by handle, and show who they are: a name, a bio, niches,
+links and a time zone, which due dates and briefs are shown in.
+
+| Field         | Rule                                                                                                                                                                                                                             |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `handle`      | 3 to 30 letters, digits, `_` and `.`, starting with a letter or digit, not ending with a dot, no two dots in a row. Stored in lowercase, a leading `@` dropped. Reserved words, and anything starting with `troupe`, are refused |
+| `displayName` | 1 to 80 characters on one line                                                                                                                                                                                                   |
+| `bio`         | Up to 500 characters, line breaks kept; `null` removes it                                                                                                                                                                        |
+| `niches`      | Up to 10 tags of 2 to 30 letters, digits, spaces or `& ' + . / -`, in lowercase without repeats                                                                                                                                  |
+| `timezone`    | An IANA name, stored as the runtime spells it (`america/new_york` becomes `America/New_York`). Offsets such as `+02:00` are refused                                                                                              |
+| `socialLinks` | Up to 10 https links, in order, each on its platform's site (`website` may be any site), with no user name or password and no bare address                                                                                       |
+
+- Text is NFC-normalized and stripped of control characters, zero-width spaces and bidirectional
+  overrides, which could make one name read as another.
+- Every broken rule is reported at once: a 422 `profile_invalid` (or `social_links_invalid`) with
+  a field error per problem, each with its own code (`handle_reserved`, `timezone_unknown`,
+  `url_not_https`, ...). Shape problems (unknown fields, wrong types, an empty change) stay 400s.
+- Changes go through the user's version (§8): `PATCH /api/v1/me/profile` and
+  `PUT /api/v1/me/social-links` need `If-Match`. `GET /api/v1/me` returns the account and the
+  profile together, with the version.
+- `profile updated` is logged with the names of the fields changed, never their values.
+
+### Handles
+
+- `users_handle_key` is a unique index on `lower(handle)`. The service checks first, so the usual
+  case is a 409 `handle_taken` without a failed write. When two creators race for one handle, the
+  index decides and the other gets the same 409; a container test races two requests on Postgres.
+- A new handle releases the old one at once. Invitations (#15) resolve a handle to a user id when
+  they are sent, so a released handle cannot redirect one.
+- `GET /api/v1/handles/{handle}/availability` answers `available`, `yours`, `taken`, `reserved` or
+  `invalid`, with a message, for checking as the creator types.
+
+### Names from Clerk
+
+Until a creator sets a display name in Troupe, it follows Clerk's (§13). Setting one sets
+`display_name_chosen`; from then on Clerk's changes still update the email and picture, but leave
+the name alone.
+
+### What other creators see
+
+- `GET /api/v1/creators/{handle}` returns a `CreatorProfile`: id, handle, name, picture, bio,
+  niches, links and time zone. Search returns `CreatorSummary` items: id, handle, name, picture
+  and niches. Neither ever holds the email or anything else about the account.
+- Only creators with a handle who are not deleted can be found. Anonymizing (§13) clears the handle
+  and deletes the links.
+- `GET /api/v1/creators?query=` matches 2 to 50 characters anywhere in a handle or a name: the
+  exact handle first, then handles that start with the query, then the rest, each in handle order
+  (byte order, the same in memory and Postgres). The cursor holds the rank and handle of the last
+  item. `pg_trgm` GIN indexes on the handle and the lowercased name keep `%query%` matching off a
+  full scan; LIKE wildcards in a query match only themselves.
+- These lookups also count against a per-user limit (`lookup`, 60 a minute), so nobody can walk
+  every handle.
+
+`src/domain/profiles.test.ts` holds the rule tables. `src/services/profiles.test.ts` covers
+versions, conflicts, availability and search; the users contract runs handles in any case, links,
+search order, paging and wildcards on memory and Postgres; the route tests cover each status,
+including the 429.
+
+## 15. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -842,7 +904,7 @@ cases on memory and Postgres; `src/http/routes/webhooks.test.ts` goes through HT
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 15. Decision records
+## 16. Decision records
 
 | ADR                                                       | Decision                                  |
 | --------------------------------------------------------- | ----------------------------------------- |

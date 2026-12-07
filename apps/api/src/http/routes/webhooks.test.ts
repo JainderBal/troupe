@@ -29,8 +29,7 @@ function setup() {
     webhooks: new ClerkWebhookReceiver({ signingSecret: secret }),
   });
   const { app } = createTestApp({
-    identity: memory.identity,
-    userSync: memory.userSync,
+    identity: memory,
     settings,
   });
   const post = (webhook: SignedWebhook) =>

@@ -6,6 +6,7 @@ import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { IdentityService, SignInRefusal } from '../services/identity.js';
+import type { ProfileService } from '../services/profiles.js';
 import type { UserSyncService } from '../services/user-sync.js';
 import type { ReadinessService } from '../services/readiness.js';
 
@@ -40,6 +41,8 @@ export interface HttpSettings {
   readonly trustProxy: boolean;
   /** Default limit per client address across `/api`. */
   readonly rateLimit: { readonly limit: number; readonly windowMs: number };
+  /** Limit per signed-in user on creator search and handle lookups, so handles cannot be walked. */
+  readonly lookupRateLimit: { readonly limit: number; readonly windowMs: number };
   /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
   readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
 }
@@ -55,5 +58,6 @@ export interface HttpDeps {
   readonly email: EmailService;
   readonly identity: IdentityService;
   readonly userSync: UserSyncService;
+  readonly profiles: ProfileService;
   readonly settings: HttpSettings;
 }

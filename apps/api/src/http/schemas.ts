@@ -1,4 +1,5 @@
 import { z } from '@hono/zod-openapi';
+import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from '../domain/pagination.js';
 
 export const FieldErrorSchema = z
   .object({
@@ -54,3 +55,22 @@ export function problemResponses(...statuses: ErrorStatus[]) {
     }
   >;
 }
+
+/** Query parameters every list takes: lists return `{ items, nextCursor }`. */
+export const PageQuerySchema = z.object({
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_LIMIT)
+    .optional()
+    .openapi({
+      description: `Items per page, 1 to ${MAX_PAGE_LIMIT} (${DEFAULT_PAGE_LIMIT} if left out).`,
+      example: DEFAULT_PAGE_LIMIT,
+    }),
+  cursor: z
+    .string()
+    .max(512)
+    .optional()
+    .openapi({ description: "The previous page's `nextCursor`, for the page after it." }),
+});

@@ -1,28 +1,71 @@
+import { NotFound } from '../../domain/errors.js';
+import { isDiscoverable, type SocialLink, searchRank } from '../../domain/profiles.js';
 import { ANONYMIZED, anonymizeUser, type User } from '../../domain/users.js';
 import { FIRST_VERSION, nextVersion } from '../../domain/versioning.js';
-import type {
-  AnonymizeOutcome,
-  ClerkChangeOutcome,
-  ClerkProfileChange,
-  NewUser,
-  UserRepository,
+import { UnitOfWorkRequiredError } from '../unit-of-work.js';
+import {
+  type AnonymizeOutcome,
+  type ClerkChangeOutcome,
+  type ClerkProfileChange,
+  type CreatorMatch,
+  handleTaken,
+  type NewUser,
+  type SearchPosition,
+  type UserRepository,
 } from '../users.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
+import type { MemoryUnitOfWork } from './unit-of-work.js';
+
+/** What a new user starts with besides what they are created from. */
+const PROFILE_DEFAULTS = {
+  displayNameChosen: false,
+  handle: null,
+  bio: null,
+  niches: [],
+} as const satisfies Partial<User>;
+
+/** One user's links, stored as one row keyed by the user id. */
+interface SocialLinksRow {
+  readonly id: string;
+  readonly links: readonly SocialLink[];
+}
+
+function compareText(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
+}
 
 export class MemoryUserRepository implements UserRepository {
   readonly #rows: MemoryTable<User>;
+  readonly #links: MemoryTable<SocialLinksRow>;
+  readonly #uow: MemoryUnitOfWork;
 
-  constructor(store: MemoryStore) {
+  constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
     this.#rows = new MemoryTable(store, 'users');
+    this.#links = new MemoryTable(store, 'social_links');
+    this.#uow = uow;
   }
 
   get(id: string): Promise<User | null> {
     return Promise.resolve(this.#rows.get(id));
   }
 
+  getForUpdate(id: string): Promise<User | null> {
+    // Units run one at a time, so holding the unit is holding the lock.
+    if (!this.#uow.isActive()) return Promise.reject(new UnitOfWorkRequiredError('getForUpdate'));
+    return this.get(id);
+  }
+
   getByClerkUserId(clerkUserId: string): Promise<User | null> {
     return Promise.resolve(this.#byClerkUserId(clerkUserId));
+  }
+
+  getByHandle(handle: string): Promise<User | null> {
+    const wanted = handle.toLowerCase();
+    return Promise.resolve(
+      this.#rows.all().find((user) => user.handle?.toLowerCase() === wanted) ?? null,
+    );
   }
 
   provision(user: NewUser): Promise<User> {
@@ -30,7 +73,7 @@ export class MemoryUserRepository implements UserRepository {
     if (existing) return Promise.resolve(existing);
     const stored: User = {
       ...user,
-      handle: null,
+      ...PROFILE_DEFAULTS,
       deletedAt: null,
       updatedAt: user.createdAt,
       version: FIRST_VERSION,
@@ -50,7 +93,7 @@ export class MemoryUserRepository implements UserRepository {
         id: create.id,
         clerkUserId,
         ...fields,
-        handle: null,
+        ...PROFILE_DEFAULTS,
         timezone: create.timezone,
         deletedAt: null,
         createdAt: create.at,
@@ -66,6 +109,8 @@ export class MemoryUserRepository implements UserRepository {
     this.#rows.update({
       ...existing,
       ...fields,
+      // A name the creator chose in Troupe stays.
+      displayName: existing.displayNameChosen ? existing.displayName : fields.displayName,
       updatedAt: create.at,
       version: nextVersion(existing.version),
     });
@@ -81,6 +126,7 @@ export class MemoryUserRepository implements UserRepository {
       this.#rows.insert({
         id: placeholder.id,
         clerkUserId,
+        ...PROFILE_DEFAULTS,
         ...ANONYMIZED,
         timezone: placeholder.timezone,
         deletedAt: placeholder.at,
@@ -94,7 +140,67 @@ export class MemoryUserRepository implements UserRepository {
     if (existing.deletedAt !== null) return Promise.resolve({ outcome: 'already_deleted' });
     const user = anonymizeUser(existing, placeholder.at);
     this.#rows.update(user);
+    this.#links.update({ id: user.id, links: [] });
     return Promise.resolve({ outcome: 'anonymized', user });
+  }
+
+  saveProfile(user: User): Promise<void> {
+    const stored = this.#rows.get(user.id);
+    if (!stored) return Promise.reject(new NotFound('user_not_found', 'No such user.'));
+    const handle = user.handle?.toLowerCase() ?? null;
+    const taken =
+      handle !== null &&
+      this.#rows
+        .all()
+        .some((other) => other.id !== user.id && other.handle?.toLowerCase() === handle);
+    if (taken) return Promise.reject(handleTaken(user.handle));
+    this.#rows.update({
+      ...stored,
+      displayName: user.displayName,
+      displayNameChosen: user.displayNameChosen,
+      handle: user.handle,
+      bio: user.bio,
+      niches: user.niches,
+      timezone: user.timezone,
+      updatedAt: user.updatedAt,
+      version: user.version,
+    });
+    return Promise.resolve();
+  }
+
+  socialLinks(userId: string): Promise<SocialLink[]> {
+    return Promise.resolve([...(this.#links.get(userId)?.links ?? [])]);
+  }
+
+  replaceSocialLinks(userId: string, links: readonly SocialLink[]): Promise<void> {
+    if (!this.#uow.isActive()) {
+      return Promise.reject(new UnitOfWorkRequiredError('replaceSocialLinks'));
+    }
+    const row = { id: userId, links };
+    if (!this.#links.update(row)) this.#links.insert(row);
+    return Promise.resolve();
+  }
+
+  searchCreators(
+    query: string,
+    after: SearchPosition | null,
+    limit: number,
+  ): Promise<CreatorMatch[]> {
+    const matches = this.#rows
+      .all()
+      .filter(isDiscoverable)
+      .flatMap((user) => {
+        const rank = searchRank(user, query);
+        return rank === null ? [] : [{ user, rank }];
+      })
+      .filter(
+        ({ user, rank }) =>
+          after === null ||
+          rank > after.rank ||
+          (rank === after.rank && compareText(user.handle, after.handle) > 0),
+      )
+      .sort((a, b) => a.rank - b.rank || compareText(a.user.handle, b.user.handle));
+    return Promise.resolve(matches.slice(0, limit + 1));
   }
 
   #byClerkUserId(clerkUserId: string): User | null {

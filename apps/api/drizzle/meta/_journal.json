@@ -43,6 +43,13 @@
       "when": 1796631510500,
       "tag": "0005_user_lifecycle",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796632834350,
+      "tag": "0006_creator_profiles",
+      "breakpoints": true
     }
   ]
 }

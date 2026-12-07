@@ -27,23 +27,26 @@ export function encodeCursor(values: readonly CursorValue[]): string {
   return Buffer.from(JSON.stringify(values), 'utf8').toString('base64url');
 }
 
+/** The error for a cursor that no page handed out. */
+export function invalidCursor(): Validation {
+  return new Validation('invalid_cursor', 'The cursor is not valid.', [
+    { path: 'cursor', message: 'Use the nextCursor value from a previous page.' },
+  ]);
+}
+
 export function decodeCursor(cursor: string): CursorValue[] {
-  const invalid = () =>
-    new Validation('invalid_cursor', 'The cursor is not valid.', [
-      { path: 'cursor', message: 'Use the nextCursor value from a previous page.' },
-    ]);
   let parsed: unknown;
   try {
     parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
   } catch {
-    throw invalid();
+    throw invalidCursor();
   }
   if (
     !Array.isArray(parsed) ||
     parsed.length === 0 ||
     !parsed.every((value) => typeof value === 'string' || typeof value === 'number')
   ) {
-    throw invalid();
+    throw invalidCursor();
   }
   return parsed;
 }
