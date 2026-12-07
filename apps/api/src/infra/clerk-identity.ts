@@ -36,14 +36,17 @@ export function bearerToken(headers: RequestHeaders): string | null | undefined 
   return BEARER.exec(value)?.groups?.token ?? null;
 }
 
-const ClerkUserSchema = z.object({
-  id: z.string(),
+/** A user as Clerk's Backend API and its webhooks send it: the fields Troupe reads. */
+export const ClerkUserSchema = z.object({
+  id: z.string().min(1),
   first_name: z.string().nullish(),
   last_name: z.string().nullish(),
   username: z.string().nullish(),
   has_image: z.boolean().nullish(),
   image_url: z.string().nullish(),
   primary_email_address_id: z.string().nullish(),
+  /** Milliseconds since the epoch. */
+  updated_at: z.number().int().nonnegative().nullish(),
   email_addresses: z
     .array(
       z.object({
@@ -55,7 +58,7 @@ const ClerkUserSchema = z.object({
     .default([]),
 });
 
-type ClerkUser = z.infer<typeof ClerkUserSchema>;
+export type ClerkUser = z.infer<typeof ClerkUserSchema>;
 
 export interface ClerkIdentityOptions {
   readonly secretKey: string;
@@ -153,7 +156,8 @@ function failure(error: unknown): Verification {
   throw unavailable(`Clerk could not check the session: ${describe(error)}`, error);
 }
 
-function profileOf(user: ClerkUser): ExternalProfile {
+/** Troupe's view of a Clerk user. */
+export function profileOf(user: ClerkUser): ExternalProfile {
   const primary = user.email_addresses.find(
     (address) => address.id === user.primary_email_address_id,
   );
@@ -166,6 +170,7 @@ function profileOf(user: ClerkUser): ExternalProfile {
     username: user.username ?? null,
     // Without an upload Clerk still sends a generated image; the web app draws its own.
     avatarUrl: user.has_image === true && isHttpsUrl(user.image_url) ? user.image_url : null,
+    updatedAt: typeof user.updated_at === 'number' ? new Date(user.updated_at) : null,
   };
 }
 

@@ -52,6 +52,18 @@ export function invalidRequest(c: Context<AppEnv>, errors: FieldError[]): Respon
   });
 }
 
+/** A 400 for a request the route itself refuses, with its own `code`. */
+export function badRequest(c: Context<AppEnv>, code: string, detail: string): Response {
+  return problemResponse(c, {
+    type: problemType(code),
+    title: 'Bad request',
+    status: 400,
+    detail,
+    code,
+    requestId: requestIdOf(c),
+  });
+}
+
 export function notFoundHandler(): NotFoundHandler<AppEnv> {
   return (c) =>
     problemResponse(c, {

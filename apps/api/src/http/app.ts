@@ -26,6 +26,7 @@ import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMeRoutes } from './routes/me.js';
 import { registerMetaRoutes } from './routes/meta.js';
+import { registerWebhookRoutes } from './routes/webhooks.js';
 import { ProblemSchema } from './schemas.js';
 import type { AppEnv, HttpDeps } from './types.js';
 
@@ -115,6 +116,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerHealthRoutes(app, deps.readiness);
   registerMetaRoutes(app);
   registerMeRoutes(app, deps.identity);
+  registerWebhookRoutes(app, deps.userSync);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 
   app.doc31(OPENAPI_PATH, openApiConfig);

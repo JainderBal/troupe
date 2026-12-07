@@ -1,3 +1,5 @@
+import { nextVersion } from './versioning.js';
+
 /**
  * A creator using Troupe. Clerk owns sign-in; Troupe keeps this record, keyed by Clerk's user id,
  * so memberships, tasks and money point at a stable id that outlives a deleted Clerk account.
@@ -18,6 +20,11 @@ export interface User {
   readonly timezone: string;
   /** Set when the account was deleted: the user is anonymized and can no longer sign in. */
   readonly deletedAt: Date | null;
+  /**
+   * When Clerk last changed this user, as of the newest change Troupe applied. An older change
+   * arriving late is ignored (#11).
+   */
+  readonly clerkUpdatedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly version: number;
@@ -34,6 +41,8 @@ export interface Actor {
 }
 
 export const DEFAULT_TIMEZONE = 'UTC';
+/** The name a deleted account shows wherever it still appears. */
+export const DELETED_USER_NAME = 'Deleted user';
 export const MAX_DISPLAY_NAME_LENGTH = 80;
 
 export interface NameParts {
@@ -57,3 +66,26 @@ export function displayNameFrom(parts: NameParts): string {
   const name = candidates.map((candidate) => candidate.replace(/\s+/g, ' ').trim()).find(Boolean);
   return [...(name ?? 'Creator')].slice(0, MAX_DISPLAY_NAME_LENGTH).join('');
 }
+
+/**
+ * The user with everything that identifies them removed: email, name, picture and handle (which
+ * someone else may then take). The id stays, so projects, tasks and payouts still point at it.
+ */
+export function anonymizeUser(user: User, at: Date): User {
+  return {
+    ...user,
+    ...ANONYMIZED,
+    deletedAt: at,
+    updatedAt: at,
+    version: nextVersion(user.version),
+  };
+}
+
+/** What anonymizing sets: everything that could identify the person. */
+export const ANONYMIZED = {
+  email: null,
+  emailVerified: false,
+  displayName: DELETED_USER_NAME,
+  handle: null,
+  avatarUrl: null,
+} as const satisfies Partial<User>;

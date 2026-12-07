@@ -35,6 +35,7 @@ export class DevIdentityProvider implements IdentityProvider {
       lastName: null,
       username: name,
       avatarUrl: null,
+      updatedAt: null,
     });
   }
 }

@@ -477,6 +477,51 @@
         }
       }
     },
+    "/api/webhooks/clerk": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "summary": "Receive a Clerk webhook",
+        "description": "Clerk calls this, through Svix, when a user is created, updated or deleted. The Svix signature over the exact body is checked before the body is read. Each delivery is handled once, and changes apply in the order of Clerk's `updated_at`. Not for the web app.",
+        "responses": {
+          "204": {
+            "description": "Handled: applied, a repeat, or an event Troupe does not use."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dev/mailbox": {
       "get": {
         "tags": [

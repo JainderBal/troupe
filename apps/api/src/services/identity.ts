@@ -2,7 +2,12 @@ import { normalizeEmailAddress } from '../domain/email.js';
 import { NotFound, Unauthenticated, Validation } from '../domain/errors.js';
 import { type Actor, DEFAULT_TIMEZONE, displayNameFrom, type User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
-import type { IdentityProvider, RequestHeaders, SignInFailure } from '../ports/identity.js';
+import type {
+  ExternalProfile,
+  IdentityProvider,
+  RequestHeaders,
+  SignInFailure,
+} from '../ports/identity.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
@@ -84,21 +89,12 @@ export class IdentityService {
     const profile = await provider.fetchUser(externalUserId);
     if (profile === null) return null;
     const id = ids.next();
-    const email = emailOrNull(profile.email);
     // Two first requests may race: the repository keeps the first and returns it to both.
     const user = await unitOfWork.run(() =>
       users.provision({
         id,
         clerkUserId: externalUserId,
-        email,
-        emailVerified: email !== null && profile.emailVerified,
-        displayName: displayNameFrom({
-          firstName: profile.firstName,
-          lastName: profile.lastName,
-          username: profile.username,
-          email,
-        }),
-        avatarUrl: profile.avatarUrl,
+        ...userFieldsFrom(profile),
         timezone: DEFAULT_TIMEZONE,
         createdAt: clock.now(),
       }),
@@ -106,6 +102,26 @@ export class IdentityService {
     if (user.id === id) logger.info({ userId: id, provider: provider.name }, 'user provisioned');
     return user;
   }
+}
+
+/**
+ * The fields Troupe keeps from a provider's profile: the address normalized (and dropped if it is
+ * not one), and the display name picked by `displayNameFrom`.
+ */
+export function userFieldsFrom(profile: ExternalProfile) {
+  const email = emailOrNull(profile.email);
+  return {
+    email,
+    emailVerified: email !== null && profile.emailVerified,
+    displayName: displayNameFrom({
+      firstName: profile.firstName,
+      lastName: profile.lastName,
+      username: profile.username,
+      email,
+    }),
+    avatarUrl: profile.avatarUrl,
+    clerkUpdatedAt: profile.updatedAt,
+  };
 }
 
 /** The provider's address, normalized; null when there is none or it is not an address. */

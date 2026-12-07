@@ -348,6 +348,11 @@ function checkProductionGuards(values: Partial<Variables>, derived: Derived, rep
   }
   if (derived.authMode === 'dev') {
     report('AUTH_MODE', 'dev is refused in production: it skips real sign-in');
+  } else if (!values.CLERK_WEBHOOK_SIGNING_SECRET) {
+    report(
+      'CLERK_WEBHOOK_SIGNING_SECRET',
+      'is required in production: account deletions and profile changes arrive as Clerk webhooks',
+    );
   }
   if (!values.EMAIL_FROM) {
     report('EMAIL_FROM', 'is required in production: a sender on a domain verified in Resend');

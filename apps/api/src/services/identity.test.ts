@@ -43,6 +43,7 @@ describe('IdentityService', () => {
       firstName: 'Ada',
       lastName: 'Lovelace',
       avatarUrl: 'https://img.clerk.test/ada.png',
+      updatedAt: new Date('2026-01-31T09:00:00.000Z'),
     });
 
     const result = await identity.authenticate(request);
@@ -57,6 +58,7 @@ describe('IdentityService', () => {
       avatarUrl: 'https://img.clerk.test/ada.png',
       timezone: 'UTC',
       deletedAt: null,
+      clerkUpdatedAt: new Date('2026-01-31T09:00:00.000Z'),
       createdAt: clock.now(),
       updatedAt: clock.now(),
       version: 1,

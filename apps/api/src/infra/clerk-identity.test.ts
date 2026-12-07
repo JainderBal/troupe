@@ -3,6 +3,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { ExternalService } from '../domain/errors.js';
+import { CLERK_UPDATED_AT, clerkUser } from '../testing/clerk.js';
 import { bearerToken, ClerkIdentityProvider, type ClerkIdentityOptions } from './clerk-identity.js';
 
 const WEB_ORIGIN = 'https://app.troupe.test';
@@ -145,36 +146,6 @@ function json(response: ServerResponse, status: number, body: unknown): void {
   response.end(JSON.stringify(body));
 }
 
-/** A user as Clerk's Backend API returns it, trimmed to the fields Troupe reads and a few more. */
-function clerkUser(id: string, overrides: Record<string, unknown> = {}) {
-  return {
-    id,
-    object: 'user',
-    first_name: 'Ada',
-    last_name: 'Lovelace',
-    username: 'ada',
-    has_image: true,
-    image_url: 'https://img.clerk.test/ada.png',
-    primary_email_address_id: 'idn_primary',
-    email_addresses: [
-      {
-        id: 'idn_other',
-        object: 'email_address',
-        email_address: 'ada@other.example.com',
-        verification: { status: 'verified', strategy: 'email_code' },
-      },
-      {
-        id: 'idn_primary',
-        object: 'email_address',
-        email_address: 'ada@example.com',
-        verification: { status: 'verified', strategy: 'email_code' },
-      },
-    ],
-    created_at: 1_767_225_600_000,
-    ...overrides,
-  };
-}
-
 describe('bearerToken', () => {
   it('reads the token after Bearer, in any case, and tells a missing header from a bad one', () => {
     expect(bearerToken(headers({ Authorization: 'Bearer abc.def.ghi' }))).toBe('abc.def.ghi');
@@ -309,6 +280,7 @@ describe('ClerkIdentityProvider', () => {
         lastName: 'Lovelace',
         username: 'ada',
         avatarUrl: 'https://img.clerk.test/ada.png',
+        updatedAt: new Date(CLERK_UPDATED_AT),
       });
       expect(clerk.seen).toEqual([{ path: '/v1/users/user_ada', authorization: `Bearer ${key}` }]);
     });
