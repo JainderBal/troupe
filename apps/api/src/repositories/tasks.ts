@@ -96,6 +96,15 @@ export interface TaskRepository {
   /** A project's tasks linked to these deliverables, in board order. */
   listLinked(projectId: string, deliverableKeys: readonly string[]): Promise<Task[]>;
   /**
+   * The project's open tasks (not done) titled as any of `titles`, regardless of case (#29):
+   * what a proposal may repeat. In board order.
+   */
+  findOpenByTitles(projectId: string, titles: readonly string[]): Promise<Task[]>;
+  /** How many of the project's tasks each column holds (#29), every column listed. */
+  countByStatus(projectId: string): Promise<Record<TaskStatus, number>>;
+  /** The project's open tasks with a due date, soonest first (ties by number), up to `limit`. */
+  listDue(projectId: string, limit: number): Promise<Task[]>;
+  /**
    * Unassigns every task of `userId` in the project, as one change each (a new version), and
    * returns them as they are now.
    */

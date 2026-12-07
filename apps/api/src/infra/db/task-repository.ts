@@ -1,5 +1,19 @@
-import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, type SQL, sql } from 'drizzle-orm';
-import { type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  ne,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
+import { titleKey } from '../../domain/task-proposals.js';
+import { TASK_STATUSES, type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
 import {
   type AssignedQuery,
   type AssignedTask,
@@ -199,6 +213,50 @@ export class PostgresTaskRepository implements TaskRepository {
         and(eq(tasks.projectId, projectId), inArray(tasks.deliverableKey, [...deliverableKeys])),
       )
       .orderBy(asc(tasks.rank), asc(tasks.id));
+  }
+
+  async findOpenByTitles(projectId: string, titles: readonly string[]): Promise<Task[]> {
+    if (titles.length === 0) return [];
+    const keys = [...new Set(titles.map(titleKey))];
+    return this.#uow
+      .executor()
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.projectId, projectId),
+          ne(tasks.status, 'done'),
+          inArray(sql`lower(${tasks.title})`, keys),
+        ),
+      )
+      .orderBy(asc(tasks.rank), asc(tasks.id));
+  }
+
+  async countByStatus(projectId: string): Promise<Record<TaskStatus, number>> {
+    const rows = await this.#uow
+      .executor()
+      .select({ status: tasks.status, count: sql<number>`count(*)::int` })
+      .from(tasks)
+      .where(eq(tasks.projectId, projectId))
+      .groupBy(tasks.status);
+    const counts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<
+      TaskStatus,
+      number
+    >;
+    for (const { status, count } of rows) counts[status] = count;
+    return counts;
+  }
+
+  listDue(projectId: string, limit: number): Promise<Task[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(tasks)
+      .where(
+        and(eq(tasks.projectId, projectId), ne(tasks.status, 'done'), isNotNull(tasks.dueDate)),
+      )
+      .orderBy(asc(tasks.dueDate), asc(tasks.number))
+      .limit(limit);
   }
 
   async unassign(projectId: string, userId: string, at: Date): Promise<Task[]> {

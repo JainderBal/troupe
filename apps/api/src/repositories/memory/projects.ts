@@ -19,6 +19,8 @@ import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
 import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
+import { NOTES } from './notes.js';
+import { TASK_PROPOSALS } from './task-proposals.js';
 import { TASK_COUNTERS, type TaskCounter } from './tasks.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
 
@@ -58,6 +60,8 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #reads: MemoryTable<ProjectRow>;
   readonly #notifications: MemoryTable<ProjectRow>;
   readonly #agentTokens: MemoryTable<ProjectRow>;
+  readonly #taskProposals: MemoryTable<ProjectRow>;
+  readonly #notes: MemoryTable<ProjectRow>;
   readonly #agentToolCalls: MemoryTable<AgentToolCall>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
@@ -78,6 +82,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#reads = new MemoryTable(store, 'channel_reads');
     this.#notifications = new MemoryTable(store, 'notifications');
     this.#agentTokens = new MemoryTable(store, 'agent_tokens');
+    this.#taskProposals = new MemoryTable(store, TASK_PROPOSALS);
+    this.#notes = new MemoryTable(store, NOTES);
     this.#agentToolCalls = new MemoryTable(store, AGENT_TOOL_CALLS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
@@ -114,10 +120,9 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   delete(id: string): Promise<void> {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
-    // activity, tasks (and its task counter) and their ops details and checklists, its chat and
-    // read markers, its files
-    // and links (their stored objects discarded), the notifications about it and the agent
-    // tokens limited to it go with it.
+    // activity, tasks (and its task counter) with their ops details, checklists, notes and the
+    // proposals they came from, its chat and read markers, its files and links (their stored
+    // objects discarded), the notifications about it and the agent tokens limited to it.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -134,6 +139,8 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#reads,
       this.#notifications,
       this.#agentTokens,
+      this.#taskProposals,
+      this.#notes,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;

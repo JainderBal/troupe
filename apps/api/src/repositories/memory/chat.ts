@@ -90,6 +90,14 @@ export class MemoryChatRepository implements ChatRepository {
     return Promise.resolve(message?.channelId === channelId ? message : null);
   }
 
+  findMessages(projectId: string, ids: readonly string[]): Promise<Message[]> {
+    return Promise.resolve(
+      this.#messages
+        .all()
+        .filter((message) => message.projectId === projectId && ids.includes(message.id)),
+    );
+  }
+
   updateMessage(message: Message): Promise<void> {
     if (this.#messages.get(message.id)?.channelId !== message.channelId) {
       return Promise.reject(messageNotFound());

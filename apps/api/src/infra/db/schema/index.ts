@@ -22,3 +22,4 @@ export * from './assets.js';
 export * from './notifications.js';
 export * from './agent-tokens.js';
 export * from './agent-tool-calls.js';
+export * from './task-proposals.js';
