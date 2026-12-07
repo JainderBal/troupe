@@ -70,6 +70,8 @@ describe('ProjectService', () => {
           story: 'Two channels, one film.',
           timezone: 'Europe/Paris',
           status: 'forming',
+          activatedAt: null,
+          completedAt: null,
           createdBy: ada.userId,
           createdAt: clock.now(),
           updatedAt: clock.now(),

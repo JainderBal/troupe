@@ -11,27 +11,42 @@ import type { ActorChannel } from './users.js';
 /** Always, never, or only on resources the actor created or is assigned to. */
 export type Grant = 'yes' | 'no' | 'own';
 
+/**
+ * What an action does to a project, which decides whether a done project still allows it (#17).
+ * A done project is read-only: it allows `read`s, and the writes that come after the work is
+ * over: money (`ledger`: sales, refunds and payouts, #39) and privacy requests (`privacy`, #58).
+ * Every other `write` is refused with 409 `project_done`. Webhook deliveries are nobody's action
+ * in a project, so the policy never stops them.
+ */
+export type ActionKind = 'read' | 'write' | 'ledger' | 'privacy';
+
+/** The kinds of action a done project still allows. */
+export const OPEN_WHEN_DONE: ReadonlySet<ActionKind> = new Set<ActionKind>([
+  'read',
+  'ledger',
+  'privacy',
+]);
+
 export interface ActionRule {
   readonly owner: Grant;
   readonly member: Grant;
-  /** Refused once the project is done: a done project is read-only (#17). */
-  readonly frozenWhenDone: boolean;
+  readonly kind: ActionKind;
 }
 
 export const POLICY = {
-  'project.read': { owner: 'yes', member: 'yes', frozenWhenDone: false },
-  'project.update': { owner: 'yes', member: 'no', frozenWhenDone: true },
-  'project.delete': { owner: 'yes', member: 'no', frozenWhenDone: true },
-  'project.activate': { owner: 'yes', member: 'no', frozenWhenDone: true },
-  'project.complete': { owner: 'yes', member: 'no', frozenWhenDone: true },
-  'project.leave': { owner: 'yes', member: 'yes', frozenWhenDone: true },
-  'member.manage': { owner: 'yes', member: 'no', frozenWhenDone: true },
-  'invite.create': { owner: 'yes', member: 'no', frozenWhenDone: true },
-  'invite.suggest': { owner: 'yes', member: 'yes', frozenWhenDone: true },
-  'terms.propose': { owner: 'yes', member: 'yes', frozenWhenDone: true },
-  'terms.respond': { owner: 'yes', member: 'yes', frozenWhenDone: true },
+  'project.read': { owner: 'yes', member: 'yes', kind: 'read' },
+  'project.update': { owner: 'yes', member: 'no', kind: 'write' },
+  'project.delete': { owner: 'yes', member: 'no', kind: 'write' },
+  'project.activate': { owner: 'yes', member: 'no', kind: 'write' },
+  'project.complete': { owner: 'yes', member: 'no', kind: 'write' },
+  'project.leave': { owner: 'yes', member: 'yes', kind: 'write' },
+  'member.manage': { owner: 'yes', member: 'no', kind: 'write' },
+  'invite.create': { owner: 'yes', member: 'no', kind: 'write' },
+  'invite.suggest': { owner: 'yes', member: 'yes', kind: 'write' },
+  'terms.propose': { owner: 'yes', member: 'yes', kind: 'write' },
+  'terms.respond': { owner: 'yes', member: 'yes', kind: 'write' },
   // Members withdraw their own proposals; owners may withdraw any.
-  'terms.withdraw': { owner: 'yes', member: 'own', frozenWhenDone: true },
+  'terms.withdraw': { owner: 'yes', member: 'own', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -94,7 +109,7 @@ export function decide(
   if (grant === 'no' || (grant === 'own' && !owns(subject.actorId, resource))) {
     return refused('role');
   }
-  if (rule.frozenWhenDone && subject.status === 'done') return refused('done');
+  if (subject.status === 'done' && !OPEN_WHEN_DONE.has(rule.kind)) return refused('done');
   return ALLOWED;
 }
 

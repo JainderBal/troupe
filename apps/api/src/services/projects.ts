@@ -102,6 +102,8 @@ export class ProjectService {
         story: fields.story ?? null,
         timezone: fields.timezone ?? user.timezone,
         status: 'forming',
+        activatedAt: null,
+        completedAt: null,
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,

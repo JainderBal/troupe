@@ -5,6 +5,7 @@ import {
   AGENT_ALLOWED_ACTIONS,
   decide,
   type Decision,
+  OPEN_WHEN_DONE as OPEN_WHEN_DONE_KINDS,
   permissionsOf,
   POLICY,
   type Policy,
@@ -80,15 +81,16 @@ describe('the permission policy', () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual(['project.read']);
   });
 
-  it('freezes every change to a done project', () => {
-    const frozen = ACTIONS.filter((action) => POLICY[action].frozenWhenDone);
-    expect(frozen).toEqual(ACTIONS.filter((action) => !OPEN_WHEN_DONE.includes(action)));
+  it('leaves a done project open only to reads, ledger and privacy actions', () => {
+    expect([...OPEN_WHEN_DONE_KINDS].sort()).toEqual(['ledger', 'privacy', 'read']);
+    const open = ACTIONS.filter((action) => OPEN_WHEN_DONE_KINDS.has(POLICY[action].kind));
+    expect(open).toEqual(OPEN_WHEN_DONE);
   });
 
   describe('an `own` grant', () => {
     const policy: Policy = {
       ...POLICY,
-      'project.update': { owner: 'yes', member: 'own', frozenWhenDone: true },
+      'project.update': { owner: 'yes', member: 'own', kind: 'write' },
     };
     const member = subject({ actorId: 'grace', role: 'member' });
 
