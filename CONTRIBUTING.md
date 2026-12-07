@@ -18,6 +18,17 @@
 
    `git status` must be clean: every new file is committed.
 
+   Changes that touch persistence also run the Postgres suites, which need Docker (CI runs
+   them on every pull request):
+
+   ```bash
+   corepack pnpm test:pg
+   ```
+
+   They start a Postgres 16 container with Testcontainers. To use an existing server instead,
+   such as the one from `docker compose up -d`, set
+   `TEST_DATABASE_URL=postgres://troupe@localhost:5432/troupe`.
+
 5. **Open a pull request** whose description says `Closes #<issue-number>`, and fill in the
    checklist from the template.
 6. **Squash merge** once CI is green. The branch is deleted after merging.

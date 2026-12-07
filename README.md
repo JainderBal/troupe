@@ -50,6 +50,13 @@ cp .env.example .env
 corepack pnpm dev
 ```
 
+To use Postgres instead of memory, start the local database and set `DATABASE_URL` in `.env`
+to `postgres://troupe@localhost:5432/troupe`. Migrations run when the server starts.
+
+```bash
+docker compose up -d
+```
+
 The API listens on http://localhost:4000. The reference docs are at
 http://localhost:4000/api/docs, and `GET /healthz` and `GET /readyz` answer the hosting platform's
 probes. Every variable is described in `.env.example` and in `docs/DESIGN.md`.

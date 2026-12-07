@@ -2,6 +2,12 @@ packages:
   - apps/*
   - packages/*
 
-# esbuild (used by tsx) runs a postinstall that checks its platform binary.
+# Dependencies allowed to run install scripts. Everything else is blocked by default.
 allowBuilds:
+  # esbuild (used by tsx) runs a postinstall that checks its platform binary.
   esbuild: true
+  # Optional native add-ons pulled in by Testcontainers (through dockerode). They have pure
+  # JavaScript fallbacks, so their build scripts stay off.
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

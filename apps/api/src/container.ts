@@ -3,6 +3,8 @@ import { appInfo } from './app-info.js';
 import { type Config, ConfigError, loadConfig } from './config/env.js';
 import { createApp } from './http/app.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
+import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
+import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { systemClock } from './infra/system-clock.js';
@@ -11,6 +13,9 @@ import type { Clock } from './ports/clock.js';
 import type { HealthCheck } from './ports/health.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { Logger } from './ports/logger.js';
+import { MemoryStore } from './repositories/memory/store.js';
+import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
+import type { UnitOfWork } from './repositories/unit-of-work.js';
 import { ReadinessService } from './services/readiness.js';
 
 /**
@@ -23,6 +28,7 @@ export interface Container {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly logger: Logger;
+  readonly unitOfWork: UnitOfWork;
   readonly readiness: ReadinessService;
   readonly app: OpenAPIHono<AppEnv>;
   /** Releases resources (database pools, queues) in reverse order of creation. */
@@ -45,6 +51,27 @@ export function httpSettings(config: Config): HttpSettings {
   };
 }
 
+/**
+ * Where data lives. Repositories are built from this: memory repositories share the store,
+ * Postgres repositories share the unit of work (which knows the current transaction).
+ */
+type Persistence =
+  | { readonly kind: 'memory'; readonly store: MemoryStore; readonly unitOfWork: MemoryUnitOfWork }
+  | {
+      readonly kind: 'postgres';
+      readonly database: PostgresDatabase;
+      readonly unitOfWork: PostgresUnitOfWork;
+    };
+
+function createPersistence(config: Config, logger: Logger): Persistence {
+  if (config.data.driver === 'postgres') {
+    const database = createPostgresDatabase({ url: config.data.url.reveal(), logger });
+    return { kind: 'postgres', database, unitOfWork: new PostgresUnitOfWork(database.db, logger) };
+  }
+  const store = new MemoryStore();
+  return { kind: 'memory', store, unitOfWork: new MemoryUnitOfWork(store) };
+}
+
 export function createContainer(config: Config, overrides: ContainerOverrides = {}): Container {
   const clock = overrides.clock ?? systemClock;
   const ids = overrides.ids ?? new UuidV7Generator();
@@ -55,6 +82,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   // Adapters push their readiness checks and their cleanup here as they are added (#5 onwards).
   const healthChecks: HealthCheck[] = [];
   const closers: (() => Promise<void>)[] = [];
+
+  const persistence = createPersistence(config, logger);
+  if (persistence.kind === 'postgres') {
+    healthChecks.push(persistence.database.healthCheck);
+    closers.push(() => persistence.database.close());
+  }
 
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
@@ -72,6 +105,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     ids,
     logger,
+    unitOfWork: persistence.unitOfWork,
     readiness,
     app,
     close() {
