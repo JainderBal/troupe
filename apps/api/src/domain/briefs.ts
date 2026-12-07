@@ -82,6 +82,30 @@ export interface BriefFacts {
   readonly terms: BriefTerms | null;
 }
 
+/** A brief as kept: its facts, the summary they were put in, and where it was posted. */
+export interface Brief {
+  readonly id: string;
+  readonly projectId: string;
+  readonly kind: BriefKind;
+  /** The project's date it was written for. A project has at most one daily brief a day. */
+  readonly day: string;
+  /** Work done after this moment counted as done since the last brief. */
+  readonly since: Date;
+  readonly facts: BriefFacts;
+  readonly summary: string;
+  readonly writer: BriefWriterName;
+  /** The model that wrote the summary; null for the template. */
+  readonly model: string | null;
+  /**
+   * The project channel message it was posted as, an id like a proposal's source messages. Null
+   * for a quiet daily brief: kept, so the day counts as done, but not posted.
+   */
+  readonly messageId: string | null;
+  /** The owner who asked for it; null for a daily brief. */
+  readonly requestedBy: string | null;
+  readonly createdAt: Date;
+}
+
 /** What a brief's facts are gathered from: Troupe's records about one project, at one time. */
 export interface BriefSources {
   /** The project's date now. */
