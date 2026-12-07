@@ -1454,6 +1454,10 @@ arranging travel. It sits on the board like any task (§21), and adds details an
   Members' own Claude Code reads them (`project.read`); writes come with its task tools (#28).
 - **Leaving.** The unit that ends a membership unassigns the member's checklist items with their
   tasks, each as a new version with its own `checklist.item_changed`.
+- **Cascades.** Details and checklist items reference their task by project and task together
+  (`ops_details_task_fk` and `checklist_items_task_fk`, to `tasks_scope_key`), as messages
+  reference their channel (§23). Each stays in its task's project, and goes with the task, and so
+  with the project, through an index: the details' primary key and `checklist_items_task_idx`.
 
 | Endpoint                                                                   | Who                                     | Result                                     |
 | -------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------ |
@@ -1478,10 +1482,11 @@ Tests cover every field rule as a table, change detection and the done stamps. T
 contract runs on memory and Postgres: replacing details, partial vendors, checklist order with
 ties, changes scoped to their task, unassigning a leaver's items, and the cascades with the task
 and the project. Postgres also checks the rank collation and refuses rows that break the checks
-(an unknown category, a link that is not https, half a done stamp). Service tests compare 200
-random moves with a model list and cover each permission, the item assignee's included. Through
-the containers, an ops task runs on memory data with item moves left out of the feed, and in
-Postgres items added or moved at the same moment get distinct ranks, in order.
+(an unknown category, a link that is not https, half a done stamp) or sit in another project than
+their task. Service tests compare 200 random moves with a model list and cover each permission,
+the item assignee's included. Through the containers, an ops task runs on memory data with item
+moves left out of the feed, and in Postgres items added or moved at the same moment get distinct
+ranks, in order.
 
 ## 23. Chat (#21)
 
@@ -1982,8 +1987,10 @@ member who leaves a project loses the token limited to it, in the worker, and ke
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 - Every foreign key that cascades has an unconditional index leading with one of its columns, so
-  deleting a parent never scans the child table; `test/support/schema.ts` checks a suite's tables.
-  Foreign keys to people need none, as people are anonymized, never deleted.
+  deleting a parent never scans the child table. `test/schema.pg.test.ts` checks every table in
+  the public schema with `cascadesWithoutIndex` (`test/support/schema.ts`), so a new table that
+  breaks the rule fails CI. Foreign keys to people never cascade and need none, as people are
+  anonymized, never deleted.
 - Indexes for newest-first lists are ascending, read backwards (§23's Paging); Drizzle writes
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.

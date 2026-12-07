@@ -1,5 +1,15 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, date, index, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import {
+  boolean,
+  check,
+  date,
+  index,
+  pgTable,
+  text,
+  timestamp,
+  unique,
+  uuid,
+} from 'drizzle-orm/pg-core';
 import type { TaskKind, TaskPriority, TaskStatus } from '../../../domain/tasks.js';
 import { byteOrderedText, versionColumn } from '../columns.js';
 import { projects } from './projects.js';
@@ -40,6 +50,8 @@ export const tasks = pgTable(
     index('tasks_column_idx').on(table.projectId, table.status, table.rank, table.id),
     // Each person's tasks across their projects.
     index('tasks_assignee_idx').on(table.assigneeId),
+    // What ops details and checklist items reference, so they stay in their task's project.
+    unique('tasks_scope_key').on(table.projectId, table.id),
     check('tasks_kind_check', sql`${table.kind} in ('work', 'ops')`),
     check(
       'tasks_status_check',
