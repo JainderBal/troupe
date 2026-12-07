@@ -3,6 +3,7 @@ import type { Agreement } from '../../domain/agreements.js';
 import { Conflict, NotFound } from '../../domain/errors.js';
 import type { Invitation } from '../../domain/invitations.js';
 import type { Membership, Project } from '../../domain/projects.js';
+import type { Task } from '../../domain/tasks.js';
 import type { TermsProposal } from '../../domain/terms.js';
 import type { User } from '../../domain/users.js';
 import type {
@@ -37,6 +38,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #proposals: MemoryTable<TermsProposal>;
   readonly #agreements: MemoryTable<Agreement>;
   readonly #activities: MemoryTable<Activity>;
+  readonly #tasks: MemoryTable<Task>;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
@@ -46,6 +48,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#proposals = new MemoryTable(store, 'terms_proposals');
     this.#agreements = new MemoryTable(store, 'agreements');
     this.#activities = new MemoryTable(store, 'activities');
+    this.#tasks = new MemoryTable(store, 'tasks');
     this.#uow = uow;
   }
 
@@ -70,14 +73,15 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   delete(id: string): Promise<void> {
-    // What Postgres cascades: the project's memberships, invitations, terms, agreements and
-    // activity go with it.
+    // What Postgres cascades: the project's memberships, invitations, terms, agreements,
+    // activity and tasks go with it.
     for (const table of [
       this.#memberships,
       this.#invitations,
       this.#proposals,
       this.#agreements,
       this.#activities,
+      this.#tasks,
     ]) {
       for (const row of table.all()) {
         if (row.projectId === id) table.delete(row.id);

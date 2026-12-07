@@ -1,0 +1,94 @@
+import { NotFound } from '../domain/errors.js';
+import type { Task, TaskKind, TaskStatus } from '../domain/tasks.js';
+
+/** Where undated tasks sort among dated ones: after every real date. */
+export const NO_DUE_DATE = '9999-12-31';
+
+/** A page of the board resumes after the task with this rank and id. */
+export interface BoardPosition {
+  readonly rank: string;
+  readonly id: string;
+}
+
+/** A page of someone's tasks resumes after the task with this due date and id. */
+export interface DuePosition {
+  /** The due date, or `NO_DUE_DATE` for a task without one. */
+  readonly dueDate: string;
+  readonly id: string;
+}
+
+export interface BoardQuery {
+  readonly status: TaskStatus | null;
+  /** A person's id, `none` for unassigned tasks, or null for any. */
+  readonly assignee: string | null;
+  readonly kind: TaskKind | null;
+  readonly label: string | null;
+  /** Only tasks due before this date (`YYYY-MM-DD`); undated tasks never are. */
+  readonly dueBefore: string | null;
+  readonly after: BoardPosition | null;
+  readonly limit: number;
+}
+
+export interface AssignedQuery {
+  /** One project, or null for every project the person is a member of. */
+  readonly projectId: string | null;
+  readonly statuses: readonly TaskStatus[];
+  readonly after: DuePosition | null;
+  readonly limit: number;
+}
+
+/** A task assigned to someone, with the title of its project. */
+export interface AssignedTask {
+  readonly task: Task;
+  readonly projectTitle: string;
+}
+
+/** `assignee` in a board query for tasks assigned to nobody. */
+export const UNASSIGNED = 'none';
+
+export function taskNotFound(): NotFound {
+  return new NotFound('task_not_found', 'Task not found.');
+}
+
+/** Board order: by rank, then by id, each compared byte by byte (Postgres's `COLLATE "C"`). */
+export function byBoardOrder(a: Pick<Task, 'rank' | 'id'>, b: Pick<Task, 'rank' | 'id'>): number {
+  if (a.rank !== b.rank) return a.rank < b.rank ? -1 : 1;
+  return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/** Each project's board (#19). Ranks order a column; ties never happen under the project lock. */
+export interface TaskRepository {
+  insert(task: Task): Promise<void>;
+  get(projectId: string, id: string): Promise<Task | null>;
+  /** @throws NotFound `task_not_found` */
+  update(task: Task): Promise<void>;
+  /** @throws NotFound `task_not_found` */
+  delete(projectId: string, id: string): Promise<void>;
+  /** A project's tasks in board order (rank, then id), up to `limit + 1`. */
+  list(projectId: string, query: BoardQuery): Promise<Task[]>;
+  /** The highest rank in a column, or null when it is empty. */
+  lastRank(projectId: string, status: TaskStatus): Promise<string | null>;
+  /**
+   * The lowest rank in a column above `after` (null: the lowest of all), leaving out the task
+   * `excludeId` (the one being moved), or null when there is none.
+   */
+  nextRank(
+    projectId: string,
+    status: TaskStatus,
+    after: string | null,
+    excludeId: string,
+  ): Promise<string | null>;
+  /**
+   * The tasks assigned to `userId` in projects they are a current member of and that are not
+   * done (a done project's work is over), soonest due first (undated last, then by id), up to
+   * `limit + 1`.
+   */
+  listAssigned(userId: string, query: AssignedQuery): Promise<AssignedTask[]>;
+  /** A project's tasks linked to these deliverables, in board order. */
+  listLinked(projectId: string, deliverableKeys: readonly string[]): Promise<Task[]>;
+  /**
+   * Unassigns every task of `userId` in the project, as one change each (a new version), and
+   * returns them as they are now.
+   */
+  unassign(projectId: string, userId: string, at: Date): Promise<Task[]>;
+}
