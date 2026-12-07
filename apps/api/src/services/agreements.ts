@@ -1,5 +1,6 @@
 import { type Agreement, agreementFrom } from '../domain/agreements.js';
 import { NotFound } from '../domain/errors.js';
+import type { EventActor } from '../domain/events.js';
 import {
   type CursorValue,
   invalidCursor,
@@ -32,7 +33,7 @@ export class AgreementRecorder {
     this.#deps = deps;
   }
 
-  async record(proposal: TermsProposal, actorId: string, at: Date): Promise<Agreement> {
+  async record(proposal: TermsProposal, actor: EventActor, at: Date): Promise<Agreement> {
     const { agreements, events, ids } = this.#deps;
     const previous = await agreements.current(proposal.projectId);
     const agreement = agreementFrom(proposal, previous, ids.next(), at);
@@ -40,7 +41,7 @@ export class AgreementRecorder {
     await events.record({
       type: 'agreement.created',
       projectId: agreement.projectId,
-      actorId,
+      actor,
       audience: { kind: 'members' },
       payload: {
         agreementId: agreement.id,

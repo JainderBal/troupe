@@ -16,6 +16,7 @@ import {
   type TermsInput,
   type TermsProposal,
 } from '../domain/terms.js';
+import type { EventActor } from '../domain/events.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -124,7 +125,7 @@ export class TermsService {
       await events.record({
         type: 'terms.proposed',
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: {
           proposalId: created.id,
@@ -167,7 +168,7 @@ export class TermsService {
       await events.record({
         type: 'terms.member_accepted',
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: { proposalId: current.id, version, userId: actor.userId },
       });
@@ -274,7 +275,7 @@ export class TermsService {
       await events.record({
         type: `terms.${status}`,
         projectId,
-        actorId: actor.userId,
+        actor,
         audience: { kind: 'members' },
         payload: { proposalId: current.id, version, userId: actor.userId },
       });
@@ -322,12 +323,12 @@ export class TermsService {
     await events.record({
       type: 'terms.accepted',
       projectId: proposal.projectId,
-      actorId: actor.userId,
+      actor,
       audience: { kind: 'members' },
       payload: { proposalId: proposal.id, version: proposal.version },
     });
     const accepted: TermsProposal = { ...proposal, status: 'accepted', closedAt: now };
-    await agreements.record(accepted, actor.userId, now);
+    await agreements.record(accepted, actor, now);
     return accepted;
   }
 }
@@ -347,7 +348,7 @@ export class ProposalCanceller {
     this.#deps = deps;
   }
 
-  async cancelOpen(projectId: string, actorId: string, reason: CancelReason): Promise<void> {
+  async cancelOpen(projectId: string, actor: EventActor, reason: CancelReason): Promise<void> {
     const { terms, events, clock } = this.#deps;
     const open = await terms.getOpen(projectId);
     if (open === null) return;
@@ -355,7 +356,7 @@ export class ProposalCanceller {
     await events.record({
       type: 'terms.cancelled',
       projectId,
-      actorId,
+      actor,
       audience: { kind: 'members' },
       payload: { proposalId: open.id, version: open.version, reason },
     });

@@ -1,3 +1,4 @@
+import { systemActor } from '../domain/events.js';
 import { DEFAULT_TIMEZONE } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { ExternalProfile, IdentityWebhooks, RequestHeaders } from '../ports/identity.js';
@@ -105,7 +106,7 @@ export class UserSyncService {
       await events.record({
         type: 'user.deleted',
         projectId: null,
-        actorId: userId,
+        actor: systemActor(userId),
         audience: { kind: 'users', userIds: [userId] },
         payload: { userId },
       });
