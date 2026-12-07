@@ -1,3 +1,4 @@
+import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -88,6 +89,7 @@ describe('loadConfig', () => {
     if (config.auth.mode === 'clerk') {
       expect(config.auth.secretKey.reveal()).toBe('sk_test_123');
       expect(config.auth.publishableKey).toBe('pk_test_123');
+      expect(config.auth.jwtKey).toBeNull();
       expect(config.auth.webhookSigningSecret).toBeNull();
     }
     expect(config.email.from).toBe('Troupe <hello@troupe-fixture.dev>');
@@ -102,6 +104,16 @@ describe('loadConfig', () => {
     });
     if (config.storage.driver === 's3') {
       expect(config.storage.secretAccessKey.reveal()).toBe('key-secret');
+    }
+  });
+
+  it("reads Clerk's JWT public key, on several lines or on one with \\n", () => {
+    // Made for this test run: no key material lives in the repository.
+    const { publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const pem = publicKey.export({ type: 'spki', format: 'pem' }).toString();
+    for (const value of [pem, pem.trim().replaceAll('\n', '\\n')]) {
+      const config = loadConfig({ ...PRODUCTION, CLERK_JWT_KEY: value });
+      expect(config.auth.mode === 'clerk' ? config.auth.jwtKey : undefined).toBe(pem);
     }
   });
 
@@ -232,6 +244,7 @@ describe('loadConfig', () => {
     ['CLERK_SECRET_KEY', 'secret', /Clerk secret key/],
     ['CLERK_PUBLISHABLE_KEY', 'public', /Clerk publishable key/],
     ['CLERK_WEBHOOK_SIGNING_SECRET', 'abc', /whsec_/],
+    ['CLERK_JWT_KEY', '-----BEGIN PUBLIC KEY-----abc-----END PUBLIC KEY-----', /PEM public key/],
     ['EMAIL_FROM', 'not an email', /sender such as/],
     ['EMAIL_FROM', 'Troupe <nobody>', /sender such as/],
     ['RESEND_API_KEY', 'key', /Resend API key/],
