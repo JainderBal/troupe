@@ -57,6 +57,27 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'asset.delete': { owner: ALLOWED, member: ROLE },
 };
 
+/**
+ * What a creator's own Claude Code may never do (#26), however far the agents' allowlist grows:
+ * change or end the project, manage members or invitations, negotiate terms, or lift a review.
+ * Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
+ * service refuses agents itself.
+ */
+const PERSON_ONLY: readonly Action[] = [
+  'project.update',
+  'project.delete',
+  'project.activate',
+  'project.complete',
+  'project.leave',
+  'member.manage',
+  'invite.create',
+  'invite.suggest',
+  'terms.propose',
+  'terms.respond',
+  'terms.withdraw',
+  'task.waive_review',
+];
+
 /** Actions that still work once a project is done: reading it and its chat, and nothing else. */
 const OPEN_WHEN_DONE: readonly Action[] = ['project.read', 'chat.mark_read'];
 
@@ -88,6 +109,15 @@ describe('the permission policy', () => {
         } else {
           expect(decision).toEqual(AGENT);
         }
+      }
+    }
+  });
+
+  it.each(PERSON_ONLY)('never lets an agent %s, in any role or project', (action) => {
+    expect(AGENT_ALLOWED_ACTIONS.has(action)).toBe(false);
+    for (const role of ROLES) {
+      for (const status of PROJECT_STATUSES) {
+        expect(decide(action, subject({ via: 'claude_code', role, status }))).toEqual(AGENT);
       }
     }
   });
