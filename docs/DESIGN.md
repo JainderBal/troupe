@@ -998,8 +998,10 @@ kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (�
 `decide` checks, in order:
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
-   actions on the agent allowlist, for now just `project.read`. Accepting terms, approving work,
-   managing members and money need the creator in the web app: 403 `agent_not_allowed`.
+   actions on the agent allowlist: `project.read`, `task.update`, `message.post` and `asset.add`
+   (§30), and then only as the role allows, so a member's agent moves only the tasks its person
+   made or is assigned. Accepting terms, approving work, managing members and money need the
+   creator in the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -1348,7 +1350,8 @@ requests, in order, with the owners' invitation hidden from the member.
 Each project's work lives on a board: tasks in columns by status, each column in order. Each
 member also has a lane: everything in the project that is theirs to do.
 
-- **Tasks.** A title (one line, up to 200 characters), a Markdown description (up to 20,000), a
+- **Tasks.** A number in its project (`T-12`, §30), a title (one line, up to 200 characters), a
+  Markdown description (up to 20,000), a
   kind (`work` makes what was agreed; `ops` is an errand such as booking a venue, §22), an
   assignee (a current member, or nobody), a due date (`YYYY-MM-DD` in the project's time zone), a
   status, a priority (`low`, `normal`, `high`, `urgent`), up to 10 labels (lowercased, each once,
@@ -2047,8 +2050,9 @@ sequenceDiagram
   reads like an order to the agent stays a title. The marker helps the agent; the allowlist is
   what holds.
 - **Audit.** Every call is recorded in `agent_tool_calls` (`AgentCallService.track`): the token,
-  its person, the tool, the project the call named (its `projectId` argument), `ok` or `error`
-  with the error's code, and how long it took. A failure to record is logged and never changes
+  its person, the tool, the project (the one the call named, else its token's one project, and
+  for a call that worked, the one it acted in, such as a task's found by its reference, §30), `ok`
+  or `error` with the error's code, and how long it took. A failure to record is logged and never changes
   the call's outcome. Calls go with their token, deleted 30 days after it ended or with its
   person's account or its project, and maintenance deletes calls over 90 days old. #30 shows them
   to the person.
@@ -2073,7 +2077,60 @@ memory and Postgres; Postgres also refuses a tool name that is not snake_case, a
 outcome, an error code on a call that worked (or none on one that failed) and a negative
 duration, and indexes the cascade from tokens.
 
-## 30. Conventions
+## 30. Task tools (#28)
+
+A creator types `claude "Work on Troupe task T-12"` in their footage folder, and their own Claude
+Code works the task through Troupe's tools: it reads the brief, starts the task, posts updates in
+its thread and finishes it with links to the work. `AgentWorkService` (`services/agent-work.ts`)
+holds the loop. Each step acts as the token's person through the board's, chat's, files' and
+ops' own services, so their rules, the policy and its allowlist hold as they do in the web app.
+
+- **Task numbers.** Every task has a number in its project, from 1, never given twice: people and
+  agents call it `T-12`, and the API shows `number` and `ref`. A row per project in
+  `task_counters` hands them out (an upsert that adds one, under the row's lock), so a number
+  deleted with its task is never reused and two tasks made at once never share one. Tasks made
+  before #28 were numbered by the migration in the order they were made, and each counter starts
+  at its project's last. [ADR 0020](adr/0020-task-numbers-from-a-counter-row.md) explains why.
+- **Finding a task.** A reference is `T-12`, `t-12` or `T12`. It is looked for in the project
+  the call names, else the one project the token is limited to, else every project the person is
+  in now. A number in more than one of them is 422 `task_ref_ambiguous`, with the projects in
+  `details.projectIds`; the agent names one with `projectId`. A malformed reference is 422
+  `task_ref_invalid`; a task the person cannot see is 404 `task_not_found`, with its reference.
+- **The allowlist.** Agents may now also take `task.update`, `message.post` and `asset.add`: move
+  and change tasks, post in chat, and add files and links, each only as their person's role
+  allows. Terms, reviews, members and money stay with the person.
+- **Starting.** `start_work` moves the task to the top of `in_progress`, as a person dragging it
+  would. A task in progress already stays where it is, and a done one is not reopened by starting
+  it (409 `task_done`): moving it back is a choice for `set_task_status`.
+- **Finishing.** `finish_work` is one unit, all or nothing: each link is kept as a link asset and
+  attached to the task, the summary is posted in the task's thread carrying them, and the task
+  moves to the top of `done`. A task that needs review, or is in review, stays where it is, and
+  the result says `needsReview`; its work is submitted for review (#33). Anything refused along
+  the way (a link that is not http or https, a task the person may not move) keeps nothing, not
+  even the message.
+- **What tools show.** Tasks come with their reference, state and people's text marked untrusted
+  (§29), and whether they are assigned to the person; messages with their author, channel and
+  attachments; the brief with the project's story, the agreed deliverable the task works towards,
+  an ops task's details and checklist, and the thread's last 20 messages, oldest first.
+
+| Tool              | Reads only | What it does                                                                      |
+| ----------------- | ---------- | --------------------------------------------------------------------------------- |
+| `list_my_tasks`   | yes        | The tasks assigned to the person, soonest due first; open ones unless asked       |
+| `get_task_brief`  | yes        | The task, its project, its deliverable, an ops task's details, its thread         |
+| `start_work`      | no         | Moves the task to the top of `in_progress`                                        |
+| `post_update`     | no         | Posts in the task's thread, as the person through Claude Code                     |
+| `set_task_status` | no         | Moves the task to the top of a column, by the board's rules                       |
+| `finish_work`     | no         | Keeps links on the task, posts the summary with them, moves it to `done`; at once |
+
+The service's tests run the loop in memory: references found, ambiguous, out of reach or limited
+to a token's project; the brief with a deliverable, an ops task and the thread's latest; start,
+moves and their refusals; and a finish refused part way that keeps nothing. The tools' tests
+drive it all through the official MCP client in both eras, from `list_my_tasks` to `finish_work`,
+and check the project's activity shows each step as the person's through Claude Code, and the
+audit records each call against the task's project. A member's agent may post in someone else's
+task's thread but not move or finish it. The migration's test numbers existing tasks in Postgres.
+
+## 31. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2089,7 +2146,7 @@ duration, and indexes the cascade from tokens.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 31. Decision records
+## 32. Decision records
 
 | ADR                                                              | Decision                                      |
 | ---------------------------------------------------------------- | --------------------------------------------- |
@@ -2112,3 +2169,4 @@ duration, and indexes the cascade from tokens.
 | [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery |
 | [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp |
 | [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited   |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)              | Task numbers per project, from a counter row  |
