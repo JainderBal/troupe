@@ -54,6 +54,11 @@ export const POLICY = {
   'task.delete': { owner: 'yes', member: 'own', kind: 'write' },
   // Lifting the review a task needs is for owners: the review guards what was agreed.
   'task.waive_review': { owner: 'yes', member: 'no', kind: 'write' },
+  // Task proposals (#29): anyone proposes work; deciding on a proposal is making a task, so it
+  // takes `task.create`, which agents never have.
+  'task.propose': { owner: 'yes', member: 'yes', kind: 'write' },
+  // Notes on tasks (#29): any member adds them, and nobody edits them.
+  'note.add': { owner: 'yes', member: 'yes', kind: 'write' },
   // Chat (#21): which channels someone may post in or read is the channel's rule, not the role's.
   'message.post': { owner: 'yes', member: 'yes', kind: 'write' },
   // Only its author rewrites a message, owners included: nobody puts words in another's mouth.
@@ -78,12 +83,15 @@ export type Policy = Readonly<Record<Action, ActionRule>>;
 /**
  * What a creator's own Claude Code may do through an agent token (#26), still within its person's
  * role: read the project, and work on tasks (#28): change and move them, post in their threads
- * and keep output links. Anything else, such as accepting terms, approving work, managing members
- * or touching money, needs the creator in the web app.
+ * and keep output links; propose tasks and add notes (#29), but never make a task or decide on a
+ * proposal. Anything else, such as accepting terms, approving work, managing members or touching
+ * money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
   'task.update',
+  'task.propose',
+  'note.add',
   'message.post',
   'asset.add',
 ]);

@@ -3,7 +3,10 @@ import { isUuid } from './ids.js';
 
 /** What an activity is about, so the app can link to it. */
 export interface ObjectRef {
-  /** `project`, `membership`, `invitation`, `proposal` or `agreement`; tasks and more later. */
+  /**
+   * `project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, `asset` or
+   * `task_proposal`, and more as Troupe grows.
+   */
   readonly kind: string;
   readonly id: string;
 }
@@ -43,12 +46,14 @@ export function matchesType(type: string, filter: string): boolean {
 
 /**
  * Subjects whose events are about an object of another name: `terms.proposed` is a proposal's,
- * and `checklist.item_checked` is about the task whose checklist it is (#20).
+ * `checklist.item_checked` is about the task whose checklist it is (#20), and `note.added` about
+ * the task the note is on (#29).
  */
 const OBJECT_KINDS: Readonly<Record<string, string>> = {
   member: 'membership',
   terms: 'proposal',
   checklist: 'task',
+  note: 'task',
 };
 
 /** The payload key holding the id of an object of this kind: `ops_task` → `opsTaskId`. */

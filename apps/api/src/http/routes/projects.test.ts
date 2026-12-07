@@ -216,6 +216,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'terms.propose',
         'terms.respond',
         'task.create',
+        'task.propose',
+        'note.add',
         'message.post',
         'chat.mark_read',
         'asset.add',

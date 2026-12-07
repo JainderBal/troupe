@@ -46,6 +46,8 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   // `own`: tasks the member created.
   'task.delete': { owner: ALLOWED, member: ROLE },
   'task.waive_review': { owner: ALLOWED, member: ROLE },
+  'task.propose': { owner: ALLOWED, member: ALLOWED },
+  'note.add': { owner: ALLOWED, member: ALLOWED },
   'message.post': { owner: ALLOWED, member: ALLOWED },
   // `own` for everyone: only a message's author edits it.
   'message.edit': { owner: ROLE, member: ROLE },
@@ -75,6 +77,8 @@ const PERSON_ONLY: readonly Action[] = [
   'terms.propose',
   'terms.respond',
   'terms.withdraw',
+  // Agents propose tasks (#29); making one, and so accepting a proposal, is for people.
+  'task.create',
   'task.waive_review',
 ];
 
@@ -122,10 +126,12 @@ describe('the permission policy', () => {
     }
   });
 
-  it('lets agents read, and work on tasks: move them, post in threads, keep links', () => {
+  it('lets agents read, work on tasks, propose tasks, add notes, post and keep links', () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'task.update',
+      'task.propose',
+      'note.add',
       'message.post',
       'asset.add',
     ]);
@@ -184,6 +190,8 @@ describe('permissionsOf', () => {
         'terms.propose',
         'terms.respond',
         'task.create',
+        'task.propose',
+        'note.add',
         'message.post',
         'chat.mark_read',
         'asset.add',
@@ -198,12 +206,19 @@ describe('permissionsOf', () => {
       ],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
-      actions: ['project.read', 'task.update', 'message.post', 'asset.add'],
+      actions: [
+        'project.read',
+        'task.update',
+        'task.propose',
+        'note.add',
+        'message.post',
+        'asset.add',
+      ],
       ownActions: [],
     });
     // Within the person's role: a member's agent moves only their own tasks.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'member' }))).toEqual({
-      actions: ['project.read', 'message.post', 'asset.add'],
+      actions: ['project.read', 'task.propose', 'note.add', 'message.post', 'asset.add'],
       ownActions: ['task.update'],
     });
   });
