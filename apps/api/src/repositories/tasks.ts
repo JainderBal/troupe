@@ -43,9 +43,6 @@ export interface AssignedTask {
   readonly projectTitle: string;
 }
 
-/** `assignee` in a board query for tasks assigned to nobody. */
-export const UNASSIGNED = 'none';
-
 export function taskNotFound(): NotFound {
   return new NotFound('task_not_found', 'Task not found.');
 }

@@ -19,6 +19,9 @@ export const OPEN_STATUSES: readonly TaskStatus[] = TASK_STATUSES.filter(
   (status) => status !== 'done',
 );
 
+/** Stands for nobody where an assignee is asked for: the board's filter for unassigned tasks. */
+export const UNASSIGNED = 'none';
+
 export const TASK_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 export type TaskPriority = (typeof TASK_PRIORITIES)[number];
 

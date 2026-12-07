@@ -97,7 +97,7 @@ import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
-import { TaskUnassigner } from './services/tasks.js';
+import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
 import { ProfileService } from './services/profiles.js';
@@ -521,6 +521,17 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
   });
   const taskRepository = createTaskRepository(persistence);
+  const tasks = new TaskService({
+    unitOfWork,
+    tasks: taskRepository,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    authz,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...projectRepositories,
@@ -615,6 +626,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements,
     lifecycle,
     activity,
+    tasks,
     settings: httpSettings(config),
   });
 

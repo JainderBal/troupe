@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, gt, inArray, isNull, lt, ne, type SQL, sql } from 'drizzle-orm';
-import type { Task, TaskStatus } from '../../domain/tasks.js';
+import { type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
 import {
   type AssignedQuery,
   type AssignedTask,
@@ -8,7 +8,6 @@ import {
   NO_DUE_DATE,
   type TaskRepository,
   taskNotFound,
-  UNASSIGNED,
 } from '../../repositories/tasks.js';
 import { projectMembers, projects } from './schema/projects.js';
 import { tasks } from './schema/tasks.js';

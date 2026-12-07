@@ -23,6 +23,7 @@ import {
   type TaskFields,
   type TaskKind,
   type TaskStatus,
+  UNASSIGNED,
 } from '../domain/tasks.js';
 import { cleanLine } from '../domain/text.js';
 import type { Actor } from '../domain/users.js';
@@ -39,7 +40,6 @@ import {
   NO_DUE_DATE,
   type TaskRepository,
   taskNotFound,
-  UNASSIGNED,
 } from '../repositories/tasks.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertAllowed, type Authz } from './authz.js';

@@ -1,5 +1,5 @@
 import type { Membership, Project } from '../../domain/projects.js';
-import type { Task, TaskStatus } from '../../domain/tasks.js';
+import { type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
 import { nextVersion } from '../../domain/versioning.js';
 import {
   type AssignedQuery,
@@ -9,7 +9,6 @@ import {
   NO_DUE_DATE,
   type TaskRepository,
   taskNotFound,
-  UNASSIGNED,
 } from '../tasks.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';

@@ -14,11 +14,15 @@ import type { Problem } from './problem.js';
 /** Anyone; any signed-in user; a project's members (owners too); its owners only. */
 type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
-/** Ids for the path and body: a real project, member and invitation in the project tests. */
+/**
+ * Ids for the path and body: a real project, member, invitation and task in the project tests.
+ * Each caller gets a task of their own, so one caller deleting theirs leaves the next one theirs.
+ */
 interface Ids {
   readonly projectId: string;
   readonly memberId: string;
   readonly invitationId: string;
+  readonly taskId: string;
 }
 
 interface Expectation {
@@ -94,6 +98,24 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   },
   'GET /api/v1/projects/{projectId}/agreements/{version}': { access: 'member' },
   'GET /api/v1/projects/{projectId}/activity': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/tasks': {
+    access: 'member',
+    body: () => ({ title: 'Matrix task' }),
+  },
+  'GET /api/v1/projects/{projectId}/tasks': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/tasks/{taskId}': { access: 'member' },
+  // Grace created the tasks, so as a member she changes, moves and deletes them; owners any.
+  'PATCH /api/v1/projects/{projectId}/tasks/{taskId}': {
+    access: 'member',
+    body: () => ({ title: 'Renamed' }),
+  },
+  'POST /api/v1/projects/{projectId}/tasks/{taskId}/move': {
+    access: 'member',
+    body: () => ({ status: 'in_progress', afterId: null }),
+  },
+  'DELETE /api/v1/projects/{projectId}/tasks/{taskId}': { access: 'member' },
+  'GET /api/v1/me/tasks': { access: 'signed-in' },
+  'GET /api/v1/projects/{projectId}/lanes/me': { access: 'member' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -138,12 +160,18 @@ function expectationOf(operation: Operation): Expectation {
 function request(
   operation: Operation,
   headers: Record<string, string> = {},
-  ids: Ids = { projectId: PARAMETER, memberId: PARAMETER, invitationId: PARAMETER },
+  ids: Ids = {
+    projectId: PARAMETER,
+    memberId: PARAMETER,
+    invitationId: PARAMETER,
+    taskId: PARAMETER,
+  },
 ): Request {
   const path = operation.path
     .replace('{projectId}', ids.projectId)
     .replace('{memberId}', ids.memberId)
     .replace('{invitationId}', ids.invitationId)
+    .replace('{taskId}', ids.taskId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -248,8 +276,8 @@ describe('route permissions', () => {
 
 /**
  * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
- * suggested inviting someone by email, and proposed terms (version 1) that Ada accepted: they
- * have agreement 1. Linus is not in it.
+ * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
+ * agreement 1, and created a task for each caller. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -288,7 +316,20 @@ async function matrixProject(operation: Operation) {
   });
   expect(proposed.status).toBe(201);
   expect((await call('ada', 'POST', 'terms/proposals/1/accept')).status).toBe(200);
+  const taskIds = new Map<string, string>();
+  for (const name of ['linus', 'grace', 'ada']) {
+    const task = await call('grace', 'POST', 'tasks', { title: `For ${name}` });
+    expect(task.status).toBe(201);
+    taskIds.set(name, ((await task.json()) as { id: string }).id);
+  }
   const send = (name: string) =>
-    app.request(request(operation, signedInAs(name), { projectId, memberId, invitationId }));
+    app.request(
+      request(operation, signedInAs(name), {
+        projectId,
+        memberId,
+        invitationId,
+        taskId: taskIds.get(name)!,
+      }),
+    );
   return { send, call };
 }

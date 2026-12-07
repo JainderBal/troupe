@@ -1,14 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Project } from '../../src/domain/projects.js';
-import { OPEN_STATUSES, type Task } from '../../src/domain/tasks.js';
+import { OPEN_STATUSES, type Task, UNASSIGNED } from '../../src/domain/tasks.js';
 import type { MembershipRepository, ProjectRepository } from '../../src/repositories/projects.js';
 import {
   type AssignedQuery,
   type BoardQuery,
   NO_DUE_DATE,
   type TaskRepository,
-  UNASSIGNED,
 } from '../../src/repositories/tasks.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
