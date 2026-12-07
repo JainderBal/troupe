@@ -46,6 +46,7 @@ import { OpsService } from '../services/ops.js';
 import { ReadService } from '../services/reads.js';
 import { RealtimeService } from '../services/realtime.js';
 import { NoteService } from '../services/notes.js';
+import { BriefFactsService } from '../services/brief-facts.js';
 import { ProjectContextService } from '../services/project-context.js';
 import { TaskProposalService } from '../services/task-proposals.js';
 import { TaskService, TaskUnassigner } from '../services/tasks.js';
@@ -216,6 +217,12 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     tasks: taskRepository,
   });
+  const briefFacts = new BriefFactsService({
+    memberships: membershipRepository,
+    tasks: taskRepository,
+    proposals: taskProposalRepository,
+    terms: termsRepository,
+  });
   const readRepository = new MemoryReadRepository(store);
   const reads = new ReadService({
     unitOfWork,
@@ -337,6 +344,7 @@ export function createMemoryProjects(
     taskProposals,
     notes,
     projectContext,
+    briefFacts,
     relayActivity,
     relayEvents,
     projectRepository,
