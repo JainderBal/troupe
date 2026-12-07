@@ -8,7 +8,8 @@ import { useTestDatabase } from '../../testing/postgres.js';
 import { withClient } from '../../testing/postgres-admin.js';
 import { MIGRATIONS_FOLDER, runMigrations } from './migrate.js';
 
-const testDatabase = useTestDatabase();
+// Empty, not the template: the template already holds the real migrations.
+const testDatabase = useTestDatabase({ empty: true });
 const fixture = fileURLToPath(new URL('../../../test/fixtures/migrations', import.meta.url));
 const empty = mkdtempSync(join(tmpdir(), 'troupe-no-migrations-'));
 afterAll(() => rmSync(empty, { recursive: true, force: true }));

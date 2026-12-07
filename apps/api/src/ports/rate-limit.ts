@@ -7,8 +7,11 @@ export interface RateLimitHit {
 
 /**
  * Fixed-window hit counter shared by every rate limit. The memory version serves one process;
- * the Postgres version (#6) holds limits across instances.
+ * the Postgres version holds limits across instances that share the database.
  */
 export interface RateLimitStore {
+  /** Records one hit, atomically, and returns the window's count including it. */
   hit(key: string, windowMs: number, now: Date): Promise<RateLimitHit>;
+  /** Deletes windows that ended at or before `now`, and returns how many. */
+  purgeExpired(now: Date): Promise<number>;
 }

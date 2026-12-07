@@ -4,15 +4,20 @@ import { type Config, ConfigError, loadConfig } from './config/env.js';
 import { createApp } from './http/app.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
 import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
+import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
+import { PostgresRateLimitStore } from './infra/db/rate-limit-store.js';
 import { PostgresUnitOfWork } from './infra/db/unit-of-work.js';
+import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { systemClock } from './infra/system-clock.js';
 import { UuidV7Generator } from './infra/uuid-v7.js';
 import type { Clock } from './ports/clock.js';
 import type { HealthCheck } from './ports/health.js';
+import type { IdempotencyStore } from './ports/idempotency.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { Logger } from './ports/logger.js';
+import type { RateLimitStore } from './ports/rate-limit.js';
 import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
@@ -48,8 +53,14 @@ export function httpSettings(config: Config): HttpSettings {
     bodyLimitBytes: config.http.bodyLimitBytes,
     trustProxy: config.http.trustProxy,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
+    idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
 }
+
+/** Responses to `Idempotency-Key` requests are replayed for a day. */
+export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
+/** A request that has not finished after this long counts as abandoned, and a retry may run. */
+export const IDEMPOTENCY_LEASE_MS = 60_000;
 
 /**
  * Where data lives. Repositories are built from this: memory repositories share the store,
@@ -62,6 +73,29 @@ type Persistence =
       readonly database: PostgresDatabase;
       readonly unitOfWork: PostgresUnitOfWork;
     };
+
+interface RequestSafetyStores {
+  readonly idempotencyStore: IdempotencyStore;
+  readonly rateLimitStore: RateLimitStore;
+}
+
+/**
+ * Stores behind the request-safety middleware. With Postgres they live in the database, so keys
+ * and limits hold across every instance; they use the pool, never a request's unit of work.
+ */
+function createRequestSafetyStores(persistence: Persistence): RequestSafetyStores {
+  if (persistence.kind === 'postgres') {
+    const { db } = persistence.database;
+    return {
+      idempotencyStore: new PostgresIdempotencyStore(db),
+      rateLimitStore: new PostgresRateLimitStore(db),
+    };
+  }
+  return {
+    idempotencyStore: new MemoryIdempotencyStore(),
+    rateLimitStore: new MemoryRateLimitStore(),
+  };
+}
 
 function createPersistence(config: Config, logger: Logger): Persistence {
   if (config.data.driver === 'postgres') {
@@ -89,12 +123,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     closers.push(() => persistence.database.close());
   }
 
+  const { idempotencyStore, rateLimitStore } = createRequestSafetyStores(persistence);
   const readiness = new ReadinessService(healthChecks, logger);
   const app = createApp({
     clock,
     ids,
     logger,
-    rateLimitStore: new MemoryRateLimitStore(),
+    idempotencyStore,
+    rateLimitStore,
     readiness,
     settings: httpSettings(config),
   });

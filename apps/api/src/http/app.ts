@@ -10,7 +10,8 @@ import {
   notFoundHandler,
   payloadTooLarge,
 } from './errors.js';
-import { clientAddress, rateLimit } from './middleware/rate-limit.js';
+import { IDEMPOTENCY_KEY_HEADER, idempotency, REPLAYED_HEADER } from './middleware/idempotency.js';
+import { callerKey, clientAddress, rateLimit } from './middleware/rate-limit.js';
 import { requestContext } from './middleware/request-context.js';
 import { DOCS_PATH, OPENAPI_PATH, openApiConfig } from './openapi.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -52,11 +53,12 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
         'Authorization',
         'Content-Type',
         'If-Match',
-        'Idempotency-Key',
+        IDEMPOTENCY_KEY_HEADER,
         'X-Request-Id',
       ],
       exposeHeaders: [
         'ETag',
+        REPLAYED_HEADER,
         'Retry-After',
         'X-Request-Id',
         'RateLimit-Limit',
@@ -81,6 +83,14 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       windowMs: settings.rateLimit.windowMs,
       key: (c) =>
         c.req.method === 'OPTIONS' ? null : `ip:${clientAddress(c, settings.trustProxy)}`,
+    }),
+  );
+  // Authentication (#10) identifies the caller before this, so keys belong to the user.
+  app.use(
+    '/api/*',
+    idempotency(deps.idempotencyStore, deps.clock, deps.ids, {
+      ...settings.idempotency,
+      scope: (c) => callerKey(c, settings.trustProxy),
     }),
   );
 

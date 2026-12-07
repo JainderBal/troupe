@@ -13,33 +13,13 @@ import {
   Unauthenticated,
   Validation,
 } from '../domain/errors.js';
-import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
-import { ReadinessService } from '../services/readiness.js';
-import { FixedClock } from '../testing/fixed-clock.js';
-import { MemoryLogger } from '../testing/memory-logger.js';
-import { SequentialIds } from '../testing/sequential-ids.js';
-import { createApp } from './app.js';
+import { createTestApp, TEST_WEB_ORIGIN } from '../testing/http.js';
 import type { HttpSettings } from './types.js';
 
-const WEB_ORIGIN = 'https://app.troupe.test';
+const WEB_ORIGIN = TEST_WEB_ORIGIN;
 
 function setup(overrides: Partial<HttpSettings> = {}) {
-  const logger = new MemoryLogger();
-  const clock = new FixedClock('2026-02-01T10:00:00.000Z');
-  const app = createApp({
-    clock,
-    ids: new SequentialIds(),
-    logger,
-    rateLimitStore: new MemoryRateLimitStore(),
-    readiness: new ReadinessService([], logger),
-    settings: {
-      webOrigins: [WEB_ORIGIN],
-      bodyLimitBytes: 1024,
-      trustProxy: true,
-      rateLimit: { limit: 100, windowMs: 60_000 },
-      ...overrides,
-    },
-  });
+  const { app, logger, clock } = createTestApp({ settings: overrides });
 
   const errors: Record<string, () => DomainError> = {
     not_found: () => new NotFound('project_not_found', 'Project not found'),
