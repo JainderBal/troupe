@@ -1,0 +1,346 @@
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { CHANNEL_KINDS } from '../../domain/chat.js';
+import { EVENT_CHANNELS } from '../../domain/events.js';
+import {
+  type NotificationContent,
+  type NotificationPreference,
+  NOTIFICATION_RETENTION_MS,
+  NOTIFICATION_TYPES,
+} from '../../domain/notifications.js';
+import type { NotificationService, NotificationView } from '../../services/notifications.js';
+import { actorOf } from '../middleware/authentication.js';
+import { PageQuerySchema, problemResponses } from '../schemas.js';
+import type { AppEnv } from '../types.js';
+import { PersonSchema, toPerson } from './invitations.js';
+
+const RETENTION_DAYS = NOTIFICATION_RETENTION_MS / (24 * 60 * 60_000);
+
+const PERSON_ONLY =
+  'Yours only, and you only: your Claude Code cannot read or change them (403 ' +
+  '`agent_not_allowed`).';
+
+const common = {
+  id: z.uuid(),
+  project: z
+    .object({ id: z.uuid(), title: z.string() })
+    .nullable()
+    .openapi({ description: 'The project it is about, by its title now.' }),
+  actor: PersonSchema.nullable().openapi({
+    description: 'Who did it. A deleted account shows as "Deleted user".',
+  }),
+  via: z.enum(EVENT_CHANNELS).openapi({
+    description:
+      "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by " +
+      'Troupe.',
+  }),
+  createdAt: z.iso.datetime().openapi({ description: 'When what it is about happened.' }),
+  readAt: z.iso
+    .datetime()
+    .nullable()
+    .openapi({ description: 'When you read it; null while it is unread.' }),
+};
+
+const InvitationReceivedSchema = z
+  .object({
+    ...common,
+    type: z.literal('invitation_received'),
+    data: z.object({ invitationId: z.uuid() }),
+  })
+  .openapi('InvitationReceivedNotification', {
+    description: 'An owner invited you to the project. Answer it among your invitations.',
+  });
+
+const InvitationSuggestedSchema = z
+  .object({
+    ...common,
+    type: z.literal('invitation_suggested'),
+    data: z.object({ invitationId: z.uuid() }),
+  })
+  .openapi('InvitationSuggestedNotification', {
+    description:
+      "To owners: a member suggested someone to invite. It is among the project's invitations, " +
+      'for an owner to send or withdraw.',
+  });
+
+const MentionedSchema = z
+  .object({
+    ...common,
+    type: z.literal('mentioned'),
+    data: z.object({
+      channelId: z.uuid(),
+      messageId: z.uuid(),
+      channelKind: z.enum(CHANNEL_KINDS),
+      taskId: z.uuid().nullable().openapi({ description: "The task, for a task's thread." }),
+    }),
+  })
+  .openapi('MentionedNotification', {
+    description:
+      'Someone mentioned you in a message, or edited one to mention you. Its words stay in the ' +
+      'channel, which shows them, or that it was deleted.',
+  });
+
+const TaskAssignedSchema = z
+  .object({
+    ...common,
+    type: z.literal('task_assigned'),
+    data: z.object({
+      taskId: z.uuid(),
+      title: z.string().openapi({ description: "The task's title when you were given it." }),
+      itemId: z.uuid().nullable().openapi({
+        description: "The checklist item you were given, if it was an item of an ops task's.",
+      }),
+      itemText: z.string().nullable().openapi({ description: "The item's text then." }),
+    }),
+  })
+  .openapi('TaskAssignedNotification', {
+    description: 'Someone gave you a task, or an item of its checklist.',
+  });
+
+const TermsWaitingSchema = z
+  .object({
+    ...common,
+    type: z.literal('terms_waiting'),
+    data: z.object({ proposalId: z.uuid(), version: z.number().int() }),
+  })
+  .openapi('TermsWaitingNotification', {
+    description: 'Terms were proposed, and wait for you to accept them or propose others.',
+  });
+
+const NotificationSchema = z
+  .discriminatedUnion('type', [
+    InvitationReceivedSchema,
+    InvitationSuggestedSchema,
+    MentionedSchema,
+    TaskAssignedSchema,
+    TermsWaitingSchema,
+  ])
+  .openapi('Notification');
+
+const NotificationPageSchema = z
+  .object({ items: z.array(NotificationSchema), nextCursor: z.string().nullable() })
+  .openapi('NotificationPage');
+
+const UnreadCountSchema = z
+  .object({ count: z.number().int().openapi({ example: 3 }) })
+  .openapi('NotificationCount');
+
+const PreferenceSchema = z
+  .object({
+    type: z.enum(NOTIFICATION_TYPES),
+    inApp: z.boolean().openapi({ description: 'Whether it shows in the app.' }),
+    email: z.boolean().openapi({
+      description: 'Whether it is emailed, to your verified address.',
+    }),
+  })
+  .openapi('NotificationPreference');
+
+const PreferencesSchema = z
+  .object({
+    items: z.array(PreferenceSchema).openapi({
+      description: 'Every type, always in the same order. Each is on until you turn it off.',
+    }),
+  })
+  .openapi('NotificationPreferences');
+
+const PreferencesChangeSchema = z
+  .strictObject({
+    items: z
+      .array(PreferenceSchema.strict())
+      .min(1)
+      .max(NOTIFICATION_TYPES.length)
+      .openapi({
+        description:
+          'The types to change, each once (422 `preferences_invalid`); the others stay as they ' +
+          'are.',
+      }),
+  })
+  .openapi('NotificationPreferencesChange');
+
+const ReadAllSchema = z
+  .strictObject({
+    notificationId: z
+      .uuid()
+      .optional()
+      .openapi({
+        description:
+          'The newest notification you have seen: it and older ones are marked read, and newer ' +
+          'ones stay unread. All of them when left out.',
+      }),
+  })
+  .openapi('NotificationsRead');
+
+const InboxQuerySchema = PageQuerySchema.extend({
+  unreadOnly: z
+    .enum(['true', 'false'])
+    .optional()
+    .openapi({ description: 'Only the ones not read yet.', example: 'true' }),
+});
+
+const NotificationParamsSchema = z.object({
+  notificationId: z.uuid().openapi({ param: { name: 'notificationId', in: 'path' } }),
+});
+
+const listNotifications = createRoute({
+  method: 'get',
+  path: '/api/v1/me/notifications',
+  tags: ['Notifications'],
+  summary: 'Your notifications',
+  description:
+    `Newest first, across your projects and invitations. ${PERSON_ONLY} Kept ` +
+    `${RETENTION_DAYS} days, read or not; a project's go with it, and when you leave it. New ` +
+    'ones arrive on your stream as `notification.created`.',
+  request: { query: InboxQuerySchema },
+  responses: {
+    200: {
+      description: 'A page of notifications.',
+      content: { 'application/json': { schema: NotificationPageSchema } },
+    },
+    ...problemResponses(400, 401, 403, 422, 429, 502),
+  },
+});
+
+const countUnread = createRoute({
+  method: 'get',
+  path: '/api/v1/me/notifications/unread-count',
+  tags: ['Notifications'],
+  summary: 'How many of your notifications are unread',
+  description: PERSON_ONLY,
+  responses: {
+    200: {
+      description: 'The count.',
+      content: { 'application/json': { schema: UnreadCountSchema } },
+    },
+    ...problemResponses(401, 403, 429, 502),
+  },
+});
+
+const markRead = createRoute({
+  method: 'post',
+  path: '/api/v1/me/notifications/{notificationId}/read',
+  tags: ['Notifications'],
+  summary: 'Mark a notification read',
+  description:
+    `${PERSON_ONLY} One read already keeps when it was first read. Someone else's is 404 ` +
+    '`notification_not_found`, like one that does not exist.',
+  request: { params: NotificationParamsSchema },
+  responses: {
+    204: { description: 'It is read.' },
+    ...problemResponses(400, 401, 403, 404, 429, 502),
+  },
+});
+
+const markAllRead = createRoute({
+  method: 'post',
+  path: '/api/v1/me/notifications/read-all',
+  tags: ['Notifications'],
+  summary: 'Mark your notifications read',
+  description:
+    `Every unread one, or those up to the newest you have seen. ${PERSON_ONLY} A notification ` +
+    'you do not have is 404 `notification_not_found`.',
+  request: {
+    body: { required: false, content: { 'application/json': { schema: ReadAllSchema } } },
+  },
+  responses: {
+    204: { description: 'They are read.' },
+    ...problemResponses(400, 401, 403, 404, 429, 502),
+  },
+});
+
+const getPreferences = createRoute({
+  method: 'get',
+  path: '/api/v1/me/notification-preferences',
+  tags: ['Notifications'],
+  summary: 'What you are notified about, and how',
+  description: `For each type: in the app, by email, both or neither. ${PERSON_ONLY}`,
+  responses: {
+    200: {
+      description: 'Your choice for every type.',
+      content: { 'application/json': { schema: PreferencesSchema } },
+    },
+    ...problemResponses(401, 403, 429, 502),
+  },
+});
+
+const putPreferences = createRoute({
+  method: 'put',
+  path: '/api/v1/me/notification-preferences',
+  tags: ['Notifications'],
+  summary: 'Choose what you are notified about, and how',
+  description:
+    'Sets each type you send, whole; the types you leave out keep their setting. Email off ' +
+    `stops that type's emails from the next one on. ${PERSON_ONLY}`,
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: PreferencesChangeSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Your choice for every type, as it is now.',
+      content: { 'application/json': { schema: PreferencesSchema } },
+    },
+    ...problemResponses(400, 401, 403, 422, 429, 502),
+  },
+});
+
+function toNotification({
+  notification,
+  actor,
+  project,
+}: NotificationView): z.infer<typeof NotificationSchema> {
+  // The type and its data, without the person's id or the event's.
+  const content = { type: notification.type, data: notification.data } as NotificationContent;
+  return {
+    id: notification.id,
+    project: project === null ? null : { id: project.id, title: project.title },
+    actor: toPerson(actor),
+    via: notification.via,
+    createdAt: notification.createdAt.toISOString(),
+    readAt: notification.readAt?.toISOString() ?? null,
+    ...content,
+  };
+}
+
+function toPreferences(
+  preferences: readonly NotificationPreference[],
+): z.infer<typeof PreferencesSchema> {
+  return { items: preferences.map(({ type, inApp, email }) => ({ type, inApp, email })) };
+}
+
+export function registerNotificationRoutes(
+  app: OpenAPIHono<AppEnv>,
+  notifications: NotificationService,
+): void {
+  app.openapi(listNotifications, async (c) => {
+    const { unreadOnly, ...page } = c.req.valid('query');
+    const listed = await notifications.list(actorOf(c), {
+      ...page,
+      unreadOnly: unreadOnly === 'true',
+    });
+    return c.json({ items: listed.items.map(toNotification), nextCursor: listed.nextCursor }, 200);
+  });
+
+  app.openapi(countUnread, async (c) => {
+    return c.json({ count: await notifications.unreadCount(actorOf(c)) }, 200);
+  });
+
+  app.openapi(markRead, async (c) => {
+    await notifications.markRead(actorOf(c), c.req.valid('param').notificationId);
+    return c.body(null, 204);
+  });
+
+  app.openapi(markAllRead, async (c) => {
+    await notifications.markAllRead(actorOf(c), c.req.valid('json'));
+    return c.body(null, 204);
+  });
+
+  app.openapi(getPreferences, async (c) => {
+    return c.json(toPreferences(await notifications.preferences(actorOf(c))), 200);
+  });
+
+  app.openapi(putPreferences, async (c) => {
+    const { items } = c.req.valid('json');
+    return c.json(toPreferences(await notifications.updatePreferences(actorOf(c), items)), 200);
+  });
+}

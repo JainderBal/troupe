@@ -3447,6 +3447,665 @@
           "items"
         ]
       },
+      "NotificationPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Notification"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "Notification": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InvitationReceivedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/InvitationSuggestedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/MentionedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/TaskAssignedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/TermsWaitingNotification"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "invitation_received": "#/components/schemas/InvitationReceivedNotification",
+            "invitation_suggested": "#/components/schemas/InvitationSuggestedNotification",
+            "mentioned": "#/components/schemas/MentionedNotification",
+            "task_assigned": "#/components/schemas/TaskAssignedNotification",
+            "terms_waiting": "#/components/schemas/TermsWaitingNotification"
+          }
+        }
+      },
+      "InvitationReceivedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "invitation_received"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "invitationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "invitationId"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "An owner invited you to the project. Answer it among your invitations."
+      },
+      "InvitationSuggestedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "invitation_suggested"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "invitationId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "invitationId"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To owners: a member suggested someone to invite. It is among the project's invitations, for an owner to send or withdraw."
+      },
+      "MentionedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "mentioned"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "channelId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "messageId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "channelKind": {
+                "type": "string",
+                "enum": [
+                  "project",
+                  "task",
+                  "lane"
+                ]
+              },
+              "taskId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The task, for a task's thread."
+              }
+            },
+            "required": [
+              "channelId",
+              "messageId",
+              "channelKind",
+              "taskId"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "Someone mentioned you in a message, or edited one to mention you. Its words stay in the channel, which shows them, or that it was deleted."
+      },
+      "TaskAssignedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "task_assigned"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "taskId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string",
+                "description": "The task's title when you were given it."
+              },
+              "itemId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "The checklist item you were given, if it was an item of an ops task's."
+              },
+              "itemText": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The item's text then."
+              }
+            },
+            "required": [
+              "taskId",
+              "title",
+              "itemId",
+              "itemText"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "Someone gave you a task, or an item of its checklist."
+      },
+      "TermsWaitingNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "terms_waiting"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "proposalId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "version": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "proposalId",
+              "version"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "Terms were proposed, and wait for you to accept them or propose others."
+      },
+      "NotificationCount": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "example": 3
+          }
+        },
+        "required": [
+          "count"
+        ]
+      },
+      "NotificationsRead": {
+        "type": "object",
+        "properties": {
+          "notificationId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The newest notification you have seen: it and older ones are marked read, and newer ones stay unread. All of them when left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NotificationPreferences": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationPreference"
+            },
+            "description": "Every type, always in the same order. Each is on until you turn it off."
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "NotificationPreference": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "invitation_received",
+              "invitation_suggested",
+              "mentioned",
+              "task_assigned",
+              "terms_waiting"
+            ]
+          },
+          "inApp": {
+            "type": "boolean",
+            "description": "Whether it shows in the app."
+          },
+          "email": {
+            "type": "boolean",
+            "description": "Whether it is emailed, to your verified address."
+          }
+        },
+        "required": [
+          "type",
+          "inApp",
+          "email"
+        ]
+      },
+      "NotificationPreferencesChange": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string",
+                  "enum": [
+                    "invitation_received",
+                    "invitation_suggested",
+                    "mentioned",
+                    "task_assigned",
+                    "terms_waiting"
+                  ]
+                },
+                "inApp": {
+                  "type": "boolean",
+                  "description": "Whether it shows in the app."
+                },
+                "email": {
+                  "type": "boolean",
+                  "description": "Whether it is emailed, to your verified address."
+                }
+              },
+              "required": [
+                "type",
+                "inApp",
+                "email"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 5,
+            "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
       "Mailbox": {
         "type": "object",
         "properties": {
@@ -12358,6 +13017,508 @@
           },
           "404": {
             "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Your notifications",
+        "description": "Newest first, across your projects and invitations. Yours only, and you only: your Claude Code cannot read or change them (403 `agent_not_allowed`). Kept 90 days, read or not; a project's go with it, and when you leave it. New ones arrive on your stream as `notification.created`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Only the ones not read yet.",
+              "example": "true"
+            },
+            "required": false,
+            "description": "Only the ones not read yet.",
+            "name": "unreadOnly",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of notifications.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications/unread-count": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "How many of your notifications are unread",
+        "description": "Yours only, and you only: your Claude Code cannot read or change them (403 `agent_not_allowed`).",
+        "responses": {
+          "200": {
+            "description": "The count.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationCount"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications/{notificationId}/read": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Mark a notification read",
+        "description": "Yours only, and you only: your Claude Code cannot read or change them (403 `agent_not_allowed`). One read already keeps when it was first read. Someone else's is 404 `notification_not_found`, like one that does not exist.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "notificationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "It is read."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notifications/read-all": {
+      "post": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Mark your notifications read",
+        "description": "Every unread one, or those up to the newest you have seen. Yours only, and you only: your Claude Code cannot read or change them (403 `agent_not_allowed`). A notification you do not have is 404 `notification_not_found`.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationsRead"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "They are read."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/notification-preferences": {
+      "get": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "What you are notified about, and how",
+        "description": "For each type: in the app, by email, both or neither. Yours only, and you only: your Claude Code cannot read or change them (403 `agent_not_allowed`).",
+        "responses": {
+          "200": {
+            "description": "Your choice for every type.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Notifications"
+        ],
+        "summary": "Choose what you are notified about, and how",
+        "description": "Sets each type you send, whole; the types you leave out keep their setting. Email off stops that type's emails from the next one on. Yours only, and you only: your Claude Code cannot read or change them (403 `agent_not_allowed`).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationPreferencesChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your choice for every type, as it is now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
             "content": {
               "application/problem+json": {
                 "schema": {

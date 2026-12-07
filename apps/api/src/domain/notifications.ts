@@ -1,0 +1,326 @@
+import { CHANNEL_KINDS, type ChannelKind } from './chat.js';
+import { Validation } from './errors.js';
+import { type DomainEvent, type EventChannel, InvalidEvent } from './events.js';
+import { isUuid } from './ids.js';
+
+/**
+ * Notifications (#25): what someone should know about, kept for them alone. The notification
+ * consumer turns events into notifications. Each person chooses, type by type, whether a type
+ * shows in the app and whether it is emailed. Nobody is notified about what they did themselves,
+ * through their own Claude Code included.
+ */
+export const NOTIFICATION_TYPES = [
+  /** An owner invited you to a project, by your handle. */
+  'invitation_received',
+  /** To owners: a member suggested someone to invite. */
+  'invitation_suggested',
+  /** Someone mentioned you in a message. */
+  'mentioned',
+  /** Someone gave you a task, or an item of an ops task's checklist. */
+  'task_assigned',
+  /** Terms were proposed, and wait for you to accept them. */
+  'terms_waiting',
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/** Notifications are deleted this long after what they are about happened, read or not. */
+export const NOTIFICATION_RETENTION_MS = 90 * 24 * 60 * 60_000;
+
+/** About an invitation: one sent to you, or one a member suggested. */
+export interface InvitationNoticeData {
+  readonly invitationId: string;
+}
+
+/** Where a message mentioned you. */
+export interface MentionData {
+  readonly channelId: string;
+  readonly messageId: string;
+  readonly channelKind: ChannelKind;
+  /** The task whose thread it is, for a task's thread. */
+  readonly taskId: string | null;
+}
+
+/** What you were given: a task, or one item of its checklist. */
+export interface AssignmentData {
+  readonly taskId: string;
+  /** The task's title when it was given. */
+  readonly title: string;
+  readonly itemId: string | null;
+  /** The item's text when it was given. */
+  readonly itemText: string | null;
+}
+
+/** The proposal waiting for you. */
+export interface TermsWaitingData {
+  readonly proposalId: string;
+  readonly version: number;
+}
+
+/** The ids and small facts each type keeps: never a message's words, or anything secret. */
+export interface NotificationDataByType {
+  readonly invitation_received: InvitationNoticeData;
+  readonly invitation_suggested: InvitationNoticeData;
+  readonly mentioned: MentionData;
+  readonly task_assigned: AssignmentData;
+  readonly terms_waiting: TermsWaitingData;
+}
+
+/** A type with its data. */
+export type NotificationContent = {
+  readonly [T in NotificationType]: { readonly type: T; readonly data: NotificationDataByType[T] };
+}[NotificationType];
+
+/** One notification, for one person, from one event. */
+export type Notification = NotificationContent & {
+  readonly id: string;
+  /** Whom it is for. */
+  readonly userId: string;
+  /** The event it came from. A person has at most one notification per event. */
+  readonly eventId: string;
+  readonly projectId: string | null;
+  /** Who caused it, and how. */
+  readonly actorId: string;
+  readonly via: EventChannel;
+  /** When what it is about happened. */
+  readonly createdAt: Date;
+  readonly readAt: Date | null;
+};
+
+/** Who an event's notification is for, before Troupe checks who may still have it. */
+export type Recipients =
+  /** These people: the members a message mentions, a task's new assignee. */
+  | { readonly kind: 'users'; readonly userIds: readonly string[] }
+  /** The person an invitation was sent to, if it was sent to someone with an account. */
+  | { readonly kind: 'invitee'; readonly invitationId: string }
+  /** The project's owners, while a member's suggestion waits for one of them to send it. */
+  | { readonly kind: 'owners'; readonly invitationId: string }
+  /** The members yet to accept a proposal, while it is open. */
+  | { readonly kind: 'awaiting_acceptance'; readonly version: number };
+
+/** What an event asks of the notification center. */
+export type Notice =
+  | {
+      readonly kind: 'notify';
+      readonly projectId: string;
+      readonly content: NotificationContent;
+      readonly recipients: Recipients;
+    }
+  /** A member left or was removed: what they were told about the project goes with them. */
+  | { readonly kind: 'forget_member'; readonly projectId: string; readonly userId: string }
+  /** An account was deleted: its notifications and preferences go. */
+  | { readonly kind: 'forget_user'; readonly userId: string };
+
+/** The events the notification consumer takes. Every other event never notifies anyone. */
+export const NOTIFYING_EVENT_TYPES = [
+  'invitation.sent',
+  'invitation.suggested',
+  'message.posted',
+  'message.edited',
+  'task.created',
+  'task.updated',
+  'checklist.item_added',
+  'checklist.item_changed',
+  'terms.proposed',
+  'member.left',
+  'user.deleted',
+] as const;
+
+/** The event that tells a person's own streams about a new notification of theirs. */
+export const NOTIFICATION_CREATED = 'notification.created';
+
+function malformed(event: DomainEvent, key: string): InvalidEvent {
+  return new InvalidEvent(`Event ${event.type} ${event.id} has no valid "${key}" in its payload.`);
+}
+
+function idAt(event: DomainEvent, key: string): string {
+  const value = event.payload[key];
+  if (typeof value !== 'string' || !isUuid(value)) throw malformed(event, key);
+  return value;
+}
+
+function optionalIdAt(event: DomainEvent, key: string): string | null {
+  return event.payload[key] === null ? null : idAt(event, key);
+}
+
+function idsAt(event: DomainEvent, key: string): string[] {
+  const value = event.payload[key];
+  if (!Array.isArray(value) || !value.every((id) => typeof id === 'string' && isUuid(id))) {
+    throw malformed(event, key);
+  }
+  return value as string[];
+}
+
+function textAt(event: DomainEvent, key: string): string {
+  const value = event.payload[key];
+  if (typeof value !== 'string') throw malformed(event, key);
+  return value;
+}
+
+function versionAt(event: DomainEvent, key: string): number {
+  const value = event.payload[key];
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1) {
+    throw malformed(event, key);
+  }
+  return value;
+}
+
+/** Whether an update event says its `assigneeId` changed. */
+function assigneeChanged(event: DomainEvent): boolean {
+  const fields = event.payload.fields;
+  if (!Array.isArray(fields)) throw malformed(event, 'fields');
+  return fields.includes('assigneeId');
+}
+
+function projectOf(event: DomainEvent): string {
+  if (event.projectId === null) throw new InvalidEvent(`Event ${event.type} has no project.`);
+  return event.projectId;
+}
+
+function notify(event: DomainEvent, content: NotificationContent, recipients: Recipients): Notice {
+  return { kind: 'notify', projectId: projectOf(event), content, recipients };
+}
+
+function mention(event: DomainEvent, userIds: readonly string[]): Notice | null {
+  if (userIds.length === 0) return null;
+  const channelKind = event.payload.kind;
+  if (!(CHANNEL_KINDS as readonly unknown[]).includes(channelKind)) throw malformed(event, 'kind');
+  const data: MentionData = {
+    channelId: idAt(event, 'channelId'),
+    messageId: idAt(event, 'messageId'),
+    channelKind: channelKind as ChannelKind,
+    taskId: optionalIdAt(event, 'taskId'),
+  };
+  return notify(event, { type: 'mentioned', data }, { kind: 'users', userIds });
+}
+
+/** A task or checklist item given to someone, or null when it was given to nobody. */
+function assignment(event: DomainEvent, item: boolean): Notice | null {
+  const assigneeId = optionalIdAt(event, 'assigneeId');
+  if (assigneeId === null) return null;
+  const data: AssignmentData = {
+    taskId: idAt(event, 'taskId'),
+    title: textAt(event, 'title'),
+    itemId: item ? idAt(event, 'itemId') : null,
+    itemText: item ? textAt(event, 'text') : null,
+  };
+  return notify(event, { type: 'task_assigned', data }, { kind: 'users', userIds: [assigneeId] });
+}
+
+/**
+ * What an event asks of the notification center, or null when it asks nothing: a message that
+ * mentions nobody, a task given to nobody, a type that never notifies.
+ *
+ * @throws InvalidEvent when a notifying event lacks what its type always carries: a bug
+ */
+export function noticeOf(event: DomainEvent): Notice | null {
+  switch (event.type) {
+    case 'invitation.sent': {
+      const invitationId = idAt(event, 'invitationId');
+      return notify(
+        event,
+        { type: 'invitation_received', data: { invitationId } },
+        { kind: 'invitee', invitationId },
+      );
+    }
+    case 'invitation.suggested': {
+      const invitationId = idAt(event, 'invitationId');
+      return notify(
+        event,
+        { type: 'invitation_suggested', data: { invitationId } },
+        { kind: 'owners', invitationId },
+      );
+    }
+    case 'message.posted':
+      return mention(event, idsAt(event, 'mentions'));
+    case 'message.edited':
+      return mention(event, idsAt(event, 'newMentions'));
+    case 'task.created':
+      return assignment(event, false);
+    case 'checklist.item_added':
+      return assignment(event, true);
+    case 'task.updated':
+      return assigneeChanged(event) ? assignment(event, false) : null;
+    case 'checklist.item_changed':
+      return assigneeChanged(event) ? assignment(event, true) : null;
+    case 'terms.proposed': {
+      const version = versionAt(event, 'version');
+      return notify(
+        event,
+        { type: 'terms_waiting', data: { proposalId: idAt(event, 'proposalId'), version } },
+        { kind: 'awaiting_acceptance', version },
+      );
+    }
+    case 'member.left':
+      return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };
+    case 'user.deleted':
+      return { kind: 'forget_user', userId: idAt(event, 'userId') };
+    default:
+      return null;
+  }
+}
+
+/** Whether a type shows in the app, and whether it is emailed. */
+export interface NotificationSetting {
+  readonly inApp: boolean;
+  readonly email: boolean;
+}
+
+/** A person's choice for one type. */
+export interface NotificationPreference extends NotificationSetting {
+  readonly type: NotificationType;
+}
+
+/** Every type shows in the app and is emailed until its person turns that off. */
+export const DEFAULT_SETTING: NotificationSetting = { inApp: true, email: true };
+
+/** A person's choice for every type, in `NOTIFICATION_TYPES` order: what they saved, or the default. */
+export function preferencesFrom(
+  saved: readonly NotificationPreference[],
+): readonly NotificationPreference[] {
+  const byType = new Map(saved.map((preference) => [preference.type, preference]));
+  return NOTIFICATION_TYPES.map((type) => {
+    const { inApp, email } = byType.get(type) ?? DEFAULT_SETTING;
+    return { type, inApp, email };
+  });
+}
+
+/** What a person chose for one type. */
+export function settingFor(
+  saved: readonly NotificationPreference[],
+  type: NotificationType,
+): NotificationSetting {
+  const { inApp, email } = saved.find((preference) => preference.type === type) ?? DEFAULT_SETTING;
+  return { inApp, email };
+}
+
+function preferencesInvalid(path: string, code: string, message: string): Validation {
+  return new Validation('preferences_invalid', message, [{ path, code, message }]);
+}
+
+/**
+ * Checks a change of preferences: at least one type, each known and named once.
+ *
+ * @throws Validation `preferences_invalid`
+ */
+export function parsePreferences(
+  items: readonly { readonly type: string; readonly inApp: boolean; readonly email: boolean }[],
+): NotificationPreference[] {
+  if (items.length === 0) {
+    throw preferencesInvalid('items', 'preferences_empty', 'Send the type you want to change.');
+  }
+  const seen = new Set<string>();
+  return items.map(({ type, inApp, email }, index) => {
+    if (!(NOTIFICATION_TYPES as readonly string[]).includes(type)) {
+      throw preferencesInvalid(
+        `items.${index}.type`,
+        'type_unknown',
+        `Use one of: ${NOTIFICATION_TYPES.join(', ')}.`,
+      );
+    }
+    if (seen.has(type)) {
+      throw preferencesInvalid(`items.${index}.type`, 'type_repeated', `${type} is there twice.`);
+    }
+    seen.add(type);
+    return { type: type as NotificationType, inApp, email };
+  });
+}

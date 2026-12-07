@@ -1,0 +1,92 @@
+import { describe, expect, it } from 'vitest';
+import {
+  assignmentEmail,
+  mentionEmail,
+  suggestionEmail,
+  termsWaitingEmail,
+} from './notifications.js';
+import { renderEmail } from './templates.js';
+
+const common = {
+  actorName: 'Ada <Lovelace>',
+  projectTitle: 'Spring & Summer',
+  url: 'https://app.troupe.test/notifications',
+  settingsUrl: 'https://app.troupe.test/settings/notifications',
+};
+
+describe('notification emails', () => {
+  it('says who mentioned you where, without the words, and links to it', () => {
+    const inThread = renderEmail(mentionEmail, { ...common, place: 'task' });
+    expect(inThread.subject).toBe('Ada <Lovelace> mentioned you in Spring & Summer');
+    expect(inThread.text).toContain(
+      `Ada <Lovelace> mentioned you in a task's thread of "Spring & Summer" on Troupe.`,
+    );
+    expect(inThread.text).toContain('\nhttps://app.troupe.test/notifications\n');
+    expect(inThread.html).toContain(
+      '<p>Ada &lt;Lovelace&gt; mentioned you in a task&#39;s thread of <strong>Spring &amp; Summer</strong> on Troupe.</p>',
+    );
+    expect(renderEmail(mentionEmail, { ...common, place: 'project' }).text).toContain(
+      'mentioned you in the chat of',
+    );
+    expect(renderEmail(mentionEmail, { ...common, place: 'lane' }).text).toContain(
+      'mentioned you in your lane of',
+    );
+  });
+
+  it('names the task given, or the checklist item and its task', () => {
+    const task = renderEmail(assignmentEmail, {
+      ...common,
+      taskTitle: 'Edit <the> trailer',
+      itemText: null,
+    });
+    expect(task.subject).toBe('Ada <Lovelace> gave you a task in Spring & Summer');
+    expect(task.text).toContain('gave you the task "Edit <the> trailer" in "Spring & Summer"');
+    expect(task.html).toContain('gave you the task <strong>Edit &lt;the&gt; trailer</strong> in');
+
+    const item = renderEmail(assignmentEmail, {
+      ...common,
+      taskTitle: 'Book the venue',
+      itemText: 'Call the <caterer>',
+    });
+    expect(item.subject).toBe('Ada <Lovelace> gave you a checklist item in Spring & Summer');
+    expect(item.text).toContain(
+      'gave you "Call the <caterer>", on the checklist of "Book the venue"',
+    );
+    expect(item.html).toContain(
+      'gave you <strong>Call the &lt;caterer&gt;</strong>, on the checklist of <strong>Book the venue</strong>',
+    );
+  });
+
+  it('says terms wait for you, and which version', () => {
+    const rendered = renderEmail(termsWaitingEmail, { ...common, version: 3 });
+    expect(rendered.subject).toBe('Terms for Spring & Summer are waiting for you');
+    expect(rendered.text).toContain(
+      'Ada <Lovelace> proposed terms for "Spring & Summer" on Troupe (version 3).',
+    );
+    expect(rendered.html).toContain('<a href="https://app.troupe.test/notifications">');
+  });
+
+  it('names whom a member suggested by handle, and no address for one by email', () => {
+    const byHandle = renderEmail(suggestionEmail, { ...common, inviteeName: 'Grace <Hopper>' });
+    expect(byHandle.subject).toBe('Ada <Lovelace> suggested inviting someone to Spring & Summer');
+    expect(byHandle.text).toContain('suggested inviting Grace <Hopper> to "Spring & Summer"');
+    expect(byHandle.html).toContain('suggested inviting Grace &lt;Hopper&gt; to');
+
+    const byAddress = renderEmail(suggestionEmail, { ...common, inviteeName: null });
+    expect(byAddress.text).toContain('suggested inviting someone, by email address, to');
+  });
+
+  it('says why it was sent, and where to choose which arrive', () => {
+    for (const rendered of [
+      renderEmail(mentionEmail, { ...common, place: 'project' }),
+      renderEmail(termsWaitingEmail, { ...common, version: 1 }),
+    ]) {
+      expect(rendered.text).toContain(
+        'Choose which you get: https://app.troupe.test/settings/notifications',
+      );
+      expect(rendered.html).toContain(
+        '<a href="https://app.troupe.test/settings/notifications">Choose which you get</a>',
+      );
+    }
+  });
+});

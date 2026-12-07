@@ -1,0 +1,109 @@
+import type { ChannelKind } from '../../domain/chat.js';
+import { type EmailTemplate, markup } from './templates.js';
+
+/**
+ * Emails for notifications (#25), sent when their person keeps email on for the type. Invitations
+ * sent to someone by handle use the invitation email (#15). None carries a message's words or
+ * anything a link alone should not show: each names who did what, where, and links to the app.
+ */
+interface NotificationEmail {
+  /** Who did it. */
+  readonly actorName: string;
+  readonly projectTitle: string;
+  /** Where the app shows it. */
+  readonly url: string;
+  /** Where its person chooses which notifications they get by email. */
+  readonly settingsUrl: string;
+}
+
+export interface MentionEmail extends NotificationEmail {
+  /** Where the message is: the project's chat, a task's thread, or the person's own lane. */
+  readonly place: ChannelKind;
+}
+
+export interface AssignmentEmail extends NotificationEmail {
+  readonly taskTitle: string;
+  /** The checklist item given, when it was an item and not the whole task. */
+  readonly itemText: string | null;
+}
+
+export interface TermsWaitingEmail extends NotificationEmail {
+  readonly version: number;
+}
+
+export interface SuggestionEmail extends NotificationEmail {
+  /** Whom the member suggested, when they suggested a creator by handle. */
+  readonly inviteeName: string | null;
+}
+
+const PLACES: Readonly<Record<ChannelKind, string>> = {
+  project: 'the chat',
+  task: "a task's thread",
+  lane: 'your lane',
+};
+
+function footer(settingsUrl: string): string {
+  return `You get this email because email is on for this kind of notification. Choose which you get: ${settingsUrl}`;
+}
+
+function htmlFooter(settingsUrl: string) {
+  return markup`<p style="font-size:12px;color:#6b6b66">You get this email because email is on for this kind of notification. <a href="${settingsUrl}">Choose which you get</a>.</p>`;
+}
+
+export const mentionEmail: EmailTemplate<MentionEmail> = {
+  name: 'mention',
+  subject: ({ actorName, projectTitle }) => `${actorName} mentioned you in ${projectTitle}`,
+  text: ({ actorName, projectTitle, place, url, settingsUrl }) =>
+    `${actorName} mentioned you in ${PLACES[place]} of ` +
+    `"${projectTitle}" on Troupe.\n\nRead it here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, place, url, settingsUrl }) =>
+    markup`<p>${actorName} mentioned you in ${PLACES[place]} of <strong>${projectTitle}</strong> on Troupe.</p>
+<p><a href="${url}">Read it</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const assignmentEmail: EmailTemplate<AssignmentEmail> = {
+  name: 'assignment',
+  subject: ({ actorName, projectTitle, itemText }) =>
+    `${actorName} gave you ${itemText === null ? 'a task' : 'a checklist item'} in ${projectTitle}`,
+  text: ({ actorName, projectTitle, taskTitle, itemText, url, settingsUrl }) =>
+    (itemText === null
+      ? `${actorName} gave you the task "${taskTitle}" in "${projectTitle}" on Troupe.`
+      : `${actorName} gave you "${itemText}", on the checklist of "${taskTitle}" in ` +
+        `"${projectTitle}" on Troupe.`) + `\n\nSee it here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, taskTitle, itemText, url, settingsUrl }) =>
+    markup`<p>${
+      itemText === null
+        ? markup`${actorName} gave you the task <strong>${taskTitle}</strong>`
+        : markup`${actorName} gave you <strong>${itemText}</strong>, on the checklist of <strong>${taskTitle}</strong>`
+    } in <strong>${projectTitle}</strong> on Troupe.</p>
+<p><a href="${url}">See it</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const termsWaitingEmail: EmailTemplate<TermsWaitingEmail> = {
+  name: 'terms-waiting',
+  subject: ({ projectTitle }) => `Terms for ${projectTitle} are waiting for you`,
+  text: ({ actorName, projectTitle, version, url, settingsUrl }) =>
+    `${actorName} proposed terms for "${projectTitle}" on Troupe (version ${version}). The ` +
+    `work starts once every member accepts them.\n\nRead and answer them here:\n${url}\n\n` +
+    `${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, version, url, settingsUrl }) =>
+    markup`<p>${actorName} proposed terms for <strong>${projectTitle}</strong> on Troupe (version ${version}). The work starts once every member accepts them.</p>
+<p><a href="${url}">Read and answer them</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const suggestionEmail: EmailTemplate<SuggestionEmail> = {
+  name: 'invitation-suggested',
+  subject: ({ actorName, projectTitle }) =>
+    `${actorName} suggested inviting someone to ${projectTitle}`,
+  text: ({ actorName, projectTitle, inviteeName, url, settingsUrl }) =>
+    `${actorName} suggested inviting ${inviteeName ?? 'someone, by email address,'} to ` +
+    `"${projectTitle}" on Troupe. Nothing is sent until an owner approves it.\n\n` +
+    `Approve or withdraw it here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, inviteeName, url, settingsUrl }) =>
+    markup`<p>${actorName} suggested inviting ${inviteeName ?? 'someone, by email address,'} to <strong>${projectTitle}</strong> on Troupe. Nothing is sent until an owner approves it.</p>
+<p><a href="${url}">Approve or withdraw it</a></p>
+${htmlFooter(settingsUrl)}`,
+};

@@ -93,6 +93,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     reads: memoryProjects.reads,
     realtime: memoryProjects.realtime,
     assets: memoryProjects.assets,
+    notifications: memoryProjects.notifications,
     localFiles: options.localFiles === undefined ? memoryProjects.storage : options.localFiles,
     settings: testHttpSettings(options.settings),
   };

@@ -99,7 +99,7 @@ describe('InvitationService', () => {
   }
 
   describe('create', () => {
-    it("sends an owner's invitation by handle at once, to the creator's verified address", async () => {
+    it("sends an owner's invitation by handle at once; its creator hears through notifications", async () => {
       const view = await memory.invitations.create(ada, project.id, { handle: '@Grace' });
 
       expect(view.invitation).toMatchObject({
@@ -118,15 +118,6 @@ describe('InvitationService', () => {
       expect(view.suggester).toBeNull();
       expect(view.project).toEqual({ id: project.id, title: 'Spring launch' });
 
-      const [mail] = await mails();
-      expect(mail).toMatchObject({
-        template: 'invitation',
-        to: devEmail('grace'),
-        subject: 'ada invited you to Spring launch on Troupe',
-      });
-      // Invitations by handle wait in the app; there is no token to carry.
-      expect(mail?.text).toContain(`\n${TEST_WEB_ORIGIN}/invitations\n`);
-      expect(mail?.text).toContain('It is open until 2026-02-15.');
       expect(events()).toEqual([
         {
           type: 'invitation.sent',
@@ -137,6 +128,20 @@ describe('InvitationService', () => {
       expect(
         (await memory.invitations.listMine(grace)).map(({ invitation }) => invitation.id),
       ).toEqual([view.invitation.id]);
+      // Not emailed here: the invitee's notifications (#25) email them, if they keep that on.
+      expect(await mails()).toEqual([]);
+
+      await memory.relayEvents();
+      const [mail, ...rest] = await mails();
+      expect(rest).toEqual([]);
+      expect(mail).toMatchObject({
+        template: 'invitation',
+        to: devEmail('grace'),
+        subject: 'ada invited you to Spring launch on Troupe',
+      });
+      // Invitations by handle wait in the app; there is no token to carry.
+      expect(mail?.text).toContain(`\n${TEST_WEB_ORIGIN}/invitations\n`);
+      expect(mail?.text).toContain('It is open until 2026-02-15.');
     });
 
     it('sends an invitation by email with a link whose token only the email holds', async () => {

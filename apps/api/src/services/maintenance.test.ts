@@ -6,10 +6,12 @@ import {
   MemoryOutboxRepository,
   MemoryProcessedEventRepository,
 } from '../repositories/memory/outbox.js';
+import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
 import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
+import { NOTIFICATION_RETENTION_MS, type Notification } from '../domain/notifications.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
@@ -36,6 +38,7 @@ describe('MaintenanceService.purgeExpired', () => {
       emails: new MemoryEmailRepository(store, uow),
       processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
       logger,
     });
 
@@ -63,6 +66,7 @@ describe('MaintenanceService.purgeExpired', () => {
       emails: 0,
       processedWebhooks: 0,
       streamTickets: 0,
+      notifications: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -89,6 +93,7 @@ describe('MaintenanceService.purgeExpired', () => {
       emails: new MemoryEmailRepository(store, uow),
       processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -130,6 +135,7 @@ describe('MaintenanceService.purgeExpired', () => {
       emails: new MemoryEmailRepository(store, uow),
       processedWebhooks,
       streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
       logger: new MemoryLogger(),
     });
     await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
@@ -154,6 +160,7 @@ describe('MaintenanceService.purgeExpired', () => {
       emails,
       processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();
@@ -192,6 +199,7 @@ describe('MaintenanceService.purgeExpired', () => {
       emails: new MemoryEmailRepository(store, uow),
       processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       streamTickets,
+      notifications: new MemoryNotificationRepository(store),
       logger: new MemoryLogger(),
     });
     const ticket = (hash: string, expiresAt: string) =>
@@ -207,5 +215,51 @@ describe('MaintenanceService.purgeExpired', () => {
     clock.set('2026-02-01T10:01:00.000Z');
     expect(await service.purgeExpired()).toMatchObject({ streamTickets: 1 });
     expect(await streamTickets.redeem('open', clock.now())).toBe('user-1');
+  });
+
+  it('deletes notifications about what happened longer ago than the retention period', async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const notifications = new MemoryNotificationRepository(store);
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
+      streamTickets: new MemoryStreamTicketRepository(store),
+      notifications,
+      logger: new MemoryLogger(),
+    });
+    const ids = new SequentialIds();
+    const notify = (createdAt: Date, readAt: Date | null) => {
+      const notification: Notification = {
+        id: ids.next(),
+        userId: 'user-1',
+        eventId: ids.next(),
+        type: 'terms_waiting',
+        data: { proposalId: ids.next(), version: 1 },
+        projectId: null,
+        actorId: 'user-2',
+        via: 'web',
+        createdAt,
+        readAt,
+      };
+      return notifications.insert(notification);
+    };
+    await notify(clock.now(), clock.now());
+    await notify(new Date(clock.now().getTime() + 60_000), null);
+
+    clock.advance({ ms: NOTIFICATION_RETENTION_MS });
+    expect(await service.purgeExpired()).toMatchObject({ notifications: 0 });
+    clock.advance({ ms: 1 });
+    // Read or not, once past the retention period.
+    expect(await service.purgeExpired()).toMatchObject({ notifications: 1 });
+    clock.advance({ minutes: 1 });
+    expect(await service.purgeExpired()).toMatchObject({ notifications: 1 });
+    expect(await notifications.countUnread('user-1')).toBe(0);
   });
 });

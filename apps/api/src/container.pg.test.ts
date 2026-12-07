@@ -700,6 +700,79 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it("notifies through the worker, on the person's own stream, and reads it back from Postgres", async () => {
+    const config = postgresConfig();
+    const api = createContainer(config, { logger: new MemoryLogger() });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+    });
+    const call = (name: string, method: string, path: string, body?: unknown, version?: number) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...(version === undefined ? {} : { 'If-Match': `"${version}"` }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    let reader: SseReader | undefined;
+    try {
+      await Promise.all([api.start(), worker.start()]);
+      const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Heard' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      const { version } = (await (await call(grace, 'GET', '/api/v1/me')).json()) as {
+        version: number;
+      };
+      const handle = `h${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+      await call(grace, 'PATCH', '/api/v1/me/profile', { handle }, version);
+
+      // Grace follows her own stream: her notifications come to her alone.
+      const { ticket } = (await (await call(grace, 'POST', '/api/v1/realtime/tickets')).json()) as {
+        ticket: string;
+      };
+      const opened = await api.app.request(`/api/v1/realtime/me/stream?ticket=${ticket}`);
+      expect(opened.status).toBe(200);
+      reader = new SseReader(opened);
+      expect((await reader.next())?.event).toBe('ready');
+
+      const invited = await call(ada, 'POST', `${project}/invitations`, { handle });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      const heard = await reader.json<{ type: string; payload: Record<string, unknown> }>();
+      expect(heard).toMatchObject({
+        type: 'notification.created',
+        payload: { notificationType: 'invitation_received', projectId },
+      });
+
+      await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      const channels = await call(ada, 'GET', `${project}/channels`);
+      const [general] = ((await channels.json()) as { items: { id: string }[] }).items;
+      await call(ada, 'POST', `${project}/channels/${general!.id}/messages`, {
+        body: `Welcome, @${handle}`,
+      });
+      const inbox = async () => {
+        const response = await call(grace, 'GET', '/api/v1/me/notifications');
+        const { items } = (await response.json()) as { items: { type: string }[] };
+        return items.map(({ type }) => type);
+      };
+      await expect.poll(inbox, { timeout: 15_000 }).toEqual(['mentioned', 'invitation_received']);
+      const count = async () => {
+        const response = await call(grace, 'GET', '/api/v1/me/notifications/unread-count');
+        return ((await response.json()) as { count: number }).count;
+      };
+      expect(await count()).toBe(2);
+      expect((await call(grace, 'POST', '/api/v1/me/notifications/read-all')).status).toBe(204);
+      expect(await count()).toBe(0);
+    } finally {
+      await reader?.cancel();
+      await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
   it('ranks tasks added or moved at the same moment one after another, under the project lock', async () => {
     const api = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),

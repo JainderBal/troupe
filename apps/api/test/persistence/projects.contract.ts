@@ -98,6 +98,14 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       expect(await projects.get(randomUUID())).toBeNull();
     });
 
+    it('finds several projects at once, skipping ids that match none', async () => {
+      const ada = await user();
+      const [first, second] = [await project(ada), await project(ada, { title: 'Second' })];
+      const found = await projects.getMany([second.id, randomUUID(), first.id, second.id]);
+      expect([...found].sort((a, b) => a.id.localeCompare(b.id))).toEqual([first, second]);
+      expect(await projects.getMany([])).toEqual([]);
+    });
+
     it('updates a project, and refuses one that does not exist', async () => {
       const created = await project(await user());
       const later = new Date('2026-03-02T09:00:00.000Z');
