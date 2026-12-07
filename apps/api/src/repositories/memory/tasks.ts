@@ -28,9 +28,10 @@ export class MemoryTaskRepository implements TaskRepository {
   /** What goes with a task (#20): its ops details, keyed by its id, and its checklist. */
   readonly #opsDetails: MemoryTable<{ readonly id: string }>;
   readonly #checklistItems: MemoryTable<{ readonly id: string; readonly taskId: string }>;
-  /** And its chat thread (#21), with the thread's messages. */
+  /** And its chat thread (#21), with the thread's messages and read markers (#22). */
   readonly #channels: MemoryTable<{ readonly id: string; readonly taskId: string | null }>;
   readonly #messages: MemoryTable<{ readonly id: string; readonly channelId: string }>;
+  readonly #reads: MemoryTable<{ readonly id: string; readonly marker: { channelId: string } }>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -40,6 +41,7 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#checklistItems = new MemoryTable(store, 'checklist_items');
     this.#channels = new MemoryTable(store, 'channels');
     this.#messages = new MemoryTable(store, 'messages');
+    this.#reads = new MemoryTable(store, 'channel_reads');
   }
 
   insert(task: Task): Promise<void> {
@@ -70,6 +72,9 @@ export class MemoryTaskRepository implements TaskRepository {
       if (channel.taskId !== id) continue;
       for (const message of this.#messages.all()) {
         if (message.channelId === channel.id) this.#messages.delete(message.id);
+      }
+      for (const read of this.#reads.all()) {
+        if (read.marker.channelId === channel.id) this.#reads.delete(read.id);
       }
       this.#channels.delete(channel.id);
     }
