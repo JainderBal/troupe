@@ -294,8 +294,8 @@ describe('ProjectService', () => {
 
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',
-        actions: [...ACTIONS],
-        ownActions: [],
+        actions: ACTIONS.filter((action) => action !== 'message.edit'),
+        ownActions: ['message.edit'],
       });
       expect(await memory.projects.permissions(grace, created.id)).toMatchObject({
         role: 'member',
@@ -306,6 +306,7 @@ describe('ProjectService', () => {
           'terms.propose',
           'terms.respond',
           'task.create',
+          'message.post',
         ],
       });
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({

@@ -46,6 +46,11 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   // `own`: tasks the member created.
   'task.delete': { owner: ALLOWED, member: ROLE },
   'task.waive_review': { owner: ALLOWED, member: ROLE },
+  'message.post': { owner: ALLOWED, member: ALLOWED },
+  // `own` for everyone: only a message's author edits it.
+  'message.edit': { owner: ROLE, member: ROLE },
+  // `own`: a member's own messages.
+  'message.delete': { owner: ALLOWED, member: ROLE },
 };
 
 /** Actions that still work once a project is done: reading it, and nothing else. */
@@ -117,6 +122,8 @@ describe('the permission policy', () => {
         'terms.withdraw',
         'task.update',
         'task.delete',
+        'message.edit',
+        'message.delete',
       ]);
       expect(permissions.actions).not.toContain('project.update');
     });
@@ -125,7 +132,10 @@ describe('the permission policy', () => {
 
 describe('permissionsOf', () => {
   it('lists what an owner, a member and an agent may do', () => {
-    expect(permissionsOf(subject())).toEqual({ actions: [...ACTIONS], ownActions: [] });
+    expect(permissionsOf(subject())).toEqual({
+      actions: ACTIONS.filter((action) => action !== 'message.edit'),
+      ownActions: ['message.edit'],
+    });
     expect(permissionsOf(subject({ role: 'member' }))).toEqual({
       actions: [
         'project.read',
@@ -134,8 +144,15 @@ describe('permissionsOf', () => {
         'terms.propose',
         'terms.respond',
         'task.create',
+        'message.post',
       ],
-      ownActions: ['terms.withdraw', 'task.update', 'task.delete'],
+      ownActions: [
+        'terms.withdraw',
+        'task.update',
+        'task.delete',
+        'message.edit',
+        'message.delete',
+      ],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: ['project.read'],

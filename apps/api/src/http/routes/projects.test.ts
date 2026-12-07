@@ -216,8 +216,15 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'terms.propose',
         'terms.respond',
         'task.create',
+        'message.post',
       ],
-      ownActions: ['terms.withdraw', 'task.update', 'task.delete'],
+      ownActions: [
+        'terms.withdraw',
+        'task.update',
+        'task.delete',
+        'message.edit',
+        'message.delete',
+      ],
     });
   });
 });
