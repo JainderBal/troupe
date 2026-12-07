@@ -47,6 +47,13 @@ export const POLICY = {
   'terms.respond': { owner: 'yes', member: 'yes', kind: 'write' },
   // Members withdraw their own proposals; owners may withdraw any.
   'terms.withdraw': { owner: 'yes', member: 'own', kind: 'write' },
+  'task.create': { owner: 'yes', member: 'yes', kind: 'write' },
+  // Members change and move the tasks they created or are assigned to; owners any task.
+  'task.update': { owner: 'yes', member: 'own', kind: 'write' },
+  // Members delete the tasks they created (checked without assignees); owners any task.
+  'task.delete': { owner: 'yes', member: 'own', kind: 'write' },
+  // Lifting the review a task needs is for owners: the review guards what was agreed.
+  'task.waive_review': { owner: 'yes', member: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
