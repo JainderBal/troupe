@@ -16,8 +16,9 @@ type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
 /**
  * Ids for the path and body: a real project, member, invitation, task, checklist item, channel,
- * message and file in the project tests. Each caller gets a task (an ops task, with one item), a
- * message and a file of their own, so one caller deleting theirs leaves the next one theirs.
+ * message, file and task proposal in the project tests. Each caller gets a task (an ops task, with
+ * one item), a message, a file and a pending proposal of their own, so one caller deleting or
+ * deciding theirs leaves the next one theirs.
  */
 interface Ids {
   readonly projectId: string;
@@ -28,6 +29,7 @@ interface Ids {
   readonly channelId: string;
   readonly messageId: string;
   readonly assetId: string;
+  readonly proposalId: string;
 }
 
 interface Expectation {
@@ -145,6 +147,14 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: () => ({ afterId: null }),
   },
   'DELETE /api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/task-proposals': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/task-proposals/{proposalId}/accept': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/task-proposals/{proposalId}/reject': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/tasks/{taskId}/notes': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/tasks/{taskId}/notes': {
+    access: 'member',
+    body: () => ({ body: 'Matrix note' }),
+  },
   'GET /api/v1/projects/{projectId}/channels': { access: 'member' },
   'GET /api/v1/projects/{projectId}/channels/{channelId}/messages': { access: 'member' },
   'POST /api/v1/projects/{projectId}/channels/{channelId}/messages': {
@@ -258,6 +268,7 @@ function request(
     channelId: PARAMETER,
     messageId: PARAMETER,
     assetId: PARAMETER,
+    proposalId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -269,6 +280,7 @@ function request(
     .replace('{channelId}', ids.channelId)
     .replace('{messageId}', ids.messageId)
     .replace('{assetId}', ids.assetId)
+    .replace('{proposalId}', ids.proposalId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -375,8 +387,8 @@ describe('route permissions', () => {
  * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
  * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
- * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's).
- * Linus is not in it.
+ * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's),
+ * and Grace's Claude Code proposed a task for each caller. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -463,6 +475,13 @@ async function matrixProject(operation: Operation) {
     expect((await call(author, 'POST', `assets/${asset.id}/complete`)).status).toBe(200);
     assetIds.set(name, asset.id);
   }
+  const names = ['linus', 'grace', 'ada'];
+  const fromChat = await projects.taskProposals.propose(
+    { userId: grace, via: 'claude_code' },
+    projectId,
+    names.map((name) => ({ title: `Proposed for ${name}` })),
+  );
+  const proposalIds = new Map(names.map((name, index) => [name, fromChat[index]!.proposal.id]));
   const send = (name: string) =>
     app.request(
       request(operation, signedInAs(name), {
@@ -473,6 +492,7 @@ async function matrixProject(operation: Operation) {
         channelId: general!.id,
         messageId: messageIds.get(name)!,
         assetId: assetIds.get(name)!,
+        proposalId: proposalIds.get(name)!,
       }),
     );
   return { send, call };
