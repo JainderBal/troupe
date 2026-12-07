@@ -303,6 +303,101 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('agrees on terms once when the last two members accept at the same moment', async () => {
+    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const call = (name: string, method: string, path: string, body?: unknown) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const signIn = async (name: string) =>
+      ((await (await call(name, 'GET', '/api/v1/me')).json()) as { id: string }).id;
+    try {
+      const [ada, grace, linus] = [1, 2, 3].map(() => `dev-${randomUUID()}`) as [
+        string,
+        string,
+        string,
+      ];
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Agreement' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const [adaId, graceId, linusId] = [
+        await signIn(ada),
+        await signIn(grace),
+        await signIn(linus),
+      ];
+      // Two members, straight into the table.
+      const codes = new RandomRefCodes();
+      for (const userId of [graceId, linusId]) {
+        await testDatabase.database.db.execute(
+          sql`insert into project_members (id, project_id, user_id, role, ref_code, joined_at)
+              values (${randomUUID()}, ${projectId}, ${userId}, 'member', ${codes.next()}, now())`,
+        );
+      }
+      const base = `/api/v1/projects/${projectId}/terms/proposals`;
+      const proposed = await call(grace, 'POST', base, {
+        deliverables: [],
+        split: [
+          { userId: adaId, bps: 4_000 },
+          { userId: graceId, bps: 3_000 },
+          { userId: linusId, bps: 3_000 },
+        ],
+      });
+      expect(proposed.status).toBe(201);
+      const { id: proposalId } = (await proposed.json()) as { id: string };
+      const accept = (name: string) => call(name, 'POST', `${base}/1/accept`);
+
+      // Hold the project row and the proposal's, so both acceptances wait: at the project lock
+      // that orders them, or without it at their acceptance's write, by which point each would
+      // have seen only its own acceptance and neither would agree.
+      const blocker = await testDatabase.database.db.$client.connect();
+      let responses: Response[];
+      try {
+        await blocker.query('begin');
+        await blocker.query('select id from projects where id = $1 for update', [projectId]);
+        await blocker.query('select id from terms_proposals where id = $1 for update', [
+          proposalId,
+        ]);
+        const racing = Promise.all([accept(ada), accept(linus)]);
+        await expect
+          .poll(async () => {
+            const waiting = await testDatabase.database.db.execute<{ count: number }>(
+              sql`select count(*)::int as count from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return waiting.rows[0]?.count;
+          })
+          .toBe(2);
+        await blocker.query('commit');
+        responses = await racing;
+      } finally {
+        blocker.release();
+      }
+
+      expect(responses.map((response) => response.status)).toEqual([200, 200]);
+      const statuses = await Promise.all(
+        responses.map(async (response) => ((await response.json()) as { status: string }).status),
+      );
+      expect(statuses.sort()).toEqual(['accepted', 'open']);
+      const agreed = await testDatabase.database.db.execute<{ count: number }>(
+        sql`select count(*)::int as count from outbox_events
+            where project_id = ${projectId} and type = 'terms.accepted'`,
+      );
+      expect(agreed.rows).toEqual([{ count: 1 }]);
+      const stored = await testDatabase.database.db.execute<{ status: string }>(
+        sql`select status from terms_proposals where id = ${proposalId}`,
+      );
+      expect(stored.rows).toEqual([{ status: 'accepted' }]);
+    } finally {
+      await container.close();
+    }
+  });
+
   it('enqueues jobs from the API and runs them in the worker', async () => {
     const config = testConfig({ DATABASE_URL: testDatabase.url });
     const api = createContainer(config, { logger: new MemoryLogger() });
