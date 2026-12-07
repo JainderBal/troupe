@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { NotFound } from '../../domain/errors.js';
 import type { SocialLink } from '../../domain/profiles.js';
 import { ANONYMIZED, type User } from '../../domain/users.js';
@@ -31,6 +31,15 @@ export class PostgresUserRepository implements UserRepository {
   async get(id: string): Promise<User | null> {
     const [row] = await this.#uow.executor().select().from(users).where(eq(users.id, id));
     return row ?? null;
+  }
+
+  async getMany(ids: readonly string[]): Promise<User[]> {
+    if (ids.length === 0) return [];
+    return this.#uow
+      .executor()
+      .select()
+      .from(users)
+      .where(inArray(users.id, [...new Set(ids)]));
   }
 
   async getForUpdate(id: string): Promise<User | null> {

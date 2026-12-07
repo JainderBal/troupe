@@ -28,6 +28,7 @@ const ERROR_DESCRIPTIONS = {
   403: 'Signed in, but not allowed to do this.',
   404: 'Not found, or not visible to the caller.',
   409: 'Conflicts with the current state.',
+  410: 'No longer available: it expired.',
   412: 'The If-Match version is stale.',
   413: 'The request body is too large.',
   422: 'Breaks a domain rule.',

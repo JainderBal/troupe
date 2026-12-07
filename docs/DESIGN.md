@@ -123,6 +123,7 @@ error means.
 | `Validation`         | `validation`          | 422  |
 | `Conflict`           | `conflict`            | 409  |
 | `InvalidState`       | `invalid_state`       | 409  |
+| `Gone`               | `gone`                | 410  |
 | `PreconditionFailed` | `precondition_failed` | 412  |
 | `RateLimited`        | `rate_limited`        | 429  |
 | `Quota`              | `quota`               | 429  |
@@ -513,6 +514,7 @@ flowchart LR
 | --------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago |
 | `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                          |
+| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                        |
 | `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                       |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
@@ -983,7 +985,7 @@ every member carries a referral code, so what they bring in is credited to them.
   `left_at`; tasks, sales and payouts keep pointing at the member. Only current memberships are
   found, counted or listed, so someone who left gets 404 for the project like any stranger. A
   user has one row per project (`project_members_project_user_key`); joining again reuses it,
-  keeping the referral code (#15).
+  keeping the referral code (§17).
 - **Referral codes** are 8 characters from `23456789ABCDEFGHJKMNPQRSTVWXYZ` (no 0, 1, I, L, O or
   U), drawn with `crypto.randomInt` and unique (`project_members_ref_code_key`). 30^8 codes make
   guessing one impractical and a collision on insert so unlikely that it is left to fail.
@@ -1014,7 +1016,98 @@ Events: `member.role_changed` goes to members; `member.left` (with the reason: `
 who is no longer a member. Later features react to `member.left` to clean up after the member:
 unassign tasks (#19), withdraw submissions (#33), deactivate links.
 
-## 17. Conventions
+## 17. Invitations (#15)
+
+Creators join a project only by invitation, and only by saying yes. Owners invite; members
+suggest, and an owner's approval sends the suggestion. An invitation names an existing creator by
+handle, or anyone by email address.
+
+```mermaid
+stateDiagram-v2
+  [*] --> suggested: a member invites
+  [*] --> pending: an owner invites
+  suggested --> pending: an owner approves (sent)
+  pending --> accepted: the invitee accepts (joins)
+  pending --> declined: the invitee declines
+  suggested --> revoked: an owner withdraws it
+  pending --> revoked: an owner withdraws it
+  suggested --> expired: 14 days pass
+  pending --> expired: 14 days pass
+  expired --> pending: an owner resends it
+```
+
+- **Open** means `suggested` or `pending`. A person has at most one open invitation per project,
+  by user and by address (partial unique indexes; a second is a 409 `invitation_exists`). A
+  project has at most 20 open invitations (`too_many_invitations`) and 20 members
+  (`project_full`). Closed invitations stay as a record and block nothing.
+- **Expiry.** Each is open for 14 days from when it was sent (or suggested). Past that it is gone
+  at once, whether or not the `invitations.expire` sweep has marked it: answering, claiming or
+  previewing it is a **410** `invitation_expired`. Answering one that is closed in any other way
+  is a 409 naming its status, such as `invitation_revoked`. An owner can resend a pending or
+  expired invitation: a new expiry, a new link, and the old link stops working.
+- **Locks.** Every change takes the project's row lock first, then reads the invitation again.
+  Accepting counts members under that lock, so two invitees cannot both take a project's last
+  place; a container test on Postgres holds the project row until both acceptances wait, and fails
+  without the lock.
+- **Joining** adds the membership in the same unit as the acceptance, as a member. Someone who
+  left comes back on their old row with the same referral code (§16). A done project takes nobody
+  (`project_done`). Agents never answer invitations: accepting, declining and claiming are web
+  only.
+
+### Email links
+
+An invitation by email carries a link to the web app with a secret token:
+`<web origin>/invitations/claim#token=…`, for the first `WEB_ORIGIN`. Invitations by handle link
+to `/invitations`, where the invitee sees them signed in.
+
+```mermaid
+sequenceDiagram
+  participant O as Owner
+  participant A as API
+  participant I as Invitee's browser
+  O->>A: POST /projects/{id}/invitations { email }
+  A-->>I: email: /invitations/claim#token=T (only SHA-256(T) is stored)
+  I->>A: POST /public/invitations/preview { token: T }
+  A-->>I: project title, inviter, g…@example.com, expiry
+  Note over I: signs up or in with Clerk
+  I->>A: POST /invitations/claim { token: T }
+  A-->>I: the invitation, now addressed to the user
+  I->>A: POST /invitations/{id}/accept
+  A-->>I: accepted, and the user is a member
+```
+
+- The token is 32 random bytes (base64url); only its SHA-256 is stored, so a database leak gives
+  no usable link (ADR 0011). It sits in the URL fragment, which browsers never send to a server or
+  in a `Referer`, and the web app posts it in a request body, never a URL: tokens stay out of
+  access logs.
+- **Preview** is public and shows no ids and only a hint of the address.
+- **Claim** needs the signed-in user's verified address to be the invited one (403
+  `email_unverified` or `email_mismatch`). It attaches the invitation to the user; they then
+  accept or decline it like an invitation by handle. Claiming twice changes nothing; another
+  account claiming it after that is a 409 `invitation_claimed`.
+
+| Endpoint                                               | Who       | Result                                   |
+| ------------------------------------------------------ | --------- | ---------------------------------------- |
+| `POST /api/v1/projects/{id}/invitations`               | members   | Owners send; members suggest (201)       |
+| `GET /api/v1/projects/{id}/invitations`                | members   | Newest first, by `status`, paginated     |
+| `POST /api/v1/projects/{id}/invitations/{iid}/approve` | owners    | Send a suggestion                        |
+| `POST /api/v1/projects/{id}/invitations/{iid}/revoke`  | owners    | Withdraw an open invitation              |
+| `POST /api/v1/projects/{id}/invitations/{iid}/resend`  | owners    | New link and expiry (pending or expired) |
+| `GET /api/v1/me/invitations`                           | signed in | Pending invitations addressed to you     |
+| `POST /api/v1/invitations/{iid}/accept`, `.../decline` | invitee   | Answer it                                |
+| `POST /api/v1/public/invitations/preview`              | anyone    | What a link is for                       |
+| `POST /api/v1/invitations/claim`                       | signed in | Attach an email invitation to you        |
+
+The issue named `GET` routes with the token in the path; they became `POST` bodies to keep tokens
+out of logs.
+
+Events go to the owners: `invitation.suggested`, `.sent` (also on approval and resend),
+`.revoked`, `.declined` and `.expired`. `invitation.accepted` and `member.joined` go to all
+members. Terms proposals (#16) react to `member.joined` by cancelling any open proposal, since it
+no longer covers everyone; a creator who joins an active project starts with 0 bps until the
+next agreement (#17).
+
+## 18. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1022,7 +1115,7 @@ unassign tasks (#19), withdraw submissions (#33), deactivate links.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 18. Decision records
+## 19. Decision records
 
 | ADR                                                       | Decision                                   |
 | --------------------------------------------------------- | ------------------------------------------ |
@@ -1036,3 +1129,4 @@ unassign tasks (#19), withdraw submissions (#33), deactivate links.
 | [0008](adr/0008-clerk-sessions-and-local-users.md)        | Bearer Clerk sessions, local user records  |
 | [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)  | Clerk webhooks: mark once, apply if newer  |
 | [0010](adr/0010-one-permission-policy.md)                 | One permission policy, checked in services |
+| [0011](adr/0011-hashed-link-tokens.md)                    | Hashed link tokens, kept out of URLs       |

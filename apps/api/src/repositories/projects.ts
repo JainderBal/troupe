@@ -49,6 +49,8 @@ export interface MembershipRepository {
   insert(membership: Membership): Promise<void>;
   /** The user's current membership of the project. */
   get(projectId: string, userId: string): Promise<Membership | null>;
+  /** The user's membership row in the project, current or ended: rejoining reuses it. */
+  getIncludingEnded(projectId: string, userId: string): Promise<Membership | null>;
   /** A current membership of the project, by its id. */
   getById(projectId: string, membershipId: string): Promise<Membership | null>;
   /** Saves a changed role, or the end of a membership. @throws NotFound */

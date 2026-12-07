@@ -3,6 +3,7 @@ import { EmailRejected } from '../ports/email.js';
 import type { EmailRequest } from '../services/email/email-service.js';
 import { type EmailTemplate, markup } from '../services/email/templates.js';
 import type { EventConsumption } from '../services/events.js';
+import type { InvitationService } from '../services/invitations.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
 import { createMemoryEmail } from '../testing/email.js';
@@ -33,6 +34,7 @@ async function setup() {
     email: parts.email,
     maintenance: {} as MaintenanceService,
     memberships: {} as MembershipService,
+    invitations: {} as InvitationService,
     events: {} as EventConsumption,
   });
   const request: EmailRequest<{ when: string }> = {

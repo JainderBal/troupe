@@ -1,4 +1,5 @@
 import { Conflict, NotFound } from '../../domain/errors.js';
+import type { Invitation } from '../../domain/invitations.js';
 import type { Membership, Project } from '../../domain/projects.js';
 import type { User } from '../../domain/users.js';
 import type {
@@ -29,11 +30,13 @@ function byJoined(a: Membership, b: Membership): number {
 export class MemoryProjectRepository implements ProjectRepository {
   readonly #rows: MemoryTable<Project>;
   readonly #memberships: MemoryTable<Membership>;
+  readonly #invitations: MemoryTable<Invitation>;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
     this.#rows = new MemoryTable(store, 'projects');
     this.#memberships = memberships(store);
+    this.#invitations = new MemoryTable(store, 'invitations');
     this.#uow = uow;
   }
 
@@ -58,8 +61,12 @@ export class MemoryProjectRepository implements ProjectRepository {
   }
 
   delete(id: string): Promise<void> {
+    // What Postgres cascades: the project's memberships and invitations go with it.
     for (const membership of this.#memberships.all()) {
       if (membership.projectId === id) this.#memberships.delete(membership.id);
+    }
+    for (const invitation of this.#invitations.all()) {
+      if (invitation.projectId === id) this.#invitations.delete(invitation.id);
     }
     this.#rows.delete(id);
     return Promise.resolve();
@@ -115,6 +122,15 @@ export class MemoryMembershipRepository implements MembershipRepository {
   get(projectId: string, userId: string): Promise<Membership | null> {
     return Promise.resolve(
       this.#current(projectId).find((membership) => membership.userId === userId) ?? null,
+    );
+  }
+
+  getIncludingEnded(projectId: string, userId: string): Promise<Membership | null> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .find((membership) => membership.projectId === projectId && membership.userId === userId) ??
+        null,
     );
   }
 

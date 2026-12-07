@@ -14,10 +14,11 @@ import type { Problem } from './problem.js';
 /** Anyone; any signed-in user; a project's members (owners too); its owners only. */
 type Access = 'public' | 'signed-in' | 'member' | 'owner';
 
-/** Ids for the path and body: a real project and member in the project tests. */
+/** Ids for the path and body: a real project, member and invitation in the project tests. */
 interface Ids {
   readonly projectId: string;
   readonly memberId: string;
+  readonly invitationId: string;
 }
 
 interface Expectation {
@@ -57,11 +58,26 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'owner',
     body: ({ memberId }) => ({ memberId }),
   },
+  'GET /api/v1/projects/{projectId}/invitations': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/invitations': {
+    access: 'member',
+    body: () => ({ email: 'another@example.com' }),
+  },
+  'POST /api/v1/projects/{projectId}/invitations/{invitationId}/approve': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/invitations/{invitationId}/revoke': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/invitations/{invitationId}/resend': { access: 'owner' },
+  'GET /api/v1/me/invitations': { access: 'signed-in' },
+  'POST /api/v1/invitations/{invitationId}/accept': { access: 'signed-in' },
+  'POST /api/v1/invitations/{invitationId}/decline': { access: 'signed-in' },
+  'POST /api/v1/invitations/claim': { access: 'signed-in', body: () => ({ token: TOKEN }) },
+  'POST /api/v1/public/invitations/preview': { access: 'public', body: () => ({ token: TOKEN }) },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
 /** A well-formed value for every other path parameter: real ids are UUIDs. */
 const PARAMETER = '00000000-0000-7000-8000-00000000abcd';
+/** A well-formed invitation token that matches no invitation. */
+const TOKEN = 'matrix-token-that-matches-nothing-0000000000';
 
 interface Operation {
   readonly method: (typeof METHODS)[number];
@@ -99,11 +115,12 @@ function expectationOf(operation: Operation): Expectation {
 function request(
   operation: Operation,
   headers: Record<string, string> = {},
-  ids: Ids = { projectId: PARAMETER, memberId: PARAMETER },
+  ids: Ids = { projectId: PARAMETER, memberId: PARAMETER, invitationId: PARAMETER },
 ): Request {
   const path = operation.path
     .replace('{projectId}', ids.projectId)
     .replace('{memberId}', ids.memberId)
+    .replace('{invitationId}', ids.invitationId)
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
   const body = EXPECTATIONS[label(operation)]?.body?.(ids) ?? {};
@@ -166,7 +183,7 @@ describe('route permissions', () => {
       const { access } = expectationOf(operation);
       const { app, projects } = createTestApp();
       // Ada owns a forming project; Grace is in it as a member (and the member in member
-      // routes); Linus is not.
+      // routes) and has suggested inviting someone by email; Linus is not in it.
       const created = await app.request('/api/v1/projects', {
         method: 'POST',
         headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
@@ -177,8 +194,15 @@ describe('route permissions', () => {
         await app.request('/api/v1/me', { headers: signedInAs('grace') })
       ).json()) as { id: string };
       const { id: memberId } = await addMember(projects, projectId, grace.id);
+      const suggested = await app.request(`/api/v1/projects/${projectId}/invitations`, {
+        method: 'POST',
+        headers: { ...signedInAs('grace'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'invitee@example.com' }),
+      });
+      expect(suggested.status).toBe(201);
+      const { id: invitationId } = (await suggested.json()) as { id: string };
       const send = (name: string) =>
-        app.request(request(operation, signedInAs(name), { projectId, memberId }));
+        app.request(request(operation, signedInAs(name), { projectId, memberId, invitationId }));
 
       const asStranger = await send('linus');
       expect(asStranger.status).toBe(404);

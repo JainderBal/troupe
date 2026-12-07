@@ -7,14 +7,14 @@ import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
 import { ReadinessService } from '../services/readiness.js';
-import { createMemoryEmail } from './email.js';
 import { FixedClock } from './fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity } from './identity.js';
 import { MemoryLogger } from './memory-logger.js';
 import { createMemoryProjects, type MemoryProjects } from './projects.js';
 import { SequentialIds } from './sequential-ids.js';
+import { TEST_WEB_ORIGIN } from './web-origin.js';
 
-export const TEST_WEB_ORIGIN = 'https://app.troupe.test';
+export { TEST_WEB_ORIGIN };
 
 export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSettings {
   return {
@@ -70,12 +70,13 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     idempotencyStore: options.idempotencyStore ?? new MemoryIdempotencyStore(),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     readiness: options.readiness ?? new ReadinessService([], logger),
-    email: options.email ?? createMemoryEmail({ clock, ids, logger }).email,
+    email: options.email ?? memoryProjects.mail.email,
     identity: memoryIdentity.identity,
     userSync: memoryIdentity.userSync,
     profiles: memoryIdentity.profiles,
     projects: memoryProjects.projects,
     members: memoryProjects.members,
+    invitations: memoryProjects.invitations,
     settings: testHttpSettings(options.settings),
   };
   return {

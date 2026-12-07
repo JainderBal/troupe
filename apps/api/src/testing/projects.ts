@@ -2,18 +2,25 @@ import type { Membership, Role } from '../domain/projects.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import {
   MemoryMembershipRepository,
   MemoryProjectRepository,
 } from '../repositories/memory/projects.js';
 import { Authz } from '../services/authz.js';
 import { EventRecorder } from '../services/events.js';
+import { InvitationService } from '../services/invitations.js';
 import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
+import { createMemoryEmail } from './email.js';
 import type { MemoryIdentity } from './identity.js';
 import { SequentialRefCodes } from './sequential-ref-codes.js';
+import { TEST_WEB_ORIGIN } from './web-origin.js';
 
-/** Projects over the same memory store as `identity`, as the container wires them. */
+/**
+ * Projects, members and invitations over the same memory store and unit of work as `identity`,
+ * as the container wires them. `mail` keeps the email they queue.
+ */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
 export function createMemoryProjects(
@@ -37,11 +44,28 @@ export function createMemoryProjects(
     ...deps,
   });
   const members = new MembershipService({ unitOfWork, ...repositories, authz, events, ...deps });
+  const mail = createMemoryEmail({ ...deps, store, unitOfWork });
+  const invitationRepository = new MemoryInvitationRepository(store, unitOfWork);
+  const invitations = new InvitationService({
+    unitOfWork,
+    ...repositories,
+    invitations: invitationRepository,
+    users,
+    authz,
+    events,
+    email: mail.email,
+    refCodes,
+    webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
   return {
     projects,
     members,
+    invitations,
     projectRepository,
     membershipRepository,
+    invitationRepository,
+    mail,
     authz,
     refCodes,
     clock: deps.clock,

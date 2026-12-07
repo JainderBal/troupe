@@ -28,6 +28,7 @@ import {
   PostgresMembershipRepository,
   PostgresProjectRepository,
 } from './infra/db/project-repository.js';
+import { PostgresInvitationRepository } from './infra/db/invitation-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -64,10 +65,12 @@ import {
   MemoryMembershipRepository,
   MemoryProjectRepository,
 } from './repositories/memory/projects.js';
+import { MemoryInvitationRepository } from './repositories/memory/invitations.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
+import type { InvitationRepository } from './repositories/invitations.js';
 import type { MembershipRepository, ProjectRepository } from './repositories/projects.js';
 import type { UserRepository } from './repositories/users.js';
 import type { ProcessedWebhookRepository } from './repositories/webhooks.js';
@@ -75,6 +78,7 @@ import { EmailService } from './services/email/email-service.js';
 import { Authz } from './services/authz.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
 import { IdentityService } from './services/identity.js';
+import { InvitationService } from './services/invitations.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -265,6 +269,14 @@ function createProjectRepositories(persistence: Persistence): {
   };
 }
 
+/** Invitations to projects, in the unit of work's database. */
+function createInvitationRepository(persistence: Persistence): InvitationRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresInvitationRepository(persistence.unitOfWork);
+  }
+  return new MemoryInvitationRepository(persistence.store, persistence.unitOfWork);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -421,6 +433,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const profiles = new ProfileService({ unitOfWork, users, clock, logger });
   const projectRepositories = createProjectRepositories(persistence);
   const authz = new Authz(projectRepositories);
+  const refCodes = new RandomRefCodes();
   const projects = new ProjectService({
     unitOfWork,
     ...projectRepositories,
@@ -428,7 +441,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     authz,
     events,
     ids,
-    refCodes: new RandomRefCodes(),
+    refCodes,
     clock,
     logger,
   });
@@ -439,6 +452,21 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     events,
     clock,
     logger,
+  });
+  const invitations = new InvitationService({
+    unitOfWork,
+    ...projectRepositories,
+    invitations: createInvitationRepository(persistence),
+    users,
+    authz,
+    events,
+    email,
+    ids,
+    refCodes,
+    clock,
+    logger,
+    // Links in invitation emails open the first web origin: the web app's own.
+    webUrl: config.http.webOrigins[0] ?? 'http://localhost:5173',
   });
   const maintenance = new MaintenanceService({
     clock,
@@ -503,6 +531,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     profiles,
     projects,
     members,
+    invitations,
     settings: httpSettings(config),
   });
 
@@ -531,6 +560,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           events: consumption,
           email,
           memberships: members,
+          invitations,
         });
         await listener?.start();
         relayLoop.start();

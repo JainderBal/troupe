@@ -75,7 +75,10 @@ describe('createContainer', () => {
     await container.start();
     await container.start();
     expect(queue.schedules).toEqual(
-      new Map([['maintenance.purge-expired', { cron: '*/10 * * * *', payload: {} }]]),
+      new Map([
+        ['maintenance.purge-expired', { cron: '*/10 * * * *', payload: {} }],
+        ['invitations.expire', { cron: '*/15 * * * *', payload: {} }],
+      ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});
     expect(await queue.drain()).toEqual({ completed: 1, retried: 0, failed: 0 });
