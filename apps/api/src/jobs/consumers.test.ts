@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NumberedEvent } from '../domain/events.js';
+import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import { consumerJob, consumerQueue, type EventConsumer, subscriptionOf } from './consumers.js';
@@ -28,6 +29,7 @@ describe('event consumer jobs', () => {
     const services = {
       maintenance: {} as MaintenanceService,
       events: { consume } as unknown as EventConsumption,
+      email: {} as EmailService,
     };
     const context = {
       id: 'job-1',

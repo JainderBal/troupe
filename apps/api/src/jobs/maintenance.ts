@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { defineJob } from './definition.js';
 
-/** Every 10 minutes: deletes expired idempotency keys and ended rate-limit windows. */
+/** Every 10 minutes: deletes rows that no longer matter (`MaintenanceService.purgeExpired`). */
 export const purgeExpiredJob = defineJob({
   name: 'maintenance.purge-expired',
   attempts: 3,

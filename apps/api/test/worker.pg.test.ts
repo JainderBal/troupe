@@ -13,7 +13,7 @@ describe('worker with Postgres', () => {
     });
     try {
       const started = await logged(run, 'worker started');
-      expect(started.jobs).toEqual(['maintenance.purge-expired']);
+      expect(started.jobs).toEqual(['maintenance.purge-expired', 'email.send']);
       const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
       expect(messages().some((message) => /migrations/.test(String(message)))).toBe(true);
 
