@@ -773,6 +773,96 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it("keeps agent tokens only as hashes, and ends a leaver's project token in the worker", async () => {
+    // Shared, as by every instance in production: a token made on one is checked on another.
+    const config = postgresConfig({ AGENT_TOKEN_PEPPER: randomBytes(32).toString('base64url') });
+    const api = createContainer(config, { logger: new MemoryLogger() });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+    });
+    const call = (
+      name: string,
+      method: string,
+      path: string,
+      body?: unknown,
+      headers: Record<string, string> = {},
+    ) =>
+      api.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+          ...headers,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      await Promise.all([api.start(), worker.start()]);
+      const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Tokens' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const { version } = (await (await call(grace, 'GET', '/api/v1/me')).json()) as {
+        version: number;
+      };
+      const handle = `h${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+      await call(grace, 'PATCH', '/api/v1/me/profile', { handle }, { 'If-Match': `"${version}"` });
+      const invited = await call(ada, 'POST', `/api/v1/projects/${projectId}/invitations`, {
+        handle,
+      });
+      const { id: invitationId } = (await invited.json()) as { id: string };
+      expect((await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`)).status).toBe(
+        200,
+      );
+
+      const key = randomUUID();
+      let issued = 0;
+      const issue = async (body: Record<string, unknown>) => {
+        issued += 1;
+        const response = await call(grace, 'POST', '/api/v1/me/tokens', body, {
+          'Idempotency-Key': `${key}-${issued}`,
+        });
+        expect(response.status).toBe(201);
+        return (await response.json()) as { token: { id: string }; secret: string };
+      };
+      const limited = await issue({ name: 'For Tokens', projectId });
+      const everywhere = await issue({ name: 'Everywhere' });
+
+      // Neither a token's row nor its idempotency key holds its secret, which no response but
+      // the first ever shows.
+      const tokens = await testDatabase.database.db.execute<{ row: string }>(
+        sql`select row_to_json(t)::text as row from agent_tokens t
+            where id in (${limited.token.id}, ${everywhere.token.id})`,
+      );
+      const keys = await testDatabase.database.db.execute<{ row: string }>(
+        sql`select row_to_json(k)::text as row from idempotency_keys k where key like ${`${key}-%`}`,
+      );
+      expect(tokens.rows).toHaveLength(2);
+      expect(keys.rows).toHaveLength(2);
+      for (const { row } of tokens.rows) expect(row).toMatch(/"secret_hash":"[0-9a-f]{64}"/);
+      for (const { row } of [...tokens.rows, ...keys.rows]) {
+        for (const { secret } of [limited, everywhere]) {
+          expect(row).not.toContain(secret.slice('trp_'.length + 9));
+        }
+      }
+
+      expect((await call(grace, 'POST', `/api/v1/projects/${projectId}/leave`)).status).toBe(204);
+      const names = async () => {
+        const response = await call(grace, 'GET', '/api/v1/me/tokens');
+        const { items } = (await response.json()) as { items: { name: string }[] };
+        return items.map(({ name }) => name);
+      };
+      await expect.poll(names, { timeout: 15_000 }).toEqual(['Everywhere']);
+      const revoked = await testDatabase.database.db.execute<{ revoked: boolean }>(
+        sql`select revoked_at is not null as revoked from agent_tokens where id = ${limited.token.id}`,
+      );
+      expect(revoked.rows).toEqual([{ revoked: true }]);
+    } finally {
+      await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
   it('ranks tasks added or moved at the same moment one after another, under the project lock', async () => {
     const api = createContainer(postgresConfig(), {
       logger: new MemoryLogger(),

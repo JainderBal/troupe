@@ -1,0 +1,12 @@
+# Gitleaks' own rules, plus Troupe's agent tokens (#26): a token anywhere in the repository is a
+# leak. Tests make theirs at runtime, so none is ever written down.
+title = "Troupe"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "troupe-agent-token"
+description = "Troupe agent token"
+regex = '''\btrp_[a-z2-7]{8}_[a-z2-7]{32}\b'''
+keywords = ["trp_"]
