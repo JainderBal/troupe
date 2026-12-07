@@ -1,0 +1,126 @@
+import type { Context, ErrorHandler, NotFoundHandler } from 'hono';
+import { HTTPException } from 'hono/http-exception';
+import type { ZodError } from 'zod';
+import { type FieldError, isDomainError, RateLimited, Quota } from '../domain/errors.js';
+import type { Logger } from '../ports/logger.js';
+import { problemFromDomainError, problemResponse, problemType } from './problem.js';
+import type { AppEnv } from './types.js';
+
+const TARGET_PREFIX: Readonly<Record<string, string>> = {
+  json: 'body',
+  form: 'body',
+  query: 'query',
+  param: 'path',
+  header: 'header',
+  cookie: 'cookie',
+};
+
+function requestIdOf(c: Context<AppEnv>): string {
+  return c.get('requestId') ?? 'unknown';
+}
+
+function loggerOf(c: Context<AppEnv>, fallback: Logger): Logger {
+  return c.get('logger') ?? fallback;
+}
+
+/** Turns zod issues into field errors such as `body.shares.0.bps` or `query.limit`. */
+export function fieldErrorsFromZod(error: ZodError, target: string): FieldError[] {
+  const prefix = TARGET_PREFIX[target] ?? target;
+  return error.issues.map((issue) => ({
+    path: [prefix, ...issue.path.map(String)].join('.'),
+    message: issue.message,
+    code: issue.code,
+  }));
+}
+
+/** Request-shape problems (wrong types, missing fields) are 400s; domain rule breaks are 422s. */
+export function invalidRequest(c: Context<AppEnv>, errors: FieldError[]): Response {
+  return problemResponse(c, {
+    type: problemType('invalid_request'),
+    title: 'Invalid request',
+    status: 400,
+    detail: 'The request does not match the API contract.',
+    code: 'invalid_request',
+    requestId: requestIdOf(c),
+    errors,
+  });
+}
+
+export function notFoundHandler(): NotFoundHandler<AppEnv> {
+  return (c) =>
+    problemResponse(c, {
+      type: problemType('not_found'),
+      title: 'Not found',
+      status: 404,
+      detail: `No route matches ${c.req.method} ${c.req.path}.`,
+      code: 'route_not_found',
+      requestId: requestIdOf(c),
+    });
+}
+
+/** For the body-limit middleware, whose callback receives an untyped context. */
+export function payloadTooLarge(c: Context, limitBytes: number): Response {
+  const requestId: unknown = c.get('requestId');
+  return problemResponse(c, {
+    type: problemType('payload_too_large'),
+    title: 'Payload too large',
+    status: 413,
+    detail: `Request bodies are limited to ${limitBytes} bytes.`,
+    code: 'payload_too_large',
+    requestId: typeof requestId === 'string' ? requestId : 'unknown',
+  });
+}
+
+const HTTP_EXCEPTION_CODES: Readonly<Record<number, { code: string; title: string }>> = {
+  400: { code: 'malformed_request', title: 'Bad request' },
+  401: { code: 'unauthenticated', title: 'Unauthenticated' },
+  413: { code: 'payload_too_large', title: 'Payload too large' },
+};
+
+export function errorHandler(baseLogger: Logger): ErrorHandler<AppEnv> {
+  return (error, c) => {
+    const requestId = requestIdOf(c);
+    const logger = loggerOf(c, baseLogger);
+
+    if (isDomainError(error)) {
+      const problem = problemFromDomainError(error, requestId);
+      const headers: Record<string, string> = {};
+      if (error instanceof RateLimited || (error instanceof Quota && error.retryAfterSeconds)) {
+        headers['Retry-After'] = String(error.retryAfterSeconds);
+      }
+      const log = problem.status >= 500 ? logger.warn.bind(logger) : logger.debug.bind(logger);
+      log({ code: error.code, status: problem.status }, 'domain error');
+      return problemResponse(c, problem, headers);
+    }
+
+    if (error instanceof HTTPException) {
+      const known = HTTP_EXCEPTION_CODES[error.status] ?? { code: 'http_error', title: 'Error' };
+      return problemResponse(c, {
+        type: problemType(known.code),
+        title: known.title,
+        status: error.status,
+        detail: error.message || known.title,
+        code: known.code,
+        requestId,
+      });
+    }
+
+    logger.error(
+      {
+        err:
+          error instanceof Error
+            ? { name: error.name, message: error.message, stack: error.stack }
+            : String(error),
+      },
+      'unhandled error',
+    );
+    return problemResponse(c, {
+      type: problemType('internal_error'),
+      title: 'Internal server error',
+      status: 500,
+      detail: 'Something went wrong. Quote the request id if you report it.',
+      code: 'internal_error',
+      requestId,
+    });
+  };
+}
