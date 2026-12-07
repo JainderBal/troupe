@@ -64,6 +64,27 @@ describe('AgentCallService', () => {
     ]);
   });
 
+  it('records the project a call acted in, when its result shows it (#28)', async () => {
+    const agentCalls = service();
+    const byRef = {
+      tool: 'start_work',
+      projectId: null,
+      projectOf: (task: { projectId: string }) => task.projectId,
+    };
+    await agentCalls.track(caller, byRef, () => Promise.resolve({ projectId: 'project-summer' }));
+    clock.advance({ ms: 1 });
+    // A refused call keeps the project it named: none here.
+    const refusal = new NotFound('task_not_found', 'No such task.');
+    await expect(agentCalls.track(caller, byRef, () => Promise.reject(refusal))).rejects.toBe(
+      refusal,
+    );
+
+    expect(await recorded()).toMatchObject([
+      { tool: 'start_work', projectId: null, outcome: 'error' },
+      { tool: 'start_work', projectId: 'project-summer', outcome: 'ok' },
+    ]);
+  });
+
   it('records a refusal with its code, and passes it on unlogged', async () => {
     const refusal = new NotFound('project_not_found', 'No such project.');
     await expect(service().track(caller, call, () => Promise.reject(refusal))).rejects.toBe(
