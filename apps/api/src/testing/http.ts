@@ -94,6 +94,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     realtime: memoryProjects.realtime,
     assets: memoryProjects.assets,
     notifications: memoryProjects.notifications,
+    agentTokens: memoryProjects.agentTokens,
     localFiles: options.localFiles === undefined ? memoryProjects.storage : options.localFiles,
     settings: testHttpSettings(options.settings),
   };

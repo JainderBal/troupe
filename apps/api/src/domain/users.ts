@@ -47,6 +47,16 @@ export type ActorChannel = (typeof ACTOR_CHANNELS)[number];
 export interface Actor {
   readonly userId: string;
   readonly via: ActorChannel;
+  /**
+   * The one project an agent token limited to it may reach (#26): every other project is not
+   * found for it. Absent in the web app, and for tokens that reach all of their person's projects.
+   */
+  readonly projectId?: string;
+}
+
+/** Whether the actor may reach the project at all, before any membership or role is asked. */
+export function reaches(actor: Actor, projectId: string): boolean {
+  return actor.projectId === undefined || actor.projectId === projectId;
 }
 
 export const DEFAULT_TIMEZONE = 'UTC';

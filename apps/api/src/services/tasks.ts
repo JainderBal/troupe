@@ -26,7 +26,7 @@ import {
   UNASSIGNED,
 } from '../domain/tasks.js';
 import { cleanLine } from '../domain/text.js';
-import type { Actor } from '../domain/users.js';
+import { type Actor, reaches } from '../domain/users.js';
 import { assertVersion, FIRST_VERSION } from '../domain/versioning.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -43,7 +43,7 @@ import {
   taskNotFound,
 } from '../repositories/tasks.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
-import { assertAllowed, type Authz } from './authz.js';
+import { assertAllowed, type Authz, projectNotFound } from './authz.js';
 import type { EventRecorder } from './events.js';
 import { checklistPayload } from './ops.js';
 
@@ -403,10 +403,13 @@ export class TaskService {
    * @throws Validation `invalid_filter` or `invalid_cursor`
    */
   async listMine(actor: Actor, input: MyTasksInput = {}): Promise<Page<AssignedTask>> {
-    const projectId = input.projectId ?? null;
-    if (projectId !== null && !isUuid(projectId)) {
+    const asked = input.projectId ?? null;
+    if (asked !== null && !isUuid(asked)) {
       throw invalidFilter('projectId', 'Use the id of a project.');
     }
+    // An agent token limited to a project (#26) sees that project's tasks only.
+    if (asked !== null && !reaches(actor, asked)) throw projectNotFound();
+    const projectId = asked ?? actor.projectId ?? null;
     const page = pageRequest(input);
     const status = input.status ?? null;
     const rows = await this.#deps.tasks.listAssigned(actor.userId, {

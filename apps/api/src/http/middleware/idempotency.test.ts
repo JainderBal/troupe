@@ -22,10 +22,13 @@ function gate() {
 /** A store whose settling fails, to prove the response survives it. */
 class FlakyStore extends MemoryIdempotencyStore {
   failure: 'throws' | 'taken_over' | null = null;
+  /** Every response stored, as it was. */
+  readonly stored: StoredResponse[] = [];
 
   override complete(claim: IdempotencyClaimRef, response: StoredResponse): Promise<boolean> {
     if (this.failure === 'throws') return Promise.reject(new Error('database went away'));
     if (this.failure === 'taken_over') return Promise.resolve(false);
+    this.stored.push(response);
     return super.complete(claim, response);
   }
 }
@@ -70,6 +73,12 @@ function setup() {
     },
   );
   app.post('/api/test/ping', (c) => c.body(null, 204));
+  // Like a token made: its secret is shown once.
+  app.post('/api/test/secret', (c) => {
+    entered.count += 1;
+    c.header('Cache-Control', 'private, No-Store');
+    return c.json({ secret: `secret-${entered.count}` }, 201);
+  });
   app.post('/api/test/crash', () => {
     // A thrown non-Error skips Hono's error handler, like a crash in a dependency.
     // eslint-disable-next-line @typescript-eslint/only-throw-error
@@ -207,6 +216,20 @@ describe('idempotency', () => {
     expect(retry.status).toBe(204);
     expect(retry.headers.get('idempotent-replayed')).toBe('true');
     expect(await retry.text()).toBe('');
+  });
+
+  it('keeps only that a no-store response ran: a retry is refused, and never shown it', async () => {
+    const first = await ctx.post({}, { 'Idempotency-Key': KEY }, '/api/test/secret');
+    expect(first.status).toBe(201);
+    expect(ctx.store.stored).toEqual([
+      { status: 201, headers: { 'cache-control': 'no-store' }, body: '' },
+    ]);
+
+    const retry = await ctx.post({}, { 'Idempotency-Key': KEY }, '/api/test/secret');
+    expect(retry.status).toBe(409);
+    expect(retry.headers.get('idempotent-replayed')).toBe('true');
+    expect(await retry.json()).toMatchObject({ code: 'idempotency_response_not_kept' });
+    expect(ctx.entered.count).toBe(1);
   });
 
   it('forgets a key after a day', async () => {

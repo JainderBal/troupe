@@ -1,5 +1,5 @@
 import { type ReadMarker, summarizeUnread, type UnreadSummary } from '../domain/reads.js';
-import type { Actor } from '../domain/users.js';
+import { type Actor, reaches } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { ChatRepository } from '../repositories/chat.js';
 import type { ReadRepository } from '../repositories/reads.js';
@@ -96,6 +96,8 @@ export class ReadService {
    * with how many of those messages mention them. Their Claude Code may ask too.
    */
   async unread(actor: Actor): Promise<UnreadSummary> {
-    return summarizeUnread(await this.#deps.reads.unreadCounts(actor.userId));
+    const counts = await this.#deps.reads.unreadCounts(actor.userId);
+    // An agent token limited to a project (#26) hears of that project only.
+    return summarizeUnread(counts.filter(({ projectId }) => reaches(actor, projectId)));
   }
 }

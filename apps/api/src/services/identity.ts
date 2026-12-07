@@ -1,3 +1,4 @@
+import { looksLikeAgentToken } from '../domain/agent-tokens.js';
 import { normalizeEmailAddress } from '../domain/email.js';
 import { Unauthenticated, Validation } from '../domain/errors.js';
 import { type Actor, DEFAULT_TIMEZONE, displayNameFrom, type User } from '../domain/users.js';
@@ -13,8 +14,11 @@ import type { Logger } from '../ports/logger.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { UserRepository } from '../repositories/users.js';
 
-/** Why a request is not signed in: the provider's reasons, or an account deleted in Troupe. */
-export type SignInRefusal = SignInFailure | 'deleted';
+/**
+ * Why a request is not signed in: the provider's reasons, an account deleted in Troupe, or an
+ * agent token (#26), which works only at the MCP endpoint.
+ */
+export type SignInRefusal = SignInFailure | 'deleted' | 'agent_token';
 
 export type Authentication =
   | { readonly ok: true; readonly actor: Actor; readonly user: User }
@@ -28,6 +32,10 @@ const REFUSALS: Readonly<Record<SignInRefusal, { code: string; message: string }
     message: 'The session has expired. Refresh it and try again.',
   },
   deleted: { code: 'account_deleted', message: 'This account has been deleted.' },
+  agent_token: {
+    code: 'agent_token_not_accepted',
+    message: 'Agent tokens work only for Claude Code, at /mcp. Sign in to the web app instead.',
+  },
 };
 
 /** The error for a request that has to be signed in and is not. */
@@ -64,6 +72,11 @@ export class IdentityService {
    * @throws ExternalService when the provider cannot be reached.
    */
   async authenticate(headers: RequestHeaders): Promise<Authentication> {
+    // Never handed to the provider: an agent token is no session, and works only at /mcp.
+    const bearer = /^Bearer +(\S+)/i.exec(headers.get('authorization') ?? '')?.[1];
+    if (bearer !== undefined && looksLikeAgentToken(bearer)) {
+      return { ok: false, reason: 'agent_token' };
+    }
     const verification = await this.#deps.provider.verify(headers);
     if (!verification.ok) return verification;
     const user =

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import type { OpenAPIHono } from '@hono/zod-openapi';
 import { appInfo } from './app-info.js';
 import { type Config, ConfigError, loadConfig } from './config/env.js';
@@ -41,6 +42,7 @@ import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresAssetRepository } from './infra/db/asset-repository.js';
 import { PostgresNotificationRepository } from './infra/db/notification-repository.js';
+import { PostgresAgentTokenRepository } from './infra/db/agent-token-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -92,6 +94,7 @@ import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import { MemoryAssetRepository } from './repositories/memory/assets.js';
 import { MemoryNotificationRepository } from './repositories/memory/notifications.js';
+import { MemoryAgentTokenRepository } from './repositories/memory/agent-tokens.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
@@ -101,6 +104,7 @@ import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import type { AssetRepository } from './repositories/assets.js';
 import type { NotificationRepository } from './repositories/notifications.js';
+import type { AgentTokenRepository } from './repositories/agent-tokens.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -120,6 +124,8 @@ import { ActivityService } from './services/activity.js';
 import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
+import { AgentTokenSecrets } from './services/agent-token-secrets.js';
+import { AgentTokenService } from './services/agent-tokens.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
@@ -392,6 +398,30 @@ function createNotificationRepository(persistence: Persistence): NotificationRep
     return new PostgresNotificationRepository(persistence.unitOfWork);
   }
   return new MemoryNotificationRepository(persistence.store);
+}
+
+/** Agent tokens (#26), by their hash only, in the unit of work's database. */
+function createAgentTokenRepository(persistence: Persistence): AgentTokenRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresAgentTokenRepository(persistence.unitOfWork);
+  }
+  return new MemoryAgentTokenRepository(persistence.store);
+}
+
+/**
+ * The pepper agent tokens are hashed with: the configured one, or, outside production (where it
+ * is required), one made now, so tokens made by this process stop working when it stops.
+ */
+function agentTokenPepper(config: Config, role: ProcessRole, logger: Logger): string {
+  const configured = config.agentTokens.pepper;
+  if (configured !== null) return configured.reveal();
+  if (role === 'api') {
+    logger.warn(
+      {},
+      'AGENT_TOKEN_PEPPER is not set: agent tokens made now stop working when the API restarts',
+    );
+  }
+  return randomBytes(32).toString('base64url');
 }
 
 /** Where files are kept (#24), and the API routes the local driver's signed URLs point at. */
@@ -750,6 +780,19 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const agentTokenRepository = createAgentTokenRepository(persistence);
+  const agentTokens = new AgentTokenService({
+    unitOfWork,
+    agentTokens: agentTokenRepository,
+    users,
+    projects: projectRepositories.projects,
+    authz,
+    events,
+    secrets: new AgentTokenSecrets(agentTokenPepper(config, role, logger)),
+    ids,
+    clock,
+    logger,
+  });
   const streamTickets = createStreamTicketRepository(persistence);
   const maintenance = new MaintenanceService({
     clock,
@@ -761,6 +804,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     processedWebhooks,
     streamTickets,
     notifications: notificationRepository,
+    agentTokens: agentTokenRepository,
     logger,
   });
 
@@ -850,6 +894,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     realtime,
     assets,
     notifications,
+    agentTokens,
     localFiles: files.localFiles,
     settings: httpSettings(config),
   });
@@ -886,6 +931,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           activity,
           assets,
           notifications,
+          agentTokens,
         });
         await listener?.start();
         relayLoop.start();

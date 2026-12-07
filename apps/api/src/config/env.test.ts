@@ -15,6 +15,7 @@ const PRODUCTION: Readonly<Record<string, string>> = {
   CLERK_PUBLISHABLE_KEY: 'pk_test_123',
   // Made for this test run, like every secret in tests.
   CLERK_WEBHOOK_SIGNING_SECRET: `whsec_${randomBytes(24).toString('base64')}`,
+  AGENT_TOKEN_PEPPER: randomBytes(32).toString('base64url'),
   EMAIL_FROM: 'Troupe <hello@troupe-fixture.dev>',
   RESEND_API_KEY: 're_123',
   S3_ENDPOINT: 'https://storage.troupe-fixture.dev',
@@ -56,6 +57,7 @@ describe('loadConfig', () => {
       auth: { mode: 'dev' },
       email: { from: 'Troupe <no-reply@troupe.localhost>', resendApiKey: null },
       storage: { driver: 'local', dir: '.data/uploads' },
+      agentTokens: { pepper: null },
       stripe: null,
       anthropic: null,
     });
@@ -98,6 +100,7 @@ describe('loadConfig', () => {
     }
     expect(config.email.from).toBe('Troupe <hello@troupe-fixture.dev>');
     expect(config.email.resendApiKey?.reveal()).toBe('re_123');
+    expect(config.agentTokens.pepper?.reveal()).toBe(PRODUCTION.AGENT_TOKEN_PEPPER);
     expect(config.storage).toMatchObject({
       driver: 's3',
       endpoint: 'https://storage.troupe-fixture.dev',
@@ -197,6 +200,7 @@ describe('loadConfig', () => {
     ['CLERK_SECRET_KEY', /required when AUTH_MODE=clerk/],
     ['CLERK_PUBLISHABLE_KEY', /required when AUTH_MODE=clerk/],
     ['CLERK_WEBHOOK_SIGNING_SECRET', /deletions and profile changes arrive as Clerk webhooks/],
+    ['AGENT_TOKEN_PEPPER', /agent tokens are kept hashed with it/],
     ['S3_ACCESS_KEY_ID', /required when STORAGE_DRIVER=s3/],
     ['S3_SECRET_ACCESS_KEY', /required when STORAGE_DRIVER=s3/],
   ])('requires %s in production', (variable, message) => {
@@ -250,6 +254,8 @@ describe('loadConfig', () => {
     ['CLERK_PUBLISHABLE_KEY', 'public', /Clerk publishable key/],
     ['CLERK_WEBHOOK_SIGNING_SECRET', 'abc', /whsec_/],
     ['CLERK_JWT_KEY', '-----BEGIN PUBLIC KEY-----abc-----END PUBLIC KEY-----', /PEM public key/],
+    ['AGENT_TOKEN_PEPPER', 'too short', /at least 32 characters/],
+    ['AGENT_TOKEN_PEPPER', `${'x'.repeat(20)} ${'y'.repeat(20)}`, /without spaces/],
     ['EMAIL_FROM', 'not an email', /sender such as/],
     ['EMAIL_FROM', 'Troupe <nobody>', /sender such as/],
     ['RESEND_API_KEY', 'key', /Resend API key/],
@@ -289,6 +295,7 @@ describe('loadConfig', () => {
       'WEB_ORIGIN',
       'PUBLIC_API_URL',
       'AUTH_MODE',
+      'AGENT_TOKEN_PEPPER',
       'EMAIL_FROM',
       'RESEND_API_KEY',
       'STORAGE_DRIVER',

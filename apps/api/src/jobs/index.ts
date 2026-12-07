@@ -1,5 +1,6 @@
 import type { QueueSpec } from '../ports/jobs.js';
 import { activityConsumer } from './activity.js';
+import { agentTokensConsumer } from './agent-tokens.js';
 import { cleanUpAssetsJob } from './assets.js';
 import { consumerJob, type EventConsumer } from './consumers.js';
 import type { DefinedJob } from './definition.js';
@@ -11,12 +12,13 @@ import { notificationsConsumer } from './notifications.js';
 
 /**
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
- * realtime (#23), notifications (#25).
+ * notifications (#25), agent tokens (#26). Realtime (#23) reads the outbox itself.
  */
 export const EVENT_CONSUMERS: readonly EventConsumer[] = [
   membershipsConsumer,
   activityConsumer,
   notificationsConsumer,
+  agentTokensConsumer,
 ];
 
 /** The jobs a worker runs with these event consumers: the fixed jobs plus one per consumer. */

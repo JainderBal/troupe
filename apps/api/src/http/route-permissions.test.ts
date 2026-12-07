@@ -200,6 +200,9 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'signed-in',
     body: () => ({ items: [{ type: 'mentioned', inApp: true, email: false }] }),
   },
+  'POST /api/v1/me/tokens': { access: 'signed-in', body: () => ({ name: 'Matrix token' }) },
+  'GET /api/v1/me/tokens': { access: 'signed-in' },
+  'DELETE /api/v1/me/tokens/{tokenId}': { access: 'signed-in' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

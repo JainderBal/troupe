@@ -148,6 +148,13 @@
       "when": 1796654990056,
       "tag": "0020_activity_feed_index",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1796655081291,
+      "tag": "0021_agent_tokens",
+      "breakpoints": true
     }
   ]
 }

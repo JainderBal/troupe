@@ -89,12 +89,15 @@ export function payloadTooLarge(c: Context, limitBytes: number): Response {
   });
 }
 
+/** The codes of a 401 for a request that sent no credentials at all. */
+const NO_CREDENTIALS = new Set(['unauthenticated', 'agent_token_missing']);
+
 /**
  * The `WWW-Authenticate` challenge on a 401 (RFC 6750): `error="invalid_token"` when credentials
  * were sent and refused, none when there were none.
  */
 export function bearerChallenge(code: string): string {
-  return code === 'unauthenticated'
+  return NO_CREDENTIALS.has(code)
     ? 'Bearer realm="troupe"'
     : 'Bearer realm="troupe", error="invalid_token"';
 }
