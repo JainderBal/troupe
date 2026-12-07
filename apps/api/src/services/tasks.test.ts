@@ -99,11 +99,23 @@ describe('TaskService', () => {
   }
 
   describe('create', () => {
+    it('numbers tasks in each project from 1, and never gives a number twice', async () => {
+      const first = await create(grace, { title: 'Cut the trailer' });
+      const second = await create(grace, { title: 'Color the trailer' });
+      await memory.tasks.delete(grace, project.id, second.id);
+      const third = await create(ada, { title: 'Score the trailer' });
+      expect([first.number, second.number, third.number]).toEqual([1, 2, 3]);
+
+      const { project: other } = await memory.projects.create(ada, { title: 'Summer tour' });
+      expect((await create(ada, { title: 'Book the venue' }, other.id)).number).toBe(1);
+    });
+
     it('adds a task at the end of its column, and says so', async () => {
       const first = await create(grace, { title: '  Cut the trailer ' });
       expect(first).toEqual({
         id: first.id,
         projectId: project.id,
+        number: 1,
         title: 'Cut the trailer',
         description: null,
         kind: 'work',

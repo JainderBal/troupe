@@ -8,6 +8,9 @@ import type { ProjectRepository } from '../../src/repositories/projects.js';
 import type { TaskRepository } from '../../src/repositories/tasks.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
+/** Task numbers (#28), unique in each project as Postgres requires. */
+let taskNumbers = 0;
+
 export interface ChatHarness {
   readonly chat: ChatRepository;
   /** For the projects, tasks and people that channels and messages point at. */
@@ -83,6 +86,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
       const created: Task = {
         id: nextId(),
         projectId: inProject,
+        number: (taskNumbers += 1),
         title,
         description: null,
         kind: 'work',

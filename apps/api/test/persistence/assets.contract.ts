@@ -8,6 +8,9 @@ import type { ProjectRepository } from '../../src/repositories/projects.js';
 import type { TaskRepository } from '../../src/repositories/tasks.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
+/** Task numbers (#28), unique in each project as Postgres requires. */
+let taskNumbers = 0;
+
 export interface AssetHarness {
   readonly assets: AssetRepository;
   /** For the projects, tasks and people that assets point at. */
@@ -82,6 +85,7 @@ export function assetContract(name: string, create: () => Promise<AssetHarness>)
       const created: Task = {
         id: nextId(),
         projectId: inProject,
+        number: (taskNumbers += 1),
         title: 'Edit the trailer',
         description: null,
         kind: 'work',

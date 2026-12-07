@@ -11,6 +11,7 @@ import { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../../src/infra/db/user-repository.js';
 import { silentLogger } from '../../src/testing/memory-logger.js';
 import { useTestDatabase } from '../../src/testing/postgres.js';
+import { cascadesWithoutIndex } from '../support/schema.js';
 import { taskContract } from './tasks.contract.js';
 
 const testDatabase = useTestDatabase();
@@ -69,8 +70,10 @@ describe('tasks in Postgres', () => {
       updatedAt: at,
       version: 1,
     });
+    let numbers = 0;
     const row = {
       project: projectId,
+      number: null as number | null,
       kind: 'work',
       assignee: null as string | null,
       status: 'todo',
@@ -81,14 +84,15 @@ describe('tasks in Postgres', () => {
     };
     const insert = (overrides: Partial<typeof row>) => {
       const values = { ...row, ...overrides };
+      const number = values.number ?? (numbers += 1);
       return db
         .execute(
-          sql`insert into tasks (id, project_id, title, kind, assignee_id, status, blocked_reason,
-                priority, labels, rank, requires_review, created_by, created_at, updated_at,
-                version)
-              values (${randomUUID()}, ${values.project}, 'Task', ${values.kind}, ${values.assignee},
-                ${values.status}, ${values.reason}, ${values.priority}, '{}', ${values.rank}, false,
-                ${userId}, now(), now(), ${values.version})`,
+          sql`insert into tasks (id, project_id, number, title, kind, assignee_id, status,
+                blocked_reason, priority, labels, rank, requires_review, created_by, created_at,
+                updated_at, version)
+              values (${randomUUID()}, ${values.project}, ${number}, 'Task', ${values.kind},
+                ${values.assignee}, ${values.status}, ${values.reason}, ${values.priority}, '{}',
+                ${values.rank}, false, ${userId}, now(), now(), ${values.version})`,
         )
         .then(
           () => 'ok',
@@ -108,8 +112,28 @@ describe('tasks in Postgres', () => {
     expect(await insert({ rank: 'I' })).toBe('23514');
     expect(await insert({ rank: '' })).toBe('23514');
     expect(await insert({ version: 0 })).toBe('23514');
+    expect(await insert({ number: 0 })).toBe('23514');
+    // 23505: unique_violation, for a number the project has given already.
+    expect(await insert({ number: 1 })).toBe('23505');
     // 23503: foreign_key_violation, for a project or a person that does not exist.
     expect(await insert({ project: randomUUID() })).toBe('23503');
     expect(await insert({ assignee: randomUUID() })).toBe('23503');
+
+    const counter = (lastNumber: number, project = projectId) =>
+      db
+        .execute(
+          sql`insert into task_counters (project_id, last_number)
+              values (${project}, ${lastNumber})`,
+        )
+        .then(
+          () => 'ok',
+          (error: unknown) => sqlStateOf(error),
+        );
+    expect(await counter(0)).toBe('23514');
+    expect(await counter(1, randomUUID())).toBe('23503');
+    expect(await counter(1)).toBe('ok');
+    expect(await cascadesWithoutIndex(testDatabase.database, ['tasks', 'task_counters'])).toEqual(
+      [],
+    );
   });
 });

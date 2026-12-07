@@ -55,8 +55,20 @@ export function byBoardOrder(a: Pick<Task, 'rank' | 'id'>, b: Pick<Task, 'rank' 
 
 /** Each project's board (#19). Ranks order a column; ties never happen under the project lock. */
 export interface TaskRepository {
+  /**
+   * Takes the project's next task number (#28): 1 for its first task, and never a number given
+   * before, even to a task since deleted. Call it in the unit that inserts the task.
+   */
+  nextNumber(projectId: string): Promise<number>;
   insert(task: Task): Promise<void>;
   get(projectId: string, id: string): Promise<Task | null>;
+  /** The project's task with this number (#28), or null. */
+  getByNumber(projectId: string, number: number): Promise<Task | null>;
+  /**
+   * The tasks with this number in the projects `userId` is a current member of (#28), by project
+   * id: what a reference can mean when no project is named.
+   */
+  listByNumber(userId: string, number: number): Promise<Task[]>;
   /** @throws NotFound `task_not_found` */
   update(task: Task): Promise<void>;
   /** @throws NotFound `task_not_found` */

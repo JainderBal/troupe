@@ -10,6 +10,9 @@ import type { ReadRepository } from '../../src/repositories/reads.js';
 import type { TaskRepository } from '../../src/repositories/tasks.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
+/** Task numbers (#28), unique in each project as Postgres requires. */
+let taskNumbers = 0;
+
 export interface ReadHarness {
   readonly reads: ReadRepository;
   /** For the people, projects, members, tasks, channels and messages that markers point at. */
@@ -103,6 +106,7 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
       await store.tasks.insert({
         id,
         projectId: inProject,
+        number: (taskNumbers += 1),
         title: 'Edit the trailer',
         description: null,
         kind: 'work',

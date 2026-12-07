@@ -10,7 +10,7 @@ import {
   taskNotFound,
 } from '../../repositories/tasks.js';
 import { projectMembers, projects } from './schema/projects.js';
-import { tasks } from './schema/tasks.js';
+import { taskCounters, tasks } from './schema/tasks.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 /** A task's due date for ordering someone's tasks: undated ones after every date. */
@@ -21,6 +21,21 @@ export class PostgresTaskRepository implements TaskRepository {
 
   constructor(uow: PostgresUnitOfWork) {
     this.#uow = uow;
+  }
+
+  async nextNumber(projectId: string): Promise<number> {
+    // One statement: the first task's counter is made, later ones count on from it.
+    const [row] = await this.#uow
+      .executor()
+      .insert(taskCounters)
+      .values({ projectId, lastNumber: 1 })
+      .onConflictDoUpdate({
+        target: taskCounters.projectId,
+        set: { lastNumber: sql`${taskCounters.lastNumber} + 1` },
+      })
+      .returning({ lastNumber: taskCounters.lastNumber });
+    if (row === undefined) throw new Error('The task counter returned no row.');
+    return row.lastNumber;
   }
 
   async insert(task: Task): Promise<void> {
@@ -145,6 +160,33 @@ export class PostgresTaskRepository implements TaskRepository {
       .where(and(...conditions))
       .orderBy(asc(dueKey), asc(tasks.id))
       .limit(limit + 1);
+  }
+
+  async getByNumber(projectId: string, number: number): Promise<Task | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(tasks)
+      .where(and(eq(tasks.projectId, projectId), eq(tasks.number, number)));
+    return row ?? null;
+  }
+
+  async listByNumber(userId: string, number: number): Promise<Task[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({ task: tasks })
+      .from(tasks)
+      .innerJoin(
+        projectMembers,
+        and(
+          eq(projectMembers.projectId, tasks.projectId),
+          eq(projectMembers.userId, userId),
+          isNull(projectMembers.leftAt),
+        ),
+      )
+      .where(eq(tasks.number, number))
+      .orderBy(asc(tasks.projectId));
+    return rows.map(({ task }) => task);
   }
 
   async listLinked(projectId: string, deliverableKeys: readonly string[]): Promise<Task[]> {

@@ -19,6 +19,7 @@ import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
 import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
+import { TASK_COUNTERS, type TaskCounter } from './tasks.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
 
 function memberships(store: MemoryStore): MemoryTable<Membership> {
@@ -49,6 +50,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #agreements: MemoryTable<Agreement>;
   readonly #activities: MemoryTable<Activity>;
   readonly #tasks: MemoryTable<Task>;
+  readonly #taskCounters: MemoryTable<TaskCounter>;
   readonly #opsDetails: MemoryTable<ProjectRow>;
   readonly #checklistItems: MemoryTable<ProjectRow>;
   readonly #channels: MemoryTable<ProjectRow>;
@@ -68,6 +70,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#agreements = new MemoryTable(store, 'agreements');
     this.#activities = new MemoryTable(store, 'activities');
     this.#tasks = new MemoryTable(store, 'tasks');
+    this.#taskCounters = new MemoryTable(store, TASK_COUNTERS);
     this.#opsDetails = new MemoryTable(store, 'ops_details');
     this.#checklistItems = new MemoryTable(store, 'checklist_items');
     this.#channels = new MemoryTable(store, 'channels');
@@ -111,10 +114,12 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   delete(id: string): Promise<void> {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
-    // activity, tasks and their ops details and checklists, its chat and read markers, its files
+    // activity, tasks (and its task counter) and their ops details and checklists, its chat and
+    // read markers, its files
     // and links (their stored objects discarded), the notifications about it and the agent
     // tokens limited to it go with it.
     this.#assets.removeProject(id);
+    this.#taskCounters.delete(id);
     for (const table of [
       this.#memberships,
       this.#invitations,
