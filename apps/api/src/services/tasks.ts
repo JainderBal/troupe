@@ -9,7 +9,6 @@ import {
   pageRequest,
   toPage,
 } from '../domain/pagination.js';
-import type { OwnedResource } from '../domain/policies.js';
 import { isRank, rankBetween } from '../domain/ranks.js';
 import { isIsoDate, type Deliverable } from '../domain/terms.js';
 import {
@@ -23,6 +22,7 @@ import {
   type TaskFields,
   type TaskKind,
   type TaskStatus,
+  taskOwnership,
   UNASSIGNED,
 } from '../domain/tasks.js';
 import { cleanLine } from '../domain/text.js';
@@ -120,14 +120,6 @@ function taskInvalid(error: FieldError): Validation {
 
 function invalidFilter(path: string, message: string): Validation {
   return new Validation('invalid_filter', 'The filter is not valid.', [{ path, message }]);
-}
-
-/** Who may change a task under an `own` grant: whoever made it, and whoever it is assigned to. */
-function ownership(task: Task): OwnedResource {
-  return {
-    createdBy: task.createdBy,
-    assigneeIds: task.assigneeId === null ? [] : [task.assigneeId],
-  };
 }
 
 function boardPosition(values: readonly CursorValue[]): BoardPosition {
@@ -285,7 +277,7 @@ export class TaskService {
     const result = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const task = await this.#task(projectId, taskId);
-      assertAllowed(actor, access, 'task.update', ownership(task));
+      assertAllowed(actor, access, 'task.update', taskOwnership(task));
       assertVersion(task.version, expectedVersion, 'task');
       const change = changed(task, fields, clock.now());
       if (change.fields.length === 0) return change;
@@ -334,7 +326,7 @@ export class TaskService {
     const result = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const task = await this.#task(projectId, taskId);
-      assertAllowed(actor, access, 'task.update', ownership(task));
+      assertAllowed(actor, access, 'task.update', taskOwnership(task));
       // Staying blocked keeps the reason, unless a new one is given.
       const reason = given ?? (to === 'blocked' ? task.blockedReason : null);
       assertManualMove(task, to, reason);
