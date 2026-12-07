@@ -3,6 +3,7 @@ import { appInfo } from './app-info.js';
 import { type Config, ConfigError, loadConfig } from './config/env.js';
 import { createApp } from './http/app.js';
 import { ClerkIdentityProvider } from './infra/clerk-identity.js';
+import { ClerkWebhookReceiver } from './infra/clerk-webhooks.js';
 import type { AppEnv, HttpSettings } from './http/types.js';
 import { ConsoleEmailSender } from './infra/console-email.js';
 import { createPostgresDatabase, type PostgresDatabase } from './infra/db/database.js';
@@ -24,6 +25,7 @@ import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
+import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
 import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
@@ -37,7 +39,7 @@ import type { Clock } from './ports/clock.js';
 import type { EmailSender } from './ports/email.js';
 import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
-import type { IdentityProvider } from './ports/identity.js';
+import type { IdentityProvider, IdentityWebhooks } from './ports/identity.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
@@ -54,15 +56,18 @@ import {
 import { MemoryStore } from './repositories/memory/store.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
+import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
 import type { UserRepository } from './repositories/users.js';
+import type { ProcessedWebhookRepository } from './repositories/webhooks.js';
 import { EmailService } from './services/email/email-service.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
 import { IdentityService } from './services/identity.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
+import { UserSyncService } from './services/user-sync.js';
 
 /**
  * The composition root: the one place that reads configuration, picks concrete implementations
@@ -84,6 +89,8 @@ export interface Container {
   readonly email: EmailService;
   /** Signs requests in (Clerk, or `X-Dev-User` in development) and keeps Troupe's user records. */
   readonly identity: IdentityService;
+  /** Follows profile changes and deletions reported by Clerk's webhooks. */
+  readonly userSync: UserSyncService;
   readonly app: OpenAPIHono<AppEnv>;
   /**
    * Starts the job queue, and where this process runs jobs (see `runsJobs`) registers their
@@ -223,6 +230,23 @@ function createUserRepository(persistence: Persistence): UserRepository {
   return new MemoryUserRepository(persistence.store);
 }
 
+/** Webhook deliveries already handled, in the unit of work's database. */
+function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresProcessedWebhookRepository(persistence.unitOfWork);
+  }
+  return new MemoryProcessedWebhookRepository(persistence.store, persistence.unitOfWork);
+}
+
+/**
+ * Clerk's webhooks when a signing secret is configured (always in production). Otherwise none,
+ * and every delivery is refused.
+ */
+export function createIdentityWebhooks(config: Config): IdentityWebhooks | null {
+  if (config.auth.mode !== 'clerk' || config.auth.webhookSigningSecret === null) return null;
+  return new ClerkWebhookReceiver({ signingSecret: config.auth.webhookSigningSecret.reveal() });
+}
+
 /**
  * Clerk (always in production), trusting sessions from the web app's origins; otherwise
  * development sign-in with the `X-Dev-User` header.
@@ -335,10 +359,26 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     keepContent: config.env !== 'production',
   });
+  const users = createUserRepository(persistence);
   const identity = new IdentityService({
     unitOfWork,
-    users: createUserRepository(persistence),
+    users,
     provider: overrides.identityProvider ?? createIdentityProvider(config),
+    clock,
+    ids,
+    logger,
+  });
+  const processedWebhooks = createProcessedWebhookRepository(persistence);
+  const identityWebhooks = createIdentityWebhooks(config);
+  if (config.auth.mode === 'clerk' && identityWebhooks === null) {
+    logger.warn({}, 'Clerk webhooks are refused until CLERK_WEBHOOK_SIGNING_SECRET is set');
+  }
+  const userSync = new UserSyncService({
+    unitOfWork,
+    users,
+    processedWebhooks,
+    events,
+    webhooks: identityWebhooks,
     clock,
     ids,
     logger,
@@ -350,6 +390,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     outbox,
     processed,
     emails,
+    processedWebhooks,
     logger,
   });
 
@@ -401,6 +442,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     readiness,
     email,
     identity,
+    userSync,
     settings: httpSettings(config),
   });
 
@@ -418,6 +460,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     events,
     email,
     identity,
+    userSync,
     app,
     start() {
       started ??= (async () => {

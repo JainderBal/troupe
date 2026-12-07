@@ -6,6 +6,7 @@ import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { IdentityService, SignInRefusal } from '../services/identity.js';
+import type { UserSyncService } from '../services/user-sync.js';
 import type { ReadinessService } from '../services/readiness.js';
 
 /** Values every request handler can read from the Hono context. */
@@ -53,5 +54,6 @@ export interface HttpDeps {
   readonly readiness: ReadinessService;
   readonly email: EmailService;
   readonly identity: IdentityService;
+  readonly userSync: UserSyncService;
   readonly settings: HttpSettings;
 }
