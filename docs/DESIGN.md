@@ -585,8 +585,8 @@ sequenceDiagram
 - **Retention.** Relayed events and processed records are deleted after 30 days. Stream counters
   stay, so numbers never repeat.
 
-No feature consumes events yet. Activity (#18), realtime (#23) and notifications (#25) add their
-consumers to `EVENT_CONSUMERS`.
+Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16). Activity (#18),
+realtime (#23) and notifications (#25) add theirs to `EVENT_CONSUMERS`.
 
 `test/outbox.pg.test.ts` checks the acceptance criteria against Postgres:
 
@@ -898,8 +898,8 @@ including the 429.
 
 ## 15. Projects and permissions (#13)
 
-A project is where a collab lives. Its creator is its first owner; members join through
-invitations (#15) and memberships (#14).
+A project is where a collab lives. Its creator is its first owner; others join through
+invitations (#15), as members (§16).
 
 | Status    | Meaning                                                   | Next                               |
 | --------- | --------------------------------------------------------- | ---------------------------------- |
@@ -937,6 +937,7 @@ says whether a done project still allows it.
 | `project.delete`   | yes   | no     | refused   |
 | `project.activate` | yes   | no     | refused   |
 | `project.complete` | yes   | no     | refused   |
+| `project.leave`    | yes   | yes    | refused   |
 | `member.manage`    | yes   | no     | refused   |
 | `invite.create`    | yes   | no     | refused   |
 | `invite.suggest`   | yes   | yes    | refused   |
@@ -973,7 +974,47 @@ The server checks every request regardless.
 - The project contract runs memory and Postgres: paging, the status filter, the cascade and the
   one-membership rule.
 
-## 16. Conventions
+## 16. Memberships and referral codes (#14)
+
+Owners run a project; members work in it and share in it. A project always keeps an owner, and
+every member carries a referral code, so what they bring in is credited to them.
+
+- **Rows are kept.** Ending a membership (leaving, being removed, a deleted account) sets
+  `left_at`; tasks, sales and payouts keep pointing at the member. Only current memberships are
+  found, counted or listed, so someone who left gets 404 for the project like any stranger. A
+  user has one row per project (`project_members_project_user_key`); joining again reuses it,
+  keeping the referral code (#15).
+- **Referral codes** are 8 characters from `23456789ABCDEFGHJKMNPQRSTVWXYZ` (no 0, 1, I, L, O or
+  U), drawn with `crypto.randomInt` and unique (`project_members_ref_code_key`). 30^8 codes make
+  guessing one impractical and a collision on insert so unlikely that it is left to fail.
+  Codes are read in any case, with spaces or dashes ignored. Public links carry the code as
+  `?ref=`; `GET .../members/me/referral` returns the caller's.
+- **The last-owner rule.** Demoting, removing or leaving as the last owner is a 409
+  `last_owner`. Every change takes the project's row lock first (`Authz` with `forUpdate`), and
+  only then counts owners, so two owners stepping down at once cannot both pass. A container test
+  on Postgres holds both membership rows until both requests wait, then checks that exactly one
+  owner remains; it fails without the lock.
+- **Handing over.** `transfer-ownership` makes another member an owner and the caller a member
+  in one unit.
+- **Deleted accounts.** The `memberships` consumer of `user.deleted` (§13) ends the user's
+  memberships, locking their projects in id order. A project left with no owner passes to the
+  member who joined earliest; one left with nobody stays, unseen.
+
+| Endpoint                                          | Who     | Result                                 |
+| ------------------------------------------------- | ------- | -------------------------------------- |
+| `GET /api/v1/projects/{id}/members`               | members | Current members, earliest joined first |
+| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners  | Change the role                        |
+| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners  | End the membership (`removed`)         |
+| `POST /api/v1/projects/{id}/leave`                | members | End your own (`left`)                  |
+| `POST /api/v1/projects/{id}/transfer-ownership`   | owners  | Hand the project to a member           |
+| `GET /api/v1/projects/{id}/members/me/referral`   | members | Your referral code                     |
+
+Events: `member.role_changed` goes to members; `member.left` (with the reason: `left`,
+`removed` or `account_deleted`) goes by user id to whoever remains and to the member who left,
+who is no longer a member. Later features react to `member.left` to clean up after the member:
+unassign tasks (#19), withdraw submissions (#33), deactivate links.
+
+## 17. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -981,7 +1022,7 @@ The server checks every request regardless.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 17. Decision records
+## 18. Decision records
 
 | ADR                                                       | Decision                                   |
 | --------------------------------------------------------- | ------------------------------------------ |
