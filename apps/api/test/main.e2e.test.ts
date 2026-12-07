@@ -76,7 +76,8 @@ describe('main', () => {
       NODE_ENV: 'production',
       PORT: 'port-LEAK1',
       AUTH_MODE: 'dev',
-      STRIPE_SECRET_KEY: 'sk_live_LEAKME42',
+      // A fake live key: the test proves it is refused and never printed.
+      STRIPE_SECRET_KEY: 'sk_live_LEAKME42', // gitleaks:allow
     });
     const [code] = await run.closed;
     expect(code).toBe(1);
