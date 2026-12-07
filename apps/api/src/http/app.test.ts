@@ -14,6 +14,7 @@ import {
   Validation,
 } from '../domain/errors.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
+import { ReadinessService } from '../services/readiness.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
@@ -30,6 +31,7 @@ function setup(overrides: Partial<HttpSettings> = {}) {
     ids: new SequentialIds(),
     logger,
     rateLimitStore: new MemoryRateLimitStore(),
+    readiness: new ReadinessService([], logger),
     settings: {
       webOrigins: [WEB_ORIGIN],
       bodyLimitBytes: 1024,

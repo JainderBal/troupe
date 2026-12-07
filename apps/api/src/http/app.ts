@@ -13,6 +13,7 @@ import {
 import { clientAddress, rateLimit } from './middleware/rate-limit.js';
 import { requestContext } from './middleware/request-context.js';
 import { DOCS_PATH, OPENAPI_PATH, openApiConfig } from './openapi.js';
+import { registerHealthRoutes } from './routes/health.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { ProblemSchema } from './schemas.js';
 import type { AppEnv, HttpDeps } from './types.js';
@@ -84,6 +85,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   );
 
   app.openAPIRegistry.register('Problem', ProblemSchema);
+  registerHealthRoutes(app, deps.readiness);
   registerMetaRoutes(app);
 
   app.doc31(OPENAPI_PATH, openApiConfig);
