@@ -1,0 +1,433 @@
+import { NotFound } from '../domain/errors.js';
+import { type DomainEvent, systemActor } from '../domain/events.js';
+import { isUuid } from '../domain/ids.js';
+import type { Invitation } from '../domain/invitations.js';
+import {
+  NOTIFICATION_CREATED,
+  type Notice,
+  type Notification,
+  type NotificationContent,
+  type NotificationPreference,
+  noticeOf,
+  parsePreferences,
+  preferencesFrom,
+  type Recipients,
+  settingFor,
+} from '../domain/notifications.js';
+import {
+  type Page,
+  pageRequest,
+  type TimePosition,
+  timeCursor,
+  timePosition,
+  toPage,
+} from '../domain/pagination.js';
+import type { Project } from '../domain/projects.js';
+import type { Actor, User } from '../domain/users.js';
+import type { Clock } from '../ports/clock.js';
+import type { IdGenerator } from '../ports/ids.js';
+import type { Logger } from '../ports/logger.js';
+import type { InvitationRepository } from '../repositories/invitations.js';
+import type { NotificationRepository } from '../repositories/notifications.js';
+import type {
+  MemberListing,
+  MembershipRepository,
+  ProjectRepository,
+} from '../repositories/projects.js';
+import type { TermsRepository } from '../repositories/terms.js';
+import type { UnitOfWork } from '../repositories/unit-of-work.js';
+import type { UserRepository } from '../repositories/users.js';
+import { assertWebActor } from './authz.js';
+import type { EmailService } from './email/email-service.js';
+import { invitationEmail } from './email/invitation.js';
+import {
+  assignmentEmail,
+  mentionEmail,
+  suggestionEmail,
+  termsWaitingEmail,
+} from './email/notifications.js';
+import type { EventRecorder } from './events.js';
+
+export interface NotificationServiceDeps {
+  readonly unitOfWork: UnitOfWork;
+  readonly notifications: NotificationRepository;
+  readonly users: UserRepository;
+  readonly projects: ProjectRepository;
+  readonly memberships: MembershipRepository;
+  readonly invitations: InvitationRepository;
+  readonly terms: TermsRepository;
+  readonly events: EventRecorder;
+  readonly email: EmailService;
+  readonly ids: IdGenerator;
+  readonly clock: Clock;
+  readonly logger: Logger;
+  /** The web app's origin, which emails link to. */
+  readonly webUrl: string;
+}
+
+/** What delivering one event did. */
+export interface Delivery {
+  /** Notifications added. */
+  readonly notified: number;
+  /** Emails queued. */
+  readonly emailed: number;
+  /** Notifications deleted, for someone who left a project or deleted their account. */
+  readonly forgotten: number;
+}
+
+const NOTHING: Delivery = { notified: 0, emailed: 0, forgotten: 0 };
+
+export interface NotificationView {
+  readonly notification: Notification;
+  /** Who caused it; a deleted account shows as such. */
+  readonly actor: User | null;
+  /** The project it is about, by its title now. */
+  readonly project: Pick<Project, 'id' | 'title'> | null;
+}
+
+export interface InboxInput {
+  readonly unreadOnly?: boolean;
+  readonly limit?: number;
+  readonly cursor?: string | null;
+}
+
+export interface ReadAllInput {
+  /** Up to this notification, the newest the person has seen; all of them when left out. */
+  readonly notificationId?: string;
+}
+
+/** Who an event notifies, and the invitation it is about, for its email. */
+interface Resolved {
+  readonly userIds: readonly string[];
+  readonly invitation: Invitation | null;
+}
+
+const NOBODY: Resolved = { userIds: [], invitation: null };
+
+function notificationNotFound(): NotFound {
+  return new NotFound('notification_not_found', 'You have no such notification.');
+}
+
+/**
+ * The notification center (#25). The notification consumer hands it events; it decides who is
+ * told, keeps a notification for each of them who wants one in the app, and emails those who keep
+ * email on for the type. People read, mark read and choose what they get through the API.
+ */
+export class NotificationService {
+  readonly #deps: NotificationServiceDeps;
+
+  constructor(deps: NotificationServiceDeps) {
+    this.#deps = deps;
+  }
+
+  /**
+   * Acts on one event: notifies the people it is for, or forgets what someone who left was told.
+   * An event delivered again notifies nobody again. Runs in the caller's unit, or one of its own.
+   */
+  async deliver(event: DomainEvent): Promise<Delivery> {
+    const notice = noticeOf(event);
+    if (notice === null) return NOTHING;
+    const { unitOfWork, notifications, logger } = this.#deps;
+    const delivery = await unitOfWork.run(async (): Promise<Delivery> => {
+      switch (notice.kind) {
+        case 'forget_member':
+          return {
+            ...NOTHING,
+            forgotten: await notifications.deleteForMember(notice.projectId, notice.userId),
+          };
+        case 'forget_user':
+          return { ...NOTHING, forgotten: await notifications.deleteForUser(notice.userId) };
+        case 'notify':
+          return this.#notify(event, notice);
+      }
+    });
+    if (delivery.notified + delivery.emailed + delivery.forgotten > 0) {
+      logger.info(
+        { eventId: event.id, eventType: event.type, ...delivery },
+        'notifications delivered',
+      );
+    }
+    return delivery;
+  }
+
+  /**
+   * The caller's notifications, newest first.
+   *
+   * @throws Forbidden `agent_not_allowed` for an agent
+   * @throws Validation `invalid_cursor`
+   */
+  async list(actor: Actor, input: InboxInput = {}): Promise<Page<NotificationView>> {
+    assertWebActor(actor);
+    const page = pageRequest(input);
+    const rows = await this.#deps.notifications.list(actor.userId, {
+      unreadOnly: input.unreadOnly === true,
+      before: page.after === null ? null : timePosition(page.after),
+      limit: page.limit,
+    });
+    return toPage(await this.#views(rows), page.limit, ({ notification }) =>
+      timeCursor(notification),
+    );
+  }
+
+  /** @throws Forbidden `agent_not_allowed` for an agent */
+  async unreadCount(actor: Actor): Promise<number> {
+    assertWebActor(actor);
+    return this.#deps.notifications.countUnread(actor.userId);
+  }
+
+  /**
+   * Marks one of the caller's notifications read. One read already keeps when it was first read.
+   *
+   * @throws Forbidden `agent_not_allowed` for an agent
+   * @throws NotFound `notification_not_found`, for someone else's too
+   */
+  async markRead(actor: Actor, notificationId: string): Promise<void> {
+    assertWebActor(actor);
+    const { notifications, clock } = this.#deps;
+    const found =
+      isUuid(notificationId) &&
+      (await notifications.markRead(actor.userId, notificationId, clock.now()));
+    if (!found) throw notificationNotFound();
+  }
+
+  /**
+   * Marks read every unread notification of the caller, or those up to one they name: what
+   * arrived after the newest they saw stays unread. Returns how many it marked.
+   *
+   * @throws Forbidden `agent_not_allowed` for an agent
+   * @throws NotFound `notification_not_found` for a notification they do not have
+   */
+  async markAllRead(actor: Actor, input: ReadAllInput = {}): Promise<number> {
+    assertWebActor(actor);
+    const { unitOfWork, notifications, clock } = this.#deps;
+    return unitOfWork.run(async () => {
+      let upTo: TimePosition | null = null;
+      if (input.notificationId !== undefined) {
+        const newest = isUuid(input.notificationId)
+          ? await notifications.get(actor.userId, input.notificationId)
+          : null;
+        if (newest === null) throw notificationNotFound();
+        upTo = { createdAt: newest.createdAt, id: newest.id };
+      }
+      return notifications.markAllRead(actor.userId, upTo, clock.now());
+    });
+  }
+
+  /**
+   * The caller's choice for every type, in a fixed order.
+   *
+   * @throws Forbidden `agent_not_allowed` for an agent
+   */
+  async preferences(actor: Actor): Promise<readonly NotificationPreference[]> {
+    assertWebActor(actor);
+    return preferencesFrom(await this.#deps.notifications.preferences(actor.userId));
+  }
+
+  /**
+   * Changes the caller's choice for the types given; the others stay as they were. Returns every
+   * type's.
+   *
+   * @throws Forbidden `agent_not_allowed` for an agent
+   * @throws Validation `preferences_invalid`
+   */
+  async updatePreferences(
+    actor: Actor,
+    items: readonly { readonly type: string; readonly inApp: boolean; readonly email: boolean }[],
+  ): Promise<readonly NotificationPreference[]> {
+    assertWebActor(actor);
+    const changes = parsePreferences(items);
+    const { unitOfWork, notifications, clock, logger } = this.#deps;
+    const saved = await unitOfWork.run(async () => {
+      await notifications.savePreferences(actor.userId, changes, clock.now());
+      return notifications.preferences(actor.userId);
+    });
+    logger.info({ types: changes.map(({ type }) => type) }, 'notification preferences changed');
+    return preferencesFrom(saved);
+  }
+
+  async #notify(
+    event: DomainEvent,
+    notice: Extract<Notice, { kind: 'notify' }>,
+  ): Promise<Delivery> {
+    const { projects, memberships, users } = this.#deps;
+    const project = await projects.get(notice.projectId);
+    if (project === null) return NOTHING;
+    const resolved = await this.#resolve(
+      notice.projectId,
+      notice.recipients,
+      await memberships.list(notice.projectId),
+    );
+    // Nobody hears about what they did themselves, through their own Claude Code included.
+    const userIds = [...new Set(resolved.userIds)].filter((userId) => userId !== event.actorId);
+    if (userIds.length === 0) return NOTHING;
+    const people = new Map(
+      (await users.getMany([...userIds, event.actorId])).map((user) => [user.id, user]),
+    );
+    let notified = 0;
+    let emailed = 0;
+    for (const userId of userIds) {
+      const person = people.get(userId);
+      if (person === undefined || person.deletedAt !== null) continue;
+      const outcome = await this.#tell(event, notice, person, {
+        actor: people.get(event.actorId) ?? null,
+        project,
+        invitation: resolved.invitation,
+      });
+      if (outcome === 'duplicate') continue;
+      if (outcome.notified) notified += 1;
+      if (outcome.emailed) emailed += 1;
+    }
+    return { notified, emailed, forgotten: 0 };
+  }
+
+  /**
+   * Who the recipients are now: members still in the project, the invitee of an invitation still
+   * waiting for them, the members yet to accept a proposal still open.
+   */
+  async #resolve(
+    projectId: string,
+    recipients: Recipients,
+    members: readonly MemberListing[],
+  ): Promise<Resolved> {
+    const memberIds = members.map(({ user }) => user.id);
+    switch (recipients.kind) {
+      case 'users':
+        return {
+          userIds: recipients.userIds.filter((id) => memberIds.includes(id)),
+          invitation: null,
+        };
+      case 'owners': {
+        const invitation = await this.#deps.invitations.get(recipients.invitationId);
+        if (invitation?.status !== 'suggested') return NOBODY;
+        return {
+          userIds: members
+            .filter(({ membership }) => membership.role === 'owner')
+            .map(({ user }) => user.id),
+          invitation,
+        };
+      }
+      case 'awaiting_acceptance': {
+        const proposal = await this.#deps.terms.get(projectId, recipients.version);
+        if (proposal === null || proposal.status !== 'open') return NOBODY;
+        const accepted = new Set(proposal.acceptances.map(({ userId }) => userId));
+        return { userIds: memberIds.filter((id) => !accepted.has(id)), invitation: null };
+      }
+      case 'invitee': {
+        const invitation = await this.#deps.invitations.get(recipients.invitationId);
+        if (invitation?.status !== 'pending' || invitation.inviteeUserId === null) return NOBODY;
+        return { userIds: [invitation.inviteeUserId], invitation };
+      }
+    }
+  }
+
+  /** Notifies one person as they chose: in the app, by email, both or neither. */
+  async #tell(
+    event: DomainEvent,
+    notice: Extract<Notice, { kind: 'notify' }>,
+    person: User,
+    context: EmailContext,
+  ): Promise<'duplicate' | { notified: boolean; emailed: boolean }> {
+    const { notifications, events, ids } = this.#deps;
+    const { content, projectId } = notice;
+    const setting = settingFor(await notifications.preferences(person.id), content.type);
+    let notified = false;
+    if (setting.inApp) {
+      const notification: Notification = {
+        id: ids.next(),
+        userId: person.id,
+        eventId: event.id,
+        projectId,
+        actorId: event.actorId,
+        via: event.via,
+        createdAt: event.occurredAt,
+        readAt: null,
+        ...content,
+      };
+      // Its person has it already: the event was delivered before, and emailed then.
+      if (!(await notifications.insert(notification))) return 'duplicate';
+      await events.record({
+        type: NOTIFICATION_CREATED,
+        // Outside any project, so it reaches its person's own streams and no feed.
+        projectId: null,
+        actor: systemActor(person.id),
+        audience: { kind: 'users', userIds: [person.id] },
+        payload: { notificationId: notification.id, notificationType: content.type, projectId },
+      });
+      notified = true;
+    }
+    const emailed = setting.email && (await this.#email(person, content, context));
+    return { notified, emailed };
+  }
+
+  /** Emails one person about a notification, at their verified address only. */
+  async #email(
+    person: User,
+    content: NotificationContent,
+    { actor, project, invitation }: EmailContext,
+  ): Promise<boolean> {
+    if (person.email === null || !person.emailVerified) return false;
+    const { email, users, webUrl } = this.#deps;
+    const to = person.email;
+    const common = {
+      actorName: actor?.displayName ?? 'Someone',
+      projectTitle: project.title,
+      url: `${webUrl}/notifications`,
+      settingsUrl: `${webUrl}/settings/notifications`,
+    };
+    switch (content.type) {
+      case 'invitation_received': {
+        // Found through the invitation, so it is there; the invitation email links to the app.
+        if (invitation === null) return false;
+        const data = {
+          inviterName: common.actorName,
+          projectTitle: project.title,
+          url: `${webUrl}/invitations`,
+          openUntil: invitation.expiresAt.toISOString().slice(0, 10),
+        };
+        return (await email.queue({ to, template: invitationEmail, data })).queued;
+      }
+      case 'invitation_suggested': {
+        const inviteeId = invitation?.inviteeUserId ?? null;
+        const invitee = inviteeId === null ? null : await users.get(inviteeId);
+        const data = { ...common, inviteeName: invitee?.displayName ?? null };
+        return (await email.queue({ to, template: suggestionEmail, data })).queued;
+      }
+      case 'mentioned': {
+        const data = { ...common, place: content.data.channelKind };
+        return (await email.queue({ to, template: mentionEmail, data })).queued;
+      }
+      case 'task_assigned': {
+        const { title: taskTitle, itemText } = content.data;
+        const data = { ...common, taskTitle, itemText };
+        return (await email.queue({ to, template: assignmentEmail, data })).queued;
+      }
+      case 'terms_waiting': {
+        const data = { ...common, version: content.data.version };
+        return (await email.queue({ to, template: termsWaitingEmail, data })).queued;
+      }
+    }
+  }
+
+  async #views(rows: readonly Notification[]): Promise<NotificationView[]> {
+    const { users, projects } = this.#deps;
+    const [people, titled] = await Promise.all([
+      users.getMany(rows.map(({ actorId }) => actorId)),
+      projects.getMany(rows.flatMap(({ projectId }) => (projectId === null ? [] : [projectId]))),
+    ]);
+    const personById = new Map(people.map((user) => [user.id, user]));
+    const projectById = new Map(titled.map(({ id, title }) => [id, { id, title }]));
+    return rows.map((notification) => ({
+      notification,
+      actor: personById.get(notification.actorId) ?? null,
+      project:
+        notification.projectId === null ? null : (projectById.get(notification.projectId) ?? null),
+    }));
+  }
+}
+
+interface EmailContext {
+  readonly actor: User | null;
+  readonly project: Project;
+  /** The invitation an invitation notification is about. */
+  readonly invitation: Invitation | null;
+}

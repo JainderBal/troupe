@@ -1,3 +1,4 @@
+import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
 import type { Clock } from '../ports/clock.js';
@@ -12,6 +13,7 @@ import { MemoryReadRepository } from '../repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
+import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
 import {
   MemoryMembershipRepository,
@@ -26,6 +28,7 @@ import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
 import { MembershipService } from '../services/memberships.js';
+import { NotificationService } from '../services/notifications.js';
 import { ProjectService } from '../services/projects.js';
 import { OpsService } from '../services/ops.js';
 import { ReadService } from '../services/reads.js';
@@ -43,10 +46,10 @@ export const TEST_API_URL = 'http://localhost:4000';
 
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat, read state, realtime streams and files over the same memory store and unit of work as
- * `identity`, as the container wires them. `mail` keeps the email they queue; `storage` the files
- * uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers them to
- * the feed, as the relay would.
+ * chat, read state, realtime streams, files and notifications over the same memory store and unit
+ * of work as `identity`, as the container wires them. `mail` keeps the email they queue; `storage`
+ * the files uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers
+ * them to the feed, as the relay would; `relayEvents` delivers them to notifications too.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
@@ -95,7 +98,7 @@ export function createMemoryProjects(
    * Numbers every event not yet relayed, tells the hub which streams moved, and hands the events
    * to the activity feed, each in a unit of its own.
    */
-  async function relayActivity(): Promise<void> {
+  async function relayActivity(): Promise<NumberedEvent[]> {
     const pending = await unitOfWork.run(() => outbox.sequencePending(1_000, deps.clock.now()));
     await hub.publish(pending.flatMap((event) => event.positions.map(({ stream }) => stream)));
     for (const event of pending) await unitOfWork.run(() => activity.record(event));
@@ -103,6 +106,7 @@ export function createMemoryProjects(
       pending.map(({ id }) => id),
       deps.clock.now(),
     );
+    return pending;
   }
   const lifecycle = new LifecycleService({
     unitOfWork,
@@ -202,6 +206,29 @@ export function createMemoryProjects(
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
+  const notificationRepository = new MemoryNotificationRepository(store);
+  const notifications = new NotificationService({
+    unitOfWork,
+    notifications: notificationRepository,
+    users,
+    ...repositories,
+    invitations: invitationRepository,
+    terms: termsRepository,
+    events,
+    email: mail.email,
+    webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
+  /**
+   * Relays as `relayActivity` does, then hands the same events to the notification center, each
+   * in a unit of its own, as its consumer would. The `notification.created` events that records
+   * are relayed by the next call.
+   */
+  async function relayEvents(): Promise<void> {
+    for (const event of await relayActivity()) {
+      await unitOfWork.run(() => notifications.deliver(event));
+    }
+  }
   return {
     projects,
     members,
@@ -216,7 +243,9 @@ export function createMemoryProjects(
     reads,
     realtime,
     assets,
+    notifications,
     relayActivity,
+    relayEvents,
     projectRepository,
     membershipRepository,
     invitationRepository,
@@ -228,6 +257,7 @@ export function createMemoryProjects(
     chatRepository,
     readRepository,
     assetRepository,
+    notificationRepository,
     storage,
     streamTickets,
     hub,

@@ -163,7 +163,7 @@ export class InvitationService {
       invitation = { ...invitation, tokenHash: token?.hash ?? null };
       await invitations.insert(invitation);
       if (sends) {
-        await this.#send(actor, invitation, access.project, token?.token ?? null, target.user);
+        await this.#send(actor, invitation, access.project, token?.token ?? null);
       } else {
         await this.#record('invitation.suggested', actor, invitation);
       }
@@ -202,13 +202,7 @@ export class InvitationService {
         const token = this.#token(pending);
         const sent: Invitation = { ...pending, tokenHash: token?.hash ?? null };
         await this.#deps.invitations.update(sent);
-        await this.#send(
-          actor,
-          sent,
-          project,
-          token?.token ?? null,
-          await this.#user(sent.inviteeUserId),
-        );
+        await this.#send(actor, sent, project, token?.token ?? null);
         return sent;
       },
     );
@@ -271,13 +265,7 @@ export class InvitationService {
         const token = this.#token(reopened);
         const resent: Invitation = { ...reopened, tokenHash: token?.hash ?? null };
         await this.#deps.invitations.update(resent);
-        await this.#send(
-          actor,
-          resent,
-          project,
-          token?.token ?? null,
-          await this.#user(resent.inviteeUserId),
-        );
+        await this.#send(actor, resent, project, token?.token ?? null);
         return resent;
       },
     );
@@ -577,30 +565,28 @@ export class InvitationService {
       : newSecretToken();
   }
 
-  /** Emails the invitee (at the invited address, or a handle's verified one) and records it. */
+  /**
+   * Records that the invitation went out. An invitation to an address nobody has claimed is
+   * emailed here, as its link carries the token; an invitee with an account hears through their
+   * notifications (#25), in the app and by email as they chose.
+   */
   async #send(
     actor: EventActor,
     invitation: Invitation,
     project: Project,
     token: string | null,
-    inviteeUser: User | null,
   ): Promise<void> {
     const { email, users, webUrl } = this.#deps;
-    const to =
-      invitation.inviteeEmail ??
-      (inviteeUser !== null && inviteeUser.emailVerified ? inviteeUser.email : null);
-    if (to !== null) {
+    if (token !== null && invitation.inviteeEmail !== null) {
       const inviter = await users.get(invitation.approvedBy ?? invitation.invitedBy);
-      // The token goes in the fragment, which browsers never send to a server or a referrer.
-      const url =
-        token === null ? `${webUrl}/invitations` : `${webUrl}/invitations/claim#token=${token}`;
       await email.queue({
-        to,
+        to: invitation.inviteeEmail,
         template: invitationEmail,
         data: {
           inviterName: inviter?.displayName ?? 'A creator',
           projectTitle: project.title,
-          url,
+          // In the fragment, which browsers never send to a server or a referrer.
+          url: `${webUrl}/invitations/claim#token=${token}`,
           openUntil: invitation.expiresAt.toISOString().slice(0, 10),
         },
       });
@@ -616,10 +602,6 @@ export class InvitationService {
       audience: type === 'invitation.accepted' ? { kind: 'members' } : { kind: 'owners' },
       payload: { invitationId: invitation.id, status: invitation.status },
     });
-  }
-
-  async #user(id: string | null): Promise<User | null> {
-    return id === null ? null : this.#deps.users.get(id);
   }
 
   async #views(

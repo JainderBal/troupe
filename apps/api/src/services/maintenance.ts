@@ -1,8 +1,10 @@
+import { NOTIFICATION_RETENTION_MS } from '../domain/notifications.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailRepository } from '../repositories/emails.js';
+import type { NotificationRepository } from '../repositories/notifications.js';
 import type { OutboxRepository, ProcessedEventRepository } from '../repositories/outbox.js';
 import type { StreamTicketRepository } from '../repositories/realtime.js';
 import type { ProcessedWebhookRepository } from '../repositories/webhooks.js';
@@ -21,6 +23,7 @@ export interface MaintenanceDeps {
   readonly emails: EmailRepository;
   readonly processedWebhooks: ProcessedWebhookRepository;
   readonly streamTickets: StreamTicketRepository;
+  readonly notifications: NotificationRepository;
   readonly logger: Logger;
 }
 
@@ -32,6 +35,7 @@ export interface PurgeResult {
   readonly emails: number;
   readonly processedWebhooks: number;
   readonly streamTickets: number;
+  readonly notifications: number;
 }
 
 /** Housekeeping the worker runs on a schedule, so tables only hold rows that still matter. */
@@ -46,7 +50,8 @@ export class MaintenanceService {
    * Deletes expired idempotency keys, ended rate-limit windows, events (with the records of who
    * processed them) relayed more than `EVENT_RETENTION_MS` ago, emails queued more than
    * `EMAIL_RETENTION_MS` ago, webhook deliveries processed more than `WEBHOOK_RETENTION_MS`
-   * ago, and stream tickets that expired unredeemed.
+   * ago, stream tickets that expired unredeemed, and notifications about what happened more than
+   * `NOTIFICATION_RETENTION_MS` ago.
    */
   async purgeExpired(): Promise<PurgeResult> {
     const now = this.#deps.clock.now();
@@ -60,6 +65,7 @@ export class MaintenanceService {
       emails,
       webhooks,
       streamTickets,
+      notifications,
     ] = await Promise.all([
       this.#deps.idempotencyStore.purgeExpired(now),
       this.#deps.rateLimitStore.purgeExpired(now),
@@ -68,6 +74,7 @@ export class MaintenanceService {
       this.#deps.emails.purgeBefore(before(EMAIL_RETENTION_MS)),
       this.#deps.processedWebhooks.purgeBefore(before(WEBHOOK_RETENTION_MS)),
       this.#deps.streamTickets.purgeExpired(now),
+      this.#deps.notifications.purgeBefore(before(NOTIFICATION_RETENTION_MS)),
     ]);
     const result = {
       idempotencyKeys,
@@ -77,6 +84,7 @@ export class MaintenanceService {
       emails,
       processedWebhooks: webhooks,
       streamTickets,
+      notifications,
     };
     this.#deps.logger.info(result, 'expired rows purged');
     return result;

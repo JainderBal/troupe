@@ -40,6 +40,7 @@ import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-reposit
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresAssetRepository } from './infra/db/asset-repository.js';
+import { PostgresNotificationRepository } from './infra/db/notification-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -90,6 +91,7 @@ import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js'
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import { MemoryAssetRepository } from './repositories/memory/assets.js';
+import { MemoryNotificationRepository } from './repositories/memory/notifications.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
@@ -98,6 +100,7 @@ import type { StreamTicketRepository } from './repositories/realtime.js';
 import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import type { AssetRepository } from './repositories/assets.js';
+import type { NotificationRepository } from './repositories/notifications.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -116,6 +119,7 @@ import { ProposalCanceller, TermsService } from './services/terms.js';
 import { ActivityService } from './services/activity.js';
 import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { AssetService } from './services/assets.js';
+import { NotificationService } from './services/notifications.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
@@ -380,6 +384,14 @@ function createStreamTicketRepository(persistence: Persistence): StreamTicketRep
 function createAssetRepository(persistence: Persistence): AssetRepository {
   if (persistence.kind === 'postgres') return new PostgresAssetRepository(persistence.unitOfWork);
   return new MemoryAssetRepository(persistence.store);
+}
+
+/** Each person's notifications and their choice of them, in the unit of work's database. */
+function createNotificationRepository(persistence: Persistence): NotificationRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresNotificationRepository(persistence.unitOfWork);
+  }
+  return new MemoryNotificationRepository(persistence.store);
 }
 
 /** Where files are kept (#24), and the API routes the local driver's signed URLs point at. */
@@ -705,10 +717,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  // Links in emails open the first web origin: the web app's own.
+  const webUrl = config.http.webOrigins[0] ?? 'http://localhost:5173';
+  const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
     unitOfWork,
     ...projectRepositories,
-    invitations: createInvitationRepository(persistence),
+    invitations: invitationRepository,
     users,
     authz,
     events,
@@ -718,8 +733,22 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     refCodes,
     clock,
     logger,
-    // Links in invitation emails open the first web origin: the web app's own.
-    webUrl: config.http.webOrigins[0] ?? 'http://localhost:5173',
+    webUrl,
+  });
+  const notificationRepository = createNotificationRepository(persistence);
+  const notifications = new NotificationService({
+    unitOfWork,
+    notifications: notificationRepository,
+    users,
+    ...projectRepositories,
+    invitations: invitationRepository,
+    terms: termsRepository,
+    events,
+    email,
+    ids,
+    clock,
+    logger,
+    webUrl,
   });
   const streamTickets = createStreamTicketRepository(persistence);
   const maintenance = new MaintenanceService({
@@ -731,6 +760,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     emails,
     processedWebhooks,
     streamTickets,
+    notifications: notificationRepository,
     logger,
   });
 
