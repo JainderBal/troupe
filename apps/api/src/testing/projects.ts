@@ -6,6 +6,7 @@ import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
+import { MemoryReadRepository } from '../repositories/memory/reads.js';
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
@@ -23,6 +24,7 @@ import { LifecycleService } from '../services/lifecycle.js';
 import { MembershipService } from '../services/memberships.js';
 import { ProjectService } from '../services/projects.js';
 import { OpsService } from '../services/ops.js';
+import { ReadService } from '../services/reads.js';
 import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
@@ -31,9 +33,9 @@ import { SequentialRefCodes } from './sequential-ref-codes.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 /**
- * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board
- * and chat over the same memory store and unit of work as `identity`, as the container wires
- * them. `mail` keeps the email they queue; `relayActivity` delivers recorded events to the feed,
+ * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
+ * chat and read state over the same memory store and unit of work as `identity`, as the container
+ * wires them. `mail` keeps the email they queue; `relayActivity` delivers recorded events to the feed,
  * as the relay would.
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
@@ -127,6 +129,14 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const readRepository = new MemoryReadRepository(store);
+  const reads = new ReadService({
+    unitOfWork,
+    reads: readRepository,
+    chat: chatRepository,
+    authz,
+    ...deps,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...repositories,
@@ -167,6 +177,7 @@ export function createMemoryProjects(
     tasks,
     ops,
     chat,
+    reads,
     relayActivity,
     projectRepository,
     membershipRepository,
@@ -177,6 +188,7 @@ export function createMemoryProjects(
     taskRepository,
     opsRepository,
     chatRepository,
+    readRepository,
     mail,
     authz,
     refCodes,
