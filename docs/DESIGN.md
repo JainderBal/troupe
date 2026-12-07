@@ -257,6 +257,7 @@ Invalid configuration. Fix these environment variables:
 | `EMAIL_FROM` on a real domain, plus `RESEND_API_KEY`       | Mail must come from a verified sender.     |
 | `WEB_ORIGIN` and `PUBLIC_API_URL` are required, https      | CORS and links must point at the real app. |
 | `STRIPE_SECRET_KEY` must start with `sk_test_`, **always** | Troupe never touches live money.           |
+| `AGENT_TOKEN_PEPPER` is required, 32 characters or more    | Agent tokens are hashed with it (§28).     |
 
 Resend refuses senders on unverified domains, so a production `EMAIL_FROM` must be on a domain
 verified there; config rejects local and example domains outright.
@@ -437,6 +438,10 @@ sequenceDiagram
 - Only 2xx responses are stored (status, body, `content-type`, `location`, `etag`), for 24
   hours. Any other response releases the key: the unit of work rolled back, so nothing happened
   and a retry runs again.
+- A 2xx response marked `Cache-Control: no-store` shows a secret once, such as a new agent
+  token (§28). Only its status is kept, never its body: a retry gets 409
+  `idempotency_response_not_kept` (with `Idempotent-Replayed: true`), so the request neither runs
+  twice nor shows the secret again.
 - A claim holds its key for a 60-second lease. If the process dies mid-request, a retry of the
   same request takes the key over once the lease ends. Only the claim that holds a key can
   complete or release it.
@@ -519,13 +524,13 @@ flowchart LR
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                                                                                                                            |
-| --------------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, and notifications over 90 days old (§27) |
-| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                            |
-| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                          |
-| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                         |
+| Job                         | Schedule      | What it does                                                                                                                                                                                                                                                                                    |
+| --------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, notifications over 90 days old (§27), and agent tokens revoked or expired over 30 days ago (§28) |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                    |
+| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                  |
+| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                        |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                 |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -605,7 +610,9 @@ sequenceDiagram
   stay, so numbers never repeat.
 
 Consumers so far: `memberships` (#14) ends a deleted user's memberships (§16), `activity` (#18)
-builds each project's feed (§20), and `notifications` (#25) tells people what needs them (§27).
+builds each project's feed (§20), `notifications` (#25) tells people what needs them (§27), and
+`agent-tokens` (#26) ends the tokens of someone who left a project or deleted their account
+(§28).
 Realtime (#23) has none: its streams read the outbox directly, woken by the relay's hints (§25),
 so an update waits for no queue.
 
@@ -770,7 +777,10 @@ sequenceDiagram
   states who may call it in the matrix (§15), so a new route fails the test until it does.
 - Handlers get the caller with `actorOf(c)`. Services take the `Actor`: the user id, and `via`
   (`web`, or `claude_code` for calls through MCP from #27).
-- The access log line carries the signed-in user's id.
+- The access log line carries the signed-in user's id, and the agent token's for a call from
+  Claude Code (§28).
+- An agent token (`trp_…`) is no session: `authenticate` refuses it without asking Clerk, with
+  401 `agent_token_not_accepted`. Tokens work only at `/mcp` (§28).
 
 ### Development sign-in
 
@@ -1882,7 +1892,88 @@ job delivered twice notifies once. Route tests read, count, mark read and change
 the web app would, and the route matrix covers every new route. Through the containers on
 Postgres, a mention goes through the worker into the person's inbox and onto their stream.
 
-## 28. Conventions
+## 28. Agent tokens (#26)
+
+A creator's own Claude Code reaches Troupe through MCP (#27) with a personal agent token, which
+they make in the web app and give to Claude Code once, with `claude mcp add`. Troupe never sees
+or keeps any Claude credential. [ADR 0018](adr/0018-personal-agent-tokens.md) explains the
+choices.
+
+```mermaid
+sequenceDiagram
+  participant W as Web app (signed in)
+  participant A as API
+  participant CC as Claude Code
+  participant M as /mcp (#27)
+  W->>A: POST /api/v1/me/tokens { name, projectId?, expiresInDays? }
+  A->>A: trp_<prefix>_<secret>, keep HMAC-SHA256(pepper, token)
+  A-->>W: 201 { token, secret }, Cache-Control: no-store
+  W->>CC: the person pastes claude mcp add … --header "Authorization: Bearer trp_…"
+  CC->>M: tool call + Bearer trp_…
+  M->>M: requireAgentToken: prefix → row, hash matches, active, person not deleted
+  M->>M: actor { userId, via: claude_code, projectId? }, then the token's own rate limit
+```
+
+- **The token.** `trp_`, an 8-character prefix, `_`, and a 32-character secret, in lowercase
+  base32 (`a`–`z`, `2`–`7`): 40 random bits find the row by its unique prefix, 160 more are the
+  secret. A double-click selects it whole, and the `trp_` start lets people, and gitleaks with the
+  repository's `troupe-agent-token` rule, recognize one.
+- **Kept as a keyed hash.** Only HMAC-SHA256 of the whole token is stored, keyed with
+  `AGENT_TOKEN_PEPPER`, which lives in the environment, never the database: a copy of the
+  database cannot use a token or confirm one found elsewhere. The comparison takes constant
+  time. Without the variable, development makes a random pepper at startup (tokens then last
+  until a restart, with a warning); production refuses to start.
+- **Shown once.** The create response is `Cache-Control: no-store`, so no cache and no
+  idempotency store (§8) keeps the secret. The list shows the prefix (`trp_k7mq2xwd`), never the
+  secret. Logs carry the token's id and prefix only.
+- **What it is.** A name (1 to 60 characters, such as the computer it is for), at most one
+  project, and an optional lifetime of 1 to 365 days. A person has at most 20 that work at a time
+  (409 `too_many_tokens`).
+- **Acting through it.** A call with a token acts as its person, `via: claude_code`, so events,
+  the activity feed and notifications show it came through their Claude Code. The policy's agent
+  allowlist (§15) decides what an agent may do in a project; accepting terms, managing members
+  and the like stay with the person in the app.
+- **Limited to a project.** A token made for one project puts its id on the actor. `Authz` treats
+  every other project as one that does not exist (404 `project_not_found`), and the reads across
+  projects (projects, My tasks, unread counts, invitations) show that project's only.
+- **Only at `/mcp`.** `requireAgentToken` admits a call or answers 401 with a Bearer challenge:
+  `agent_token_missing` (no `error`, as no credentials came), `agent_token_invalid`,
+  `agent_token_expired`, `agent_token_revoked` or `account_deleted`. Each token then has its own
+  rate limit (`agent:token:<id>`), behind a limit per address, which #27 mounts with the endpoint.
+  Under `/api` a token is refused (§12), so it never works where the web app's session does.
+- **Ending.** Revoking takes effect on the next call. A person who leaves a project loses the
+  tokens limited to it (`member.left`, revoked with `reason: left_project`), and a deleted account
+  loses every token (`user.deleted`); a deleted project takes its tokens with it. Revoked tokens
+  leave the list at once; expired ones are listed as `expired`. Maintenance deletes both 30 days
+  after they ended.
+- **Use.** `lastUsedAt` moves at most once a minute, so a busy agent does not write on every
+  call. Making and revoking a token records `agent_token.created` and `agent_token.revoked` on
+  the person's own stream only (`user:<id>`): a token belongs to no project's feed.
+
+| Endpoint                             | Who        | Result                                                    |
+| ------------------------------------ | ---------- | --------------------------------------------------------- |
+| `POST /api/v1/me/tokens`             | the person | 201 `{ token, secret }`; the secret is never shown again  |
+| `GET /api/v1/me/tokens`              | the person | `{ items }`, newest first: those that work, and expired   |
+| `DELETE /api/v1/me/tokens/{tokenId}` | the person | 204; someone else's, or one revoked, is `token_not_found` |
+
+They are the person's alone: an agent gets 403 `agent_not_allowed`. A name or lifetime out of
+bounds is 422 `token_invalid`, with a field error for each.
+
+The domain tests check base32 against RFC 4648's vectors, the token's shape, its status at the
+moment it expires, parsing, and that no agent can do any of the actions kept for people, in any
+role or project. The repository contract runs on memory and Postgres: a taken prefix adds
+nothing, the list with ties, counting what works, revoking once and for one's own, revoking a
+leaver's, deleting an account's, the once-a-minute use and the purge. Postgres also refuses a
+malformed prefix or hash, a name out of bounds, an expiry before creation, a duplicate prefix
+and rows for people or projects that do not exist, and indexes every cascade. Service tests make,
+list and revoke tokens, refuse agents, hold the limit of 20, and authenticate every refusal; a
+token limited to a project reaches nothing else. Route tests show the secret once, refuse a
+retry with the same key, and refuse a token under `/api`; middleware tests admit, limit and
+refuse calls at a stand-in for `/mcp`. The route matrix covers the new routes. Through the
+containers on Postgres, neither a token's row nor its idempotency key holds its secret, and a
+member who leaves a project loses the token limited to it, in the worker, and keeps the others.
+
+## 29. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1896,7 +1987,7 @@ Postgres, a mention goes through the worker into the person's inbox and onto the
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 29. Decision records
+## 30. Decision records
 
 | ADR                                                              | Decision                                      |
 | ---------------------------------------------------------------- | --------------------------------------------- |
@@ -1917,3 +2008,4 @@ Postgres, a mention goes through the worker into the person's inbox and onto the
 | [0015](adr/0015-realtime-reads-the-outbox.md)                    | Realtime reads the outbox, woken by hints     |
 | [0016](adr/0016-files-go-straight-to-storage.md)                 | Files go straight to storage, then checked    |
 | [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery |
+| [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp |
