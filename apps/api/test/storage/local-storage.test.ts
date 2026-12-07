@@ -103,6 +103,32 @@ describe('LocalObjectStorage', () => {
     }
   });
 
+  it('accepts a token only as it was written, not in another spelling of its signature', async () => {
+    const { storage } = await local();
+    const token = tokenOf(
+      await storage.signDownload({
+        key,
+        contentType: 'image/png',
+        contentDisposition: 'attachment',
+        expiresAt: new Date('2030-01-01T00:00:00.000Z'),
+      }),
+    );
+    // A 32-byte signature ends in a character with 2 spare bits: 3 other characters decode the same.
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    const last = alphabet.indexOf(token.at(-1)!);
+    const respellings = [0, 1, 2, 3]
+      .map((spare) => alphabet[(last & ~3) | spare]!)
+      .filter((character) => character !== token.at(-1));
+    expect(respellings).toHaveLength(3);
+    for (const character of respellings) {
+      const respelled = `${token.slice(0, -1)}${character}`;
+      expect(Buffer.from(respelled.split('.')[1]!, 'base64url')).toEqual(
+        Buffer.from(token.split('.')[1]!, 'base64url'),
+      );
+      await expect(storage.open(respelled)).rejects.toMatchObject({ code: 'url_invalid' });
+    }
+  });
+
   it('leaves nothing half written when an upload fails', async () => {
     const dir = await folder();
     const clock = new FixedClock();

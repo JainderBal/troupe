@@ -232,8 +232,10 @@ export class LocalObjectStorage implements ObjectStorage, LocalObjectEndpoints {
   #verify(token: string, method: Claims['m']): Claims {
     const [payload, signature, ...rest] = token.split('.');
     if (payload === undefined || signature === undefined || rest.length > 0) throw urlInvalid();
-    const expected = this.#mac(payload);
-    const given = Buffer.from(signature, 'base64url');
+    // Compared as written, not decoded: a decoder ignores the spare bits of the last character, so
+    // several spellings would carry the same signature, and a token is valid in one only.
+    const expected = Buffer.from(this.#mac(payload).toString('base64url'));
+    const given = Buffer.from(signature);
     if (given.length !== expected.length || !timingSafeEqual(given, expected)) throw urlInvalid();
     let claims: Claims;
     try {
