@@ -13,7 +13,7 @@ import {
   parseMessageBody,
 } from '../domain/chat.js';
 import { Validation } from '../domain/errors.js';
-import type { EventPayload } from '../domain/events.js';
+import { type EventPayload, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import type { Actor, User } from '../domain/users.js';
@@ -260,6 +260,43 @@ export class ChatService {
       { projectId, channelId: message.channelId, messageId: message.id },
       'message posted',
     );
+    return this.#view(message);
+  }
+
+  /**
+   * Posts a notice from Troupe in the project's channel, saying what someone's action did there,
+   * such as a proposed task accepted onto the board (#29). It names nobody, and nobody wrote it:
+   * its event says whose action it came from. Joins that action's unit.
+   */
+  async announce(cause: Actor, projectId: string, body: string): Promise<MessageView> {
+    const { unitOfWork, chat, events, ids, clock } = this.#deps;
+    const message = await unitOfWork.run(async () => {
+      const channel = await this.#ensure(projectId, 'project');
+      const notice: Message = {
+        id: ids.next(),
+        projectId,
+        channelId: channel.id,
+        authorId: null,
+        body: parseMessageBody(body),
+        mentions: [],
+        assetIds: [],
+        via: 'system',
+        createdAt: clock.now(),
+        editedAt: null,
+        deletedAt: null,
+        deletedBy: null,
+        version: FIRST_VERSION,
+      };
+      await chat.insertMessage(notice);
+      await events.record({
+        type: 'message.posted',
+        projectId,
+        actor: systemActor(cause.userId),
+        audience: channelAudience(channel),
+        payload: messagePayload(channel, notice),
+      });
+      return notice;
+    });
     return this.#view(message);
   }
 
