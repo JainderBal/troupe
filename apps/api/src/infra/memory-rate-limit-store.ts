@@ -1,0 +1,36 @@
+import type { RateLimitHit, RateLimitStore } from '../ports/rate-limit.js';
+
+const PRUNE_EVERY = 1_000;
+
+/** Single-process fixed-window counter. Good for development and tests, not for several instances. */
+export class MemoryRateLimitStore implements RateLimitStore {
+  private readonly windows = new Map<string, { count: number; resetAtMs: number }>();
+  private hits = 0;
+
+  hit(key: string, windowMs: number, now: Date): Promise<RateLimitHit> {
+    const nowMs = now.getTime();
+    const windowStart = Math.floor(nowMs / windowMs) * windowMs;
+    const resetAtMs = windowStart + windowMs;
+    const windowKey = `${key}@${windowStart}`;
+
+    const entry = this.windows.get(windowKey) ?? { count: 0, resetAtMs };
+    entry.count += 1;
+    this.windows.set(windowKey, entry);
+
+    this.hits += 1;
+    if (this.hits % PRUNE_EVERY === 0) this.prune(nowMs);
+
+    return Promise.resolve({ count: entry.count, resetAt: new Date(resetAtMs) });
+  }
+
+  /** Drops windows that have ended. */
+  prune(nowMs: number): void {
+    for (const [windowKey, entry] of this.windows) {
+      if (entry.resetAtMs <= nowMs) this.windows.delete(windowKey);
+    }
+  }
+
+  get size(): number {
+    return this.windows.size;
+  }
+}
