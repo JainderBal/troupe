@@ -16,6 +16,7 @@ import { MemoryUserRepository } from '../repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
 import { EventRecorder } from '../services/events.js';
 import { IdentityService } from '../services/identity.js';
+import { ProfileService } from '../services/profiles.js';
 import { UserSyncService } from '../services/user-sync.js';
 
 /** Headers that sign a test request in as the development user `name` (see DevIdentityProvider). */
@@ -70,12 +71,14 @@ export interface MemoryIdentityOptions {
   readonly store?: MemoryStore;
 }
 
-/** Sign-in and webhook sync over one memory store, as the container wires them. */
+/** Sign-in, webhook sync and profiles over one memory store, as the container wires them. */
+export type MemoryIdentity = ReturnType<typeof createMemoryIdentity>;
+
 export function createMemoryIdentity(options: MemoryIdentityOptions) {
   const { clock, ids, logger } = options;
   const store = options.store ?? new MemoryStore();
   const unitOfWork = new MemoryUnitOfWork(store, logger);
-  const users = new MemoryUserRepository(store);
+  const users = new MemoryUserRepository(store, unitOfWork);
   const outbox = new MemoryOutboxRepository(store, unitOfWork);
   const identity = new IdentityService({
     unitOfWork,
@@ -95,5 +98,6 @@ export function createMemoryIdentity(options: MemoryIdentityOptions) {
     ids,
     logger,
   });
-  return { identity, userSync, users, outbox, store, unitOfWork };
+  const profiles = new ProfileService({ unitOfWork, users, clock, logger });
+  return { identity, userSync, profiles, users, outbox, store, unitOfWork };
 }

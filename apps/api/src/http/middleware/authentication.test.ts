@@ -26,7 +26,7 @@ function withStubProvider() {
     logger: new MemoryLogger(),
     provider,
   });
-  const { app } = createTestApp({ identity: memory.identity });
+  const { app } = createTestApp({ identity: memory });
   return { app, provider, ...memory };
 }
 
@@ -59,8 +59,12 @@ describe('authentication', () => {
       displayName: 'ada',
       handle: null,
       avatarUrl: null,
+      bio: null,
+      niches: [],
+      socialLinks: [],
       timezone: 'UTC',
       createdAt: '2026-02-01T10:00:00.000Z',
+      version: 1,
     });
     const again = await app.request('/api/v1/me', { headers: signedInAs('ada') });
     expect(await again.json()).toEqual(me);

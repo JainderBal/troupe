@@ -117,6 +117,35 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('gives a handle to one of two creators racing for it, and a 409 to the other', async () => {
+    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+    const handle = `h${randomUUID().replaceAll('-', '').slice(0, 20)}`;
+    const claim = (name: string) =>
+      container.app.request('/api/v1/me/profile', {
+        method: 'PATCH',
+        headers: { ...signedInAs(name), 'Content-Type': 'application/json', 'If-Match': '"1"' },
+        body: JSON.stringify({ handle }),
+      });
+    try {
+      // Sign both in first, so the race is over the handle alone.
+      const signIn = (name: string) =>
+        container.app.request('/api/v1/me', { headers: signedInAs(name) });
+      await Promise.all([signIn(ada), signIn(grace)]);
+      const statuses = await Promise.all([claim(ada), claim(grace)]);
+      expect(statuses.map((response) => response.status).sort()).toEqual([200, 409]);
+
+      const holders = await testDatabase.database.db.execute<{ count: number }>(
+        sql`select count(*)::int as count from users where handle = ${handle}`,
+      );
+      expect(holders.rows).toEqual([{ count: 1 }]);
+    } finally {
+      await container.close();
+    }
+  });
+
   it('enqueues jobs from the API and runs them in the worker', async () => {
     const config = testConfig({ DATABASE_URL: testDatabase.url });
     const api = createContainer(config, { logger: new MemoryLogger() });
