@@ -107,6 +107,7 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
         dueDate: null,
         status: 'todo',
         blockedReason: null,
+        doneAt: overrides.status === 'done' ? at : null,
         priority: 'normal',
         labels: [],
         rank: 'i',
@@ -462,6 +463,28 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
       const [first, second] = [venue, tie].sort((a, b) => a.number - b.number);
       expect(ids(await tasks.listDue(spring, 10))).toEqual([first!.id, second!.id, teaser.id]);
       expect(ids(await tasks.listDue(spring, 1))).toEqual([first!.id]);
+    });
+
+    it('lists the open tasks and those done after a time, by number, for a brief', async () => {
+      const ada = await user();
+      const spring = await project(ada);
+      const other = await project(ada);
+      const later = new Date(at.getTime() + 60_000);
+      const open = task(spring, ada, { title: 'Book the bus' });
+      const blocked = task(spring, ada, { status: 'blocked', blockedReason: 'Venue' });
+      const doneBefore = task(spring, ada, { status: 'done' });
+      const doneAfter = task(spring, ada, { status: 'done', doneAt: later });
+      const elsewhere = task(other, ada, { status: 'done', doneAt: later });
+      await insert(doneAfter, open, doneBefore, blocked, elsewhere);
+
+      // Done at `at` exactly is not after it.
+      expect(ids(await tasks.listOpenAndDoneAfter(spring, at))).toEqual(
+        [open, blocked, doneAfter].sort((a, b) => a.number - b.number).map(({ id }) => id),
+      );
+      expect(await tasks.listOpenAndDoneAfter(spring, later)).toEqual([
+        await tasks.get(spring, open.id),
+        await tasks.get(spring, blocked.id),
+      ]);
     });
 
     it('deletes a project’s tasks with the project', async () => {

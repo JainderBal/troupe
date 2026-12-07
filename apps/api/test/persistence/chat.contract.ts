@@ -94,6 +94,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
         dueDate: null,
         status: 'todo',
         blockedReason: null,
+        doneAt: null,
         priority: 'normal',
         labels: [],
         rank: 'i',

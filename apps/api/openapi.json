@@ -2014,6 +2014,14 @@
             ],
             "description": "What it is waiting for: set exactly while it is blocked."
           },
+          "doneAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it last moved into done: set exactly while it is done."
+          },
           "priority": {
             "type": "string",
             "enum": [
@@ -2078,6 +2086,7 @@
           "dueDate",
           "status",
           "blockedReason",
+          "doneAt",
           "priority",
           "labels",
           "rank",

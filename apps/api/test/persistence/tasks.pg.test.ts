@@ -78,6 +78,7 @@ describe('tasks in Postgres', () => {
       assignee: null as string | null,
       status: 'todo',
       reason: null as string | null,
+      doneAt: null as string | null,
       priority: 'normal',
       rank: 'i',
       version: 1,
@@ -88,11 +89,12 @@ describe('tasks in Postgres', () => {
       return db
         .execute(
           sql`insert into tasks (id, project_id, number, title, kind, assignee_id, status,
-                blocked_reason, priority, labels, rank, requires_review, created_by, created_at,
-                updated_at, version)
+                blocked_reason, done_at, priority, labels, rank, requires_review, created_by,
+                created_at, updated_at, version)
               values (${randomUUID()}, ${values.project}, ${number}, 'Task', ${values.kind},
-                ${values.assignee}, ${values.status}, ${values.reason}, ${values.priority}, '{}',
-                ${values.rank}, false, ${userId}, now(), now(), ${values.version})`,
+                ${values.assignee}, ${values.status}, ${values.reason},
+                ${values.doneAt}::timestamptz, ${values.priority}, '{}', ${values.rank}, false,
+                ${userId}, now(), now(), ${values.version})`,
         )
         .then(
           () => 'ok',
@@ -102,12 +104,16 @@ describe('tasks in Postgres', () => {
 
     expect(await insert({})).toBe('ok');
     expect(await insert({ status: 'blocked', reason: 'Waiting on the venue' })).toBe('ok');
+    expect(await insert({ status: 'done', doneAt: at.toISOString() })).toBe('ok');
     // 23514: check_violation.
     expect(await insert({ kind: 'chore' })).toBe('23514');
     expect(await insert({ status: 'archived' })).toBe('23514');
     expect(await insert({ priority: 'someday' })).toBe('23514');
     expect(await insert({ status: 'blocked' })).toBe('23514');
     expect(await insert({ reason: 'Not blocked' })).toBe('23514');
+    // Done exactly while it has a done time.
+    expect(await insert({ status: 'done' })).toBe('23514');
+    expect(await insert({ doneAt: at.toISOString() })).toBe('23514');
     expect(await insert({ rank: 'i0' })).toBe('23514');
     expect(await insert({ rank: 'I' })).toBe('23514');
     expect(await insert({ rank: '' })).toBe('23514');

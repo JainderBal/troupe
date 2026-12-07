@@ -56,6 +56,10 @@ export const TaskSchema = z
       .string()
       .nullable()
       .openapi({ description: 'What it is waiting for: set exactly while it is blocked.' }),
+    doneAt: z.iso
+      .datetime()
+      .nullable()
+      .openapi({ description: 'When it last moved into done: set exactly while it is done.' }),
     priority: z.enum(TASK_PRIORITIES),
     labels: z.array(z.string()).openapi({ example: ['edit'] }),
     rank: z.string().openapi({
@@ -394,6 +398,7 @@ export function toTask(task: Task): z.infer<typeof TaskSchema> {
     ...task,
     ref: taskRef(task),
     labels: [...task.labels],
+    doneAt: task.doneAt?.toISOString() ?? null,
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),
   };

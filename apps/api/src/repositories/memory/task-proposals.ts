@@ -56,4 +56,12 @@ export class MemoryTaskProposalRepository implements TaskProposalRepository {
         .slice(0, limit + 1),
     );
   }
+  countPending(projectId: string): Promise<number> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((proposal) => proposal.projectId === projectId && proposal.status === 'pending')
+        .length,
+    );
+  }
 }

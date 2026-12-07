@@ -114,6 +114,7 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
         dueDate: null,
         status: 'todo',
         blockedReason: null,
+        doneAt: null,
         priority: 'normal',
         labels: [],
         rank: 'i',

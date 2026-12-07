@@ -93,6 +93,7 @@ export function opsContract(name: string, create: () => Promise<OpsHarness>): vo
         dueDate: null,
         status: 'todo',
         blockedReason: null,
+        doneAt: null,
         priority: 'normal',
         labels: [],
         rank: 'i',

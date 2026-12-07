@@ -123,6 +123,7 @@ describe('TaskService', () => {
         dueDate: null,
         status: 'todo',
         blockedReason: null,
+        doneAt: null,
         priority: 'normal',
         labels: [],
         rank: 'i',
@@ -204,6 +205,8 @@ describe('TaskService', () => {
       });
       const done = await create(ada, { title: 'Done already', status: 'done' });
       expect([blocked.blockedReason, done.status]).toEqual(['Venue', 'done']);
+      // Done from when it was made (#31).
+      expect([blocked.doneAt, done.doneAt]).toEqual([null, clock.now()]);
     });
 
     it('assigns tasks to current members only', async () => {
@@ -448,6 +451,11 @@ describe('TaskService', () => {
           payload: { taskId: colour.id, title: 'Colour', from: 'todo', to: 'in_progress' },
         },
       ]);
+      // Done from the move into done (#31).
+      clock.advance({ minutes: 5 });
+      expect((await move(grace, moved, { status: 'done', afterId: null })).doneAt).toEqual(
+        clock.now(),
+      );
     });
 
     it('reorders a column quietly, and leaves a task already in place alone', async () => {

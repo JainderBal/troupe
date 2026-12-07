@@ -27,6 +27,8 @@ export interface TaskProposalRepository {
    * from just before `before`, up to `limit + 1`.
    */
   list(projectId: string, query: TaskProposalQuery): Promise<TaskProposal[]>;
+  /** How many of the project's proposals wait for a decision. */
+  countPending(projectId: string): Promise<number>;
 }
 
 /** Newest first; ties by id, highest first, as Postgres orders them. */

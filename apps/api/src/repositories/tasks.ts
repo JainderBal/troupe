@@ -107,6 +107,11 @@ export interface TaskRepository {
   /** The project's open tasks with a due date, soonest first (ties by number), up to `limit`. */
   listDue(projectId: string, limit: number): Promise<Task[]>;
   /**
+   * The project's open tasks, and those done after `doneAfter`, by number: what a brief (#31) is
+   * written from.
+   */
+  listOpenAndDoneAfter(projectId: string, doneAfter: Date): Promise<Task[]>;
+  /**
    * Unassigns every task of `userId` in the project, as one change each (a new version), and
    * returns them as they are now.
    */

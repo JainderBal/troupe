@@ -10422,6 +10422,11 @@ export interface components {
             status: "todo" | "in_progress" | "blocked" | "in_review" | "done";
             /** @description What it is waiting for: set exactly while it is blocked. */
             blockedReason: string | null;
+            /**
+             * Format: date-time
+             * @description When it last moved into done: set exactly while it is done.
+             */
+            doneAt: string | null;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "urgent";
             /**

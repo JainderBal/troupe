@@ -9,6 +9,7 @@ import {
   isNull,
   lt,
   ne,
+  or,
   type SQL,
   sql,
 } from 'drizzle-orm';
@@ -266,6 +267,20 @@ export class PostgresTaskRepository implements TaskRepository {
       )
       .orderBy(asc(tasks.dueDate), asc(tasks.number))
       .limit(limit);
+  }
+
+  listOpenAndDoneAfter(projectId: string, doneAfter: Date): Promise<Task[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(tasks)
+      .where(
+        and(
+          eq(tasks.projectId, projectId),
+          or(ne(tasks.status, 'done'), gt(tasks.doneAt, doneAfter)),
+        ),
+      )
+      .orderBy(asc(tasks.number));
   }
 
   async unassign(projectId: string, userId: string, at: Date): Promise<Task[]> {
