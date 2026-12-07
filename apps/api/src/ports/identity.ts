@@ -24,6 +24,8 @@ export interface ExternalProfile {
   readonly username: string | null;
   /** An uploaded picture; null when the provider would only show a generated one. */
   readonly avatarUrl: string | null;
+  /** When the provider last changed the user; null if it does not say. */
+  readonly updatedAt: Date | null;
 }
 
 /**
@@ -46,4 +48,33 @@ export interface IdentityProvider {
    * @throws ExternalService when the provider cannot be reached or answers with something else.
    */
   fetchUser(externalUserId: string): Promise<ExternalProfile | null>;
+}
+
+/** A change the provider reports about one of its users. */
+export type IdentityEvent =
+  | {
+      readonly type: 'user.changed';
+      readonly profile: ExternalProfile & { readonly updatedAt: Date };
+    }
+  | { readonly type: 'user.deleted'; readonly externalUserId: string }
+  /** An event Troupe does not use (the provider may send more than it subscribes to). */
+  | { readonly type: 'other'; readonly name: string };
+
+export type WebhookReceipt =
+  | { readonly ok: true; readonly deliveryId: string; readonly event: IdentityEvent }
+  /**
+   * `signature`: not signed by the provider (or too old to trust). `payload`: signed, but not in a
+   * shape Troupe understands.
+   */
+  | { readonly ok: false; readonly reason: 'signature' | 'payload' };
+
+/** Checks and reads the provider's webhooks. */
+export interface IdentityWebhooks {
+  /** For logs and for remembering processed deliveries, for example `clerk`. */
+  readonly provider: string;
+  /**
+   * Checks the signature over the exact bytes received, before anything is parsed, then reads the
+   * event. Never throws for a bad request: that is a receipt with `ok: false`.
+   */
+  receive(headers: RequestHeaders, body: string): Promise<WebhookReceipt>;
 }
