@@ -9,6 +9,8 @@ import type { IdentityService, SignInRefusal } from '../services/identity.js';
 import type { InvitationService } from '../services/invitations.js';
 import type { MembershipService } from '../services/memberships.js';
 import type { TermsService } from '../services/terms.js';
+import type { AgreementService } from '../services/agreements.js';
+import type { LifecycleService } from '../services/lifecycle.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectService } from '../services/projects.js';
 import type { UserSyncService } from '../services/user-sync.js';
@@ -67,5 +69,7 @@ export interface HttpDeps {
   readonly members: MembershipService;
   readonly invitations: InvitationService;
   readonly terms: TermsService;
+  readonly agreements: AgreementService;
+  readonly lifecycle: LifecycleService;
   readonly settings: HttpSettings;
 }

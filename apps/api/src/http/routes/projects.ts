@@ -6,6 +6,7 @@ import {
   PROJECT_STATUSES,
   ROLES,
 } from '../../domain/projects.js';
+import type { LifecycleService } from '../../services/lifecycle.js';
 import type { ProjectService, ProjectView } from '../../services/projects.js';
 import { actorOf } from '../middleware/authentication.js';
 import { PageQuerySchema, problemResponses } from '../schemas.js';
@@ -30,9 +31,11 @@ const ProjectSchema = z
     }),
     status: z.enum(PROJECT_STATUSES).openapi({
       description:
-        '`forming` while the creators agree on terms, `active` once they have an agreement, ' +
-        '`done` once the owner completes it (read-only from then on).',
+        '`forming` while the creators agree on terms, `active` once an owner starts the work ' +
+        'under an agreement, `done` once an owner completes it (read-only from then on).',
     }),
+    activatedAt: z.iso.datetime().nullable().openapi({ description: 'When it became active.' }),
+    completedAt: z.iso.datetime().nullable().openapi({ description: 'When it was completed.' }),
     createdBy: z.uuid(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -210,6 +213,38 @@ const getPermissions = createRoute({
   },
 });
 
+const activateProject = createRoute({
+  method: 'post',
+  path: '/api/v1/projects/{projectId}/activate',
+  tags: ['Projects'],
+  summary: 'Start the work',
+  description:
+    'Owners only. A forming project becomes active under its current agreement: it needs one ' +
+    '(409 `agreement_missing`) and at least two members (409 `too_few_members`). Activating an ' +
+    'active project is a 409 `project_active`. Web app only.',
+  request: { params: ProjectParamsSchema },
+  responses: {
+    200: projectResponse('The active project.'),
+    ...problemResponses(400, 401, 403, 404, 409, 429, 502),
+  },
+});
+
+const completeProject = createRoute({
+  method: 'post',
+  path: '/api/v1/projects/{projectId}/complete',
+  tags: ['Projects'],
+  summary: 'Finish the project',
+  description:
+    'Owners only. An active project becomes done, and read-only from then on apart from money ' +
+    'and privacy requests; an open terms proposal is cancelled. Completing a forming project is ' +
+    'a 409 `project_forming`. Web app only.',
+  request: { params: ProjectParamsSchema },
+  responses: {
+    200: projectResponse('The done project.'),
+    ...problemResponses(400, 401, 403, 404, 409, 429, 502),
+  },
+});
+
 function toProject({ project, role }: ProjectView): z.infer<typeof ProjectSchema> {
   return {
     id: project.id,
@@ -217,6 +252,8 @@ function toProject({ project, role }: ProjectView): z.infer<typeof ProjectSchema
     story: project.story,
     timezone: project.timezone,
     status: project.status,
+    activatedAt: project.activatedAt?.toISOString() ?? null,
+    completedAt: project.completedAt?.toISOString() ?? null,
     createdBy: project.createdBy,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),
@@ -266,5 +303,22 @@ export function registerProjectRoutes(app: OpenAPIHono<AppEnv>, projects: Projec
       },
       200,
     );
+  });
+}
+
+export function registerLifecycleRoutes(
+  app: OpenAPIHono<AppEnv>,
+  lifecycle: LifecycleService,
+): void {
+  app.openapi(activateProject, async (c) => {
+    const view = await lifecycle.activate(actorOf(c), c.req.valid('param').projectId);
+    setETag(c, view.project.version);
+    return c.json(toProject(view), 200);
+  });
+
+  app.openapi(completeProject, async (c) => {
+    const view = await lifecycle.complete(actorOf(c), c.req.valid('param').projectId);
+    setETag(c, view.project.version);
+    return c.json(toProject(view), 200);
   });
 }
