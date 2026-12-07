@@ -1,5 +1,6 @@
 import { createContainer, loadConfigOrExit } from './container.js';
 import { startHttpServer } from './http/server.js';
+import { runMigrations } from './infra/db/migrate.js';
 
 /**
  * Entry point of the HTTP server.
@@ -11,6 +12,20 @@ import { startHttpServer } from './http/server.js';
 const config = loadConfigOrExit();
 const container = createContainer(config);
 const { logger } = container;
+
+// Pending migrations run before the server accepts traffic. An advisory lock makes concurrent
+// starts safe; a failure stops the process rather than serving an old schema.
+if (config.data.driver === 'postgres') {
+  try {
+    await runMigrations({ url: config.data.directUrl.reveal(), logger });
+  } catch (error) {
+    logger.error(
+      { err: error instanceof Error ? error.message : String(error) },
+      'migrations failed',
+    );
+    process.exit(1);
+  }
+}
 
 const server = await startHttpServer({
   fetch: container.app.fetch,
