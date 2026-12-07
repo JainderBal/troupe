@@ -53,6 +53,9 @@ flowchart LR
   end
   api --> db
   worker --> db
+  web -- signed upload and download URLs --> bucket[(Object storage: R2 or S3)]
+  api -- checks uploads, signs URLs --> bucket
+  worker -- deletes what went --> bucket
   clerk[Clerk] -- webhooks --> api
   stripe[Stripe Connect, test mode] -- webhooks --> api
   worker --> stripe
@@ -521,6 +524,7 @@ flowchart LR
 | `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, and expired stream tickets |
 | `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                      |
 | `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                    |
+| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                          |
 | `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                   |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
@@ -1487,9 +1491,9 @@ Each project has a group chat, a thread for each task, and a private lane for ea
   threads that have messages, the most recently active first (`lastMessageAt`, kept by every
   post).
 - **Messages.** Markdown, up to 4,000 characters (code points), cleaned like other text but with
-  line breaks kept; a blank one is 422 `message_invalid`. `via` says `web`, `claude_code`, or
-  `system` for a message Troupe posts, which has no author. The web app renders bodies as
-  untrusted Markdown.
+  line breaks kept; a blank one is 422 `message_invalid`, unless it carries files or links
+  (§26). `via` says `web`, `claude_code`, or `system` for a message Troupe posts, which has no
+  author. The web app renders bodies as untrusted Markdown.
 - **Mentions.** An `@handle` outside code, and not inside a word or an email address, mentions
   the member with that handle if they see the channel. `mentions` holds their user ids in the
   order they first appear, up to 20. Unknown handles, people outside the project and members who
@@ -1523,10 +1527,10 @@ Each project has a group chat, a thread for each task, and a private lane for ea
 | `PATCH /api/v1/projects/{id}/channels/{channelId}/messages/{msgId}` (If-Match) | its author                       | The message as it reads now  |
 | `DELETE /api/v1/projects/{id}/channels/{channelId}/messages/{msgId}`           | its author; owners outside lanes | Deleted                      |
 
-| Event                               | Payload                                                                   |
-| ----------------------------------- | ------------------------------------------------------------------------- |
-| `message.posted`, `message.deleted` | `channelId`, `kind`, `taskId`, `messageId`, `authorId`, `mentions`        |
-| `message.edited`                    | The same, with `newMentions` (members it now mentions for the first time) |
+| Event                               | Payload                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------ |
+| `message.posted`, `message.deleted` | `channelId`, `kind`, `taskId`, `messageId`, `authorId`, `mentions`, `assetIds` (§26) |
+| `message.edited`                    | The same, with `newMentions` (members it now mentions for the first time)            |
 
 Each goes to the people who see its channel: the members, or a lane's member alone. None carries
 the words, since events also feed realtime (#23) and notifications (#25).
@@ -1661,7 +1665,136 @@ server hears a message and ends for shutdown, which then completes at once. In P
 from one API instance opens a stream on another, which hears a message posted on the first
 through the worker's hint.
 
-## 26. Conventions
+## 26. Files and links (#24)
+
+Members keep a project's files and links in one place and attach them to tasks and messages. Files
+never pass through the API: browsers send them to storage and fetch them from it with URLs signed
+for one object, one way, for a short while. [ADR 0016](adr/0016-files-go-straight-to-storage.md)
+explains the choices.
+
+```mermaid
+sequenceDiagram
+  participant W as Web app
+  participant A as API
+  participant S as Storage (bucket)
+  W->>A: POST /api/v1/projects/{id}/assets/uploads { filename, contentType, size }
+  A->>A: check type and size, and the project's room (under its lock)
+  A-->>W: { asset (pending), upload: { url, headers } }
+  W->>S: PUT the file, with the signed headers
+  W->>A: POST /api/v1/projects/{id}/assets/{assetId}/complete
+  A->>S: HEAD, then the first 4 KB
+  A-->>W: the file, ready (asset.added)
+  W->>A: GET /api/v1/projects/{id}/assets/{assetId}/download
+  A-->>W: { url, expiresAt } (5 minutes)
+  W->>S: GET: saved as an attachment
+```
+
+- **What Troupe keeps.** What creators share around a launch, not raw footage, which stays on
+  their computers for their own Claude Code to edit (§1):
+
+  | Kind                       | Types                                   | Largest |
+  | -------------------------- | --------------------------------------- | ------- |
+  | Images                     | PNG, JPEG, GIF, WebP                    | 25 MB   |
+  | Documents                  | PDF, Word, Excel, PowerPoint (`.docx`…) | 100 MB  |
+  | Text and captions          | `.txt`, `.md`, `.csv`, `.vtt`, `.srt`   | 10 MB   |
+  | Audio                      | MP3, WAV, M4A                           | 500 MB  |
+  | Video exports and archives | MP4, MOV, WebM, ZIP                     | 2 GB    |
+
+  A project holds 10 GB, uploads not yet completed included (409 `storage_full`). Anything else,
+  HTML and SVG included, is 422 `asset_invalid` (`type_not_allowed`): share it as a link.
+
+- **Names and types.** The type comes from the browser's `File.type`, or from the extension when
+  that is empty or `application/octet-stream`, and aliases such as `image/jpg` are folded in. The
+  name loses its folders and the characters Windows refuses, keeps (or gains) an extension of its
+  type, and is cut to 200 characters. Objects are stored under ids alone
+  (`projects/<projectId>/assets/<assetId>`), never under a name someone typed.
+- **Three steps.** Requesting an upload checks the type and size, then, under the project's lock,
+  its room, and adds a pending file. The URL it returns is signed for exactly that object,
+  Content-Type and Content-Length, for 15 minutes, so storage itself refuses any other file.
+  Completing reads what storage holds (`HEAD`, then the first 4 KB) and compares its size, its
+  type and its first bytes with what was announced: the signature of each binary type, valid
+  UTF-8 without NUL bytes for text, and `WEBVTT` for captions. A file that differs is deleted,
+  and the answer (422 `upload_mismatch`) says what differs; the upload stays pending, so the right
+  file can be sent and completed. Signing is computed, without a request to storage, so it runs
+  in the unit; completing reads storage before it takes the project's lock, and checks the upload
+  again under it.
+- **Pending uploads** are their uploader's alone: to anyone else, 404 `asset_not_found`, as for a
+  file that does not exist. Nobody hears of them, and one not completed within 6 hours goes.
+- **Downloads.** A URL signed for 5 minutes that serves the file as an attachment, under its
+  name, with the type Troupe recorded (text as UTF-8), so browsers save it and never render it.
+  The response that carries the URL is `Cache-Control: private, no-store`. It answers JSON rather
+  than redirecting: `fetch` would follow a redirect and pull the file into the page. Members'
+  own Claude Code lists and downloads files (`project.read`).
+- **Links.** An http or https address, up to 2,000 characters, without credentials; its title is
+  its address without `www.` unless given one. The web app shows it as an untrusted link.
+- **Who.** Any member adds files and links (`asset.add`); members delete what they added, owners
+  anything (`asset.delete`). Attaching one to a task is changing the task (`task.update`: its
+  creator, its assignee, owners); to a message, posting it. Agents add and attach with their own
+  tools later (#29). A done project's files are read-only.
+- **Every file is the project's.** One attached to a task, or to a message in a lane, is still
+  listed for every member: attaching never shares beyond the project, nor hides within it.
+- **Attachments.** A task holds up to 20 (409 `too_many_attachments`), in the order attached, in
+  a join table; attaching one again changes nothing. A message carries up to 10 (`assetIds`,
+  ready ones of its project, else 422 `message_invalid`) and may carry nothing else. An edit
+  changes only the words, and may remove them from a message that carries files. Deleting a
+  message clears them; a file deleted later drops out of the messages that carried it.
+- **Drivers.** In production, any S3-compatible bucket (R2, S3), with presigned URLs. Uploads are
+  signed for `content-type` and `content-length` (the SDK's presigner leaves both unsigned unless
+  told), and checksums are sent only where S3 requires them, since R2 refuses the others. The
+  bucket's CORS must let the web app's origin `PUT` with `Content-Type`. In development, a folder
+  (`STORAGE_LOCAL_DIR`): the API signs its own URLs, `PUT /api/v1/uploads/{token}` and `GET
+/api/v1/downloads/{token}`, with HMAC tokens that say what they allow until when, under a
+  secret made at start. They are public to the sign-in check, the upload route skips the body
+  limit (the store holds each file to its signed size, byte for byte), and with a bucket both
+  answer 404. Production refuses the folder (§6).
+- **Cleanup.** When an asset row with a stored object goes (deleted, expired, or with its project),
+  the trigger `assets_discard_object` keeps its key in `discarded_objects`, in the same
+  transaction. `assets.clean-up` (§9) removes expired pending uploads, 100 at a time with `skip
+locked`, then deletes the kept keys from storage and forgets each once storage confirms; a
+  failed delete waits for the next run. So no object outlives its row for long, whichever way the
+  row went, and storage is never called inside a unit. Download URLs given out before a delete
+  work until they expire.
+- **Limits.** An upload URL works for its 15 minutes, so its uploader could replace a completed
+  file with another of the same type and size. Downloads are attachments of the recorded type
+  either way; conditional writes (`If-None-Match: *`) could close this once every supported
+  store honors them.
+
+| Endpoint                                                            | Who                                     | Result                        |
+| ------------------------------------------------------------------- | --------------------------------------- | ----------------------------- |
+| `POST /api/v1/projects/{id}/assets/uploads`                         | members                                 | `{ asset, upload }`           |
+| `POST /api/v1/projects/{id}/assets/{assetId}/complete`              | its uploader                            | The file, ready               |
+| `POST /api/v1/projects/{id}/assets/links`                           | members                                 | The link                      |
+| `GET /api/v1/projects/{id}/assets?kind=&limit=&cursor=`             | members, agents                         | Files and links, latest first |
+| `GET /api/v1/projects/{id}/assets/{assetId}`                        | members, agents                         | The file or link              |
+| `GET /api/v1/projects/{id}/assets/{assetId}/download`               | members, agents                         | `{ url, expiresAt }`          |
+| `DELETE /api/v1/projects/{id}/assets/{assetId}`                     | who added it; owners                    | Deleted                       |
+| `GET /api/v1/projects/{id}/tasks/{taskId}/attachments`              | members, agents                         | The task's files and links    |
+| `PUT /api/v1/projects/{id}/tasks/{taskId}/attachments/{assetId}`    | the task's creator and assignee; owners | The task's files and links    |
+| `DELETE /api/v1/projects/{id}/tasks/{taskId}/attachments/{assetId}` | the same                                | Detached                      |
+| `PUT /api/v1/uploads/{token}`, `GET /api/v1/downloads/{token}`      | the URL's holder (local driver)         | Stored; the file              |
+
+| Event                                        | Payload                                                 |
+| -------------------------------------------- | ------------------------------------------------------- |
+| `asset.added`, `asset.deleted`               | `assetId`, `kind`, `title`, `mediaType`, `size`         |
+| `task.asset_attached`, `task.asset_detached` | `taskId`, `title`, `assetId`, `assetKind`, `assetTitle` |
+
+They go to the members, and none carries a URL or a key. An upload is `asset.added` once it is
+completed; one never completed has no event.
+
+The domain tests cover every type's signature and extensions, names (a property test: any input
+gives a clean name of its type, within 200 characters), links and upload checks. The repository
+contract runs on memory and Postgres: listing and paging, room used, attachments, expiry, and
+discarded keys. Postgres also refuses rows that break the checks, keeps a key whenever a file's
+row goes (directly or with its project), and indexes every cascade. The storage contract runs on
+the local folder, the memory store and the S3 adapter, whose tests use a fake S3 that checks
+every signature (`src/testing/fake-s3.ts`): an upload of another type or size, a changed or
+expired URL, downloads as attachments. Service tests cover the three steps, mismatches, room,
+expiry, permissions, attachments and cleanup, including a storage outage. Route tests upload
+through the local driver's URLs, past the body limit. The route matrix covers every new route.
+Through the containers, a file goes to a folder with memory data, and with Postgres to a bucket
+directly, and the worker deletes it from there once the asset is deleted.
+
+## 27. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -1673,7 +1806,7 @@ through the worker's hint.
   Foreign keys to people need none, as people are anonymized, never deleted.
 - Indexes for newest-first lists are ascending, read backwards (§23's Paging).
 
-## 27. Decision records
+## 28. Decision records
 
 | ADR                                                         | Decision                                   |
 | ----------------------------------------------------------- | ------------------------------------------ |
@@ -1692,3 +1825,4 @@ through the worker's hint.
 | [0013](adr/0013-activity-keeps-the-event-audience.md)       | Activity keeps its event's audience        |
 | [0014](adr/0014-fractional-ranks-for-board-order.md)        | Fractional ranks for board order           |
 | [0015](adr/0015-realtime-reads-the-outbox.md)               | Realtime reads the outbox, woken by hints  |
+| [0016](adr/0016-files-go-straight-to-storage.md)            | Files go straight to storage, then checked |
