@@ -121,6 +121,15 @@ export class PostgresOutboxRepository implements OutboxRepository {
     return rows.map((row) => ({ sequence: row.sequence, event: domainEvent(row.event) }));
   }
 
+  async streamHead(stream: string): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ last: outboxStreams.lastSequence })
+      .from(outboxStreams)
+      .where(eq(outboxStreams.stream, stream));
+    return row?.last ?? 0;
+  }
+
   async purgeRelayed(before: Date): Promise<number> {
     const purged = await this.#uow
       .executor()

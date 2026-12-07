@@ -33,6 +33,8 @@ export interface OutboxRepository {
   get(id: string): Promise<OutboxEvent | null>;
   /** A stream's events numbered after `afterSequence`, in order. */
   readStream(stream: string, afterSequence: number, limit: number): Promise<StreamEntry[]>;
+  /** The last number given out in the stream: 0 while it has none. */
+  streamHead(stream: string): Promise<number>;
   /**
    * Deletes events relayed before `before` and returns how many. Stream counters stay, so numbers
    * never repeat.
