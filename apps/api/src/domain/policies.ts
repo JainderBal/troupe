@@ -24,6 +24,7 @@ export const POLICY = {
   'project.delete': { owner: 'yes', member: 'no', frozenWhenDone: true },
   'project.activate': { owner: 'yes', member: 'no', frozenWhenDone: true },
   'project.complete': { owner: 'yes', member: 'no', frozenWhenDone: true },
+  'project.leave': { owner: 'yes', member: 'yes', frozenWhenDone: true },
   'member.manage': { owner: 'yes', member: 'no', frozenWhenDone: true },
   'invite.create': { owner: 'yes', member: 'no', frozenWhenDone: true },
   'invite.suggest': { owner: 'yes', member: 'yes', frozenWhenDone: true },

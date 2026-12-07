@@ -28,13 +28,20 @@ export interface Project {
   readonly version: number;
 }
 
-/** A user's place in a project. */
+/**
+ * A user's place in a project (#14). Ending a membership keeps the row, with `leftAt` set, so
+ * what the member did and earned keeps pointing at them; a user has one row per project.
+ */
 export interface Membership {
   readonly id: string;
   readonly projectId: string;
   readonly userId: string;
   readonly role: Role;
+  /** The member's referral code: leads, RSVPs and sales that carry it are credited to them. */
+  readonly refCode: string;
   readonly joinedAt: Date;
+  /** When the membership ended (left, removed, or the account was deleted); null while current. */
+  readonly leftAt: Date | null;
 }
 
 export const MAX_PROJECT_TITLE_LENGTH = 120;
