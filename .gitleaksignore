@@ -1,0 +1,5 @@
+# Findings gitleaks may ignore, by fingerprint (commit:file:rule:line). Only fake values that
+# tests use to prove secrets are refused and never printed belong here; new fake values are
+# marked inline with `gitleaks:allow` instead.
+22bea9d68af70de2a3f21a4a1b34d558cfc462a2:apps/api/test/main.e2e.test.ts:generic-api-key:79
+22bea9d68af70de2a3f21a4a1b34d558cfc462a2:apps/api/src/config/env.test.ts:generic-api-key:255

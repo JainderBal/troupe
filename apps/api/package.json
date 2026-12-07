@@ -5,11 +5,12 @@
   "type": "module",
   "description": "Troupe backend: Hono HTTP API, MCP endpoint and background worker.",
   "scripts": {
-    "arch": "depcruise src --config .dependency-cruiser.cjs --output-type err",
+    "dev": "tsx watch --env-file-if-exists=../../.env src/main.ts",
+    "start": "node dist/main.js",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --coverage",
-    "dev": "tsx watch src/main.ts",
+    "arch": "depcruise src --config .dependency-cruiser.cjs --output-type err",
     "gen": "tsx scripts/openapi.ts",
     "openapi:check": "tsx scripts/openapi.ts --check"
   },
@@ -28,6 +29,7 @@
     "@hono/zod-openapi": "^1.6.4",
     "@scalar/hono-api-reference": "^0.12.30",
     "hono": "^4.13.23",
+    "pino": "^10.4.0",
     "zod": "^4.6.7"
   }
 }

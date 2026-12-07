@@ -9,9 +9,9 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import openapiTS, { astToString } from 'openapi-typescript';
-import { createApp } from '../src/http/app.js';
+import { createContainer } from '../src/container.js';
 import { openApiDocument } from '../src/http/openapi.js';
-import { MemoryRateLimitStore } from '../src/infra/memory-rate-limit-store.js';
+import { testConfig } from '../src/testing/config.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
 import { silentLogger } from '../src/testing/memory-logger.js';
 import { SequentialIds } from '../src/testing/sequential-ids.js';
@@ -28,18 +28,11 @@ const HEADER = `/**
 `;
 
 async function render(): Promise<{ spec: string; client: string }> {
-  // The document only depends on the registered routes, not on runtime settings.
-  const app = createApp({
+  // The document only depends on the registered routes, so a test configuration is enough.
+  const { app } = createContainer(testConfig(), {
     clock: new FixedClock(),
     ids: new SequentialIds(),
     logger: silentLogger,
-    rateLimitStore: new MemoryRateLimitStore(),
-    settings: {
-      webOrigins: [],
-      bodyLimitBytes: 1_000_000,
-      trustProxy: false,
-      rateLimit: { limit: 1_000, windowMs: 60_000 },
-    },
   });
   const document = openApiDocument(app);
   const spec = `${JSON.stringify(document, null, 2)}\n`;

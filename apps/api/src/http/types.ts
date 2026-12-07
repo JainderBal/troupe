@@ -2,6 +2,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
+import type { ReadinessService } from '../services/readiness.js';
 
 /** Values every request handler can read from the Hono context. */
 export interface AppVariables {
@@ -30,5 +31,6 @@ export interface HttpDeps {
   readonly ids: IdGenerator;
   readonly logger: Logger;
   readonly rateLimitStore: RateLimitStore;
+  readonly readiness: ReadinessService;
   readonly settings: HttpSettings;
 }

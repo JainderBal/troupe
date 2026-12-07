@@ -32,12 +32,27 @@ corepack pnpm install
 corepack pnpm verify
 ```
 
-`verify` runs, in order: Prettier, ESLint, TypeScript, the tests with coverage, and the build.
-CI runs the same command on every pull request, plus a gitleaks secret scan and a dependency
-audit.
+`verify` runs, in order: Prettier, ESLint, the architecture rules, TypeScript, the OpenAPI
+freshness check, the tests with coverage, and the build. CI runs the same command on every pull
+request, plus a gitleaks secret scan and a dependency audit.
+
+## Run the API locally
 
 Copy `.env.example` to `.env` for local settings. `.env` is git-ignored and must never be
-committed.
+committed. The defaults run everything in memory with development sign-in, so no accounts are
+needed to start.
+
+```bash
+cp .env.example .env
+```
+
+```bash
+corepack pnpm dev
+```
+
+The API listens on http://localhost:4000. The reference docs are at
+http://localhost:4000/api/docs, and `GET /healthz` and `GET /readyz` answer the hosting platform's
+probes. Every variable is described in `.env.example` and in `docs/DESIGN.md`.
 
 ## Repository layout
 

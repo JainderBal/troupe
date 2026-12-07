@@ -220,7 +220,84 @@ from the first `X-Forwarded-For` hop only when `trustProxy` is set.
 - `packages/client` wraps `openapi-fetch`: `createTroupeClient({ baseUrl, getToken })` sends the
   Clerk session token as a Bearer header, and every path, body and response is type-checked.
 
-## 6. Conventions
+## 6. Configuration and composition root (#4)
+
+### Configuration
+
+All configuration comes from environment variables, validated once at startup by
+`apps/api/src/config/env.ts`: one zod schema per variable, then rules that involve several
+variables. Every problem is reported at once, by variable name, and values are never printed:
+
+```text
+Invalid configuration. Fix these environment variables:
+  - PORT: must be a whole number
+  - STRIPE_SECRET_KEY: must be a Stripe test-mode secret key (sk_test_…); live and restricted keys are refused in every environment
+  - AUTH_MODE: dev is refused in production: it skips real sign-in
+```
+
+- Blank values count as unset. `.env.example` documents every variable; a test fails when one is
+  missing or when the example itself does not load.
+- Drivers default from what is set: `DATABASE_URL` means Postgres, `S3_BUCKET` means S3.
+- Secrets (keys, webhook secrets, connection strings) are wrapped in `Secret`, which prints as
+  `[redacted]` through `String`, JSON and `util.inspect`. Only the composition root calls
+  `reveal()`, where a value is handed to a client library.
+
+| Production guard                                           | Why                                        |
+| ---------------------------------------------------------- | ------------------------------------------ |
+| `AUTH_MODE=dev` is refused                                 | It skips real sign-in.                     |
+| `DATA_DRIVER=memory` is refused                            | Data would be lost on restart.             |
+| `STORAGE_DRIVER=local` is refused                          | The disk is wiped on redeploy.             |
+| `EMAIL_FROM` on a real domain, plus `RESEND_API_KEY`       | Mail must come from a verified sender.     |
+| `WEB_ORIGIN` and `PUBLIC_API_URL` are required, https      | CORS and links must point at the real app. |
+| `STRIPE_SECRET_KEY` must start with `sk_test_`, **always** | Troupe never touches live money.           |
+
+Resend refuses senders on unverified domains, so a production `EMAIL_FROM` must be on a domain
+verified there; config rejects local and example domains outright.
+
+### Composition root
+
+`src/container.ts` is the only module that chooses implementations.
+`createContainer(config, overrides)` returns the config, clock, ids, logger, readiness service and
+the HTTP app, plus `close()`. Adapters added later register a readiness check and a cleanup
+function there. `main.ts` (HTTP server) and `worker.ts` (jobs, #7) load the config, build the
+container and run.
+
+### Logging
+
+pino writes one JSON line per entry. The adapter redacts sensitive keys at any depth, in fields
+and in child-logger bindings: authorization headers, cookies, tokens, secrets, API keys,
+passwords, signatures and database URLs. Numbers are kept, so `inputTokens: 120` still shows. A
+test logs real-looking secrets and checks none reach the output.
+
+### Health and shutdown
+
+- `GET /healthz` is liveness: 200 while the process can serve requests, no dependency checks.
+- `GET /readyz` runs every registered check in parallel, 2 seconds each. It answers 503 with the
+  failing check names (never the error) when a check fails, and from the moment shutdown starts.
+- Both live outside `/api`, so probes skip CORS and rate limits, and both send
+  `Cache-Control: no-store`.
+
+```mermaid
+sequenceDiagram
+  participant P as Platform
+  participant M as main.ts
+  participant S as HTTP server
+  participant C as Container
+  P->>M: SIGTERM
+  M->>C: readiness = shutting_down (/readyz answers 503)
+  M->>S: shutdown()
+  S->>S: stop accepting connections, close idle keep-alive sockets
+  S->>S: in-flight requests finish, with Connection: close
+  S-->>M: closed (or forced after SHUTDOWN_TIMEOUT_MS)
+  M->>C: close() releases pools and queues
+  M->>P: exit 0
+```
+
+A second signal exits immediately. `test/main.e2e.test.ts` starts the real entry point, calls it,
+sends SIGTERM and expects exit 0; it also starts it with bad settings and checks that the problem
+list names the variables without printing their values.
+
+## 7. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -228,7 +305,7 @@ from the first `X-Forwarded-For` hop only when `trustProxy` is set.
 - One issue → one `feat/<n>-slug` branch → one pull request with a commit per layer → squash
   merge. See `CONTRIBUTING.md`.
 
-## 7. Decision records
+## 8. Decision records
 
 | ADR                                                       | Decision                      |
 | --------------------------------------------------------- | ----------------------------- |

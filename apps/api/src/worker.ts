@@ -1,7 +1,9 @@
-import { createContainer } from './container.js';
+import { createContainer, loadConfigOrExit } from './container.js';
 
 /**
- * Entry point of the background worker. Job handlers are registered in #7; for now this only
- * proves the composition root builds.
+ * Entry point of the background worker. Job handlers are registered in #7; for now it validates
+ * the configuration, builds the composition root and exits.
  */
-createContainer();
+const container = createContainer(loadConfigOrExit());
+container.logger.info({}, 'worker has no job handlers yet');
+await container.close();
