@@ -1,0 +1,89 @@
+import { sql } from 'drizzle-orm';
+import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import type { ChannelKind } from '../../../domain/chat.js';
+import type { EventChannel } from '../../../domain/events.js';
+import { versionColumn } from '../columns.js';
+import { projects } from './projects.js';
+import { tasks } from './tasks.js';
+import { users } from './users.js';
+
+/**
+ * Chat channels (#21): one for the project, one thread for each task that someone opened, and a
+ * private lane for each member who opened the chat. A unique index for each kind keeps them one
+ * each, so callers ensuring a channel at the same time end up with the same one.
+ */
+export const channels = pgTable(
+  'channels',
+  {
+    id: uuid().primaryKey(),
+    projectId: uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    kind: text().$type<ChannelKind>().notNull(),
+    /** The task whose thread it is, which it goes with. */
+    taskId: uuid().references(() => tasks.id, { onDelete: 'cascade' }),
+    /** The member whose lane it is. */
+    ownerId: uuid().references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+    /** Kept by every post, so lists sort by it without reading messages. */
+    lastMessageAt: timestamp({ withTimezone: true }),
+  },
+  (table) => [
+    uniqueIndex('channels_project_key')
+      .on(table.projectId)
+      .where(sql`${table.kind} = 'project'`),
+    uniqueIndex('channels_lane_key')
+      .on(table.projectId, table.ownerId)
+      .where(sql`${table.kind} = 'lane'`),
+    uniqueIndex('channels_task_key')
+      .on(table.taskId)
+      .where(sql`${table.kind} = 'task'`),
+    // The project's task threads that people talk in, the most recently active first. Ascending,
+    // read backwards: that is exactly `order by last_message_at desc, id desc`.
+    index('channels_threads_idx')
+      .on(table.projectId, table.lastMessageAt, table.id)
+      .where(sql`${table.kind} = 'task' and ${table.lastMessageAt} is not null`),
+    check('channels_kind_check', sql`${table.kind} in ('project', 'task', 'lane')`),
+    check('channels_task_check', sql`(${table.kind} = 'task') = (${table.taskId} is not null)`),
+    check('channels_lane_check', sql`(${table.kind} = 'lane') = (${table.ownerId} is not null)`),
+  ],
+);
+
+/**
+ * Chat messages (#21), going with their channel. A deleted message stays, without its words or
+ * mentions, so a conversation keeps its shape; who deleted it and when stay with it.
+ */
+export const messages = pgTable(
+  'messages',
+  {
+    id: uuid().primaryKey(),
+    projectId: uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    channelId: uuid()
+      .notNull()
+      .references(() => channels.id, { onDelete: 'cascade' }),
+    /** Null for a message Troupe posted itself. */
+    authorId: uuid().references(() => users.id),
+    body: text().notNull(),
+    /** The members it mentions, by user id. */
+    mentions: uuid().array().notNull(),
+    via: text().$type<EventChannel>().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+    editedAt: timestamp({ withTimezone: true }),
+    deletedAt: timestamp({ withTimezone: true }),
+    deletedBy: uuid().references(() => users.id),
+    version: versionColumn(),
+  },
+  (table) => [
+    // A channel's messages, newest first, read backwards like the threads' index.
+    index('messages_channel_idx').on(table.channelId, table.createdAt, table.id),
+    check('messages_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
+    check('messages_author_check', sql`(${table.authorId} is null) = (${table.via} = 'system')`),
+    check(
+      'messages_deleted_check',
+      sql`(${table.deletedAt} is null) = (${table.deletedBy} is null) and (${table.deletedAt} is null) = (${table.body} <> '') and (${table.deletedAt} is null or cardinality(${table.mentions}) = 0)`,
+    ),
+    check('messages_version_check', sql`${table.version} >= 1`),
+  ],
+);
