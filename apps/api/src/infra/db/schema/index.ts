@@ -18,3 +18,4 @@ export * from './ops.js';
 export * from './chat.js';
 export * from './reads.js';
 export * from './realtime.js';
+export * from './assets.js';

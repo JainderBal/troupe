@@ -79,6 +79,14 @@ export const messages = pgTable(
     body: text().notNull(),
     /** The members it mentions, by user id. */
     mentions: uuid().array().notNull(),
+    /**
+     * The files and links it carries (#24), by asset id, as posted. Like mentions, they are not
+     * foreign keys: an asset deleted since is simply gone from the message.
+     */
+    assetIds: uuid()
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     via: text().$type<EventChannel>().notNull(),
     createdAt: timestamp({ withTimezone: true }).notNull(),
     editedAt: timestamp({ withTimezone: true }),
@@ -96,9 +104,10 @@ export const messages = pgTable(
     }).onDelete('cascade'),
     check('messages_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
     check('messages_author_check', sql`(${table.authorId} is null) = (${table.via} = 'system')`),
+    // A message says something or carries something; a deleted one, neither.
     check(
       'messages_deleted_check',
-      sql`(${table.deletedAt} is null) = (${table.deletedBy} is null) and (${table.deletedAt} is null) = (${table.body} <> '') and (${table.deletedAt} is null or cardinality(${table.mentions}) = 0)`,
+      sql`(${table.deletedAt} is null) = (${table.deletedBy} is null) and (${table.deletedAt} is not null or ${table.body} <> '' or cardinality(${table.assetIds}) > 0) and (${table.deletedAt} is null or (${table.body} = '' and cardinality(${table.mentions}) = 0 and cardinality(${table.assetIds}) = 0))`,
     ),
     check('messages_version_check', sql`${table.version} >= 1`),
   ],

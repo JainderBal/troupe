@@ -86,6 +86,7 @@ async function setting() {
         authorId: userId,
         body: 'First cut is up',
         mentions: [],
+        assetIds: [],
         via: 'claude_code',
         createdAt: new Date(at.getTime() + minute * 60_000),
         editedAt: null,

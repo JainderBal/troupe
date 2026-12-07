@@ -125,6 +125,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
         authorId: ada,
         body: 'First cut is up',
         mentions: [],
+        assetIds: [],
         via: 'web',
         createdAt: at,
         editedAt: null,
@@ -223,6 +224,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
         const stored = message(general.id, {
           body: '**Cut 2** is up\n\n@grace, have a look',
           mentions: [grace, ada],
+          assetIds: [randomUUID(), randomUUID()],
         });
         await chat.insertMessage(stored);
 
@@ -233,7 +235,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
 
       it('saves an edit and a deletion', async () => {
         const general = await chat.ensureChannel(channel());
-        const stored = message(general.id, { mentions: [grace] });
+        const stored = message(general.id, { mentions: [grace], assetIds: [randomUUID()] });
         await chat.insertMessage(stored);
 
         const edited: Message = {
@@ -249,6 +251,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
         const deleted: Message = {
           ...edited,
           body: '',
+          assetIds: [],
           deletedAt: minutes(2),
           deletedBy: grace,
           version: 3,

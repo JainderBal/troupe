@@ -14,6 +14,7 @@ import type {
   ProjectRepository,
 } from '../projects.js';
 import { UnitOfWorkRequiredError } from '../unit-of-work.js';
+import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
@@ -50,6 +51,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #channels: MemoryTable<ProjectRow>;
   readonly #messages: MemoryTable<ProjectRow>;
   readonly #reads: MemoryTable<ProjectRow>;
+  readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
@@ -65,6 +67,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#channels = new MemoryTable(store, 'channels');
     this.#messages = new MemoryTable(store, 'messages');
     this.#reads = new MemoryTable(store, 'channel_reads');
+    this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
 
@@ -90,8 +93,9 @@ export class MemoryProjectRepository implements ProjectRepository {
 
   delete(id: string): Promise<void> {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
-    // activity, tasks and their ops details and checklists, and its chat and read markers go
-    // with it.
+    // activity, tasks and their ops details and checklists, its chat and read markers, and its
+    // files and links (their stored objects discarded) go with it.
+    this.#assets.removeProject(id);
     for (const table of [
       this.#memberships,
       this.#invitations,

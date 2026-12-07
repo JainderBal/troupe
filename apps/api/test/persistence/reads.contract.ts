@@ -149,6 +149,7 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
         authorId: grace,
         body: 'First cut is up',
         mentions: [],
+        assetIds: [],
         via: 'web',
         createdAt: minutes(minute),
         editedAt: null,
