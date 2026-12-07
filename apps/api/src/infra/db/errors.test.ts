@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SQLSTATE, sqlStateOf } from './errors.js';
+import { constraintOf, SQLSTATE, sqlStateOf } from './errors.js';
 
 describe('sqlStateOf', () => {
   it('reads the code of a driver error', () => {
@@ -25,5 +25,20 @@ describe('sqlStateOf', () => {
     let error: unknown = Object.assign(new Error('deep'), { code: '40001' });
     for (let i = 0; i < 6; i += 1) error = new Error('wrapper', { cause: error });
     expect(sqlStateOf(error)).toBeUndefined();
+  });
+});
+
+describe('constraintOf', () => {
+  it('reads the constraint a driver error names, through wrappers', () => {
+    const driverError = Object.assign(new Error('duplicate key'), {
+      code: '23505',
+      constraint: 'project_members_ref_code_key',
+    });
+    expect(constraintOf(driverError)).toBe('project_members_ref_code_key');
+    expect(constraintOf(new Error('query failed', { cause: driverError }))).toBe(
+      'project_members_ref_code_key',
+    );
+    expect(constraintOf(new Error('no constraint'))).toBeUndefined();
+    expect(constraintOf('text')).toBeUndefined();
   });
 });

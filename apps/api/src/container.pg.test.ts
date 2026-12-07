@@ -146,6 +146,77 @@ describe('createContainer with Postgres', () => {
     }
   });
 
+  it('leaves exactly one owner when two owners step down at the same moment', async () => {
+    const container = createContainer(testConfig({ DATABASE_URL: testDatabase.url }), {
+      logger: new MemoryLogger(),
+    });
+    const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+    const call = (name: string, method: string, path: string, body?: unknown) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      const created = await call(ada, 'POST', '/api/v1/projects', { title: 'Race' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const { id: graceId } = (await (await call(grace, 'GET', '/api/v1/me')).json()) as {
+        id: string;
+      };
+      // A second owner, until invitations (#15) can add one.
+      await testDatabase.database.db.execute(
+        sql`insert into project_members (id, project_id, user_id, role, ref_code, joined_at)
+            values (${randomUUID()}, ${projectId}, ${graceId}, 'owner', 'RACE2222', now())`,
+      );
+      const members = (await (
+        await call(ada, 'GET', `/api/v1/projects/${projectId}/members`)
+      ).json()) as { items: { id: string; userId: string }[] };
+      const own = (userId: string) => members.items.find((item) => item.userId === userId)!.id;
+      const adaUserId = members.items.find((item) => item.userId !== graceId)!.userId;
+      const stepDown = (name: string, membershipId: string) =>
+        call(name, 'PATCH', `/api/v1/projects/${projectId}/members/${membershipId}`, {
+          role: 'member',
+        });
+
+      // Hold both membership rows, so each step-down gets as far as its write and waits there:
+      // without the project lock, both would have counted two owners by then.
+      const blocker = await testDatabase.database.db.$client.connect();
+      let responses: Response[];
+      try {
+        await blocker.query('begin');
+        await blocker.query('select id from project_members where project_id = $1 for update', [
+          projectId,
+        ]);
+        const racing = Promise.all([stepDown(ada, own(adaUserId)), stepDown(grace, own(graceId))]);
+        await expect
+          .poll(async () => {
+            const waiting = await testDatabase.database.db.execute<{ count: number }>(
+              sql`select count(*)::int as count from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return waiting.rows[0]?.count;
+          })
+          .toBe(2);
+        await blocker.query('commit');
+        responses = await racing;
+      } finally {
+        blocker.release();
+      }
+
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+      const owners = await testDatabase.database.db.execute<{ count: number }>(
+        sql`select count(*)::int as count from project_members
+            where project_id = ${projectId} and role = 'owner' and left_at is null`,
+      );
+      expect(owners.rows).toEqual([{ count: 1 }]);
+    } finally {
+      await container.close();
+    }
+  });
+
   it('enqueues jobs from the API and runs them in the worker', async () => {
     const config = testConfig({ DATABASE_URL: testDatabase.url });
     const api = createContainer(config, { logger: new MemoryLogger() });

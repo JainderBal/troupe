@@ -31,6 +31,7 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'project.delete': { owner: ALLOWED, member: ROLE },
   'project.activate': { owner: ALLOWED, member: ROLE },
   'project.complete': { owner: ALLOWED, member: ROLE },
+  'project.leave': { owner: ALLOWED, member: ALLOWED },
   'member.manage': { owner: ALLOWED, member: ROLE },
   'invite.create': { owner: ALLOWED, member: ROLE },
   'invite.suggest': { owner: ALLOWED, member: ALLOWED },
@@ -111,7 +112,13 @@ describe('permissionsOf', () => {
   it('lists what an owner, a member and an agent may do', () => {
     expect(permissionsOf(subject())).toEqual({ actions: [...ACTIONS], ownActions: [] });
     expect(permissionsOf(subject({ role: 'member' }))).toEqual({
-      actions: ['project.read', 'invite.suggest', 'terms.propose', 'terms.respond'],
+      actions: [
+        'project.read',
+        'project.leave',
+        'invite.suggest',
+        'terms.propose',
+        'terms.respond',
+      ],
       ownActions: [],
     });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({

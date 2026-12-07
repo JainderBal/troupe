@@ -3,6 +3,7 @@ import type { NumberedEvent } from '../domain/events.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { MaintenanceService } from '../services/maintenance.js';
+import type { MembershipService } from '../services/memberships.js';
 import { consumerJob, consumerQueue, type EventConsumer, subscriptionOf } from './consumers.js';
 
 const EVENT_ID = '00000000-0000-7000-8000-000000000001';
@@ -28,6 +29,7 @@ describe('event consumer jobs', () => {
     );
     const services = {
       maintenance: {} as MaintenanceService,
+      memberships: {} as MembershipService,
       events: { consume } as unknown as EventConsumption,
       email: {} as EmailService,
     };

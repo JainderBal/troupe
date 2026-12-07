@@ -68,8 +68,24 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       return created;
     }
 
-    async function join(projectId: string, userId: string, role: Role): Promise<Membership> {
-      const membership: Membership = { id: randomUUID(), projectId, userId, role, joinedAt: at };
+    let codes = 0;
+    async function join(
+      projectId: string,
+      userId: string,
+      role: Role,
+      overrides: Partial<Membership> = {},
+    ): Promise<Membership> {
+      codes += 1;
+      const membership: Membership = {
+        id: randomUUID(),
+        projectId,
+        userId,
+        role,
+        refCode: `REF${String(codes).padStart(5, '2')}`,
+        joinedAt: at,
+        leftAt: null,
+        ...overrides,
+      };
       await memberships.insert(membership);
       return membership;
     }
@@ -169,6 +185,97 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       expect(
         await projects.listForMember(await user(), { status: null, after: null, limit: 10 }),
       ).toEqual([]);
+    });
+
+    describe('memberships', () => {
+      const later = (minutes: number) => new Date(at.getTime() + minutes * 60_000);
+
+      it('finds a current membership by id, within its project only', async () => {
+        const [owner, member] = [await user(), await user()];
+        const created = await project(owner);
+        const other = await project(owner);
+        const membership = await join(created.id, member, 'member');
+
+        expect(await memberships.getById(created.id, membership.id)).toEqual(membership);
+        expect(await memberships.getById(other.id, membership.id)).toBeNull();
+        expect(await memberships.getById(created.id, randomUUID())).toBeNull();
+      });
+
+      it('saves a new role, and an ended membership is no longer found or counted', async () => {
+        const [owner, member] = [await user(), await user()];
+        const created = await project(owner);
+        const membership = await join(created.id, member, 'member');
+
+        await memberships.update({ ...membership, role: 'owner' });
+        expect(await memberships.countOwners(created.id)).toBe(2);
+        expect(await memberships.get(created.id, member)).toMatchObject({ role: 'owner' });
+
+        await memberships.update({ ...membership, role: 'owner', leftAt: later(5) });
+        expect(await memberships.get(created.id, member)).toBeNull();
+        expect(await memberships.getById(created.id, membership.id)).toBeNull();
+        expect(await memberships.count(created.id)).toBe(1);
+        expect(await memberships.countOwners(created.id)).toBe(1);
+        expect(
+          await projects.listForMember(member, { status: null, after: null, limit: 10 }),
+        ).toEqual([]);
+        await expect(memberships.update({ ...membership, id: randomUUID() })).rejects.toMatchObject(
+          { code: 'member_not_found' },
+        );
+      });
+
+      it('keeps one row per user and project, even after the membership ends', async () => {
+        const [owner, member] = [await user(), await user()];
+        const created = await project(owner);
+        const membership = await join(created.id, member, 'member');
+        await memberships.update({ ...membership, leftAt: later(1) });
+
+        await expect(join(created.id, member, 'member')).rejects.toMatchObject({
+          code: 'membership_exists',
+        });
+      });
+
+      it('gives every membership its own referral code', async () => {
+        const [owner, member] = [await user(), await user()];
+        const created = await project(owner);
+        const taken = (await memberships.get(created.id, owner))!.refCode;
+
+        await expect(join(created.id, member, 'member', { refCode: taken })).rejects.toThrow();
+        expect(await memberships.get(created.id, member)).toBeNull();
+      });
+
+      it('lists current members with their users, earliest joined first', async () => {
+        const [owner, early, late, gone] = [await user(), await user(), await user(), await user()];
+        const created = await project(owner);
+        const lateMembership = await join(created.id, late, 'member', { joinedAt: later(10) });
+        const earlyMembership = await join(created.id, early, 'member', { joinedAt: later(5) });
+        const goneMembership = await join(created.id, gone, 'member', { joinedAt: later(1) });
+        await memberships.update({ ...goneMembership, leftAt: later(20) });
+
+        const listed = await memberships.list(created.id);
+
+        expect(listed.map(({ membership }) => membership.userId)).toEqual([owner, early, late]);
+        expect(listed[1]).toEqual({
+          membership: earlyMembership,
+          user: await users.get(early),
+        });
+        expect(listed[2]?.membership).toEqual(lateMembership);
+      });
+
+      it("lists a user's current memberships in project order", async () => {
+        const [owner, member] = [await user(), await user()];
+        const first = await project(owner);
+        const second = await project(owner);
+        const third = await project(owner);
+        const kept = [
+          await join(second.id, member, 'member'),
+          await join(first.id, member, 'owner'),
+        ];
+        const ended = await join(third.id, member, 'member');
+        await memberships.update({ ...ended, leftAt: later(1) });
+
+        expect(await memberships.listForUser(member)).toEqual([kept[1], kept[0]]);
+        expect(await memberships.listForUser(await user())).toEqual([]);
+      });
     });
   });
 }
