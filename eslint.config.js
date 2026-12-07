@@ -11,6 +11,7 @@ export default defineConfig(
       '**/dist/**',
       '**/coverage/**',
       'apps/api/drizzle/**',
+      'apps/api/test/fixtures/**',
       'packages/client/src/schema.d.ts',
     ],
   },
