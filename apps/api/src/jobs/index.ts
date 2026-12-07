@@ -1,4 +1,5 @@
 import type { QueueSpec } from '../ports/jobs.js';
+import { activityConsumer } from './activity.js';
 import { consumerJob, type EventConsumer } from './consumers.js';
 import type { DefinedJob } from './definition.js';
 import { sendEmailJob } from './email.js';
@@ -10,7 +11,7 @@ import { membershipsConsumer } from './memberships.js';
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
  * realtime (#23), notifications (#25).
  */
-export const EVENT_CONSUMERS: readonly EventConsumer[] = [membershipsConsumer];
+export const EVENT_CONSUMERS: readonly EventConsumer[] = [membershipsConsumer, activityConsumer];
 
 /** The jobs a worker runs with these event consumers: the fixed jobs plus one per consumer. */
 export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJob[] {
