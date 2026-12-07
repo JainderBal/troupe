@@ -6,6 +6,7 @@ import { PostgresIdempotencyStore } from './infra/db/idempotency-store.js';
 import { PgBossJobQueue } from './infra/db/job-queue.js';
 import type { EventConsumer } from './jobs/consumers.js';
 import { markup } from './services/email/templates.js';
+import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
 import { testConfig } from './testing/config.js';
 import { RecordingEmailSender } from './testing/email.js';
 import { signedInAs } from './testing/identity.js';
@@ -56,6 +57,61 @@ describe('createContainer with Postgres', () => {
         sql`select id from users where clerk_user_id = ${`dev_${name}`}`,
       );
       expect(rows.rows).toEqual([{ id: user.id }]);
+    } finally {
+      await container.close();
+    }
+  });
+
+  it('applies Clerk webhooks to Postgres once each, and anonymizes deleted users', async () => {
+    const secret = webhookSecret();
+    const container = createContainer(
+      testConfig({
+        DATABASE_URL: testDatabase.url,
+        AUTH_MODE: 'clerk',
+        CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
+        CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
+        CLERK_WEBHOOK_SIGNING_SECRET: secret,
+      }),
+      { logger: new MemoryLogger() },
+    );
+    const clerkUserId = `user_${randomUUID()}`;
+    const post = (payload: unknown, id?: string) => {
+      const webhook = signedWebhook(secret, payload, id === undefined ? {} : { id });
+      return container.app.request('/api/webhooks/clerk', {
+        method: 'POST',
+        headers: webhook.headers,
+        body: webhook.body,
+      });
+    };
+    const { db } = testDatabase.database;
+    try {
+      // Svix retries a delivery it thinks failed: both copies race, one applies.
+      const id = `msg_${randomUUID()}`;
+      const created = clerkEvent('user.created', clerkUser(clerkUserId));
+      const statuses = await Promise.all([post(created, id), post(created, id)]);
+      expect(statuses.map((response) => response.status)).toEqual([204, 204]);
+      const marks = await db.execute<{ count: number }>(
+        sql`select count(*)::int as count from processed_webhooks where delivery_id = ${id}`,
+      );
+      expect(marks.rows).toEqual([{ count: 1 }]);
+      const user = await db.execute<{ id: string; email: string; version: number }>(
+        sql`select id, email, version from users where clerk_user_id = ${clerkUserId}`,
+      );
+      expect(user.rows).toEqual([
+        { id: expect.any(String) as string, email: 'ada@example.com', version: 1 },
+      ]);
+      const userId = user.rows[0]?.id;
+
+      const deleted = clerkEvent('user.deleted', { id: clerkUserId, deleted: true });
+      expect((await post(deleted)).status).toBe(204);
+      const after = await db.execute<{ email: string | null; deleted: boolean }>(
+        sql`select email, deleted_at is not null as deleted from users where id = ${userId}`,
+      );
+      expect(after.rows).toEqual([{ email: null, deleted: true }]);
+      const events = await db.execute<{ type: string }>(
+        sql`select type from outbox_events where payload->>'userId' = ${userId}`,
+      );
+      expect(events.rows).toEqual([{ type: 'user.deleted' }]);
     } finally {
       await container.close();
     }

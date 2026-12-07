@@ -7,6 +7,7 @@ import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { IdentityService } from '../services/identity.js';
+import type { UserSyncService } from '../services/user-sync.js';
 import { ReadinessService } from '../services/readiness.js';
 import { createMemoryEmail } from './email.js';
 import { FixedClock } from './fixed-clock.js';
@@ -36,6 +37,8 @@ export interface TestAppOptions {
   readonly email?: EmailService;
   /** Default: development sign-in (`signedInAs`) over memory users. */
   readonly identity?: IdentityService;
+  /** Default: webhook sync over the same memory users, refusing every delivery. */
+  readonly userSync?: UserSyncService;
   readonly settings?: Partial<HttpSettings>;
 }
 
@@ -53,6 +56,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
   const clock = new FixedClock('2026-02-01T10:00:00.000Z');
   const logger = new MemoryLogger();
   const ids = new SequentialIds();
+  const memoryIdentity = createMemoryIdentity({ clock, ids, logger });
   const deps: HttpDeps = {
     clock,
     ids,
@@ -61,7 +65,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     readiness: options.readiness ?? new ReadinessService([], logger),
     email: options.email ?? createMemoryEmail({ clock, ids, logger }).email,
-    identity: options.identity ?? createMemoryIdentity({ clock, ids, logger }).identity,
+    identity: options.identity ?? memoryIdentity.identity,
+    userSync: options.userSync ?? memoryIdentity.userSync,
     settings: testHttpSettings(options.settings),
   };
   return { app: createApp(deps), clock, logger };

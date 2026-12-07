@@ -34,6 +34,7 @@ describe('DevIdentityProvider', () => {
       lastName: null,
       username: 'ada',
       avatarUrl: null,
+      updatedAt: null,
     });
     expect(await provider.fetchUser('user_ada')).toBeNull();
     expect(await provider.fetchUser('dev_Not Valid')).toBeNull();

@@ -8,11 +8,13 @@ import {
 } from '../repositories/memory/outbox.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
+import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { EMAIL_RETENTION_MS } from './email/email-service.js';
 import { EVENT_RETENTION_MS, MaintenanceService } from './maintenance.js';
+import { WEBHOOK_RETENTION_MS } from './user-sync.js';
 
 describe('MaintenanceService.purgeExpired', () => {
   it('deletes expired keys and ended windows, keeps the rest, and logs the counts', async () => {
@@ -31,6 +33,7 @@ describe('MaintenanceService.purgeExpired', () => {
       outbox,
       processed,
       emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       logger,
     });
 
@@ -56,6 +59,7 @@ describe('MaintenanceService.purgeExpired', () => {
       outboxEvents: 0,
       processedEvents: 0,
       emails: 0,
+      processedWebhooks: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -80,6 +84,7 @@ describe('MaintenanceService.purgeExpired', () => {
       outbox,
       processed,
       emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -106,6 +111,29 @@ describe('MaintenanceService.purgeExpired', () => {
     expect(await outbox.get(event.id)).toBeNull();
   });
 
+  it('forgets webhook deliveries processed longer ago than the retention period', async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const processedWebhooks = new MemoryProcessedWebhookRepository(store, uow);
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks,
+      logger: new MemoryLogger(),
+    });
+    await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
+
+    clock.advance({ ms: WEBHOOK_RETENTION_MS });
+    expect(await service.purgeExpired()).toMatchObject({ processedWebhooks: 0 });
+    clock.advance({ ms: 1 });
+    expect(await service.purgeExpired()).toMatchObject({ processedWebhooks: 1 });
+  });
+
   it('deletes emails queued longer ago than the retention period', async () => {
     const clock = new FixedClock('2026-02-01T10:00:00.000Z');
     const store = new MemoryStore();
@@ -118,6 +146,7 @@ describe('MaintenanceService.purgeExpired', () => {
       outbox: new MemoryOutboxRepository(store, uow),
       processed: new MemoryProcessedEventRepository(store, uow),
       emails,
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();

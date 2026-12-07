@@ -1,4 +1,4 @@
-import { generateKeyPairSync } from 'node:crypto';
+import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
 import { describe, expect, it } from 'vitest';
@@ -13,6 +13,8 @@ const PRODUCTION: Readonly<Record<string, string>> = {
   DATABASE_URL: 'postgres://troupe@db.internal:5432/troupe',
   CLERK_SECRET_KEY: 'sk_test_123',
   CLERK_PUBLISHABLE_KEY: 'pk_test_123',
+  // Made for this test run, like every secret in tests.
+  CLERK_WEBHOOK_SIGNING_SECRET: `whsec_${randomBytes(24).toString('base64')}`,
   EMAIL_FROM: 'Troupe <hello@troupe-fixture.dev>',
   RESEND_API_KEY: 're_123',
   S3_ENDPOINT: 'https://storage.troupe-fixture.dev',
@@ -90,7 +92,9 @@ describe('loadConfig', () => {
       expect(config.auth.secretKey.reveal()).toBe('sk_test_123');
       expect(config.auth.publishableKey).toBe('pk_test_123');
       expect(config.auth.jwtKey).toBeNull();
-      expect(config.auth.webhookSigningSecret).toBeNull();
+      expect(config.auth.webhookSigningSecret?.reveal()).toBe(
+        PRODUCTION.CLERK_WEBHOOK_SIGNING_SECRET,
+      );
     }
     expect(config.email.from).toBe('Troupe <hello@troupe-fixture.dev>');
     expect(config.email.resendApiKey?.reveal()).toBe('re_123');
@@ -192,6 +196,7 @@ describe('loadConfig', () => {
     ['RESEND_API_KEY', /required in production/],
     ['CLERK_SECRET_KEY', /required when AUTH_MODE=clerk/],
     ['CLERK_PUBLISHABLE_KEY', /required when AUTH_MODE=clerk/],
+    ['CLERK_WEBHOOK_SIGNING_SECRET', /deletions and profile changes arrive as Clerk webhooks/],
     ['S3_ACCESS_KEY_ID', /required when STORAGE_DRIVER=s3/],
     ['S3_SECRET_ACCESS_KEY', /required when STORAGE_DRIVER=s3/],
   ])('requires %s in production', (variable, message) => {

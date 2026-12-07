@@ -4,15 +4,18 @@ import {
   createContainer,
   createEmailSender,
   createIdentityProvider,
+  createIdentityWebhooks,
   httpSettings,
   runsJobs,
 } from './container.js';
 import { ClerkIdentityProvider } from './infra/clerk-identity.js';
+import { ClerkWebhookReceiver } from './infra/clerk-webhooks.js';
 import { ConsoleEmailSender } from './infra/console-email.js';
 import { DevIdentityProvider } from './infra/dev-identity.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { ResendEmailSender } from './infra/resend-email.js';
 import { markup } from './services/email/templates.js';
+import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
 import { testConfig } from './testing/config.js';
 import { RecordingEmailSender } from './testing/email.js';
 import { FixedClock } from './testing/fixed-clock.js';
@@ -158,6 +161,62 @@ describe('createContainer', () => {
     });
     expect(createIdentityProvider(clerk)).toBeInstanceOf(ClerkIdentityProvider);
     expect(httpSettings(clerk).devAuth).toBe(false);
+  });
+
+  it('receives Clerk webhooks only in Clerk mode with a signing secret', () => {
+    const clerk = {
+      AUTH_MODE: 'clerk',
+      CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
+      CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
+    };
+    expect(createIdentityWebhooks(testConfig())).toBeNull();
+    expect(createIdentityWebhooks(testConfig(clerk))).toBeNull();
+    expect(
+      createIdentityWebhooks(
+        testConfig({ ...clerk, CLERK_WEBHOOK_SIGNING_SECRET: webhookSecret() }),
+      ),
+    ).toBeInstanceOf(ClerkWebhookReceiver);
+  });
+
+  it('applies signed Clerk webhooks and refuses forged ones', async () => {
+    const secret = webhookSecret();
+    const config = testConfig({
+      AUTH_MODE: 'clerk',
+      CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
+      CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
+      CLERK_WEBHOOK_SIGNING_SECRET: secret,
+    });
+    const container = createContainer(config, { logger: new MemoryLogger() });
+    const post = (webhook: { headers: Record<string, string>; body: string }) =>
+      container.app.request('/api/webhooks/clerk', {
+        method: 'POST',
+        headers: webhook.headers,
+        body: webhook.body,
+      });
+    try {
+      const event = clerkEvent('user.created', clerkUser('user_ada'));
+      expect((await post(signedWebhook(secret, event))).status).toBe(204);
+      expect((await post(signedWebhook(webhookSecret(), event))).status).toBe(400);
+    } finally {
+      await container.close();
+    }
+  });
+
+  it('warns that Clerk webhooks are refused without a signing secret', async () => {
+    const logger = new MemoryLogger();
+    const config = testConfig({
+      AUTH_MODE: 'clerk',
+      CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
+      CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
+    });
+    const container = createContainer(config, { logger });
+    try {
+      expect(logger.entries.map((entry) => entry.message)).toContain(
+        'Clerk webhooks are refused until CLERK_WEBHOOK_SIGNING_SECRET is set',
+      );
+    } finally {
+      await container.close();
+    }
   });
 
   it('provisions a development user on the first signed-in request', async () => {

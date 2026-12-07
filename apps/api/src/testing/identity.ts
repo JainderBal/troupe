@@ -4,14 +4,19 @@ import {
   DEV_USER_HEADER,
   type ExternalProfile,
   type IdentityProvider,
+  type IdentityWebhooks,
   type Verification,
 } from '../ports/identity.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import { MemoryOutboxRepository } from '../repositories/memory/outbox.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryUserRepository } from '../repositories/memory/users.js';
+import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
+import { EventRecorder } from '../services/events.js';
 import { IdentityService } from '../services/identity.js';
+import { UserSyncService } from '../services/user-sync.js';
 
 /** Headers that sign a test request in as the development user `name` (see DevIdentityProvider). */
 export function signedInAs(name: string): Record<string, string> {
@@ -39,6 +44,7 @@ export class StubIdentityProvider implements IdentityProvider {
       lastName: null,
       username: null,
       avatarUrl: null,
+      updatedAt: null,
       ...profile,
     });
   }
@@ -59,20 +65,35 @@ export interface MemoryIdentityOptions {
   readonly logger: Logger;
   /** Default: development sign-in with `X-Dev-User`. */
   readonly provider?: IdentityProvider;
+  /** Default: none, so every webhook is refused. */
+  readonly webhooks?: IdentityWebhooks | null;
   readonly store?: MemoryStore;
 }
 
-/** The identity service over memory repositories. */
+/** Sign-in and webhook sync over one memory store, as the container wires them. */
 export function createMemoryIdentity(options: MemoryIdentityOptions) {
+  const { clock, ids, logger } = options;
   const store = options.store ?? new MemoryStore();
+  const unitOfWork = new MemoryUnitOfWork(store, logger);
   const users = new MemoryUserRepository(store);
+  const outbox = new MemoryOutboxRepository(store, unitOfWork);
   const identity = new IdentityService({
-    unitOfWork: new MemoryUnitOfWork(store, options.logger),
+    unitOfWork,
     users,
     provider: options.provider ?? new DevIdentityProvider(),
-    clock: options.clock,
-    ids: options.ids,
-    logger: options.logger,
+    clock,
+    ids,
+    logger,
   });
-  return { identity, users, store };
+  const userSync = new UserSyncService({
+    unitOfWork,
+    users,
+    processedWebhooks: new MemoryProcessedWebhookRepository(store, unitOfWork),
+    events: new EventRecorder({ outbox, ids, clock }),
+    webhooks: options.webhooks ?? null,
+    clock,
+    ids,
+    logger,
+  });
+  return { identity, userSync, users, outbox, store, unitOfWork };
 }
