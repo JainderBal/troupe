@@ -5,6 +5,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { ActivityService } from '../services/activity.js';
+import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
 import type { TaskService } from '../services/tasks.js';
 import type { EmailService } from '../services/email/email-service.js';
@@ -77,5 +78,6 @@ export interface HttpDeps {
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly ops: OpsService;
+  readonly chat: ChatService;
   readonly settings: HttpSettings;
 }
