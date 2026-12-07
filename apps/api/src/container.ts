@@ -29,6 +29,7 @@ import {
   PostgresProjectRepository,
 } from './infra/db/project-repository.js';
 import { PostgresInvitationRepository } from './infra/db/invitation-repository.js';
+import { PostgresTermsRepository } from './infra/db/terms-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -66,11 +67,13 @@ import {
   MemoryProjectRepository,
 } from './repositories/memory/projects.js';
 import { MemoryInvitationRepository } from './repositories/memory/invitations.js';
+import { MemoryTermsRepository } from './repositories/memory/terms.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
 import type { UnitOfWork } from './repositories/unit-of-work.js';
 import type { InvitationRepository } from './repositories/invitations.js';
+import type { TermsRepository } from './repositories/terms.js';
 import type { MembershipRepository, ProjectRepository } from './repositories/projects.js';
 import type { UserRepository } from './repositories/users.js';
 import type { ProcessedWebhookRepository } from './repositories/webhooks.js';
@@ -79,6 +82,7 @@ import { Authz } from './services/authz.js';
 import { EventConsumption, EventRecorder } from './services/events.js';
 import { IdentityService } from './services/identity.js';
 import { InvitationService } from './services/invitations.js';
+import { ProposalCanceller, TermsService } from './services/terms.js';
 import { MaintenanceService } from './services/maintenance.js';
 import { MembershipService } from './services/memberships.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -277,6 +281,12 @@ function createInvitationRepository(persistence: Persistence): InvitationReposit
   return new MemoryInvitationRepository(persistence.store, persistence.unitOfWork);
 }
 
+/** Terms proposals, in the unit of work's database. */
+function createTermsRepository(persistence: Persistence): TermsRepository {
+  if (persistence.kind === 'postgres') return new PostgresTermsRepository(persistence.unitOfWork);
+  return new MemoryTermsRepository(persistence.store, persistence.unitOfWork);
+}
+
 /** Webhook deliveries already handled, in the unit of work's database. */
 function createProcessedWebhookRepository(persistence: Persistence): ProcessedWebhookRepository {
   if (persistence.kind === 'postgres') {
@@ -445,11 +455,24 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const termsRepository = createTermsRepository(persistence);
+  const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
+  const terms = new TermsService({
+    unitOfWork,
+    terms: termsRepository,
+    memberships: projectRepositories.memberships,
+    authz,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const members = new MembershipService({
     unitOfWork,
     ...projectRepositories,
     authz,
     events,
+    proposals,
     clock,
     logger,
   });
@@ -460,6 +483,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     users,
     authz,
     events,
+    proposals,
     email,
     ids,
     refCodes,
@@ -532,6 +556,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     projects,
     members,
     invitations,
+    terms,
     settings: httpSettings(config),
   });
 

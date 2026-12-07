@@ -71,6 +71,17 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/invitations/{invitationId}/decline': { access: 'signed-in' },
   'POST /api/v1/invitations/claim': { access: 'signed-in', body: () => ({ token: TOKEN }) },
   'POST /api/v1/public/invitations/preview': { access: 'public', body: () => ({ token: TOKEN }) },
+  'GET /api/v1/projects/{projectId}/terms/proposals': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/terms/proposals': {
+    access: 'member',
+    body: () => ({ deliverables: [], split: [] }),
+  },
+  'GET /api/v1/projects/{projectId}/terms/proposals/{version}': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/accept': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/decline': { access: 'member' },
+  // Members withdraw their own proposals (Grace proposed it); owners any.
+  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/withdraw': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/terms/proposals/{version}/diff': { access: 'member' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -121,6 +132,7 @@ function request(
     .replace('{projectId}', ids.projectId)
     .replace('{memberId}', ids.memberId)
     .replace('{invitationId}', ids.invitationId)
+    .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
   const body = EXPECTATIONS[label(operation)]?.body?.(ids) ?? {};
@@ -183,7 +195,8 @@ describe('route permissions', () => {
       const { access } = expectationOf(operation);
       const { app, projects } = createTestApp();
       // Ada owns a forming project; Grace is in it as a member (and the member in member
-      // routes) and has suggested inviting someone by email; Linus is not in it.
+      // routes), has suggested inviting someone by email and has proposed terms (version 1);
+      // Linus is not in it.
       const created = await app.request('/api/v1/projects', {
         method: 'POST',
         headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
@@ -201,6 +214,21 @@ describe('route permissions', () => {
       });
       expect(suggested.status).toBe(201);
       const { id: invitationId } = (await suggested.json()) as { id: string };
+      const ada = (await (
+        await app.request('/api/v1/me', { headers: signedInAs('ada') })
+      ).json()) as { id: string };
+      const proposed = await app.request(`/api/v1/projects/${projectId}/terms/proposals`, {
+        method: 'POST',
+        headers: { ...signedInAs('grace'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          deliverables: [],
+          split: [
+            { userId: ada.id, bps: 5_000 },
+            { userId: grace.id, bps: 5_000 },
+          ],
+        }),
+      });
+      expect(proposed.status).toBe(201);
       const send = (name: string) =>
         app.request(request(operation, signedInAs(name), { projectId, memberId, invitationId }));
 
