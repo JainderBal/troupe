@@ -18,6 +18,8 @@ describe('worker with Postgres', () => {
         'email.send',
         'invitations.expire',
         'assets.clean-up',
+        'brief.sweep',
+        'brief.write',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -26,10 +28,18 @@ describe('worker with Postgres', () => {
       const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
       expect(messages().some((message) => /migrations/.test(String(message)))).toBe(true);
 
-      const schedules = await testDatabase.database.db.execute<{ cron: string; timezone: string }>(
-        `select cron, timezone from pgboss.schedule where name = 'maintenance.purge-expired'`,
-      );
-      expect(schedules.rows).toEqual([{ cron: '*/10 * * * *', timezone: 'UTC' }]);
+      const schedules = await testDatabase.database.db.execute<{
+        name: string;
+        cron: string;
+        timezone: string;
+      }>(`select name, cron, timezone from pgboss.schedule order by name`);
+      expect(schedules.rows).toEqual([
+        { name: 'assets.clean-up', cron: '*/15 * * * *', timezone: 'UTC' },
+        // Finds each project's morning in its own time zone.
+        { name: 'brief.sweep', cron: '*/15 * * * *', timezone: 'UTC' },
+        { name: 'invitations.expire', cron: '*/15 * * * *', timezone: 'UTC' },
+        { name: 'maintenance.purge-expired', cron: '*/10 * * * *', timezone: 'UTC' },
+      ]);
 
       run.child.kill('SIGTERM');
       const [code] = await run.closed;
