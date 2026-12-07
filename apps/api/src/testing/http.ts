@@ -28,7 +28,7 @@ export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSet
     devAuth: true,
     webOrigins: [TEST_WEB_ORIGIN],
     bodyLimitBytes: 1024,
-    trustProxy: true,
+    trustedProxies: 1,
     rateLimit: { limit: 100, windowMs: 60_000 },
     lookupRateLimit: { limit: 60, windowMs: 60_000 },
     agentRateLimit: { limit: 120, windowMs: 60_000 },

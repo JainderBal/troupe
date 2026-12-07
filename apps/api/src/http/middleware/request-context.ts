@@ -2,7 +2,8 @@ import type { MiddlewareHandler } from 'hono';
 import type { Clock } from '../../ports/clock.js';
 import type { IdGenerator } from '../../ports/ids.js';
 import type { Logger } from '../../ports/logger.js';
-import type { AppEnv } from '../types.js';
+import type { AppEnv, HttpSettings } from '../types.js';
+import { clientAddress } from './rate-limit.js';
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 
@@ -12,11 +13,14 @@ const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
  * the signed-in user's id when there is one, and the agent token's for a call from Claude Code.
  *
  * Only the path is logged, never the query string: some routes carry single-use tickets there.
+ * At debug level a second line shows `X-Forwarded-For` and the client address taken from it, to
+ * count the proxies in front of the API (`TRUST_PROXY`) on a new host.
  */
 export function requestContext(deps: {
   ids: IdGenerator;
   logger: Logger;
   clock: Clock;
+  settings: Pick<HttpSettings, 'trustedProxies'>;
 }): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const incoming = c.req.header('x-request-id');
@@ -40,6 +44,13 @@ export function requestContext(deps: {
         ...(tokenId === undefined ? {} : { tokenId }),
       },
       'request',
+    );
+    logger.debug(
+      {
+        forwardedFor: c.req.header('x-forwarded-for') ?? null,
+        clientAddress: clientAddress(c, deps.settings.trustedProxies),
+      },
+      'client address',
     );
   };
 }

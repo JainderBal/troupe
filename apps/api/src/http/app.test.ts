@@ -267,8 +267,13 @@ describe('createApp', () => {
 
   it('rate limits per client address and recovers in the next window', async () => {
     const limited = setup({ rateLimit: { limit: 2, windowMs: 60_000 } });
+    // The trusted proxy appends the address it was called from. What comes before it is the
+    // client's to write, so a new forged address on every call changes nothing.
+    let forged = 0;
     const call = (ip: string) =>
-      limited.app.request('/api/v1/meta', { headers: { 'X-Forwarded-For': `${ip}, 10.0.0.1` } });
+      limited.app.request('/api/v1/meta', {
+        headers: { 'X-Forwarded-For': `192.0.2.${(forged += 1)}, ${ip}` },
+      });
 
     expect((await call('203.0.113.5')).status).toBe(200);
     const second = await call('203.0.113.5');
@@ -283,8 +288,26 @@ describe('createApp', () => {
     expect((await call('203.0.113.5')).status).toBe(200);
   });
 
+  it('logs, at debug level, X-Forwarded-For and the address taken from it', async () => {
+    const edge = setup({ trustedProxies: 2 });
+    await edge.app.request('/api/v1/meta', {
+      headers: { 'X-Forwarded-For': '192.0.2.1, 203.0.113.5, 10.0.0.1' },
+    });
+    expect(edge.logger.entries.filter((entry) => entry.message === 'client address')).toMatchObject(
+      [
+        {
+          level: 'debug',
+          fields: {
+            forwardedFor: '192.0.2.1, 203.0.113.5, 10.0.0.1',
+            clientAddress: '203.0.113.5',
+          },
+        },
+      ],
+    );
+  });
+
   it('ignores X-Forwarded-For unless the proxy is trusted', async () => {
-    const direct = setup({ trustProxy: false, rateLimit: { limit: 1, windowMs: 60_000 } });
+    const direct = setup({ trustedProxies: 0, rateLimit: { limit: 1, windowMs: 60_000 } });
     await direct.app.request('/api/v1/meta', { headers: { 'X-Forwarded-For': '1.1.1.1' } });
     const spoofed = await direct.app.request('/api/v1/meta', {
       headers: { 'X-Forwarded-For': '2.2.2.2' },

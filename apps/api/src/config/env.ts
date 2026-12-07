@@ -20,8 +20,12 @@ export interface HttpConfig {
   readonly webOrigins: readonly string[];
   /** Public URL of this API, used in links and in the `claude mcp add` command. No trailing slash. */
   readonly publicApiUrl: string;
-  /** Trust the first `X-Forwarded-For` hop (only behind the hosting provider's proxy). */
-  readonly trustProxy: boolean;
+  /**
+   * How many proxies in front of the API each append the address they were called from to
+   * `X-Forwarded-For`: 0 ignores the header. The client is that many entries from the right,
+   * since entries further left are whatever the client sent.
+   */
+  readonly trustedProxies: number;
   readonly bodyLimitBytes: number;
   readonly rateLimitPerMinute: number;
   /** Calls one agent token may make to `/mcp` per minute (#27). */
@@ -144,6 +148,16 @@ const wholeNumber = (min: number, max: number) =>
 
 const flag = z.stringbool({ error: 'must be true or false' });
 
+/** `TRUST_PROXY`: false (none), true (one) or a number of proxies. */
+const proxyCount = z
+  .string()
+  .trim()
+  .regex(/^(true|false|\d)$/i, { error: 'must be true, false or a number of proxies (0 to 9)' })
+  .transform((value) => {
+    const word = value.toLowerCase();
+    return word === 'true' ? 1 : word === 'false' ? 0 : Number(word);
+  });
+
 const httpUrl = z
   .url({ protocol: /^https?$/, error: 'must be an http(s) URL' })
   .transform((url) => url.replace(/\/+$/, ''));
@@ -240,7 +254,7 @@ const VARIABLES = {
 
   WEB_ORIGIN: originList.optional(),
   PUBLIC_API_URL: publicApiUrl.optional(),
-  TRUST_PROXY: flag.default(false),
+  TRUST_PROXY: proxyCount.default(0),
   HTTP_BODY_LIMIT_BYTES: wholeNumber(1_024, 50 * 1_024 * 1_024).default(1_048_576),
   RATE_LIMIT_PER_MINUTE: wholeNumber(1, 100_000).default(300),
   AGENT_RATE_LIMIT_PER_MINUTE: wholeNumber(1, 10_000).default(120),
@@ -476,7 +490,7 @@ function toConfig(v: Variables, derived: Derived): Config {
     http: {
       webOrigins: v.WEB_ORIGIN ?? ['http://localhost:5173'],
       publicApiUrl: v.PUBLIC_API_URL ?? `http://localhost:${v.PORT}`,
-      trustProxy: v.TRUST_PROXY,
+      trustedProxies: v.TRUST_PROXY,
       bodyLimitBytes: v.HTTP_BODY_LIMIT_BYTES,
       rateLimitPerMinute: v.RATE_LIMIT_PER_MINUTE,
       agentRateLimitPerMinute: v.AGENT_RATE_LIMIT_PER_MINUTE,

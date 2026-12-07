@@ -245,7 +245,7 @@ export function httpSettings(config: Config): HttpSettings {
     devAuth: config.auth.mode === 'dev',
     webOrigins: config.http.webOrigins,
     bodyLimitBytes: config.http.bodyLimitBytes,
-    trustProxy: config.http.trustProxy,
+    trustedProxies: config.http.trustedProxies,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },

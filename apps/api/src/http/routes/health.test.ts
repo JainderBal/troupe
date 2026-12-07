@@ -11,7 +11,7 @@ function appWith(checks: HealthCheck[], rateLimit = 100) {
     readiness,
     settings: {
       webOrigins: [],
-      trustProxy: false,
+      trustedProxies: 0,
       rateLimit: { limit: rateLimit, windowMs: 60_000 },
     },
   });

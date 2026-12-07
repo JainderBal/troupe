@@ -637,7 +637,7 @@ describe('createContainer', () => {
       devAuth: true,
       webOrigins: ['https://app.troupe.test', 'https://preview.troupe.test'],
       bodyLimitBytes: 2048,
-      trustProxy: true,
+      trustedProxies: 1,
       rateLimit: { limit: 120, windowMs: 60_000 },
       lookupRateLimit: { limit: 60, windowMs: 60_000 },
       agentRateLimit: { limit: 30, windowMs: 60_000 },

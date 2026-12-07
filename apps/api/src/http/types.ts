@@ -61,8 +61,11 @@ export interface HttpSettings {
   readonly webOrigins: readonly string[];
   /** Largest accepted request body, in bytes. */
   readonly bodyLimitBytes: number;
-  /** Trust `X-Forwarded-For` for the client address (only behind a known proxy). */
-  readonly trustProxy: boolean;
+  /**
+   * How many proxies in front of the API append to `X-Forwarded-For` (0: the header is ignored).
+   * The client address is that many entries from the right; see `clientAddress`.
+   */
+  readonly trustedProxies: number;
   /** Default limit per client address across `/api`. */
   readonly rateLimit: { readonly limit: number; readonly windowMs: number };
   /** Limit per signed-in user on creator search and handle lookups, so handles cannot be walked. */

@@ -48,7 +48,7 @@ describe('loadConfig', () => {
       http: {
         webOrigins: ['http://localhost:5173'],
         publicApiUrl: 'http://localhost:4000',
-        trustProxy: false,
+        trustedProxies: 0,
         bodyLimitBytes: 1_048_576,
         rateLimitPerMinute: 300,
         agentRateLimitPerMinute: 120,
@@ -84,7 +84,7 @@ describe('loadConfig', () => {
     expect(config.http).toMatchObject({
       webOrigins: ['https://app.troupe-fixture.dev'],
       publicApiUrl: 'https://api.troupe-fixture.dev',
-      trustProxy: true,
+      trustedProxies: 1,
     });
     expect(config.data.driver).toBe('postgres');
     if (config.data.driver === 'postgres') {
@@ -214,6 +214,17 @@ describe('loadConfig', () => {
     ]);
   });
 
+  it('counts the proxies in front of the API: none by default, and true for one', () => {
+    const proxies = (value?: string) =>
+      loadConfig(value === undefined ? {} : { TRUST_PROXY: value }).http.trustedProxies;
+    expect(proxies()).toBe(0);
+    expect(proxies('false')).toBe(0);
+    expect(proxies('true')).toBe(1);
+    expect(proxies('TRUE')).toBe(1);
+    expect(proxies('2')).toBe(2);
+    expect(proxies(' 0 ')).toBe(0);
+  });
+
   it('sends email through Resend with a key, to the log without one, and never to the log in production', () => {
     expect(loadConfig({ RESEND_API_KEY: 're_123' }).email.mode).toBe('resend');
     expect(loadConfig({ RESEND_API_KEY: 're_123', EMAIL_MODE: 'log' }).email.mode).toBe('log');
@@ -308,7 +319,8 @@ describe('loadConfig', () => {
     ['PUBLIC_API_URL', 'ftp://files.troupe-fixture.dev', /http\(s\) URL/],
     ['PUBLIC_API_URL', 'https://api.troupe-fixture.dev/?team=1', /plain http\(s\) URL/],
     ['PUBLIC_API_URL', 'http://[::1]:4000', /plain http\(s\) URL/],
-    ['TRUST_PROXY', 'maybe', /true or false/],
+    ['TRUST_PROXY', 'maybe', /true, false or a number of proxies/],
+    ['TRUST_PROXY', '10', /true, false or a number of proxies/],
     ['HTTP_BODY_LIMIT_BYTES', '10', /at least 1024/],
     ['DATA_DRIVER', 'sqlite', /memory or postgres/],
     ['DATABASE_URL', 'mysql://db/troupe', /postgres:\/\//],

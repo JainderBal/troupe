@@ -226,8 +226,13 @@ Every failure is `application/problem+json` (RFC 9457):
 ### Rate limits
 
 Every `/api` request counts against a fixed window per client (see §8 for where the counters
-live). The client address comes from the socket, or from the first `X-Forwarded-For` hop only
-when `trustProxy` is set.
+live). The client address is the socket's unless `TRUST_PROXY` counts the proxies in front of the
+API. Each of them appends the address it was called from to `X-Forwarded-For`, so the client is
+that many entries from the right, or the leftmost when there are fewer. Entries further left are
+the client's to write and never count: some hosts, Render among them, keep a header the client
+sent and append to it, so trusting its first entry would let anyone choose the address their
+requests count against. At debug level each request logs the header and the address taken from
+it, to count a new host's proxies.
 
 ### OpenAPI and the typed client
 

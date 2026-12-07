@@ -41,7 +41,7 @@ export function registerMcpRoute(app: OpenAPIHono<AppEnv>, deps: HttpDeps): void
       name: 'mcp',
       limit: settings.rateLimit.limit,
       windowMs: settings.rateLimit.windowMs,
-      key: (c) => `ip:${clientAddress(c, settings.trustProxy)}`,
+      key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
     }),
   );
   app.use(
