@@ -1,4 +1,4 @@
-import { type FieldError, Validation } from './errors.js';
+import { type FieldError, InvalidState, Validation } from './errors.js';
 import { cleanLine, cleanText, textLength } from './text.js';
 import { canonicalTimezone } from './timezones.js';
 import { checkWebUrl } from './urls.js';
@@ -207,3 +207,92 @@ export const DRAFT_PAGE: ProjectPage = {
   pageOpenedAt: null,
   pageClosedAt: null,
 };
+
+export function pageOf(project: ProjectPage): ProjectPage {
+  const { pageStatus, pageToken, pageOpenedAt, pageClosedAt } = project;
+  return { pageStatus, pageToken, pageOpenedAt, pageClosedAt };
+}
+
+function needsDescription(message: string): Validation {
+  return new Validation('page_needs_description', message, [
+    { path: 'description', code: 'page_needs_description', message },
+  ]);
+}
+
+/**
+ * The page once opened: with the token it has, or `newToken` the first time. A page needs a
+ * description, since that is what people with the link read. Opening an open page changes
+ * nothing.
+ *
+ * @throws Validation `page_needs_description`
+ */
+export function openPage(
+  project: Pick<Project, 'description'> & ProjectPage,
+  at: Date,
+  newToken: string,
+): ProjectPage {
+  if (project.pageStatus === 'open') return pageOf(project);
+  if (project.description === null) {
+    throw needsDescription('Write a description before opening the page: it is what people read.');
+  }
+  return {
+    pageStatus: 'open',
+    pageToken: project.pageToken ?? newToken,
+    pageOpenedAt: at,
+    pageClosedAt: null,
+  };
+}
+
+function neverOpened(): InvalidState {
+  return new InvalidState(
+    'page_not_opened',
+    'The page has not been opened yet, so it has no link.',
+  );
+}
+
+/**
+ * The page once closed: its link stops working until an owner opens it again. Closing a closed
+ * page changes nothing.
+ *
+ * @throws InvalidState `page_not_opened` for a page that was never opened
+ */
+export function closePage(project: ProjectPage, at: Date): ProjectPage {
+  if (project.pageStatus === 'draft') throw neverOpened();
+  if (project.pageStatus === 'closed') return pageOf(project);
+  return { ...pageOf(project), pageStatus: 'closed', pageClosedAt: at };
+}
+
+/**
+ * The page with a new token: the old link stops working at once, whether the page is open or
+ * closed.
+ *
+ * @throws InvalidState `page_not_opened` for a page that was never opened, which has no link
+ */
+export function rotatePage(project: ProjectPage, newToken: string): ProjectPage {
+  if (project.pageStatus === 'draft') throw neverOpened();
+  return { ...pageOf(project), pageToken: newToken };
+}
+
+/**
+ * Checks a change against the page: an open page keeps its description, since that is what it
+ * shows. Closing the page first lets the description go.
+ *
+ * @throws Validation `page_needs_description`
+ */
+export function checkPitchChange(project: ProjectPage, changes: ProjectFields): void {
+  if (project.pageStatus === 'open' && changes.description === null) {
+    throw needsDescription('The page is open, so it needs its description. Close it first.');
+  }
+}
+
+/**
+ * What a pitch fingerprint is the SHA-256 of: the description, the plan and the video link, as a
+ * JSON array in that order, with `null` for any missing. Whoever holds the three can rebuild this
+ * text and check it against a fingerprint in the project's history, which keeps only the hash and
+ * when it was taken: never the plan.
+ */
+export function pitchFingerprintText(
+  pitch: Pick<Project, 'description' | 'plan' | 'pitchVideoUrl'>,
+): string {
+  return JSON.stringify([pitch.description, pitch.plan, pitch.pitchVideoUrl]);
+}

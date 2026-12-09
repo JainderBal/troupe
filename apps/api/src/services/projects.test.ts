@@ -333,8 +333,9 @@ describe('ProjectService', () => {
         ],
       });
       await setStatus(created.id, 'done');
+      // Reading, and taking the page out of reach (#90).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
-        actions: ['project.read', 'chat.mark_read'],
+        actions: ['project.read', 'page.read', 'page.close', 'chat.mark_read'],
       });
     });
   });
