@@ -56,6 +56,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'PATCH /api/v1/me/profile': { access: 'signed-in' },
   'PUT /api/v1/me/social-links': { access: 'signed-in' },
   'GET /api/v1/handles/{handle}/availability': { access: 'signed-in' },
+  'GET /api/v1/handles/{handle}/lookup': { access: 'signed-in' },
   'GET /api/v1/creators/{handle}': { access: 'signed-in' },
   'GET /api/v1/creators': { access: 'signed-in' },
   'GET /api/v1/projects': { access: 'signed-in' },

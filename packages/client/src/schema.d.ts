@@ -496,6 +496,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/handles/{handle}/lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Look up a handle
+         * @description Who holds exactly this handle, by handle and display name only, so you can invite someone you already know. Nothing matches partly, and a deleted creator's handle is a 404, like one nobody holds.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    handle: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Who holds the handle. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["HandleLookup"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/creators/{handle}": {
         parameters: {
             query?: never;
@@ -505,7 +591,7 @@ export interface paths {
         };
         /**
          * Get a creator's profile
-         * @description Public fields only. A deleted creator, or a handle nobody holds, is a 404.
+         * @description Public fields only, and only of people you may see: yourself, and anyone you share a current project with. Anyone else, a deleted creator and a handle nobody holds are the same 404, so a hidden profile never shows that it exists.
          */
         get: {
             parameters: {
@@ -591,7 +677,7 @@ export interface paths {
         };
         /**
          * Search creators
-         * @description Creators whose handle or name contains the query, with public fields only. Creators without a handle, and deleted ones, are never found.
+         * @description You and the people you share a current project with, whose handle or name contains the query, with public fields only. Troupe has no open directory, so nobody else is ever found. Creators without a handle, and deleted ones, are never found either.
          */
         get: {
             parameters: {
@@ -10105,6 +10191,13 @@ export interface components {
             reason: "available" | "yours" | "taken" | "invalid" | "reserved";
             /** @description What to tell the creator, if anything. */
             detail: string | null;
+        };
+        /** @description Who holds a handle: the handle and display name, and nothing else. */
+        HandleLookup: {
+            /** @example ada.l */
+            handle: string;
+            /** @example Ada Lovelace */
+            displayName: string;
         };
         /** @description A creator as other creators see them: never the email or account details. */
         CreatorProfile: components["schemas"]["CreatorSummary"] & {

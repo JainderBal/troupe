@@ -6,7 +6,7 @@ import { addMember } from '../../testing/projects.js';
 import type { Problem } from '../problem.js';
 
 function setup(settings: Partial<HttpSettings> = {}) {
-  const { app, projects } = createTestApp({ settings });
+  const { app, projects, identity, clock } = createTestApp({ settings });
   const get = (path: string, name = 'ada') => app.request(path, { headers: signedInAs(name) });
   const idOf = async (name: string) =>
     ((await (await get('/api/v1/me', name)).json()) as { id: string }).id;
@@ -38,7 +38,16 @@ function setup(settings: Partial<HttpSettings> = {}) {
     });
     expect(response.status).toBe(200);
   };
-  return { app, get, creator, share, leave };
+  /** Deletes `name`'s account, as Clerk's webhook does. */
+  const deleteAccount = (name: string) =>
+    identity.unitOfWork.run(() =>
+      identity.users.anonymize(`dev_${name}`, {
+        id: '00000000-0000-7000-8000-0000000000ff',
+        timezone: 'UTC',
+        at: clock.now(),
+      }),
+    );
+  return { app, get, creator, share, leave, deleteAccount };
 }
 
 async function problemOf(response: Response): Promise<Problem> {
@@ -111,6 +120,69 @@ describe('GET /api/v1/creators/{handle}', () => {
     const response = await get('/api/v1/creators/nobody');
     expect(response.status).toBe(404);
     expect((await problemOf(response)).code).toBe('creator_not_found');
+  });
+
+  it('shows you your own profile, and hides everyone you share no project with', async () => {
+    const { get, creator } = setup();
+    await creator('ada', { handle: 'ada' });
+    await creator('grace', { handle: 'grace', bio: 'Compilers.' });
+
+    expect((await get('/api/v1/creators/ada')).status).toBe(200);
+    const hidden = await get('/api/v1/creators/grace');
+    const nobody = await get('/api/v1/creators/nobody');
+    expect(hidden.status).toBe(404);
+    // A hidden profile answers exactly as a handle nobody holds.
+    const withoutRequestId = ({ requestId: _requestId, ...problem }: Problem) => problem;
+    expect(withoutRequestId(await problemOf(hidden))).toEqual(
+      withoutRequestId(await problemOf(nobody)),
+    );
+  });
+
+  it('stops showing a profile once the only project you shared ends for either of you', async () => {
+    const { get, creator, share, leave } = setup();
+    for (const name of ['ada', 'grace', 'alan']) await creator(name, { handle: name });
+    const first = await share('ada', 'grace');
+    // Alan owns the second, so Ada can leave it: a project's last owner cannot.
+    const second = await share('alan', 'ada');
+    expect((await get('/api/v1/creators/grace')).status).toBe(200);
+    expect((await get('/api/v1/creators/ada', 'alan')).status).toBe(200);
+
+    await leave(first, 'grace');
+    await leave(second, 'ada');
+
+    expect((await get('/api/v1/creators/grace')).status).toBe(404);
+    expect((await get('/api/v1/creators/ada', 'grace')).status).toBe(404);
+    expect((await get('/api/v1/creators/ada', 'alan')).status).toBe(404);
+  });
+});
+
+describe('GET /api/v1/handles/{handle}/lookup', () => {
+  it('returns only the handle and display name of whoever holds exactly that handle', async () => {
+    const { get, creator } = setup();
+    await creator('grace', {
+      handle: 'grace.h',
+      displayName: 'Grace Hopper',
+      bio: 'Compilers.',
+      niches: ['code'],
+    });
+
+    const response = await get('/api/v1/handles/@Grace.H/lookup');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ handle: 'grace.h', displayName: 'Grace Hopper' });
+  });
+
+  it("answers 404 for a near miss, a handle nobody holds and a deleted person's", async () => {
+    const { get, creator, deleteAccount } = setup();
+    await creator('grace', { handle: 'grace.h' });
+
+    for (const handle of ['grace', 'nobody']) {
+      const response = await get(`/api/v1/handles/${handle}/lookup`);
+      expect(response.status).toBe(404);
+      expect((await problemOf(response)).code).toBe('creator_not_found');
+    }
+    await deleteAccount('grace');
+    expect((await get('/api/v1/handles/grace.h/lookup')).status).toBe(404);
   });
 });
 
@@ -187,12 +259,13 @@ describe('GET /api/v1/creators', () => {
     expect((await problemOf(short)).code).toBe('search_query_invalid');
   });
 
-  it('limits lookups per signed-in user, across search, profiles and handle checks', async () => {
-    const { get } = setup({ lookupRateLimit: { limit: 2, windowMs: 60_000 } });
+  it('limits lookups per signed-in user, across search, profiles and both handle routes', async () => {
+    const { get } = setup({ lookupRateLimit: { limit: 3, windowMs: 60_000 } });
 
     const first = await get('/api/v1/creators?query=ada');
-    expect(first.headers.get('ratelimit-limit')).toBe('2');
+    expect(first.headers.get('ratelimit-limit')).toBe('3');
     expect((await get('/api/v1/handles/ada/availability')).status).toBe(200);
+    expect((await get('/api/v1/handles/grace/lookup')).status).toBe(404);
     const limited = await get('/api/v1/creators/ada');
 
     expect(limited.status).toBe(429);

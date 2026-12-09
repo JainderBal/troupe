@@ -34,6 +34,15 @@ const HandleAvailabilitySchema = z
   })
   .openapi('HandleAvailability');
 
+const HandleLookupSchema = z
+  .object({
+    handle: z.string().openapi({ example: 'ada.l' }),
+    displayName: z.string().openapi({ example: 'Ada Lovelace' }),
+  })
+  .openapi('HandleLookup', {
+    description: 'Who holds a handle: the handle and display name, and nothing else.',
+  });
+
 const CreatorSearchQuerySchema = PageQuerySchema.extend({
   query: z
     .string()
@@ -51,8 +60,9 @@ const CreatorPageSchema = z
   .openapi('CreatorPage');
 
 /**
- * Other creators' profiles (#12). Each route counts against a per-user lookup limit, so nobody
- * can walk every handle; the global per-address limit still applies.
+ * Other creators' profiles (#12), only of people the signed-in user may see (#89): there is no
+ * open directory. Each route counts against a per-user lookup limit, so nobody can walk every
+ * handle; the global per-address limit still applies.
  */
 export function registerCreatorRoutes(
   app: OpenAPIHono<AppEnv>,
@@ -83,7 +93,10 @@ export function registerCreatorRoutes(
     path: '/api/v1/creators/{handle}',
     tags: ['Creators'],
     summary: "Get a creator's profile",
-    description: 'Public fields only. A deleted creator, or a handle nobody holds, is a 404.',
+    description:
+      'Public fields only, and only of people you may see: yourself, and anyone you share a ' +
+      'current project with. Anyone else, a deleted creator and a handle nobody holds are the ' +
+      'same 404, so a hidden profile never shows that it exists.',
     middleware: lookupLimit,
     request: { params: HandleParamSchema },
     responses: {
@@ -101,8 +114,9 @@ export function registerCreatorRoutes(
     tags: ['Creators'],
     summary: 'Search creators',
     description:
-      'Creators whose handle or name contains the query, with public fields only. Creators ' +
-      'without a handle, and deleted ones, are never found.',
+      'You and the people you share a current project with, whose handle or name contains the ' +
+      'query, with public fields only. Troupe has no open directory, so nobody else is ever ' +
+      'found. Creators without a handle, and deleted ones, are never found either.',
     middleware: lookupLimit,
     request: { query: CreatorSearchQuerySchema },
     responses: {
@@ -114,9 +128,34 @@ export function registerCreatorRoutes(
     },
   });
 
+  const lookupHandle = createRoute({
+    method: 'get',
+    path: '/api/v1/handles/{handle}/lookup',
+    tags: ['Creators'],
+    summary: 'Look up a handle',
+    description:
+      'Who holds exactly this handle, by handle and display name only, so you can invite ' +
+      "someone you already know. Nothing matches partly, and a deleted creator's handle is a " +
+      '404, like one nobody holds.',
+    middleware: lookupLimit,
+    request: { params: HandleParamSchema },
+    responses: {
+      200: {
+        description: 'Who holds the handle.',
+        content: { 'application/json': { schema: HandleLookupSchema } },
+      },
+      ...problemResponses(400, 401, 404, 429, 502),
+    },
+  });
+
   app.openapi(handleAvailability, async (c) => {
     const { handle } = c.req.valid('param');
     return c.json(await profiles.handleAvailability(actorOf(c), handle), 200);
+  });
+
+  app.openapi(lookupHandle, async (c) => {
+    actorOf(c);
+    return c.json(await profiles.lookupHandle(c.req.valid('param').handle), 200);
   });
 
   app.openapi(getCreator, async (c) => {
