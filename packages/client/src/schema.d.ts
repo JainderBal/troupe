@@ -5184,6 +5184,1192 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/pages/{token}/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start uploading a file for an application
+         * @description A file goes up as a project's files do (`…/assets/uploads`), on the page's link: this, then a PUT of the file to `upload.url` with `upload.headers`, then `…/complete`. It stays yours alone until it goes in an application, and is deleted if it goes in none within 24 hours. Your files waiting to go in an application to the project hold 5 files and 50 MB in all (409 `application_files_full`). A video is shared as a link, never uploaded (422 `asset_invalid`, `video_not_allowed`). A draft, closed or rotated page, and a link that never was one, are the same 404 `page_not_found`. The project's members can't apply to it (409 `already_member`), nor anyone to a done project (409 `project_done`). In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description From the page's link. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["UploadRequest"];
+                };
+            };
+            responses: {
+                /** @description Your pending file, and where to send it. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UploadTicket"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pages/{token}/uploads/{assetId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete an upload for an application
+         * @description Once the PUT succeeded: checks that storage holds the file announced, as for a project's files (409 `upload_missing`, 422 `upload_mismatch`). Only its uploader completes it; anyone else gets 404 `asset_not_found`. Completing a ready file returns it. A draft, closed or rotated page, and a link that never was one, are the same 404 `page_not_found`. The project's members can't apply to it (409 `already_member`), nor anyone to a done project (409 `project_done`). In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description From the page's link. */
+                    token: string;
+                    assetId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The file, ready to go in your application. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Asset"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/pages/{token}/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apply for a role
+         * @description For one of the page's open roles, keeping the role's rules: its questions answered, a video link when it wants one, and that you are 18 or older for an adults-only role (422 `application_invalid`). Files are your own completed uploads on this page that aren't in an application yet. One open application per project: withdraw it to apply for another role (409 `application_exists`). Anyone applies at most 10 times a day, across projects (429 `too_many_applications`, with `Retry-After`). The owners are told. A draft, closed or rotated page, and a link that never was one, are the same 404 `page_not_found`. The project's members can't apply to it (409 `already_member`), nor anyone to a done project (409 `project_done`). In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description From the page's link. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApplicationRequest"];
+                };
+            };
+            responses: {
+                /** @description Your application, open. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnApplicationDetails"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your applications
+         * @description Yours, to every project, newest first, whatever became of them. In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of your applications. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnApplicationPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/applications/{applicationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read one of your applications
+         * @description With its files. Anyone else's application is 404 `application_not_found`. In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    applicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Your application. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnApplicationDetails"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/applications/{applicationId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw one of your applications
+         * @description While it is open. One withdrawn already is returned as it is; one accepted or declined is 409 `application_closed`. The owners see it withdrawn, and you may apply to the project again, for any role. In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    applicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Your application, withdrawn. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnApplicationDetails"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/applications/{applicationId}/files/{fileId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a URL to download a file you sent
+         * @description As for a project's files, a URL that works for a few minutes and serves the file as an attachment. In the web app only: no Claude Code applies, withdraws or decides (403 `agent_not_allowed`).
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    applicationId: string;
+                    fileId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Where to download the file from. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Download"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the project's applications
+         * @description Owners only, in the web app. Newest first, of one role or status, or all of them. The applicant's handle and picture show only while their application is open.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description One role's applications alone. */
+                    roleId?: string;
+                    /** @description One status alone. */
+                    status?: "open" | "accepted" | "declined" | "withdrawn";
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of applications. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApplicationReviewPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/applications/{applicationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an application
+         * @description Owners only, in the web app. With the files the applicant sent.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    applicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The application. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApplicationReviewDetails"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/applications/{applicationId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline an application
+         * @description Owners only, in the web app. While it is open, with a message to the applicant if you write one (422 `decline_invalid`). One declined already is returned as it is; one accepted or withdrawn is 409 `application_closed`. The applicant is told that the project did not pick them, without which owner decided.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    applicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["DeclineRequest"];
+                };
+            };
+            responses: {
+                /** @description The application, declined. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApplicationReviewDetails"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a URL to download a file an applicant sent
+         * @description Owners only, in the web app. As for a project's files, a URL that works for a few minutes and serves the file as an attachment, never shown in the browser.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    applicationId: string;
+                    fileId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Where to download the file from. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Download"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/agreements": {
         parameters: {
             query?: never;
@@ -12246,6 +13432,363 @@ export interface components {
              */
             afterId: string | null;
         };
+        UploadTicket: {
+            asset: components["schemas"]["Asset"];
+            upload: components["schemas"]["SignedUpload"];
+        };
+        Asset: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * @description `file`: uploaded to Troupe. `link`: an address on the web.
+             * @example file
+             * @enum {string}
+             */
+            kind: "file" | "link";
+            /**
+             * @description `ready`: the project's. `pending`: an upload not completed yet, which only its uploader sees.
+             * @example ready
+             * @enum {string}
+             */
+            status: "pending" | "ready";
+            /** @example Cover art.png */
+            title: string;
+            /** @description For a file; null for a link. */
+            file: {
+                /**
+                 * @description The name it downloads under, with its extension.
+                 * @example Cover art.png
+                 */
+                name: string;
+                /**
+                 * @example image/png
+                 * @enum {string}
+                 */
+                mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "application/vnd.openxmlformats-officedocument.presentationml.presentation" | "text/plain" | "text/markdown" | "text/csv" | "text/vtt" | "application/x-subrip" | "audio/mpeg" | "audio/wav" | "audio/mp4" | "video/mp4" | "video/quicktime" | "video/webm" | "application/zip";
+                /**
+                 * @description In bytes.
+                 * @example 482133
+                 */
+                size: number;
+            } | null;
+            /**
+             * @description A link's address; null for a file, which `…/download` gives a URL for. Show it as an untrusted link.
+             * @example https://www.figma.com/file/abc
+             */
+            url: string | null;
+            /** Format: uuid */
+            addedBy: string;
+            /**
+             * @description `web` in the app, `claude_code` by the member's own Claude Code.
+             * @enum {string}
+             */
+            via: "web" | "claude_code";
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When the project got it; null while an upload is pending.
+             */
+            addedAt: string | null;
+            /**
+             * Format: date-time
+             * @description A pending upload not completed by then goes; null once ready.
+             */
+            expiresAt: string | null;
+        };
+        SignedUpload: {
+            /** @enum {string} */
+            method: "PUT";
+            /** @description Send the file here with one PUT, the file itself as the body, before `expiresAt`. */
+            url: string;
+            /**
+             * @description Send these headers exactly as they are: the URL is signed for them.
+             * @example {
+             *       "Content-Type": "image/png"
+             *     }
+             */
+            headers: {
+                [key: string]: string;
+            };
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        UploadRequest: {
+            /**
+             * @description The file's name (`File.name`): it keeps its extension, which must fit its type, and loses any folders.
+             * @example Cover art.png
+             */
+            filename: string;
+            /**
+             * @description The file's type (`File.type`). Left out, empty or `application/octet-stream`, it comes from the extension.
+             * @example image/png
+             */
+            contentType?: string;
+            /**
+             * @description In bytes (`File.size`).
+             * @example 482133
+             */
+            size: number;
+            /** @description Up to 200 characters; the file's name if left out. */
+            title?: string | null;
+        };
+        /** @description An application of yours. It says nothing of who brought you, or of which owner decided. With its files. */
+        OwnApplicationDetails: {
+            /** Format: uuid */
+            id: string;
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            };
+            role: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description The role's title now.
+                 * @example Editor
+                 */
+                title: string;
+            };
+            /**
+             * @description `open` until the owners decide or the applicant withdraws it; then `accepted`, `declined` or `withdrawn`.
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "declined" | "withdrawn";
+            /** @description The applicant's video, where they posted it: why they're interested, and what they could do. Troupe stores only the link and never opens it. Show it as an untrusted link. */
+            videoUrl: string | null;
+            /** @description One answer to each of the role's questions, in their order then. Untrusted text, shown as written. */
+            answers: string[];
+            /** @description https links to their work. Show them as untrusted links. */
+            sampleLinks: string[];
+            /**
+             * Format: date-time
+             * @description When they confirmed they are 18 or older; null if they did not.
+             */
+            adultConfirmedAt: string | null;
+            /** @description What the owners wrote to the applicant when they declined it, if anything. */
+            declineMessage: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it stopped being open.
+             */
+            decidedAt: string | null;
+            files: components["schemas"]["ApplicationFile"][];
+        };
+        /** @description A file sent with an application. Its `…/files/{fileId}/download` gives a URL. */
+        ApplicationFile: {
+            /** Format: uuid */
+            id: string;
+            /** @example Showreel.pdf */
+            name: string;
+            /**
+             * @example application/pdf
+             * @enum {string}
+             */
+            mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "application/vnd.openxmlformats-officedocument.presentationml.presentation" | "text/plain" | "text/markdown" | "text/csv" | "text/vtt" | "application/x-subrip" | "audio/mpeg" | "audio/wav" | "audio/mp4" | "video/mp4" | "video/quicktime" | "video/webm" | "application/zip";
+            /**
+             * @description In bytes.
+             * @example 482133
+             */
+            size: number;
+        };
+        ApplicationRequest: {
+            /** @description One of the page's open roles; any other is 404 `role_not_found`. */
+            roleId: string;
+            /**
+             * @description An https link to your video, up to 2048 characters: why you're interested, and what you could do. Needed when the role's `videoRequired`.
+             * @example https://www.youtube.com/watch?v=hello
+             */
+            videoUrl?: string | null;
+            /** @description One answer to each of the role's questions, in their order, each up to 2000 characters. */
+            answers?: string[];
+            /** @description Up to 5 https links to your work, each up to 2048 characters. */
+            sampleLinks?: string[];
+            /** @description Up to 5 files you uploaded on this page and completed. */
+            assetIds?: string[];
+            /** @description That you are 18 or older: needed for a role that's `adultsOnly`. */
+            adultConfirmed?: boolean;
+            /** @description The `ref` of the link that brought you. One that isn't a current member's is dropped, and the application still goes in. */
+            ref?: string | null;
+        };
+        OwnApplicationPage: {
+            items: components["schemas"]["OwnApplication"][];
+            nextCursor: string | null;
+        };
+        /** @description An application of yours. It says nothing of who brought you, or of which owner decided. */
+        OwnApplication: {
+            /** Format: uuid */
+            id: string;
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            };
+            role: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description The role's title now.
+                 * @example Editor
+                 */
+                title: string;
+            };
+            /**
+             * @description `open` until the owners decide or the applicant withdraws it; then `accepted`, `declined` or `withdrawn`.
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "declined" | "withdrawn";
+            /** @description The applicant's video, where they posted it: why they're interested, and what they could do. Troupe stores only the link and never opens it. Show it as an untrusted link. */
+            videoUrl: string | null;
+            /** @description One answer to each of the role's questions, in their order then. Untrusted text, shown as written. */
+            answers: string[];
+            /** @description https links to their work. Show them as untrusted links. */
+            sampleLinks: string[];
+            /**
+             * Format: date-time
+             * @description When they confirmed they are 18 or older; null if they did not.
+             */
+            adultConfirmedAt: string | null;
+            /** @description What the owners wrote to the applicant when they declined it, if anything. */
+            declineMessage: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it stopped being open.
+             */
+            decidedAt: string | null;
+        };
+        Download: {
+            /** @description Open it (navigate to it) before `expiresAt`: it serves the file as an attachment, under its name. */
+            url: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ApplicationReviewPage: {
+            items: components["schemas"]["ApplicationReview"][];
+            nextCursor: string | null;
+        };
+        /** @description One of the project's applications. */
+        ApplicationReview: {
+            /** Format: uuid */
+            id: string;
+            role: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description The role's title now.
+                 * @example Editor
+                 */
+                title: string;
+            };
+            applicant: components["schemas"]["Applicant"];
+            referrer: components["schemas"]["Referrer"];
+            /**
+             * @description `open` until the owners decide or the applicant withdraws it; then `accepted`, `declined` or `withdrawn`.
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "declined" | "withdrawn";
+            /** @description The applicant's video, where they posted it: why they're interested, and what they could do. Troupe stores only the link and never opens it. Show it as an untrusted link. */
+            videoUrl: string | null;
+            /** @description One answer to each of the role's questions, in their order then. Untrusted text, shown as written. */
+            answers: string[];
+            /** @description https links to their work. Show them as untrusted links. */
+            sampleLinks: string[];
+            /**
+             * Format: date-time
+             * @description When they confirmed they are 18 or older; null if they did not.
+             */
+            adultConfirmedAt: string | null;
+            /** @description What the owners wrote to the applicant when they declined it, if anything. */
+            declineMessage: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it stopped being open.
+             */
+            decidedAt: string | null;
+            /**
+             * Format: uuid
+             * @description Who closed it: an owner, or the applicant withdrawing it.
+             */
+            decidedBy: string | null;
+        };
+        /** @description Who applied: their name always, more while it is open. */
+        Applicant: {
+            /** Format: uuid */
+            userId: string;
+            /** @example Grace Hopper */
+            displayName: string;
+            /** @description While the application is open, and they have one: their profile, which owners may open until the application closes. */
+            handle: string | null;
+            /** @description Only while the application is open. */
+            avatarUrl: string | null;
+        };
+        /** @description The member whose link brought the applicant, while they are still in the project. */
+        Referrer: {
+            /** Format: uuid */
+            membershipId: string;
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+        } | null;
+        /** @description One of the project's applications, with the files the applicant sent. */
+        ApplicationReviewDetails: {
+            /** Format: uuid */
+            id: string;
+            role: {
+                /** Format: uuid */
+                id: string;
+                /**
+                 * @description The role's title now.
+                 * @example Editor
+                 */
+                title: string;
+            };
+            applicant: components["schemas"]["Applicant"];
+            referrer: components["schemas"]["Referrer"];
+            /**
+             * @description `open` until the owners decide or the applicant withdraws it; then `accepted`, `declined` or `withdrawn`.
+             * @enum {string}
+             */
+            status: "open" | "accepted" | "declined" | "withdrawn";
+            /** @description The applicant's video, where they posted it: why they're interested, and what they could do. Troupe stores only the link and never opens it. Show it as an untrusted link. */
+            videoUrl: string | null;
+            /** @description One answer to each of the role's questions, in their order then. Untrusted text, shown as written. */
+            answers: string[];
+            /** @description https links to their work. Show them as untrusted links. */
+            sampleLinks: string[];
+            /**
+             * Format: date-time
+             * @description When they confirmed they are 18 or older; null if they did not.
+             */
+            adultConfirmedAt: string | null;
+            /** @description What the owners wrote to the applicant when they declined it, if anything. */
+            declineMessage: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When it stopped being open.
+             */
+            decidedAt: string | null;
+            /**
+             * Format: uuid
+             * @description Who closed it: an owner, or the applicant withdrawing it.
+             */
+            decidedBy: string | null;
+            files: components["schemas"]["ApplicationFile"][];
+        };
+        DeclineRequest: {
+            /** @description Up to 1000 characters for the applicant, who reads it with their application. It is never emailed. */
+            message?: string | null;
+        };
         AgreementPage: {
             items: components["schemas"]["Agreement"][];
             nextCursor: string | null;
@@ -13038,68 +14581,6 @@ export interface components {
              */
             version: number;
         };
-        Asset: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            projectId: string;
-            /**
-             * @description `file`: uploaded to Troupe. `link`: an address on the web.
-             * @example file
-             * @enum {string}
-             */
-            kind: "file" | "link";
-            /**
-             * @description `ready`: the project's. `pending`: an upload not completed yet, which only its uploader sees.
-             * @example ready
-             * @enum {string}
-             */
-            status: "pending" | "ready";
-            /** @example Cover art.png */
-            title: string;
-            /** @description For a file; null for a link. */
-            file: {
-                /**
-                 * @description The name it downloads under, with its extension.
-                 * @example Cover art.png
-                 */
-                name: string;
-                /**
-                 * @example image/png
-                 * @enum {string}
-                 */
-                mediaType: "image/png" | "image/jpeg" | "image/gif" | "image/webp" | "application/pdf" | "application/vnd.openxmlformats-officedocument.wordprocessingml.document" | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" | "application/vnd.openxmlformats-officedocument.presentationml.presentation" | "text/plain" | "text/markdown" | "text/csv" | "text/vtt" | "application/x-subrip" | "audio/mpeg" | "audio/wav" | "audio/mp4" | "video/mp4" | "video/quicktime" | "video/webm" | "application/zip";
-                /**
-                 * @description In bytes.
-                 * @example 482133
-                 */
-                size: number;
-            } | null;
-            /**
-             * @description A link's address; null for a file, which `…/download` gives a URL for. Show it as an untrusted link.
-             * @example https://www.figma.com/file/abc
-             */
-            url: string | null;
-            /** Format: uuid */
-            addedBy: string;
-            /**
-             * @description `web` in the app, `claude_code` by the member's own Claude Code.
-             * @enum {string}
-             */
-            via: "web" | "claude_code";
-            /** Format: date-time */
-            createdAt: string;
-            /**
-             * Format: date-time
-             * @description When the project got it; null while an upload is pending.
-             */
-            addedAt: string | null;
-            /**
-             * Format: date-time
-             * @description A pending upload not completed by then goes; null once ready.
-             */
-            expiresAt: string | null;
-        };
         NewMessage: {
             /**
              * @description Markdown, up to 4,000 characters. An @handle mentions the member it names if they see the channel (up to 20); inside code it is plain text. Blank is fine with `assetIds`, refused without.
@@ -13197,46 +14678,6 @@ export interface components {
              */
             expiresAt: string;
         };
-        UploadTicket: {
-            asset: components["schemas"]["Asset"];
-            upload: components["schemas"]["SignedUpload"];
-        };
-        SignedUpload: {
-            /** @enum {string} */
-            method: "PUT";
-            /** @description Send the file here with one PUT, the file itself as the body, before `expiresAt`. */
-            url: string;
-            /**
-             * @description Send these headers exactly as they are: the URL is signed for them.
-             * @example {
-             *       "Content-Type": "image/png"
-             *     }
-             */
-            headers: {
-                [key: string]: string;
-            };
-            /** Format: date-time */
-            expiresAt: string;
-        };
-        UploadRequest: {
-            /**
-             * @description The file's name (`File.name`): it keeps its extension, which must fit its type, and loses any folders.
-             * @example Cover art.png
-             */
-            filename: string;
-            /**
-             * @description The file's type (`File.type`). Left out, empty or `application/octet-stream`, it comes from the extension.
-             * @example image/png
-             */
-            contentType?: string;
-            /**
-             * @description In bytes (`File.size`).
-             * @example 482133
-             */
-            size: number;
-            /** @description Up to 200 characters; the file's name if left out. */
-            title?: string | null;
-        };
         LinkRequest: {
             /**
              * @description An http or https address, up to 2,000 characters.
@@ -13249,12 +14690,6 @@ export interface components {
         AssetPage: {
             items: components["schemas"]["Asset"][];
             nextCursor: string | null;
-        };
-        Download: {
-            /** @description Open it (navigate to it) before `expiresAt`: it serves the file as an attachment, under its name. */
-            url: string;
-            /** Format: date-time */
-            expiresAt: string;
         };
         AssetList: {
             items: components["schemas"]["Asset"][];

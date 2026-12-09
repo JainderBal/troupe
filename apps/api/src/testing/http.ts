@@ -102,6 +102,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     pages: memoryProjects.pages,
     publicPages: memoryProjects.publicPages,
     roles: memoryProjects.roles,
+    applications: memoryProjects.applications,
     activity: memoryProjects.activity,
     tasks: memoryProjects.tasks,
     taskProposals: memoryProjects.taskProposals,

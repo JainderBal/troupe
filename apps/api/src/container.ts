@@ -151,6 +151,7 @@ import { InvitationService } from './services/invitations.js';
 import { ProposalCanceller, TermsService } from './services/terms.js';
 import { ActivityService } from './services/activity.js';
 import { AgreementRecorder, AgreementService } from './services/agreements.js';
+import { ApplicationService } from './services/applications.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
@@ -1007,6 +1008,20 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     visits: pageVisits,
     clock,
   });
+  const applications = new ApplicationService({
+    unitOfWork,
+    applications: applicationRepository,
+    assets: assetRepository,
+    ...projectRepositories,
+    roles: roleRepository,
+    users,
+    storage: files.storage,
+    authz,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
     unitOfWork,
@@ -1192,6 +1207,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     pages,
     publicPages,
     roles,
+    applications,
     activity,
     tasks,
     taskProposals,

@@ -7,12 +7,15 @@ import { clientAddress } from './rate-limit.js';
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 
-/** A project page's path (#92), whose last part is the page's token. */
-const PAGE_PATH = /^(\/api\/v1\/public\/pages\/)[^/]*/;
+/**
+ * A path on a project page's link: the page itself (#92), or applying through it (#93). The part
+ * after `pages/` is the page's token.
+ */
+const PAGE_PATH = /^(\/api\/v1\/(?:public\/)?pages\/)[^/]*/;
 
 /**
- * The path as the access log shows it: a project page's token (#92) becomes `:token`, as Troupe
- * never logs one (ADR 0025).
+ * The path as the access log shows it: a project page's token (#92) becomes `:token`, on the page
+ * and on the routes that apply through it (#93), as Troupe never logs one (ADR 0025).
  */
 export function loggedPath(path: string): string {
   return path.replace(PAGE_PATH, '$1:token');
@@ -24,7 +27,8 @@ export function loggedPath(path: string): string {
  * the signed-in user's id when there is one, and the agent token's for a call from Claude Code.
  *
  * Only the path is logged, never the query string: some routes carry single-use tickets there.
- * A project page's token in the path is logged as `:token`.
+ * A project page's token in the path, on the page or on applying through it, is logged as
+ * `:token`.
  * At debug level a second line shows `X-Forwarded-For` and the client address taken from it, to
  * count the proxies in front of the API (`TRUST_PROXY`) on a new host.
  */
