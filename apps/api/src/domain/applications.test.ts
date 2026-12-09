@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
   alreadyMember,
+  applicantOf,
   type Application,
   APPLICATION_FILES_BYTES,
   APPLICATION_WINDOW_MS,
   applicationExists,
   applicationNotFound,
   APPLICATIONS_PER_DAY,
+  assertApplicationFiles,
   assertApplicationRoom,
   assertMayApply,
   checkApplication,
@@ -16,9 +18,11 @@ import {
   MAX_DECLINE_MESSAGE_LENGTH,
   MAX_SAMPLE_LINKS,
   newApplication,
+  pendingApplicationFile,
   planApplicationUpload,
   withdrawn,
 } from './applications.js';
+import { pendingFile } from './assets.js';
 import { type DomainError, InvalidState, Quota, Validation } from './errors.js';
 
 const AT = new Date('2026-03-01T09:00:00.000Z');
@@ -342,6 +346,81 @@ describe('application files', () => {
     expect(() => {
       assertApplicationRoom([{ size: APPLICATION_FILES_BYTES - 10 }], 11);
     }).toThrow(InvalidState);
+  });
+});
+
+describe('application files waiting to go in', () => {
+  const upload = planApplicationUpload({ filename: 'reel.pdf', size: 1_000 });
+  const at = { id: 'asset-1', projectId: 'project-1', now: AT };
+  const by = { userId: 'grace', via: 'web' } as const;
+
+  it('are the applicant’s, uploaded as a project’s files are, in the application scope', () => {
+    expect(pendingApplicationFile(upload, at, by)).toEqual({
+      ...pendingFile(upload, at, by),
+      scope: 'application',
+      applicationId: null,
+    });
+  });
+
+  it('go in an application only finished, and only when they are the applicant’s', () => {
+    const waiting = [
+      { id: 'ready', status: 'ready' },
+      { id: 'uploading', status: 'pending' },
+    ] as const;
+    expect(() => {
+      assertApplicationFiles(['ready'], waiting);
+    }).not.toThrow();
+    expect(() => {
+      assertApplicationFiles([], []);
+    }).not.toThrow();
+    expect(
+      refusals(() => {
+        assertApplicationFiles(['ready', 'uploading', 'someone-elses'], waiting);
+      }),
+    ).toEqual({ 'assetIds.1': 'file_incomplete', 'assetIds.2': 'file_not_found' });
+  });
+});
+
+describe('applicantOf', () => {
+  const grace = {
+    id: 'grace',
+    displayName: 'Grace',
+    handle: 'grace',
+    avatarUrl: 'https://img.example.com/grace.png',
+    deletedAt: null,
+  } as Parameters<typeof applicantOf>[0];
+
+  it('shows the owners who applied, their handle and picture while the application is open', () => {
+    expect(applicantOf(grace, { status: 'open' })).toEqual({
+      id: 'grace',
+      displayName: 'Grace',
+      handle: 'grace',
+      avatarUrl: 'https://img.example.com/grace.png',
+    });
+  });
+
+  it.each(['declined', 'withdrawn', 'accepted'] as const)(
+    'shows only their name once the application is %s',
+    (status) => {
+      expect(applicantOf(grace, { status })).toEqual({
+        id: 'grace',
+        displayName: 'Grace',
+        handle: null,
+        avatarUrl: null,
+      });
+    },
+  );
+
+  it('shows only the name of someone without a handle, or deleted', () => {
+    for (const person of [
+      { ...grace, handle: null },
+      { ...grace, deletedAt: AT },
+    ]) {
+      expect(applicantOf(person, { status: 'open' })).toMatchObject({
+        handle: null,
+        avatarUrl: null,
+      });
+    }
   });
 });
 

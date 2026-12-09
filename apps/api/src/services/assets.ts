@@ -1,3 +1,4 @@
+import { UNUSED_APPLICATION_FILE_TTL_MS } from '../domain/applications.js';
 import {
   type Asset,
   type AssetKind,
@@ -79,6 +80,8 @@ export interface Download {
 export interface CleanUpResult {
   /** Uploads nobody completed in time, removed. */
   readonly expired: number;
+  /** Files uploaded for an application that never went in one (#93), removed. */
+  readonly unused: number;
   /** Stored objects of files that are gone, deleted from storage. */
   readonly deleted: number;
 }
@@ -173,24 +176,7 @@ export class AssetService {
     const found = await this.#visible(actor, projectId, assetId);
     if (found.status === 'ready') return found;
     assertUploadOpen(found, clock.now());
-    const file = found.file!;
-    const stored = await storage.stat(file.key);
-    if (stored === null) {
-      throw new InvalidState(
-        'upload_missing',
-        'The file has not reached storage. Upload it, then complete it.',
-      );
-    }
-    const head = stored.size === file.size ? await storage.readStart(file.key, SNIFF_BYTES) : null;
-    const mismatches = uploadMismatches(file, stored, head);
-    if (mismatches.length > 0) {
-      await storage.delete(file.key);
-      logger.warn(
-        { projectId, assetId, codes: mismatches.map(({ code }) => code) },
-        'upload refused',
-      );
-      throw uploadMismatch(mismatches);
-    }
+    await checkStoredFile(storage, logger, found);
 
     const result = await unitOfWork.run(async () => {
       assertAllowed(actor, await authz.access(actor, projectId, { forUpdate: true }), 'asset.add');
@@ -276,21 +262,9 @@ export class AssetService {
     const { authz, storage, clock, logger } = this.#deps;
     await authz.require(actor, projectId, 'project.read');
     const asset = await this.#visible(actor, projectId, assetId);
-    if (asset.file === null) {
-      throw new InvalidState('asset_is_link', 'A link has nothing to download. Open its URL.');
-    }
-    if (asset.status !== 'ready') {
-      throw new InvalidState('upload_incomplete', 'Complete the upload before downloading it.');
-    }
-    const expiresAt = new Date(clock.now().getTime() + DOWNLOAD_URL_TTL_MS);
-    const url = await storage.signDownload({
-      key: asset.file.key,
-      contentType: downloadContentType(asset.file.mediaType),
-      contentDisposition: attachmentDisposition(asset.file.name),
-      expiresAt,
-    });
+    const download = await signDownload(storage, asset, clock.now());
     logger.info({ projectId, assetId, via: actor.via }, 'download signed');
-    return { url, expiresAt };
+    return download;
   }
 
   /**
@@ -408,8 +382,9 @@ export class AssetService {
   }
 
   /**
-   * Removes uploads nobody completed before they expired, then deletes from storage the objects
-   * of every file that went, and forgets them once deleted. Each step goes in batches of
+   * Removes uploads nobody completed before they expired, and files uploaded for an application
+   * that went in none within `UNUSED_APPLICATION_FILE_TTL_MS` (#93). Then deletes from storage the
+   * objects of every file that went, and forgets them once deleted. Each step goes in batches of
    * `CLEANUP_BATCH`, for at most `CLEANUP_ROUNDS` rounds; what is left waits for the next run.
    *
    * @throws ExternalService `storage_unavailable`, once the objects storage did delete are
@@ -423,6 +398,13 @@ export class AssetService {
       expired += removed.length;
       if (removed.length < CLEANUP_BATCH) break;
     }
+    let unused = 0;
+    const unusedBefore = new Date(clock.now().getTime() - UNUSED_APPLICATION_FILE_TTL_MS);
+    for (let round = 0; round < CLEANUP_ROUNDS; round += 1) {
+      const removed = await assets.deleteUnusedApplicationFiles(unusedBefore, CLEANUP_BATCH);
+      unused += removed.length;
+      if (removed.length < CLEANUP_BATCH) break;
+    }
     let deleted = 0;
     for (let round = 0; round < CLEANUP_ROUNDS; round += 1) {
       const keys = await assets.discardedKeys(CLEANUP_BATCH);
@@ -433,15 +415,17 @@ export class AssetService {
       const failure = results.find((result) => result.status === 'rejected');
       if (failure !== undefined) {
         logger.warn(
-          { expired, deleted, left: keys.length - gone.length },
+          { expired, unused, deleted, left: keys.length - gone.length },
           'storage cleanup failed',
         );
         throw failure.reason;
       }
       if (keys.length < CLEANUP_BATCH) break;
     }
-    if (expired > 0 || deleted > 0) logger.info({ expired, deleted }, 'storage cleaned up');
-    return { expired, deleted };
+    if (expired > 0 || unused > 0 || deleted > 0) {
+      logger.info({ expired, unused, deleted }, 'storage cleaned up');
+    }
+    return { expired, unused, deleted };
   }
 
   /** @throws NotFound `asset_not_found`, for someone else's pending upload too */
@@ -457,6 +441,72 @@ export class AssetService {
     if (task === null) throw taskNotFound();
     return task;
   }
+}
+
+/**
+ * Checks what storage holds for a pending file against what was announced: its size, its type,
+ * and its first bytes. A stored file that isn't the one announced is deleted, so that the right
+ * one can be sent again.
+ *
+ * @throws InvalidState `upload_missing`
+ * @throws Validation `upload_mismatch`
+ * @throws ExternalService `storage_unavailable`
+ */
+export async function checkStoredFile(
+  storage: ObjectStorage,
+  logger: Logger,
+  asset: Asset,
+): Promise<void> {
+  const file = asset.file!;
+  const stored = await storage.stat(file.key);
+  if (stored === null) {
+    throw new InvalidState(
+      'upload_missing',
+      'The file has not reached storage. Upload it, then complete it.',
+    );
+  }
+  const head = stored.size === file.size ? await storage.readStart(file.key, SNIFF_BYTES) : null;
+  const mismatches = uploadMismatches(file, stored, head);
+  if (mismatches.length > 0) {
+    await storage.delete(file.key);
+    logger.warn(
+      {
+        projectId: asset.projectId,
+        assetId: asset.id,
+        codes: mismatches.map(({ code }) => code),
+      },
+      'upload refused',
+    );
+    throw uploadMismatch(mismatches);
+  }
+}
+
+/**
+ * A URL to download a ready file from, for `DOWNLOAD_URL_TTL_MS`. It serves the file as an
+ * attachment, under its name, whatever its type.
+ *
+ * @throws InvalidState `asset_is_link` or `upload_incomplete`
+ * @throws ExternalService `storage_unavailable`
+ */
+export async function signDownload(
+  storage: ObjectStorage,
+  asset: Asset,
+  now: Date,
+): Promise<Download> {
+  if (asset.file === null) {
+    throw new InvalidState('asset_is_link', 'A link has nothing to download. Open its URL.');
+  }
+  if (asset.status !== 'ready') {
+    throw new InvalidState('upload_incomplete', 'Complete the upload before downloading it.');
+  }
+  const expiresAt = new Date(now.getTime() + DOWNLOAD_URL_TTL_MS);
+  const url = await storage.signDownload({
+    key: asset.file.key,
+    contentType: downloadContentType(asset.file.mediaType),
+    contentDisposition: attachmentDisposition(asset.file.name),
+    expiresAt,
+  });
+  return { url, expiresAt };
 }
 
 /** What attachment events say: the task, and the asset attached or taken off. */

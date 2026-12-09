@@ -17,6 +17,7 @@ import { MemoryAgreementRepository } from '../repositories/memory/agreements.js'
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
 import { MemoryRoleRepository } from '../repositories/memory/roles.js';
+import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
@@ -49,6 +50,7 @@ import { LifecycleService } from '../services/lifecycle.js';
 import { ProjectPageService } from '../services/project-pages.js';
 import { PublicPageService } from '../services/public-pages.js';
 import { RoleService } from '../services/roles.js';
+import { ApplicationService } from '../services/applications.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
 import { ProjectService } from '../services/projects.js';
@@ -74,10 +76,10 @@ import { TEST_WEB_ORIGIN } from './web-origin.js';
 export const TEST_API_URL = 'http://localhost:4000';
 
 /**
- * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat, read state, realtime streams, files, notifications, agent tokens and activity, the Claude
- * Code commands, task proposals, notes and briefs over the same memory store and unit of work as
- * `identity`, as the container wires them. Briefs are worded by `briefWriter`, and their jobs
+ * Projects, members, invitations, terms, agreements, the lifecycle, the project page, roles and
+ * applications, the activity feed, the board, chat, read state, realtime streams, files,
+ * notifications, agent tokens and activity, the Claude Code commands, task proposals, notes and
+ * briefs over the same memory store and unit of work as `identity`, as the container wires them. Briefs are worded by `briefWriter`, and their jobs
  * wait in `briefJobs` until drained. `mail` keeps the email they queue; `storage` the files
  * uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers them to
  * the feed, as the relay would; `relayEvents` delivers them to notifications too.
@@ -208,6 +210,19 @@ export function createMemoryProjects(
     unitOfWork,
     assets: assetRepository,
     tasks: taskRepository,
+    storage: options.fileStorage ?? storage,
+    authz,
+    events,
+    ...deps,
+  });
+  const applicationRepository = new MemoryApplicationRepository(store);
+  const applications = new ApplicationService({
+    unitOfWork,
+    applications: applicationRepository,
+    assets: assetRepository,
+    ...repositories,
+    roles: roleRepository,
+    users,
     storage: options.fileStorage ?? storage,
     authz,
     events,
@@ -404,6 +419,7 @@ export function createMemoryProjects(
     pages,
     publicPages,
     roles,
+    applications,
     activity,
     tasks,
     ops,
@@ -445,6 +461,7 @@ export function createMemoryProjects(
     noteRepository,
     briefRepository,
     roleRepository,
+    applicationRepository,
     pageVisitRepository,
     storage,
     streamTickets,

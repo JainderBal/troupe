@@ -273,25 +273,33 @@ describe('what other creators see', () => {
   const viewer = '00000000-0000-7000-8000-000000000002';
   const deleted = { ...user, handle: null, deletedAt: new Date('2026-02-01T00:00:00.000Z') };
 
-  // Leaving a project is the store's part: it reports sharing from current memberships only.
+  // Leaving a project, or an application closing, is the store's part: it reports sharing from
+  // current memberships only, and reviewing from open applications only.
+  const none = { shareProject: false, reviewsApplication: false };
   it.each([
-    ['their own profile', true, { viewerId: user.id, person: user, shareProject: false }],
-    ['a co-member', true, { viewerId: viewer, person: user, shareProject: true }],
+    ['their own profile', true, { viewerId: user.id, person: user, ...none }],
+    ['a co-member', true, { viewerId: viewer, person: user, ...none, shareProject: true }],
     [
-      'someone they share no project with',
-      false,
-      { viewerId: viewer, person: user, shareProject: false },
+      'someone applying to a project they own',
+      true,
+      { viewerId: viewer, person: user, ...none, reviewsApplication: true },
     ],
-    ['a deleted co-member', false, { viewerId: viewer, person: deleted, shareProject: true }],
+    ['someone they share no project with', false, { viewerId: viewer, person: user, ...none }],
     [
-      'their own deleted account',
+      'a deleted co-member',
       false,
-      { viewerId: user.id, person: deleted, shareProject: false },
+      { viewerId: viewer, person: deleted, ...none, shareProject: true },
     ],
+    [
+      'a deleted applicant',
+      false,
+      { viewerId: viewer, person: deleted, ...none, reviewsApplication: true },
+    ],
+    ['their own deleted account', false, { viewerId: user.id, person: deleted, ...none }],
     [
       'a co-member without a handle',
       false,
-      { viewerId: viewer, person: { ...user, handle: null }, shareProject: true },
+      { viewerId: viewer, person: { ...user, handle: null }, ...none, shareProject: true },
     ],
   ])('a viewer looking at %s sees it: %s', (_case, visible, viewing) => {
     expect(canSeeProfile(viewing)).toBe(visible);

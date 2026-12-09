@@ -1,13 +1,17 @@
 import {
+  type Asset,
   assetInvalid,
   formatBytes,
   mediaGroupOf,
+  pendingFile,
   type PlannedUpload,
   planUpload,
   type UploadInput,
 } from './assets.js';
 import { Conflict, type FieldError, InvalidState, NotFound, Quota, Validation } from './errors.js';
+import { isDiscoverable } from './profiles.js';
 import type { Role } from './roles.js';
+import type { ActorChannel, User } from './users.js';
 import { cleanText, textLength } from './text.js';
 import { checkWebUrl } from './urls.js';
 
@@ -346,6 +350,53 @@ export function planApplicationUpload(input: UploadInput): PlannedUpload {
 }
 
 /**
+ * A file someone is uploading for an application to the project: theirs alone, never the
+ * project's, until it goes in with their application, and gone after
+ * `UNUSED_APPLICATION_FILE_TTL_MS` if it never does.
+ */
+export function pendingApplicationFile(
+  upload: PlannedUpload,
+  at: { readonly id: string; readonly projectId: string; readonly now: Date },
+  by: { readonly userId: string; readonly via: ActorChannel },
+): Asset {
+  return { ...pendingFile(upload, at, by), scope: 'application' };
+}
+
+/**
+ * Checks that each file an application names is one its applicant uploaded for an application to
+ * the project, finished, and in no application yet.
+ *
+ * @param waiting the applicant's files for the project in no application yet
+ * @throws Validation `application_invalid` (`file_not_found` or `file_incomplete`)
+ */
+export function assertApplicationFiles(
+  assetIds: readonly string[],
+  waiting: readonly Pick<Asset, 'id' | 'status'>[],
+): void {
+  const byId = new Map(waiting.map((file) => [file.id, file]));
+  const errors: FieldError[] = [];
+  assetIds.forEach((id, index) => {
+    const file = byId.get(id);
+    if (file === undefined) {
+      errors.push({
+        path: `assetIds.${index}`,
+        code: 'file_not_found',
+        message: 'This file is not one you uploaded for this application. Upload it again.',
+      });
+    } else if (file.status !== 'ready') {
+      errors.push({
+        path: `assetIds.${index}`,
+        code: 'file_incomplete',
+        message: 'Finish uploading this file first.',
+      });
+    }
+  });
+  if (errors.length > 0) {
+    throw new Validation('application_invalid', errors[0]!.message, errors);
+  }
+}
+
+/**
  * Refuses an upload that would take an applicant's files for a project past
  * `MAX_APPLICATION_FILES` or `APPLICATION_FILES_BYTES`.
  *
@@ -361,4 +412,28 @@ export function assertApplicationRoom(waiting: readonly { readonly size: number 
       `${formatBytes(APPLICATION_FILES_BYTES)} in all.`,
     { details: { files: waiting.length, usedBytes: used, limitBytes: APPLICATION_FILES_BYTES } },
   );
+}
+
+// --- Who applied --------------------------------------------------------------------------------
+
+/**
+ * The applicant, as the project's owners see them on an application. Their name always; their
+ * handle and picture only while the application is open, which is when the owners may see their
+ * profile (#89).
+ */
+export interface Applicant {
+  readonly id: string;
+  readonly displayName: string;
+  readonly handle: string | null;
+  readonly avatarUrl: string | null;
+}
+
+export function applicantOf(user: User, application: Pick<Application, 'status'>): Applicant {
+  const profileVisible = application.status === 'open' && isDiscoverable(user);
+  return {
+    id: user.id,
+    displayName: user.displayName,
+    handle: profileVisible ? user.handle : null,
+    avatarUrl: profileVisible ? user.avatarUrl : null,
+  };
 }
