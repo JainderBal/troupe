@@ -344,7 +344,8 @@ export function attachmentDisposition(name: string): string {
   return `attachment; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
-function assetInvalid(errors: readonly FieldError[]): Validation {
+/** A file or link that breaks a rule: every rule it breaks, the first one's message on top. */
+export function assetInvalid(errors: readonly FieldError[]): Validation {
   return new Validation('asset_invalid', errors[0]?.message ?? 'Check the file or link.', errors);
 }
 
