@@ -444,6 +444,8 @@ describe('InvitationService', () => {
 
     it('brings back someone who left on their old membership, with their referral code', async () => {
       const before = await addMember(memory, project.id, grace.userId);
+      // Whether the page shows them (#92) is chosen again on coming back.
+      await memory.members.showOnPage(grace, project.id, true);
       await memory.members.leave(grace, project.id);
       const { invitation } = await memory.invitations.create(ada, project.id, {
         handle: 'grace',
@@ -453,6 +455,7 @@ describe('InvitationService', () => {
 
       expect(await memory.membershipRepository.get(project.id, grace.userId)).toEqual({
         ...before,
+        showOnPage: false,
         joinedAt: clock.now(),
         leftAt: null,
       });

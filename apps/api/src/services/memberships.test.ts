@@ -228,6 +228,66 @@ describe('MembershipService', () => {
     });
   });
 
+  describe('showOnPage', () => {
+    it('lets a member put themselves on the project page and take themselves off it', async () => {
+      const graceId = await join(grace);
+
+      const shown = await memory.members.showOnPage(grace, project.id, true);
+      expect(shown.membership).toMatchObject({ id: graceId, showOnPage: true });
+      expect(shown.user.id).toBe(grace.userId);
+      const hidden = await memory.members.showOnPage(grace, project.id, false);
+      expect(hidden.membership.showOnPage).toBe(false);
+
+      const payload = { membershipId: graceId, userId: grace.userId };
+      expect(memberEvents()).toEqual([
+        { type: 'member.page_shown', audience: { kind: 'members' }, payload },
+        { type: 'member.page_hidden', audience: { kind: 'members' }, payload },
+      ]);
+    });
+
+    it('changes nothing and records nothing when the choice is already made', async () => {
+      await join(grace);
+      await memory.members.showOnPage(grace, project.id, false);
+      await memory.members.showOnPage(grace, project.id, true);
+      await memory.members.showOnPage(grace, project.id, true);
+
+      expect(memberEvents().map(({ type }) => type)).toEqual(['member.page_shown']);
+      expect(await membershipOf(grace)).toMatchObject({ showOnPage: true });
+    });
+
+    it("changes only the caller's own choice", async () => {
+      await join(grace);
+      await memory.members.showOnPage(ada, project.id, true);
+
+      expect(await membershipOf(ada)).toMatchObject({ showOnPage: true });
+      expect(await membershipOf(grace)).toMatchObject({ showOnPage: false });
+    });
+
+    it('lets members leave the page of a done project, but not join it', async () => {
+      await join(grace);
+      await memory.members.showOnPage(grace, project.id, true);
+      await memory.projectRepository.update({ ...project, status: 'done' });
+
+      await expect(memory.members.showOnPage(grace, project.id, false)).resolves.toMatchObject({
+        membership: { showOnPage: false },
+      });
+      await expect(memory.members.showOnPage(grace, project.id, true)).rejects.toMatchObject({
+        code: 'project_done',
+      });
+    });
+
+    it("refuses someone's Claude Code, and anyone outside the project", async () => {
+      await join(grace);
+      for (const show of [true, false]) {
+        await expect(
+          memory.members.showOnPage({ ...grace, via: 'claude_code' }, project.id, show),
+        ).rejects.toMatchObject({ code: 'agent_not_allowed' });
+        await expect(memory.members.showOnPage(linus, project.id, show)).rejects.toThrow(NotFound);
+      }
+      expect(memberEvents()).toEqual([]);
+    });
+  });
+
   describe('referral', () => {
     it('gives each member their own code, the same every time', async () => {
       await join(grace);

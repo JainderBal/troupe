@@ -42,6 +42,7 @@ import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-reposit
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
+import { PostgresPageVisitRepository } from './infra/db/page-visit-repository.js';
 import { anthropicBriefClient, ClaudeBriefWriter } from './infra/claude-brief-writer.js';
 import { TemplateBriefWriter } from './infra/template-brief-writer.js';
 import { PostgresTaskProposalRepository } from './infra/db/task-proposal-repository.js';
@@ -104,6 +105,7 @@ import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js'
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
+import { MemoryPageVisitRepository } from './repositories/memory/page-visits.js';
 import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
@@ -128,6 +130,7 @@ import type { AgentToolCallRepository } from './repositories/agent-tool-calls.js
 import type { AgentSessionRepository } from './repositories/agent-sessions.js';
 import type { BriefRepository } from './repositories/briefs.js';
 import type { RoleRepository } from './repositories/roles.js';
+import type { PageVisitRepository } from './repositories/page-visits.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -149,6 +152,7 @@ import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
 import { ProjectPageService } from './services/project-pages.js';
+import { PublicPageService } from './services/public-pages.js';
 import { RoleService } from './services/roles.js';
 import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
@@ -253,6 +257,7 @@ export function httpSettings(config: Config): HttpSettings {
     trustedProxies: config.http.trustedProxies,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
+    pageRateLimit: { limit: PAGE_VIEWS_PER_MINUTE, windowMs: 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
@@ -260,6 +265,12 @@ export function httpSettings(config: Config): HttpSettings {
 
 /** Creator searches and handle lookups one signed-in user may make per minute. */
 export const LOOKUPS_PER_MINUTE = 60;
+
+/**
+ * How often one address may open project pages (#92): plenty for people, even many behind one
+ * address, and a ceiling on anyone trying links.
+ */
+export const PAGE_VIEWS_PER_MINUTE = 60;
 
 /** Responses to `Idempotency-Key` requests are replayed for a day. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
@@ -428,6 +439,14 @@ function createBriefRepository(persistence: Persistence): BriefRepository {
 function createRoleRepository(persistence: Persistence): RoleRepository {
   if (persistence.kind === 'postgres') return new PostgresRoleRepository(persistence.unitOfWork);
   return new MemoryRoleRepository(persistence.store);
+}
+
+/** Visits to project pages (#92), in the unit of work's database. */
+function createPageVisitRepository(persistence: Persistence): PageVisitRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresPageVisitRepository(persistence.unitOfWork);
+  }
+  return new MemoryPageVisitRepository(persistence.store, persistence.unitOfWork);
 }
 
 /** Each project's chat channels and messages, in the unit of work's database. */
@@ -947,23 +966,33 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   // Links in emails open the first web origin: the web app's own.
   const webUrl = config.http.webOrigins[0] ?? 'http://localhost:5173';
+  const pageVisits = createPageVisitRepository(persistence);
   const pages = new ProjectPageService({
     unitOfWork,
     projects: projectRepositories.projects,
+    visits: pageVisits,
     authz,
     events,
     clock,
     logger,
     webUrl,
   });
+  const roleRepository = createRoleRepository(persistence);
   const roles = new RoleService({
     unitOfWork,
-    roles: createRoleRepository(persistence),
+    roles: roleRepository,
     authz,
     events,
     ids,
     clock,
     logger,
+  });
+  const publicPages = new PublicPageService({
+    unitOfWork,
+    ...projectRepositories,
+    roles: roleRepository,
+    visits: pageVisits,
+    clock,
   });
   const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
@@ -1040,6 +1069,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     notifications: notificationRepository,
     agentTokens: agentTokenRepository,
     agentToolCalls: agentToolCallRepository,
+    pageVisits,
     logger,
   });
 
@@ -1146,6 +1176,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements,
     lifecycle,
     pages,
+    publicPages,
     roles,
     activity,
     tasks,

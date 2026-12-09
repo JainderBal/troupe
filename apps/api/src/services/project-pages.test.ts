@@ -108,6 +108,56 @@ describe('ProjectPageService', () => {
     });
   });
 
+  describe('visits', () => {
+    it("gives owners 90 days of visits, in the project's time zone", async () => {
+      const ada = await signIn('ada');
+      const created = await project(ada, {
+        description: 'Two channels, one film.',
+        timezone: 'America/Toronto',
+      });
+      const { url } = await memory.pages.open(ada, created.id);
+      const visitor = { address: '203.0.113.7', userAgent: 'Firefox', ref: null, userId: null };
+      await memory.publicPages.view(tokenOf(url), visitor);
+
+      // 03:00 on 2 December in UTC is still 1 December in Toronto.
+      clock.set('2026-12-02T03:00:00.000Z');
+      expect(await memory.pages.visits(ada, created.id)).toEqual({
+        from: '2026-09-03',
+        to: '2026-12-01',
+        items: [{ day: '2026-12-01', memberId: null, visits: 1 }],
+      });
+
+      // Ninety days on, that day has dropped out of the window.
+      clock.advance({ days: 90 });
+      expect(await memory.pages.visits(ada, created.id)).toEqual({
+        from: '2026-12-02',
+        to: '2027-03-01',
+        items: [],
+      });
+    });
+
+    it('refuses members, agents and strangers, and still answers once the project is done', async () => {
+      const [ada, grace, linus] = [
+        await signIn('ada'),
+        await signIn('grace'),
+        await signIn('linus'),
+      ];
+      const created = await project(ada, undefined, grace);
+
+      await expect(memory.pages.visits(grace, created.id)).rejects.toMatchObject({
+        code: 'not_allowed',
+        details: { action: 'page.read' },
+      });
+      await expect(memory.pages.visits(agent(ada), created.id)).rejects.toMatchObject({
+        code: 'agent_not_allowed',
+      });
+      await expect(memory.pages.visits(linus, created.id)).rejects.toThrow(NotFound);
+
+      await setStatus(created.id, 'done');
+      await expect(memory.pages.visits(ada, created.id)).resolves.toMatchObject({ items: [] });
+    });
+  });
+
   describe('open', () => {
     it('needs a description, which is what people with the link read', async () => {
       const ada = await signIn('ada');

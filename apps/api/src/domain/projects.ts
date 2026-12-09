@@ -70,6 +70,11 @@ export interface Membership {
   readonly role: Role;
   /** The member's referral code: leads, RSVPs and sales that carry it are credited to them. */
   readonly refCode: string;
+  /**
+   * Whether the project page (#92) shows the member: off until they turn it on, and again each
+   * time they join. Owners are on the page whatever it says.
+   */
+  readonly showOnPage: boolean;
   readonly joinedAt: Date;
   /** When the membership ended (left, removed, or the account was deleted); null while current. */
   readonly leftAt: Date | null;

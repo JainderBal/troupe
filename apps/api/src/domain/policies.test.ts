@@ -38,6 +38,8 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'page.close': { owner: ALLOWED, member: ROLE },
   'role.manage': { owner: ALLOWED, member: ROLE },
   'member.manage': { owner: ALLOWED, member: ROLE },
+  'member.show': { owner: ALLOWED, member: ALLOWED },
+  'member.hide': { owner: ALLOWED, member: ALLOWED },
   'invite.create': { owner: ALLOWED, member: ROLE },
   'invite.suggest': { owner: ALLOWED, member: ALLOWED },
   'terms.propose': { owner: ALLOWED, member: ALLOWED },
@@ -66,8 +68,9 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
 
 /**
  * What a creator's own Claude Code may never do (#26), however far the agents' allowlist grows:
- * change or end the project, see or change who can reach its page, write its roles, manage
- * members or invitations, negotiate terms, or lift a review.
+ * change or end the project, see or change who can reach its page, write its roles, put its
+ * person on the page or take them off it, manage members or invitations, negotiate terms, or lift
+ * a review.
  * Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
  * service refuses agents itself.
  */
@@ -82,6 +85,8 @@ const PERSON_ONLY: readonly Action[] = [
   'page.close',
   'role.manage',
   'member.manage',
+  'member.show',
+  'member.hide',
   'invite.create',
   'invite.suggest',
   'terms.propose',
@@ -93,13 +98,14 @@ const PERSON_ONLY: readonly Action[] = [
 ];
 
 /**
- * Actions that still work once a project is done: reading it, its page and its chat, and taking
- * the page out of reach (#90).
+ * Actions that still work once a project is done: reading it, its page and its chat, taking the
+ * page out of reach (#90), and taking yourself off it (#92).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
   'page.read',
   'page.close',
+  'member.hide',
   'chat.mark_read',
 ];
 
@@ -204,6 +210,8 @@ describe('permissionsOf', () => {
       actions: [
         'project.read',
         'project.leave',
+        'member.show',
+        'member.hide',
         'invite.suggest',
         'terms.propose',
         'terms.respond',
@@ -241,9 +249,9 @@ describe('permissionsOf', () => {
     });
   });
 
-  it('leaves only reading in a done project', () => {
+  it('leaves only reading, and taking things off the page, in a done project', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
-      actions: ['project.read', 'page.read', 'page.close', 'chat.mark_read'],
+      actions: ['project.read', 'page.read', 'page.close', 'member.hide', 'chat.mark_read'],
       ownActions: [],
     });
   });

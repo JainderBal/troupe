@@ -9,6 +9,7 @@ interface MemberBody {
   userId: string;
   role: string;
   displayName: string;
+  showOnPage: boolean;
 }
 
 async function setup() {
@@ -35,8 +36,14 @@ async function setup() {
     expect(response.status).toBe(200);
     return ((await response.json()) as { items: MemberBody[] }).items;
   };
+  /** Marks the project done, as if its team had shipped it (activating needs terms agreed). */
+  const finish = async () => {
+    const project = await testApp.projects.projectRepository.get(projectId);
+    if (project === null) throw new Error('the project is gone');
+    await testApp.projects.projectRepository.update({ ...project, status: 'done' });
+  };
   const base = `/api/v1/projects/${projectId}`;
-  return { call, join, members, base };
+  return { call, join, members, finish, base };
 }
 
 async function problemOf(response: Response): Promise<Problem> {
@@ -58,6 +65,7 @@ describe('GET /api/v1/projects/{projectId}/members', () => {
         displayName: 'ada',
         handle: null,
         avatarUrl: null,
+        showOnPage: false,
       },
       expect.objectContaining({ role: 'member', displayName: 'grace' }),
     ]);
@@ -134,6 +142,59 @@ describe('POST /api/v1/projects/{projectId}/transfer-ownership', () => {
     const response = await call('POST', `${base}/transfer-ownership`, 'ada', { memberId: ada!.id });
     expect(response.status).toBe(422);
     expect((await problemOf(response)).code).toBe('transfer_to_self');
+  });
+});
+
+describe('PATCH /api/v1/projects/{projectId}/members/me', () => {
+  it('puts the caller on the project page and takes them off it', async () => {
+    const { call, join, members, base } = await setup();
+    const graceId = await join('grace');
+
+    const shown = await call('PATCH', `${base}/members/me`, 'grace', { showOnPage: true });
+    expect(shown.status).toBe(200);
+    expect(await shown.json()).toMatchObject({
+      id: graceId,
+      displayName: 'grace',
+      showOnPage: true,
+    });
+    expect(
+      (await members()).map(({ displayName, showOnPage }) => [displayName, showOnPage]),
+    ).toEqual([
+      ['ada', false],
+      ['grace', true],
+    ]);
+
+    const hidden = await call('PATCH', `${base}/members/me`, 'grace', { showOnPage: false });
+    expect(await hidden.json()).toMatchObject({ id: graceId, showOnPage: false });
+  });
+
+  it('answers 400 to anything but the choice, and is never taken for a member id', async () => {
+    const { call, join, base } = await setup();
+    await join('grace');
+
+    for (const body of [
+      {},
+      { showOnPage: 'yes' },
+      { showOnPage: true, role: 'owner' },
+      { role: 'owner' },
+    ]) {
+      const response = await call('PATCH', `${base}/members/me`, 'grace', body);
+      expect(response.status).toBe(400);
+      expect((await problemOf(response)).code).toBe('invalid_request');
+    }
+  });
+
+  it('answers 409 to going on the page of a done project, but takes people off it', async () => {
+    const { call, join, finish, base } = await setup();
+    await join('grace');
+    await call('PATCH', `${base}/members/me`, 'grace', { showOnPage: true });
+    await finish();
+
+    const shown = await call('PATCH', `${base}/members/me`, 'ada', { showOnPage: true });
+    expect(shown.status).toBe(409);
+    expect((await problemOf(shown)).code).toBe('project_done');
+    const hidden = await call('PATCH', `${base}/members/me`, 'grace', { showOnPage: false });
+    expect(hidden.status).toBe(200);
   });
 });
 

@@ -7,12 +7,24 @@ import { clientAddress } from './rate-limit.js';
 
 const SAFE_REQUEST_ID = /^[A-Za-z0-9._-]{8,128}$/;
 
+/** A project page's path (#92), whose last part is the page's token. */
+const PAGE_PATH = /^(\/api\/v1\/public\/pages\/)[^/]*/;
+
+/**
+ * The path as the access log shows it: a project page's token (#92) becomes `:token`, as Troupe
+ * never logs one (ADR 0025).
+ */
+export function loggedPath(path: string): string {
+  return path.replace(PAGE_PATH, '$1:token');
+}
+
 /**
  * Gives every request an id (a well-formed incoming `X-Request-Id` is kept, anything else is
  * replaced), a child logger carrying it, and one access log line when the response is ready, with
  * the signed-in user's id when there is one, and the agent token's for a call from Claude Code.
  *
  * Only the path is logged, never the query string: some routes carry single-use tickets there.
+ * A project page's token in the path is logged as `:token`.
  * At debug level a second line shows `X-Forwarded-For` and the client address taken from it, to
  * count the proxies in front of the API (`TRUST_PROXY`) on a new host.
  */
@@ -37,7 +49,7 @@ export function requestContext(deps: {
     logger.info(
       {
         method: c.req.method,
-        path: c.req.path,
+        path: loggedPath(c.req.path),
         status: c.res.status,
         durationMs: deps.clock.now().getTime() - started,
         ...(userId === undefined ? {} : { userId }),

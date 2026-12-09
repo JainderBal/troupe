@@ -123,6 +123,7 @@ export class ProjectService {
         userId: user.id,
         role: 'owner',
         refCode: refCodes.next(),
+        showOnPage: false,
         joinedAt: now,
         leftAt: null,
       });

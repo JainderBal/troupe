@@ -1,6 +1,7 @@
 import { AGENT_CALL_RETENTION_MS } from '../domain/agent-calls.js';
 import { ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS } from '../domain/notifications.js';
+import { VISIT_WINDOW_MS } from '../domain/public-pages.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { Logger } from '../ports/logger.js';
@@ -10,6 +11,7 @@ import type { AgentToolCallRepository } from '../repositories/agent-tool-calls.j
 import type { EmailRepository } from '../repositories/emails.js';
 import type { NotificationRepository } from '../repositories/notifications.js';
 import type { OutboxRepository, ProcessedEventRepository } from '../repositories/outbox.js';
+import type { PageVisitRepository } from '../repositories/page-visits.js';
 import type { StreamTicketRepository } from '../repositories/realtime.js';
 import type { ProcessedWebhookRepository } from '../repositories/webhooks.js';
 import { EMAIL_RETENTION_MS } from './email/email-service.js';
@@ -30,6 +32,7 @@ export interface MaintenanceDeps {
   readonly notifications: NotificationRepository;
   readonly agentTokens: AgentTokenRepository;
   readonly agentToolCalls: AgentToolCallRepository;
+  readonly pageVisits: PageVisitRepository;
   readonly logger: Logger;
 }
 
@@ -44,6 +47,8 @@ export interface PurgeResult {
   readonly notifications: number;
   readonly agentTokens: number;
   readonly agentToolCalls: number;
+  readonly pageVisitors: number;
+  readonly pageVisitSalts: number;
 }
 
 /** Housekeeping the worker runs on a schedule, so tables only hold rows that still matter. */
@@ -60,8 +65,9 @@ export class MaintenanceService {
    * `EMAIL_RETENTION_MS` ago, webhook deliveries processed more than `WEBHOOK_RETENTION_MS`
    * ago, stream tickets that expired unredeemed, notifications about what happened more than
    * `NOTIFICATION_RETENTION_MS` ago, agent tokens revoked or expired more than
-   * `ENDED_TOKEN_RETENTION_MS` ago, and agents' tool calls made more than
-   * `AGENT_CALL_RETENTION_MS` ago.
+   * `ENDED_TOKEN_RETENTION_MS` ago, agents' tool calls made more than `AGENT_CALL_RETENTION_MS`
+   * ago, page visitors (#92) counted more than `VISIT_WINDOW_MS` ago, whom nothing needs any more,
+   * and the visitor salts of days (UTC) before today.
    */
   async purgeExpired(): Promise<PurgeResult> {
     const now = this.#deps.clock.now();
@@ -78,6 +84,8 @@ export class MaintenanceService {
       notifications,
       agentTokens,
       agentToolCalls,
+      pageVisitors,
+      pageVisitSalts,
     ] = await Promise.all([
       this.#deps.idempotencyStore.purgeExpired(now),
       this.#deps.rateLimitStore.purgeExpired(now),
@@ -89,6 +97,8 @@ export class MaintenanceService {
       this.#deps.notifications.purgeBefore(before(NOTIFICATION_RETENTION_MS)),
       this.#deps.agentTokens.purgeEndedBefore(before(ENDED_TOKEN_RETENTION_MS)),
       this.#deps.agentToolCalls.purgeBefore(before(AGENT_CALL_RETENTION_MS)),
+      this.#deps.pageVisits.purgeVisitors(before(VISIT_WINDOW_MS)),
+      this.#deps.pageVisits.purgeSalts(now.toISOString().slice(0, 10)),
     ]);
     const result = {
       idempotencyKeys,
@@ -101,6 +111,8 @@ export class MaintenanceService {
       notifications,
       agentTokens,
       agentToolCalls,
+      pageVisitors,
+      pageVisitSalts,
     };
     this.#deps.logger.info(result, 'expired rows purged');
     return result;

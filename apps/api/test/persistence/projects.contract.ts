@@ -90,6 +90,7 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         userId,
         role,
         refCode: `REF${String(codes).padStart(5, '2')}`,
+        showOnPage: false,
         joinedAt: at,
         leftAt: null,
         ...overrides,
@@ -138,6 +139,29 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
 
       expect(await projects.get(created.id)).toEqual(changed);
       await expect(projects.update({ ...changed, id: randomUUID() })).rejects.toThrow(NotFound);
+    });
+
+    it('finds a project by its page token, in any page status (#92)', async () => {
+      const ada = await user();
+      const open = await project(ada, {
+        description: 'Out now.',
+        pageStatus: 'open',
+        pageToken: 'a'.repeat(22),
+        pageOpenedAt: at,
+      });
+      const closed = await project(ada, {
+        description: 'Gone quiet.',
+        pageStatus: 'closed',
+        pageToken: 'b'.repeat(22),
+        pageOpenedAt: at,
+        pageClosedAt: new Date(at.getTime() + 60_000),
+      });
+      await project(ada);
+
+      expect(await projects.getByPageToken('a'.repeat(22))).toEqual(open);
+      expect(await projects.getByPageToken('b'.repeat(22))).toEqual(closed);
+      expect(await projects.getByPageToken('A'.repeat(22))).toBeNull();
+      expect(await projects.getByPageToken('d'.repeat(22))).toBeNull();
     });
 
     it('locks a project only inside a unit of work', async () => {
@@ -247,6 +271,38 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         expect(await memberships.getById(created.id, membership.id)).toEqual(membership);
         expect(await memberships.getById(other.id, membership.id)).toBeNull();
         expect(await memberships.getById(created.id, randomUUID())).toBeNull();
+      });
+
+      it('finds a current membership by its referral code, within its project only', async () => {
+        const [owner, member] = [await user(), await user()];
+        const created = await project(owner);
+        const other = await project(owner);
+        const membership = await join(created.id, member, 'member');
+
+        expect(await memberships.getByRefCode(created.id, membership.refCode)).toEqual(membership);
+        expect(await memberships.getByRefCode(other.id, membership.refCode)).toBeNull();
+        expect(await memberships.getByRefCode(created.id, 'REF99999')).toBeNull();
+
+        await memberships.update({ ...membership, leftAt: later(5) });
+        expect(await memberships.getByRefCode(created.id, membership.refCode)).toBeNull();
+      });
+
+      it('keeps whether the page shows a member, off at first', async () => {
+        const [owner, member] = [await user(), await user()];
+        const created = await project(owner);
+        const membership = await join(created.id, member, 'member', { joinedAt: later(1) });
+        expect(await memberships.getById(created.id, membership.id)).toMatchObject({
+          showOnPage: false,
+        });
+
+        await memberships.update({ ...membership, showOnPage: true });
+
+        expect(await memberships.getById(created.id, membership.id)).toEqual({
+          ...membership,
+          showOnPage: true,
+        });
+        const listed = (await memberships.list(created.id)).map((item) => item.membership);
+        expect(listed.map(({ showOnPage }) => showOnPage)).toEqual([false, true]);
       });
 
       it('saves a new role, and an ended membership is no longer found or counted', async () => {

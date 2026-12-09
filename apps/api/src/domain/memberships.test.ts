@@ -4,6 +4,7 @@ import {
   assertOwnerRemains,
   isRefCode,
   normalizeRefCode,
+  parseRefCode,
   REF_CODE_ALPHABET,
   REF_CODE_LENGTH,
   refCodeFrom,
@@ -29,6 +30,18 @@ describe('referral codes', () => {
       expect(isRefCode(code), code).toBe(false);
     }
     expect(REF_CODE_LENGTH).toBe(8);
+  });
+
+  it.each([
+    ['K7QM2XRA', 'K7QM2XRA'],
+    [' k7qm-2xra ', 'K7QM2XRA'],
+    ['K7QM2XR0', null],
+    ['K7QM2XRA?', null],
+    ['', null],
+    [null, null],
+    [undefined, null],
+  ])('reads the ref %j as %j, and anything malformed as none', (input, expected) => {
+    expect(parseRefCode(input)).toBe(expected);
   });
 });
 

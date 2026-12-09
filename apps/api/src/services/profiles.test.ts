@@ -48,6 +48,7 @@ describe('ProfileService', () => {
         userId: actor.userId,
         role: index === 0 ? 'owner' : 'member',
         refCode: `P${String(projects)}M${String(index)}`,
+        showOnPage: false,
         joinedAt: clock.now(),
         leftAt: null,
       };

@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import type { PageStatus, ProjectStatus, Role } from '../../../domain/projects.js';
 import { versionColumn } from '../columns.js';
 import { users } from './users.js';
@@ -69,6 +69,8 @@ export const projectMembers = pgTable(
       .references(() => users.id),
     role: text().$type<Role>().notNull(),
     refCode: text().notNull().unique('project_members_ref_code_key'),
+    // Whether the project page shows the member (#92); off until they turn it on.
+    showOnPage: boolean().notNull().default(false),
     joinedAt: timestamp({ withTimezone: true }).notNull(),
     leftAt: timestamp({ withTimezone: true }),
   },

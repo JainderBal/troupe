@@ -56,6 +56,25 @@ function tokenOf(url: string | null): string {
   return token;
 }
 
+describe('GET /api/v1/projects/{projectId}/page/visits', () => {
+  it("gives owners the page's visits, and refuses members", async () => {
+    const { call, create, join } = setup();
+    const { id, page } = await create('ada', { description: 'Two channels, one film.' });
+    await join(id, 'grace');
+
+    const response = await call('GET', `${page}/visits`, 'ada');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ from: '2025-11-04', to: '2026-02-01', items: [] });
+
+    const refused = await call('GET', `${page}/visits`, 'grace');
+    expect(refused.status).toBe(403);
+    expect(await problemOf(refused)).toMatchObject({
+      code: 'not_allowed',
+      details: { action: 'page.read' },
+    });
+  });
+});
+
 describe('the project page routes', () => {
   it('open the page once it has a description, then close, reopen and rotate it', async () => {
     const { call, clock, create } = setup();

@@ -34,6 +34,7 @@ import { registerRealtimeRoutes } from './routes/realtime.js';
 import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerProjectPageRoutes } from './routes/project-pages.js';
+import { registerPublicPageRoutes } from './routes/public-pages.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerRoleRoutes } from './routes/roles.js';
 import { registerActivityRoutes } from './routes/activity.js';
@@ -165,6 +166,17 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerTermsRoutes(app, deps.terms);
   registerLifecycleRoutes(app, deps.lifecycle);
   registerProjectPageRoutes(app, deps.pages);
+  registerPublicPageRoutes(
+    app,
+    deps.publicPages,
+    rateLimit(deps.rateLimitStore, deps.clock, {
+      name: 'page',
+      limit: settings.pageRateLimit.limit,
+      windowMs: settings.pageRateLimit.windowMs,
+      key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
+    }),
+    settings.trustedProxies,
+  );
   registerRoleRoutes(app, deps.roles);
   registerAgreementRoutes(app, deps.agreements);
   registerActivityRoutes(app, deps.activity);

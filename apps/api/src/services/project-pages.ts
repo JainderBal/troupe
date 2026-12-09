@@ -6,9 +6,12 @@ import {
   type ProjectPage,
   rotatePage,
 } from '../domain/projects.js';
+import { type PageVisitCount, VISIT_HISTORY_DAYS } from '../domain/public-pages.js';
+import { addDays, localTime } from '../domain/timezones.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
+import type { PageVisitRepository } from '../repositories/page-visits.js';
 import type { ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
@@ -18,6 +21,7 @@ import { newPageToken, pitchRecorded } from './pitch.js';
 export interface ProjectPageServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly projects: ProjectRepository;
+  readonly visits: PageVisitRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
   readonly clock: Clock;
@@ -35,6 +39,16 @@ export interface PageView {
   readonly openedAt: Date | null;
   /** When it was closed; null unless it is closed. */
   readonly closedAt: Date | null;
+}
+
+/** The page's visits for its owners (#92): each day's count by member, over `VISIT_HISTORY_DAYS`. */
+export interface PageVisitsView {
+  /** The first day counted, `YYYY-MM-DD` in the project's time zone. */
+  readonly from: string;
+  /** Today, there. */
+  readonly to: string;
+  /** Days and members with visits: the newest day first, and within a day nobody's first. */
+  readonly items: readonly PageVisitCount[];
 }
 
 type PageChange = 'opened' | 'closed' | 'rotated';
@@ -61,6 +75,19 @@ export class ProjectPageService {
   async get(actor: Actor, projectId: string): Promise<PageView> {
     const { project } = await this.#deps.authz.require(actor, projectId, 'page.read');
     return this.#view(project);
+  }
+
+  /**
+   * How many people opened the page each day lately, and whose link brought them (#92).
+   *
+   * @throws NotFound, Forbidden or InvalidState from `Authz`
+   */
+  async visits(actor: Actor, projectId: string): Promise<PageVisitsView> {
+    const { authz, visits, clock } = this.#deps;
+    const { project } = await authz.require(actor, projectId, 'page.read');
+    const to = localTime(clock.now(), project.timezone).day;
+    const from = addDays(to, 1 - VISIT_HISTORY_DAYS);
+    return { from, to, items: await visits.list(projectId, from) };
   }
 
   /**

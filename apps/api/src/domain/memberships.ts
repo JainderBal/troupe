@@ -18,6 +18,16 @@ export function isRefCode(value: string): boolean {
   return REF_CODE.test(value);
 }
 
+/**
+ * The code a `?ref=` carries, or null when there is none or it can't be one. A bad ref is
+ * ignored, never an error: the visit or sale it came with still counts, credited to nobody.
+ */
+export function parseRefCode(input: string | null | undefined): string | null {
+  if (input === null || input === undefined) return null;
+  const code = normalizeRefCode(input);
+  return isRefCode(code) ? code : null;
+}
+
 /** The code whose characters are the alphabet positions given (as many as `REF_CODE_LENGTH`). */
 export function refCodeFrom(positions: readonly number[]): string {
   if (positions.length !== REF_CODE_LENGTH) {
