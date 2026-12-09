@@ -33,6 +33,9 @@ export function consumerJob(consumer: EventConsumer): DefinedJob {
     attempts: 5,
     retryDelaySeconds: 5,
     timeoutSeconds: 60,
+    // Consumers write to the database only, in milliseconds, so they take a backlog ten at a
+    // time instead of one event per poll (#113).
+    batchSize: 10,
     payload: z.object({ eventId: z.uuid() }),
     run: async ({ eventId }, _job, services) => {
       await services.events.consume(consumer.name, eventId, (event) =>

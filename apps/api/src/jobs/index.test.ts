@@ -28,4 +28,10 @@ describe('the job list', () => {
       })),
     );
   });
+
+  it('claims event deliveries in batches and every other job one at a time (#113)', () => {
+    for (const { name, batchSize } of queueSpecs(JOBS)) {
+      expect(batchSize, name).toBe(name.startsWith('events.') ? 10 : 1);
+    }
+  });
 });
