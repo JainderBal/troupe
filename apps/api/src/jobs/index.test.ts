@@ -19,11 +19,12 @@ describe('the job list', () => {
 
   it('lists the queue of every job, and nothing else', () => {
     expect(queueSpecs(JOBS)).toEqual(
-      JOBS.map(({ name, attempts, retryDelaySeconds, timeoutSeconds }) => ({
+      JOBS.map(({ name, attempts, retryDelaySeconds, timeoutSeconds, batchSize }) => ({
         name,
         attempts,
         retryDelaySeconds,
         timeoutSeconds,
+        batchSize: batchSize ?? 1,
       })),
     );
   });
