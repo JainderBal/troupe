@@ -79,13 +79,15 @@ export function objectOf(
 
 /**
  * Events the feed leaves out. Some change nothing worth reading about later: a task put elsewhere
- * in its own column (#19), a checklist item elsewhere in its checklist (#20). Chat messages (#21)
+ * in its own column (#19), a checklist item elsewhere in its checklist (#20), a role elsewhere in
+ * the project's list (#91). Chat messages (#21)
  * are read in their channel, so the feed does not repeat them. They all still reach the outbox,
  * for anything that keeps a board or a conversation current.
  */
 export const UNLISTED_TYPES: ReadonlySet<string> = new Set([
   'task.reordered',
   'checklist.item_moved',
+  'role.reordered',
   'message.posted',
   'message.edited',
   'message.deleted',
