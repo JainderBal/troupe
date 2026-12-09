@@ -126,8 +126,7 @@ export function registerCreatorRoutes(
   });
 
   app.openapi(searchCreators, async (c) => {
-    actorOf(c);
-    const page = await profiles.search(c.req.valid('query'));
+    const page = await profiles.search(actorOf(c), c.req.valid('query'));
     return c.json({ items: page.items.map(toCreatorSummary), nextCursor: page.nextCursor }, 200);
   });
 }

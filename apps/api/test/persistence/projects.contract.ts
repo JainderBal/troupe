@@ -205,6 +205,25 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
     describe('memberships', () => {
       const later = (minutes: number) => new Date(at.getTime() + minutes * 60_000);
 
+      it('says whether two users are current members of one project', async () => {
+        const [ada, grace, alan, linus] = [await user(), await user(), await user(), await user()];
+        const shared = await project(ada);
+        await join(shared.id, grace, 'member');
+        const left = await join(shared.id, alan, 'member');
+        await memberships.update({ ...left, leftAt: later(5) });
+        // Grace and Linus share a project Ada isn't in.
+        const elsewhere = await project(linus);
+        await join(elsewhere.id, grace, 'member');
+
+        expect(await memberships.shareProject(ada, grace)).toBe(true);
+        expect(await memberships.shareProject(grace, ada)).toBe(true);
+        expect(await memberships.shareProject(grace, linus)).toBe(true);
+        expect(await memberships.shareProject(ada, alan)).toBe(false);
+        expect(await memberships.shareProject(alan, ada)).toBe(false);
+        expect(await memberships.shareProject(ada, linus)).toBe(false);
+        expect(await memberships.shareProject(ada, randomUUID())).toBe(false);
+      });
+
       it('finds a current membership by id, within its project only', async () => {
         const [owner, member] = [await user(), await user()];
         const created = await project(owner);

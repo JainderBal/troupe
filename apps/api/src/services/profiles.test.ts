@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Conflict, NotFound, PreconditionFailed, Validation } from '../domain/errors.js';
 import { decodeCursor } from '../domain/pagination.js';
+import type { Membership } from '../domain/projects.js';
 import type { Actor } from '../domain/users.js';
+import { MemoryMembershipRepository } from '../repositories/memory/projects.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
@@ -31,6 +33,37 @@ describe('ProfileService', () => {
     const { user } = await memory.profiles.me(actor);
     await memory.profiles.updateProfile(actor, user.version, { handle, displayName });
     return actor;
+  }
+
+  let projects = 0;
+  /** Puts these people in a new project together, the first as its owner: their memberships. */
+  async function share(...actors: readonly Actor[]): Promise<Membership[]> {
+    projects += 1;
+    const memberships = new MemoryMembershipRepository(memory.store);
+    const joined: Membership[] = [];
+    for (const [index, actor] of actors.entries()) {
+      const membership: Membership = {
+        id: `membership-${String(projects)}-${String(index)}`,
+        projectId: `project-${String(projects)}`,
+        userId: actor.userId,
+        role: index === 0 ? 'owner' : 'member',
+        refCode: `P${String(projects)}M${String(index)}`,
+        joinedAt: clock.now(),
+        leftAt: null,
+      };
+      await memberships.insert(membership);
+      joined.push(membership);
+    }
+    return joined;
+  }
+
+  /** Ends the membership, as leaving the project does. */
+  async function leave(membership: Membership | undefined): Promise<void> {
+    if (membership === undefined) throw new Error('no such membership');
+    await new MemoryMembershipRepository(memory.store).update({
+      ...membership,
+      leftAt: clock.now(),
+    });
   }
 
   async function deleteUser(name: string): Promise<void> {
@@ -210,19 +243,22 @@ describe('ProfileService', () => {
   });
 
   it('searches creators by handle and name, a page at a time, with public fields only', async () => {
-    await creator('ada', 'ada', 'Ada Lovelace');
-    await creator('adam', 'adam', 'Adam');
-    await creator('grace', 'grace', 'Grace Ada Hopper');
-    await signIn('ada_without_handle');
+    const ada = await creator('ada', 'ada', 'Ada Lovelace');
+    await share(
+      ada,
+      await creator('adam', 'adam', 'Adam'),
+      await creator('grace', 'grace', 'Grace Ada Hopper'),
+      await signIn('ada_without_handle'),
+    );
 
-    const first = await memory.profiles.search({ query: ' @ADA ', limit: 2 });
+    const first = await memory.profiles.search(ada, { query: ' @ADA ', limit: 2 });
     expect(first.items.map((item) => item.handle)).toEqual(['ada', 'adam']);
     expect(Object.keys(first.items[0] ?? {}).sort()).toEqual(
       ['avatarUrl', 'displayName', 'handle', 'id', 'niches'].sort(),
     );
     expect(decodeCursor(first.nextCursor ?? '')).toEqual([1, 'adam']);
 
-    const second = await memory.profiles.search({
+    const second = await memory.profiles.search(ada, {
       query: 'ada',
       limit: 2,
       cursor: first.nextCursor,
@@ -233,11 +269,30 @@ describe('ProfileService', () => {
     });
   });
 
+  it('finds only the searcher and people who share a current project with them', async () => {
+    const ada = await creator('ada', 'ada');
+    const grace = await creator('grace', 'grace');
+    const linus = await creator('linus', 'linus');
+    const [, graceIn] = await share(ada, grace);
+    const handles = async (actor: Actor, query: string) =>
+      (await memory.profiles.search(actor, { query })).items.map((item) => item.handle);
+
+    expect(await handles(ada, 'grace')).toEqual(['grace']);
+    expect(await handles(grace, 'ada')).toEqual(['ada']);
+    expect(await handles(ada, 'linus')).toEqual([]);
+    expect(await handles(linus, 'linus')).toEqual(['linus']);
+
+    await leave(graceIn);
+    expect(await handles(ada, 'grace')).toEqual([]);
+    expect(await handles(grace, 'ada')).toEqual([]);
+  });
+
   it('refuses a query that is too short or too long, and a cursor it did not hand out', async () => {
-    await expect(memory.profiles.search({ query: ' a ' })).rejects.toMatchObject({
+    const ada = await signIn('ada');
+    await expect(memory.profiles.search(ada, { query: ' a ' })).rejects.toMatchObject({
       code: 'search_query_invalid',
     });
-    await expect(memory.profiles.search({ query: 'x'.repeat(51) })).rejects.toMatchObject({
+    await expect(memory.profiles.search(ada, { query: 'x'.repeat(51) })).rejects.toMatchObject({
       code: 'search_query_invalid',
     });
     for (const cursor of [
@@ -245,7 +300,7 @@ describe('ProfileService', () => {
       btoa('["ada"]'),
       Buffer.from('[5,"ada"]').toString('base64url'),
     ]) {
-      await expect(memory.profiles.search({ query: 'ada', cursor })).rejects.toMatchObject({
+      await expect(memory.profiles.search(ada, { query: 'ada', cursor })).rejects.toMatchObject({
         code: 'invalid_cursor',
       });
     }

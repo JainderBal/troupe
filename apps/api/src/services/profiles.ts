@@ -204,12 +204,13 @@ export class ProfileService {
 
   /**
    * Creators whose handle or name contains the query: the exact handle first, then handles that
-   * start with it, then the rest, each by handle. Only creators with a handle are found.
+   * start with it, then the rest, each by handle. Only creators with a handle are found, and only
+   * the actor and people who share a current project with them: there is no open directory (#89).
    *
    * @throws Validation `search_query_invalid` for a query under 2 or over 50 characters
    * @throws Validation `invalid_cursor`
    */
-  async search(input: SearchInput): Promise<Page<CreatorSummary>> {
+  async search(actor: Actor, input: SearchInput): Promise<Page<CreatorSummary>> {
     const query = normalizeSearchQuery(input.query);
     const length = [...query].length;
     if (length < SEARCH_QUERY_MIN_LENGTH || length > SEARCH_QUERY_MAX_LENGTH) {
@@ -220,7 +221,7 @@ export class ProfileService {
     }
     const page = pageRequest(input);
     const after = page.after === null ? null : searchPosition(page.after);
-    const matches = await this.#deps.users.searchCreators(query, after, page.limit);
+    const matches = await this.#deps.users.searchCreators(actor.userId, query, after, page.limit);
     const result = toPage(matches, page.limit, (match) => [match.rank, match.user.handle]);
     return {
       items: result.items.map((match) => creatorSummaryOf(match.user)),
