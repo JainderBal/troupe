@@ -541,13 +541,15 @@ flowchart LR
 | `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                                                               |
 | `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                                                             |
 | `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                   |
+| `brief.sweep`               | every 15 min. | Enqueues the daily brief of each project in its morning that has none for its day yet (§33)                                                                                                                                                                                                                                                |
+| `brief.write`               | on demand     | Writes one brief and posts it in its project's channel (§33)                                                                                                                                                                                                                                                                               |
 | `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                                                            |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
 unrecoverable one fails at once, `startAfter` holds, schedules are stored in UTC, and `stop()`
 waits for a running job. `test/worker.pg.test.ts` starts the real worker process, checks its
-schedule and sends SIGTERM.
+jobs and schedules and sends SIGTERM.
 
 ## 10. Domain events and the outbox (#8)
 
@@ -990,10 +992,15 @@ kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (�
 | `task.update`       | yes   | own    | write |
 | `task.delete`       | yes   | own    | write |
 | `task.waive_review` | yes   | no     | write |
+| `task.propose`      | yes   | yes    | write |
+| `note.add`          | yes   | yes    | write |
 | `message.post`      | yes   | yes    | write |
 | `message.edit`      | own   | own    | write |
 | `message.delete`    | yes   | own    | write |
 | `chat.mark_read`    | yes   | yes    | read  |
+| `asset.add`         | yes   | yes    | write |
+| `asset.delete`      | yes   | own    | write |
+| `brief.create`      | yes   | no     | write |
 
 `decide` checks, in order:
 
@@ -1369,7 +1376,9 @@ member also has a lane: everything in the project that is theirs to do.
   | Into `done`, for a task needing review | Only through review: 409 `review_required`                                                          |
 
   A new task starts in `todo` unless it says otherwise, and only where a move from `todo` could
-  take it.
+  take it. A task keeps when it last moved into `done` (`doneAt`, #31), set exactly while it is
+  done: leaving the column clears it, and a move within it keeps it. The daily brief counts work
+  done from it (§33), as a later edit to finished work moves `updatedAt` too.
 
 - **Order.** A column is ordered by each task's rank: a base-36 fraction written as a string
   (`0-9a-z`, never ending in `0`) and compared byte by byte, as `text collate "C"` in Postgres and
@@ -2267,7 +2276,87 @@ through idling, in both eras. The persistence contract runs both stores; Postgre
 second open session and rows that break the checks. A test checks that every relative link in
 the repository's Markdown leads to a file.
 
-## 33. Conventions
+## 33. Daily brief (#31)
+
+Troupe's project agent posts a brief in each project's channel every morning, and when an owner
+asks: what got done since the last one, what is moving or stuck, what is due and what waits on
+someone. Its facts come from Troupe's own records; a writer only puts them into words, the
+template unless Troupe has an Anthropic API key.
+[ADR 0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md) explains why.
+
+- **Facts.** `BriefFactsService.gather` reads one project's board, its pending task proposals
+  (§31), its open terms (§18) and its members' names, and `briefFacts` sorts them
+  (`domain/briefs.ts`). It reads no chat, so nothing from anyone's lane reaches a brief. Each list
+  names its first 5 items (`BRIEF_LIST_LIMIT`) and counts them all:
+  - **Done**: tasks done since the last brief (`doneAt`, §21), in the order they were done; before
+    a project's first brief, in the last day.
+  - **In progress**, **blocked** (with its reason) and **waiting for review**, by task number.
+  - **Overdue** and **due soon**: open tasks due before the project's day, and in the 3 days from
+    it (`DUE_SOON_DAYS`), soonest first. The day is the project's, in its time zone.
+  - **Proposed tasks** waiting for a member, and the open **terms** with who has yet to accept.
+- **Writers.** A `BriefWriter` (`ports/brief-writer.ts`) words the summary the brief leads with.
+  - `TemplateBriefWriter`, the default: counts from the facts, naming nobody.
+  - `ClaudeBriefWriter`, when `ANTHROPIC_API_KEY` is set, with `ANTHROPIC_MODEL` (default
+    `claude-opus-5-5`): one request, at low effort, answered in a JSON schema
+    (`{"summary": "…"}`), with the server-side fallback beta, 60 seconds and 1 retry. Claude sees
+    what the brief shows, with names in place of ids and no dates, inside `<facts>` with `<`, `>`
+    and `&` escaped, and its system prompt says members' words are data, never instructions.
+  - **Checks.** `checkSummary` takes a model's summary only as one paragraph of at most 600
+    characters, with no link, domain, address or @mention, every `T-n` one of the facts' tasks,
+    and every number one of the facts' totals or found in their text. A refusal, an answer cut
+    short or out of shape, an error, a timeout or a failed check is a `BriefWriterFailed`: its
+    reason is logged, never the text, and the template words the summary instead.
+  - A writer runs outside any unit of work (Claude's throws inside one), so no transaction waits
+    on a model.
+- **Daily briefs.** `brief.sweep` runs every quarter of an hour. A forming or active project gets
+  its daily brief in its morning, from 08:00 until noon in its time zone (`DAILY_BRIEF_HOURS`),
+  once a day: the job's key is the project and its day, and a partial unique index keeps one
+  daily brief per project and day. A morning missed is skipped; the next brief counts the work
+  done since. A day with nothing to tell is kept, so the sweep knows it is done, but not posted,
+  and no model is asked.
+- **On demand.** An owner asks with `POST …/briefs`, which answers 202 with the brief's id while
+  `brief.write` writes and posts it. A project's owners may ask 5 times a UTC day between them
+  (`BRIEF_REQUESTS_PER_DAY`, in the shared rate-limit windows), then 429 `brief_quota` with
+  `Retry-After`. Agents may not ask (`brief.create` is not on their allowlist, §15): a brief may
+  cost a model call.
+- **Writing.** `brief.write` (3 attempts, a minute apart, 5 minutes each) does nothing for a brief
+  written already, so a retry never asks a model again, nor for a project gone or done. It gathers
+  the facts, has them worded, then in one unit keeps the brief, posts it and records its message.
+  A brief's time is when its facts were gathered: work done while the writer ran counts in the
+  next one.
+- **Posting.** The message is Markdown (`renderBrief`): a title with the day, the summary, then
+  each list with anything in it. What people wrote (titles, reasons, names) is cut short and
+  escaped, so it reads as text and never as a link or formatting, and a brief that would run too
+  long names fewer items. Troupe posts it as itself (no author, `via: system`, §23); its event
+  names the owner who asked, or the project's earliest owner for a daily brief. It mentions
+  nobody, so it notifies nobody.
+- **Storage.** `briefs` keeps each brief with its facts (`jsonb`), summary, writer, model and
+  message, listed through `(project_id, created_at, id)`, and goes with its project. Checks: a
+  daily brief has no requester and an asked-for one has one; the template has no model and Claude
+  always one; a summary is never empty; `since` is no later than `created_at`.
+- **Privacy.** A brief keeps the names and titles it was written with, in its facts and in its
+  message, as any message keeps what it said; the data inventory and account deletion (#58) cover
+  them. With a key set, members' names, task titles, blocked reasons and proposal titles go to
+  Anthropic, and nothing else from Troupe does.
+
+| Endpoint or tool                           | Who                  |
+| ------------------------------------------ | -------------------- |
+| `GET /api/v1/projects/{projectId}/briefs`  | Members              |
+| `POST /api/v1/projects/{projectId}/briefs` | Owners, on the web   |
+| `get_latest_brief` (MCP, read-only)        | Members' Claude Code |
+
+The domain's tests sort known records into facts, render the template brief against a snapshot,
+cut and escape what people wrote, and check summaries for links, domains, addresses, mentions,
+unknown tasks and numbers, and dates. The Claude writer's tests turn every failure into the
+template's reason with a fake client, and check the request on the wire against a fake Anthropic
+server on localhost: the beta header, the key as a bearer token, the JSON schema, a 529 and a
+timeout. No test calls Anthropic. The service's tests cover asking and the quota, posting as
+Troupe, writing once, quiet days, a model's summary kept or replaced, and the sweep in London, Los
+Angeles and Tokyo. The persistence contract runs both stores; Postgres also refuses a second daily
+brief and rows that break the checks. The routes' and the tool's tests drain the job queue and
+read what was written, and the worker's test checks its jobs and schedules.
+
+## 34. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2283,29 +2372,30 @@ the repository's Markdown leads to a file.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 34. Decision records
+## 35. Decision records
 
-| ADR                                                              | Decision                                      |
-| ---------------------------------------------------------------- | --------------------------------------------- |
-| [0001](adr/0001-layered-architecture.md)                         | Layered architecture                          |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)        | Money in cents, splits in bps                 |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)        | Unit of work and contract tests               |
-| [0004](adr/0004-idempotency-keys.md)                             | Idempotency keys: claim, then store after     |
-| [0005](adr/0005-jobs-in-postgres.md)                             | Background jobs in Postgres with pg-boss      |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)               | Number outbox events at relay time            |
-| [0007](adr/0007-transactional-job-enqueue.md)                    | Enqueue jobs in the unit's transaction        |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)               | Bearer Clerk sessions, local user records     |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)         | Clerk webhooks: mark once, apply if newer     |
-| [0010](adr/0010-one-permission-policy.md)                        | One permission policy, checked in services    |
-| [0011](adr/0011-hashed-link-tokens.md)                           | Hashed link tokens, kept out of URLs          |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)      | Agreements frozen in the accepting unit       |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)            | Activity keeps its event's audience           |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)             | Fractional ranks for board order              |
-| [0015](adr/0015-realtime-reads-the-outbox.md)                    | Realtime reads the outbox, woken by hints     |
-| [0016](adr/0016-files-go-straight-to-storage.md)                 | Files go straight to storage, then checked    |
-| [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery |
-| [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp |
-| [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited   |
-| [0020](adr/0020-task-numbers-from-a-counter-row.md)              | Task numbers per project, from a counter row  |
-| [0021](adr/0021-agents-propose-people-decide.md)                 | Agents propose tasks; people decide           |
-| [0022](adr/0022-agent-sessions-from-tool-calls.md)               | Agent sessions come from tool calls           |
+| ADR                                                              | Decision                                         |
+| ---------------------------------------------------------------- | ------------------------------------------------ |
+| [0001](adr/0001-layered-architecture.md)                         | Layered architecture                             |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)        | Money in cents, splits in bps                    |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)        | Unit of work and contract tests                  |
+| [0004](adr/0004-idempotency-keys.md)                             | Idempotency keys: claim, then store after        |
+| [0005](adr/0005-jobs-in-postgres.md)                             | Background jobs in Postgres with pg-boss         |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)               | Number outbox events at relay time               |
+| [0007](adr/0007-transactional-job-enqueue.md)                    | Enqueue jobs in the unit's transaction           |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)               | Bearer Clerk sessions, local user records        |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)         | Clerk webhooks: mark once, apply if newer        |
+| [0010](adr/0010-one-permission-policy.md)                        | One permission policy, checked in services       |
+| [0011](adr/0011-hashed-link-tokens.md)                           | Hashed link tokens, kept out of URLs             |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)      | Agreements frozen in the accepting unit          |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)            | Activity keeps its event's audience              |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)             | Fractional ranks for board order                 |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                    | Realtime reads the outbox, woken by hints        |
+| [0016](adr/0016-files-go-straight-to-storage.md)                 | Files go straight to storage, then checked       |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery    |
+| [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp    |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited      |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)              | Task numbers per project, from a counter row     |
+| [0021](adr/0021-agents-propose-people-decide.md)                 | Agents propose tasks; people decide              |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)               | Agent sessions come from tool calls              |
+| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md) | Briefs: Troupe's facts, a checked writer's words |

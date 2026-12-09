@@ -73,6 +73,7 @@ describe('task proposals and notes in Postgres', () => {
       dueDate: null,
       status: 'todo',
       blockedReason: null,
+      doneAt: null,
       priority: 'normal',
       labels: [],
       rank: 'i',

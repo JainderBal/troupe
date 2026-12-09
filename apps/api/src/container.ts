@@ -40,6 +40,9 @@ import { PostgresChatRepository } from './infra/db/chat-repository.js';
 import { PostgresReadRepository } from './infra/db/read-repository.js';
 import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
+import { PostgresBriefRepository } from './infra/db/brief-repository.js';
+import { anthropicBriefClient, ClaudeBriefWriter } from './infra/claude-brief-writer.js';
+import { TemplateBriefWriter } from './infra/template-brief-writer.js';
 import { PostgresTaskProposalRepository } from './infra/db/task-proposal-repository.js';
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
@@ -63,6 +66,7 @@ import { registerJobs } from './jobs/definition.js';
 import { type EventConsumer, subscriptionOf } from './jobs/consumers.js';
 import { EVENT_CONSUMERS, jobsWith, queueSpecs } from './jobs/index.js';
 import type { Clock } from './ports/clock.js';
+import type { BriefWriter } from './ports/brief-writer.js';
 import type { EmailSender } from './ports/email.js';
 import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
@@ -96,6 +100,7 @@ import { MemoryChatRepository } from './repositories/memory/chat.js';
 import { MemoryReadRepository } from './repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
+import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
@@ -118,6 +123,7 @@ import type { NotificationRepository } from './repositories/notifications.js';
 import type { AgentTokenRepository } from './repositories/agent-tokens.js';
 import type { AgentToolCallRepository } from './repositories/agent-tool-calls.js';
 import type { AgentSessionRepository } from './repositories/agent-sessions.js';
+import type { BriefRepository } from './repositories/briefs.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -151,6 +157,8 @@ import { ChatService } from './services/chat.js';
 import { ReadService } from './services/reads.js';
 import { RealtimeService } from './services/realtime.js';
 import { NoteService } from './services/notes.js';
+import { BriefFactsService } from './services/brief-facts.js';
+import { BriefService } from './services/briefs.js';
 import { ProjectContextService } from './services/project-context.js';
 import { TaskProposalService } from './services/task-proposals.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
@@ -217,6 +225,8 @@ export interface ContainerOverrides {
   readonly identityProvider?: IdentityProvider;
   /** How often idle realtime streams send a heartbeat (default 25 seconds), for tests. */
   readonly realtimeHeartbeatMs?: number;
+  /** Replaces the brief writer picked from configuration (Claude or the template), for tests. */
+  readonly briefWriter?: BriefWriter;
 }
 
 /**
@@ -401,6 +411,12 @@ function createNoteRepository(persistence: Persistence): NoteRepository {
   return new MemoryNoteRepository(persistence.store);
 }
 
+/** Briefs (#31), in the unit of work's database. */
+function createBriefRepository(persistence: Persistence): BriefRepository {
+  if (persistence.kind === 'postgres') return new PostgresBriefRepository(persistence.unitOfWork);
+  return new MemoryBriefRepository(persistence.store);
+}
+
 /** Each project's chat channels and messages, in the unit of work's database. */
 function createChatRepository(persistence: Persistence): ChatRepository {
   if (persistence.kind === 'postgres') return new PostgresChatRepository(persistence.unitOfWork);
@@ -551,6 +567,25 @@ export function createEmailSender(config: Config, logger: Logger): EmailSender {
   const { resendApiKey, from } = config.email;
   if (resendApiKey) return new ResendEmailSender({ apiKey: resendApiKey.reveal(), from });
   return new ConsoleEmailSender(logger);
+}
+
+/**
+ * Claude words briefs when an Anthropic API key is configured; otherwise the template does. Only
+ * the worker writes briefs, but every process builds the same writer.
+ */
+export function createBriefWriter(
+  config: Config,
+  unitOfWork: UnitOfWork,
+  logger: Logger,
+): BriefWriter {
+  if (config.anthropic === null) return new TemplateBriefWriter();
+  const { apiKey, model } = config.anthropic;
+  logger.debug({ model }, 'briefs are worded by Claude');
+  return new ClaudeBriefWriter({
+    client: anthropicBriefClient({ apiKey: apiKey.reveal() }),
+    model,
+    unitOfWork,
+  });
 }
 
 /** A job queue the container starts and stops. */
@@ -791,10 +826,11 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     assets,
     ops,
   });
+  const taskProposalRepository = createTaskProposalRepository(persistence);
   const taskProposals = new TaskProposalService({
     unitOfWork,
     authz,
-    proposals: createTaskProposalRepository(persistence),
+    proposals: taskProposalRepository,
     tasks: taskRepository,
     chat: chatRepository,
     memberships: projectRepositories.memberships,
@@ -812,6 +848,26 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     tasks: taskRepository,
     users,
     events,
+    ids,
+    clock,
+    logger,
+  });
+  const briefs = new BriefService({
+    unitOfWork,
+    authz,
+    briefs: createBriefRepository(persistence),
+    projects: projectRepositories.projects,
+    memberships: projectRepositories.memberships,
+    facts: new BriefFactsService({
+      memberships: projectRepositories.memberships,
+      tasks: taskRepository,
+      proposals: taskProposalRepository,
+      terms: termsRepository,
+    }),
+    writer: overrides.briefWriter ?? createBriefWriter(config, unitOfWork, logger),
+    chat,
+    jobs,
+    rateLimits: rateLimitStore,
     ids,
     clock,
     logger,
@@ -985,6 +1041,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       agentCalls,
       agentTokens,
       agentWork,
+      briefs,
       chat,
       notes,
       profiles,
@@ -1023,6 +1080,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     tasks,
     taskProposals,
     notes,
+    briefs,
     ops,
     chat,
     reads,
@@ -1074,6 +1132,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           assets,
           notifications,
           agentTokens,
+          briefs,
         });
         await listener?.start();
         relayLoop.start();

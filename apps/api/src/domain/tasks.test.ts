@@ -33,6 +33,7 @@ function task(overrides: Partial<Task> = {}): Task {
     dueDate: null,
     status: 'todo',
     blockedReason: null,
+    doneAt: null,
     priority: 'normal',
     labels: [],
     rank: 'i',
@@ -271,6 +272,21 @@ describe('moved', () => {
     expect(
       moved(blocked, { status: 'todo', rank: 'i', blockedReason: 'Venue' }, LATER).blockedReason,
     ).toBeNull();
+  });
+
+  it('is done from when it moved into done, while it stays there', () => {
+    const done = moved(task(), { status: 'done', rank: 'i', blockedReason: null }, AT);
+    expect(done.doneAt).toEqual(AT);
+    // Moving within the column keeps the time; leaving it clears it, and coming back restarts it.
+    expect(moved(done, { status: 'done', rank: 'r', blockedReason: null }, LATER).doneAt).toEqual(
+      AT,
+    );
+    const reopened = moved(done, { status: 'in_progress', rank: 'i', blockedReason: null }, LATER);
+    expect(reopened.doneAt).toBeNull();
+    const again = new Date('2026-03-03T09:00:00.000Z');
+    expect(
+      moved(reopened, { status: 'done', rank: 'i', blockedReason: null }, again).doneAt,
+    ).toEqual(again);
   });
 });
 

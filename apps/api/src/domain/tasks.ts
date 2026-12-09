@@ -49,6 +49,8 @@ export interface Task {
   readonly status: TaskStatus;
   /** Why it is blocked: set exactly while it is. */
   readonly blockedReason: string | null;
+  /** When it last moved into `done`: set exactly while it is done (#31). */
+  readonly doneAt: Date | null;
   readonly priority: TaskPriority;
   /** Lowercase, each at most once. */
   readonly labels: readonly string[];
@@ -306,7 +308,10 @@ export function blockedReasonFor(to: TaskStatus, reason: string | null | undefin
   return parseTaskFields({ blockedReason: reason }).blockedReason ?? null;
 }
 
-/** The task after a move: its new status and rank, with a reason exactly while blocked. */
+/**
+ * The task after a move: its new status and rank, with a reason exactly while blocked. It is done
+ * from when it moved into `done`; moving within the column keeps that time.
+ */
 export function moved(
   task: Task,
   move: {
@@ -321,6 +326,7 @@ export function moved(
     status: move.status,
     rank: move.rank,
     blockedReason: move.status === 'blocked' ? move.blockedReason : null,
+    doneAt: move.status !== 'done' ? null : task.status === 'done' ? task.doneAt : at,
     updatedAt: at,
     version: nextVersion(task.version),
   };

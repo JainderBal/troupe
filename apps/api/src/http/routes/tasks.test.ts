@@ -90,6 +90,7 @@ describe('task routes', () => {
       dueDate: '2026-03-01',
       status: 'todo',
       blockedReason: null,
+      doneAt: null,
       priority: 'high',
       labels: ['edit'],
       rank: 'i',

@@ -59,4 +59,12 @@ export class PostgresTaskProposalRepository implements TaskProposalRepository {
       .orderBy(desc(taskProposals.createdAt), desc(taskProposals.id))
       .limit(limit + 1);
   }
+  async countPending(projectId: string): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(taskProposals)
+      .where(and(eq(taskProposals.projectId, projectId), eq(taskProposals.status, 'pending')));
+    return row?.count ?? 0;
+  }
 }

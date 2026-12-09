@@ -18,6 +18,7 @@ import { UnitOfWorkRequiredError } from '../unit-of-work.js';
 import { AGENT_SESSIONS } from './agent-sessions.js';
 import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
 import { MemoryAssetTables } from './assets.js';
+import { BRIEFS } from './briefs.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 import { NOTES } from './notes.js';
@@ -65,6 +66,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #notes: MemoryTable<ProjectRow>;
   readonly #agentSessions: MemoryTable<ProjectRow>;
   readonly #agentToolCalls: MemoryTable<AgentToolCall>;
+  readonly #briefs: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -88,6 +90,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#notes = new MemoryTable(store, NOTES);
     this.#agentSessions = new MemoryTable(store, AGENT_SESSIONS);
     this.#agentToolCalls = new MemoryTable(store, AGENT_TOOL_CALLS);
+    this.#briefs = new MemoryTable(store, BRIEFS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -125,8 +128,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     // What Postgres cascades: the project's memberships, invitations, terms, agreements,
     // activity, tasks (and its task counter) with their ops details, checklists, notes, agent
     // sessions and the proposals they came from, its chat and read markers, its files and links
-    // (their stored objects discarded), the notifications about it and the agent tokens limited
-    // to it.
+    // (their stored objects discarded), the notifications about it, the agent tokens limited to
+    // it and its briefs.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -146,6 +149,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#taskProposals,
       this.#notes,
       this.#agentSessions,
+      this.#briefs,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;

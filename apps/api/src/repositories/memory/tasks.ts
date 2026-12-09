@@ -269,6 +269,16 @@ export class MemoryTaskRepository implements TaskRepository {
     );
   }
 
+  listOpenAndDoneAfter(projectId: string, doneAfter: Date): Promise<Task[]> {
+    return Promise.resolve(
+      this.#project(projectId)
+        .filter(
+          (task) => task.status !== 'done' || (task.doneAt !== null && task.doneAt > doneAfter),
+        )
+        .sort((a, b) => a.number - b.number),
+    );
+  }
+
   unassign(projectId: string, userId: string, at: Date): Promise<Task[]> {
     const unassigned = this.#project(projectId)
       .filter((task) => task.assigneeId === userId)

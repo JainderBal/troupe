@@ -75,6 +75,7 @@ export function taskProposalContract(
         dueDate: null,
         status: 'todo',
         blockedReason: null,
+        doneAt: null,
         priority: 'normal',
         labels: [],
         rank: 'i',
@@ -213,6 +214,9 @@ export function taskProposalContract(
             }),
           ),
         ).toEqual([tieLow.id, first.id]);
+        // What waits for a decision, in this project only.
+        expect(await harness.proposals.countPending(projectId)).toBe(3);
+        expect(await harness.proposals.countPending(await project())).toBe(0);
       });
 
       it('lets go of a deleted task, and goes with its project', async () => {

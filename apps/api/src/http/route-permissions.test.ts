@@ -157,6 +157,8 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   },
   'GET /api/v1/projects/{projectId}/tasks/{taskId}/claude-code-command': { access: 'member' },
   'GET /api/v1/projects/{projectId}/agent-activity': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/briefs': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/briefs': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/channels': { access: 'member' },
   'GET /api/v1/projects/{projectId}/channels/{channelId}/messages': { access: 'member' },
   'POST /api/v1/projects/{projectId}/channels/{channelId}/messages': {

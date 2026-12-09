@@ -19,7 +19,7 @@ import { users } from './users.js';
 
 /**
  * The board (#19): each project's tasks. A task's rank orders it within its status's column, and
- * it has a blocked reason exactly while it is blocked.
+ * it has a blocked reason exactly while it is blocked, and a done time exactly while it is done.
  */
 export const tasks = pgTable(
   'tasks',
@@ -37,6 +37,7 @@ export const tasks = pgTable(
     dueDate: date({ mode: 'string' }),
     status: text().$type<TaskStatus>().notNull(),
     blockedReason: text(),
+    doneAt: timestamp({ withTimezone: true }),
     priority: text().$type<TaskPriority>().notNull(),
     labels: text().array().notNull(),
     rank: byteOrderedText().notNull(),
@@ -68,6 +69,7 @@ export const tasks = pgTable(
       'tasks_blocked_check',
       sql`(${table.status} = 'blocked') = (${table.blockedReason} is not null)`,
     ),
+    check('tasks_done_check', sql`(${table.status} = 'done') = (${table.doneAt} is not null)`),
     check('tasks_rank_check', sql`${table.rank} ~ '^[0-9a-z]*[1-9a-z]$'`),
     check('tasks_version_check', sql`${table.version} >= 1`),
     check('tasks_number_check', sql`${table.number} >= 1`),

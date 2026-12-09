@@ -265,10 +265,14 @@ export class ChatService {
 
   /**
    * Posts a notice from Troupe in the project's channel, saying what someone's action did there,
-   * such as a proposed task accepted onto the board (#29). It names nobody, and nobody wrote it:
-   * its event says whose action it came from. Joins that action's unit.
+   * such as a proposed task accepted onto the board (#29), or a brief (#31). It names nobody, and
+   * nobody wrote it: its event says on whose behalf Troupe posted it. Joins that action's unit.
    */
-  async announce(cause: Actor, projectId: string, body: string): Promise<MessageView> {
+  async announce(
+    cause: Pick<Actor, 'userId'>,
+    projectId: string,
+    body: string,
+  ): Promise<MessageView> {
     const { unitOfWork, chat, events, ids, clock } = this.#deps;
     const message = await unitOfWork.run(async () => {
       const channel = await this.#ensure(projectId, 'project');

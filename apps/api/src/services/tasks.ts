@@ -194,6 +194,7 @@ export class TaskService {
         dueDate: fields.dueDate ?? null,
         status,
         blockedReason,
+        doneAt: status === 'done' ? now : null,
         priority: fields.priority ?? 'normal',
         labels: fields.labels ?? [],
         rank: rankBetween(await tasks.lastRank(projectId, status), null),

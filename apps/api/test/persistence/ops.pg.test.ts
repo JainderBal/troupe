@@ -71,6 +71,7 @@ async function setting() {
     dueDate: null,
     status: 'todo',
     blockedReason: null,
+    doneAt: null,
     priority: 'normal',
     labels: [],
     rank: 'i',

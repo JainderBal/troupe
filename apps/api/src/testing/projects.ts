@@ -1,7 +1,10 @@
 import { randomBytes } from 'node:crypto';
 import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
+import { MemoryJobQueue } from '../infra/memory-job-queue.js';
+import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
+import { writeBriefJob } from '../jobs/briefs.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -11,6 +14,7 @@ import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool
 import { MemoryAgentSessionRepository } from '../repositories/memory/agent-sessions.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
+import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryReadRepository } from '../repositories/memory/reads.js';
@@ -46,11 +50,15 @@ import { OpsService } from '../services/ops.js';
 import { ReadService } from '../services/reads.js';
 import { RealtimeService } from '../services/realtime.js';
 import { NoteService } from '../services/notes.js';
+import { BriefFactsService } from '../services/brief-facts.js';
+import { BriefService, WRITE_BRIEF_QUEUE } from '../services/briefs.js';
 import { ProjectContextService } from '../services/project-context.js';
 import { TaskProposalService } from '../services/task-proposals.js';
 import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
+import { FakeBriefWriter } from './brief-writer.js';
 import { createMemoryEmail } from './email.js';
+import { stubJobServices } from './jobs.js';
 import type { MemoryIdentity } from './identity.js';
 import { MemoryObjectStorage } from './memory-storage.js';
 import { SequentialRefCodes } from './sequential-ref-codes.js';
@@ -62,8 +70,9 @@ export const TEST_API_URL = 'http://localhost:4000';
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
  * chat, read state, realtime streams, files, notifications, agent tokens and activity, the Claude
- * Code commands, task proposals and notes over the same memory store and unit of work as
- * `identity`, as the container wires them. `mail` keeps the email they queue; `storage` the files
+ * Code commands, task proposals, notes and briefs over the same memory store and unit of work as
+ * `identity`, as the container wires them. Briefs are worded by `briefWriter`, and their jobs
+ * wait in `briefJobs` until drained. `mail` keeps the email they queue; `storage` the files
  * uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers them to
  * the feed, as the relay would; `relayEvents` delivers them to notifications too.
  */
@@ -216,6 +225,32 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     tasks: taskRepository,
   });
+  const briefFacts = new BriefFactsService({
+    memberships: membershipRepository,
+    tasks: taskRepository,
+    proposals: taskProposalRepository,
+    terms: termsRepository,
+  });
+  const briefRepository = new MemoryBriefRepository(store);
+  const briefJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [writeBriefJob] });
+  const briefWriter = new FakeBriefWriter(unitOfWork);
+  const briefRateLimits = new MemoryRateLimitStore();
+  const briefs = new BriefService({
+    unitOfWork,
+    authz,
+    briefs: briefRepository,
+    projects: projectRepository,
+    memberships: membershipRepository,
+    facts: briefFacts,
+    writer: briefWriter,
+    chat,
+    jobs: briefJobs,
+    rateLimits: briefRateLimits,
+    ...deps,
+  });
+  void briefJobs.work(WRITE_BRIEF_QUEUE, (payload, job) =>
+    writeBriefJob.handle(payload, job, stubJobServices({ briefs })),
+  );
   const readRepository = new MemoryReadRepository(store);
   const reads = new ReadService({
     unitOfWork,
@@ -337,6 +372,10 @@ export function createMemoryProjects(
     taskProposals,
     notes,
     projectContext,
+    briefFacts,
+    briefs,
+    briefJobs,
+    briefWriter,
     relayActivity,
     relayEvents,
     projectRepository,
@@ -356,6 +395,7 @@ export function createMemoryProjects(
     agentSessionRepository,
     taskProposalRepository,
     noteRepository,
+    briefRepository,
     storage,
     streamTickets,
     hub,

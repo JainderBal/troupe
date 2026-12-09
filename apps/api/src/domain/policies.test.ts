@@ -57,6 +57,7 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'asset.add': { owner: ALLOWED, member: ALLOWED },
   // `own`: files and links the member added.
   'asset.delete': { owner: ALLOWED, member: ROLE },
+  'brief.create': { owner: ALLOWED, member: ROLE },
 };
 
 /**
