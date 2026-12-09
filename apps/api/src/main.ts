@@ -1,6 +1,7 @@
-import { createContainer, loadConfigOrExit } from './container.js';
+import { createContainer, loadConfigOrExit, runsJobs } from './container.js';
 import { startHttpServer } from './http/server.js';
 import { runMigrations } from './infra/db/migrate.js';
+import { JOBS } from './jobs/index.js';
 
 /**
  * Entry point of the HTTP server.
@@ -37,6 +38,10 @@ try {
   );
   await container.close().catch(() => undefined);
   process.exit(1);
+}
+// With memory data, or RUN_WORKER on a host with no worker service (#32), jobs run here too.
+if (runsJobs(config, 'api')) {
+  logger.info({ jobs: JOBS.map((job) => job.name) }, 'jobs run in this process');
 }
 
 const server = await startHttpServer({

@@ -1,0 +1,60 @@
+# Render Blueprint for Troupe's first deploy (#32): the API on Render's free plan, running the
+# worker's jobs in the same process. docs/deploy.md walks through creating it.
+#
+# No secret is written here. Render asks for each `sync: false` value in its Dashboard when the
+# Blueprint is first created, and generates AGENT_TOKEN_PEPPER itself. Every key is checked
+# against the API's configuration by apps/api/test/render-blueprint.test.ts.
+services:
+  - type: web
+    name: troupe-api
+    runtime: docker
+    plan: free
+    region: oregon
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    # Ready once migrations have run and the database answers.
+    healthCheckPath: /readyz
+    # Deploys a commit once its CI checks pass.
+    autoDeployTrigger: checksPass
+    envVars:
+      - key: NODE_ENV
+        value: production
+      # The free plan has no background workers: the API runs the jobs and their schedules too.
+      - key: RUN_WORKER
+        value: 'true'
+      # Render's edge appends the address it was called from to X-Forwarded-For. One trusted
+      # proxy means the last entry, which a client cannot forge; docs/deploy.md says how to check
+      # whether there are two.
+      - key: TRUST_PROXY
+        value: 'true'
+      # Until a sending domain is verified in Resend: owners then get each invitation's link.
+      - key: EMAIL_MODE
+        value: disabled
+      # Until a bucket is set up: uploads answer 503, and links still work.
+      - key: STORAGE_DRIVER
+        value: none
+      # Neon's pooled connection string (its host ends in -pooler), for queries.
+      - key: DATABASE_URL
+        sync: false
+      # Neon's direct connection string, for migrations, jobs and LISTEN/NOTIFY.
+      - key: DATABASE_URL_DIRECT
+        sync: false
+      # The web app's origin, such as https://troupe-web.onrender.com.
+      - key: WEB_ORIGIN
+        sync: false
+      # This service's own URL, such as https://troupe-api.onrender.com.
+      - key: PUBLIC_API_URL
+        sync: false
+      # From the Clerk development instance (sk_test_… and pk_test_…).
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      # The signing secret (whsec_…) of the Clerk webhook endpoint at
+      # <PUBLIC_API_URL>/api/webhooks/clerk.
+      - key: CLERK_WEBHOOK_SIGNING_SECRET
+        sync: false
+      # Agent tokens are kept as an HMAC keyed with this. Render generates it once; changing it
+      # ends every token.
+      - key: AGENT_TOKEN_PEPPER
+        generateValue: true

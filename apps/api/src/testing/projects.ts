@@ -8,6 +8,7 @@ import { writeBriefJob } from '../jobs/briefs.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { ObjectStorage } from '../ports/storage.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
 import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
@@ -78,9 +79,18 @@ export const TEST_API_URL = 'http://localhost:4000';
  */
 export type MemoryProjects = ReturnType<typeof createMemoryProjects>;
 
+/** What a deployment can leave out (#32), for tests of how Troupe runs without it. */
+export interface MemoryProjectsOptions {
+  /** Email is turned off (`EMAIL_MODE=disabled`). */
+  readonly emailDisabled?: boolean;
+  /** Where files go instead of `storage`, such as no storage at all (`NoObjectStorage`). */
+  readonly fileStorage?: ObjectStorage;
+}
+
 export function createMemoryProjects(
   identity: MemoryIdentity,
   deps: { readonly clock: Clock; readonly ids: IdGenerator; readonly logger: Logger },
+  options: MemoryProjectsOptions = {},
 ) {
   const { store, unitOfWork, users, outbox } = identity;
   const projectRepository = new MemoryProjectRepository(store, unitOfWork);
@@ -168,7 +178,7 @@ export function createMemoryProjects(
     unitOfWork,
     assets: assetRepository,
     tasks: taskRepository,
-    storage,
+    storage: options.fileStorage ?? storage,
     authz,
     events,
     ...deps,
@@ -282,7 +292,12 @@ export function createMemoryProjects(
     hub,
     ...deps,
   });
-  const mail = createMemoryEmail({ ...deps, store, unitOfWork });
+  const mail = createMemoryEmail({
+    ...deps,
+    store,
+    unitOfWork,
+    disabled: options.emailDisabled,
+  });
   const invitationRepository = new MemoryInvitationRepository(store, unitOfWork);
   const invitations = new InvitationService({
     unitOfWork,

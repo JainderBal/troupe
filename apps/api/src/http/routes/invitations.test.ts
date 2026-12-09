@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { INVITATION_TTL_MS } from '../../domain/invitations.js';
-import { createTestApp } from '../../testing/http.js';
+import { createTestApp, type TestAppOptions } from '../../testing/http.js';
 import { signedInAs } from '../../testing/identity.js';
 import { addMember } from '../../testing/projects.js';
 import type { Problem } from '../problem.js';
@@ -25,8 +25,8 @@ interface InvitationBody {
   respondedAt: string | null;
 }
 
-async function setup() {
-  const testApp = createTestApp();
+async function setup(options: TestAppOptions = {}) {
+  const testApp = createTestApp(options);
   const { app } = testApp;
   const call = (method: string, path: string, name: string | null, body?: unknown) =>
     app.request(path, {
@@ -94,6 +94,8 @@ describe('POST /api/v1/projects/{projectId}/invitations', () => {
       status: 'pending',
       invitee: { userId: grace.id, displayName: 'grace', handle: 'grace', avatarUrl: null },
       inviteeEmail: null,
+      // Only while email is off does an owner get a link to pass on.
+      link: null,
       sentBy: { userId: ada.id, displayName: 'ada', handle: null, avatarUrl: null },
       suggestedBy: null,
       expiresAt: new Date(Date.parse('2026-02-01T10:00:00.000Z') + INVITATION_TTL_MS).toISOString(),
@@ -215,6 +217,56 @@ describe('an invitation by email, from link to membership', () => {
     });
     expect(expired.status).toBe(410);
     expect(await problemOf(expired)).toMatchObject({ code: 'invitation_expired', status: 410 });
+  });
+});
+
+describe('invitations while email is off (EMAIL_MODE=disabled)', () => {
+  /** A link's token, as the web app reads it from the fragment. */
+  const tokenOf = (link: string) => new URL(link).hash.replace(/^#token=/, '');
+
+  it('give the owner each link to pass on, kept nowhere, which only the invited address claims', async () => {
+    const { call, base, join } = await setup({ projects: { emailDisabled: true } });
+
+    const created = await call('POST', `${base}/invitations`, 'ada', {
+      email: 'linus@dev.troupe.localhost',
+    });
+    expect(created.status).toBe(201);
+    // The link carries the token: no cache and no idempotency replay may keep it.
+    expect(created.headers.get('cache-control')).toBe('no-store');
+    const sent = (await created.json()) as InvitationBody & { link: string };
+    expect(sent.link).toMatch(/^https:\/\/app\.troupe\.test\/invitations\/claim#token=[\w-]{43}$/);
+    const mailbox = await call('GET', '/api/dev/mailbox', null);
+    expect(((await mailbox.json()) as { emails: unknown[] }).emails).toEqual([]);
+
+    const token = tokenOf(sent.link);
+    const wrongPerson = await call('POST', '/api/v1/invitations/claim', 'grace', { token });
+    expect((await problemOf(wrongPerson)).code).toBe('email_mismatch');
+    const claimed = await call('POST', '/api/v1/invitations/claim', 'linus', { token });
+    expect(claimed.status).toBe(200);
+
+    // A member's suggestion has no link until an owner sends it; sending it again makes a new one.
+    await join('grace');
+    const suggested = await call('POST', `${base}/invitations`, 'grace', {
+      email: 'alan@example.com',
+    });
+    expect(suggested.headers.get('cache-control')).toBeNull();
+    const suggestion = (await suggested.json()) as InvitationBody & { link: string | null };
+    expect(suggestion).toMatchObject({ status: 'suggested', link: null });
+    const approved = await call('POST', `${base}/invitations/${suggestion.id}/approve`, 'ada');
+    expect(approved.headers.get('cache-control')).toBe('no-store');
+    const { link: first } = (await approved.json()) as { link: string };
+    const resent = await call('POST', `${base}/invitations/${suggestion.id}/resend`, 'ada');
+    expect(resent.headers.get('cache-control')).toBe('no-store');
+    const { link: second } = (await resent.json()) as { link: string };
+    expect(second).not.toBe(first);
+    const old = await call('POST', '/api/v1/public/invitations/preview', null, {
+      token: tokenOf(first),
+    });
+    expect(old.status).toBe(404);
+    const current = await call('POST', '/api/v1/public/invitations/preview', null, {
+      token: tokenOf(second),
+    });
+    expect(current.status).toBe(200);
   });
 });
 

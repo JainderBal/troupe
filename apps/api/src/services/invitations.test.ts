@@ -590,11 +590,13 @@ describe('InvitationService', () => {
         limit: 2,
         cursor: page.nextCursor,
       });
-      expect(next).toEqual({ items: [first], nextCursor: null });
+      // Lists show no link: only an owner who just sent an invitation, with email off, gets one.
+      expect(next).toEqual({ items: [{ ...first, link: undefined }], nextCursor: null });
+      expect(next.items[0]).not.toHaveProperty('link');
       const suggested = await memory.invitations.listForProject(ada, project.id, {
         status: 'suggested',
       });
-      expect(suggested.items).toEqual([second]);
+      expect(suggested.items).toEqual([{ ...second, link: undefined }]);
 
       await expect(memory.invitations.listForProject(grace, project.id)).rejects.toThrow(NotFound);
       await expect(

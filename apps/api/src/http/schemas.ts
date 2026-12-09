@@ -34,6 +34,7 @@ const ERROR_DESCRIPTIONS = {
   422: 'Breaks a domain rule.',
   429: 'Too many requests.',
   502: 'An upstream service failed.',
+  503: 'Not set up on this server.',
 } as const;
 
 export type ErrorStatus = keyof typeof ERROR_DESCRIPTIONS;

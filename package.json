@@ -20,7 +20,8 @@
     "verify": "node --run format:check && node --run lint && node --run arch && node --run typecheck && node --run openapi:check && node --run test && node --run build",
     "openapi:check": "cd apps/api && node --run openapi:check",
     "gen": "cd apps/api && node --run gen",
-    "db:migrate": "cd apps/api && node --run db:migrate"
+    "db:migrate": "cd apps/api && node --run db:migrate",
+    "smoke": "node apps/api/scripts/smoke.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

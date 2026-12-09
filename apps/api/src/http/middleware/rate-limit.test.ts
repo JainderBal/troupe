@@ -5,13 +5,13 @@ import { createTestApp } from '../../testing/http.js';
 import type { AppEnv } from '../types.js';
 import { callerKey } from './rate-limit.js';
 
-async function keyOf(init: { userId?: string; forwardedFor?: string; trustProxy: boolean }) {
+async function keyOf(init: { userId?: string; forwardedFor?: string; trustedProxies: number }) {
   const app = new Hono<AppEnv>()
     .use(async (c, next) => {
       if (init.userId !== undefined) c.set('userId', init.userId);
       await next();
     })
-    .get('/', (c) => c.text(callerKey(c, init.trustProxy)));
+    .get('/', (c) => c.text(callerKey(c, init.trustedProxies)));
   const headers: Record<string, string> =
     init.forwardedFor === undefined ? {} : { 'X-Forwarded-For': init.forwardedFor };
   const response = await app.request('/', { headers });
@@ -20,16 +20,28 @@ async function keyOf(init: { userId?: string; forwardedFor?: string; trustProxy:
 
 describe('callerKey', () => {
   it('names the signed-in user', async () => {
-    expect(await keyOf({ userId: 'u_123', forwardedFor: '203.0.113.9', trustProxy: true })).toBe(
+    expect(await keyOf({ userId: 'u_123', forwardedFor: '203.0.113.9', trustedProxies: 1 })).toBe(
       'user:u_123',
     );
   });
 
-  it('falls back to the client address, trusting X-Forwarded-For only behind a proxy', async () => {
-    expect(await keyOf({ forwardedFor: '203.0.113.9, 10.0.0.1', trustProxy: true })).toBe(
-      'ip:203.0.113.9',
-    );
-    expect(await keyOf({ forwardedFor: '203.0.113.9', trustProxy: false })).toBe('ip:unknown');
+  it('falls back to the address the trusted proxies saw, never one the client wrote', async () => {
+    const key = (forwardedFor: string, trustedProxies: number) =>
+      keyOf({ forwardedFor, trustedProxies });
+    // One proxy appended the address it was called from; the client wrote what comes before.
+    expect(await key('192.0.2.1, 203.0.113.9', 1)).toBe('ip:203.0.113.9');
+    // An edge, then a balancer: the client is second from the right.
+    expect(await key('192.0.2.1, 203.0.113.9, 10.0.0.1', 2)).toBe('ip:203.0.113.9');
+    // Fewer entries than proxies: the leftmost. Blank entries and spaces are skipped.
+    expect(await key('203.0.113.9', 2)).toBe('ip:203.0.113.9');
+    expect(await key(' 192.0.2.1 ,, 203.0.113.9 ', 1)).toBe('ip:203.0.113.9');
+  });
+
+  it('ignores X-Forwarded-For without a trusted proxy, using the socket address', async () => {
+    // app.request() has no socket.
+    expect(await keyOf({ forwardedFor: '203.0.113.9', trustedProxies: 0 })).toBe('ip:unknown');
+    expect(await keyOf({ trustedProxies: 1 })).toBe('ip:unknown');
+    expect(await keyOf({ forwardedFor: ' , ', trustedProxies: 1 })).toBe('ip:unknown');
   });
 });
 

@@ -69,6 +69,16 @@ export interface InvitationView {
   readonly project: Pick<Project, 'id' | 'title'>;
 }
 
+/** An invitation just sent or suggested, with its link while Troupe sends no email. */
+export interface SentInvitationView extends InvitationView {
+  /**
+   * The invitation's link, for an owner to pass on themselves, only while email is off
+   * (`EMAIL_MODE=disabled`, #32); otherwise null, as it is for an invitation by handle or a
+   * suggestion. Only the invited address can claim it.
+   */
+  readonly link: string | null;
+}
+
 /** What the holder of an email link may see before signing in. */
 export interface InvitationPreview {
   readonly projectTitle: string;
@@ -121,10 +131,10 @@ export class InvitationService {
     actor: Actor,
     projectId: string,
     input: { readonly handle?: string; readonly email?: string },
-  ): Promise<InvitationView> {
+  ): Promise<SentInvitationView> {
     const invitee = parseInvitee(input);
     const { unitOfWork, authz, invitations, clock, ids, logger } = this.#deps;
-    const view = await unitOfWork.run(async () => {
+    const view = await unitOfWork.run(async (): Promise<SentInvitationView> => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const subject = {
         actorId: actor.userId,
@@ -162,12 +172,13 @@ export class InvitationService {
       const token = sends ? this.#token(invitation) : null;
       invitation = { ...invitation, tokenHash: token?.hash ?? null };
       await invitations.insert(invitation);
+      let link: string | null = null;
       if (sends) {
-        await this.#send(actor, invitation, access.project, token?.token ?? null);
+        link = await this.#send(actor, invitation, access.project, token?.token ?? null);
       } else {
         await this.#record('invitation.suggested', actor, invitation);
       }
-      return (await this.#views([invitation], [access.project]))[0]!;
+      return { ...(await this.#views([invitation], [access.project]))[0]!, link };
     });
     logger.info(
       { projectId, invitationId: view.invitation.id, status: view.invitation.status },
@@ -181,8 +192,13 @@ export class InvitationService {
    *
    * @throws InvalidState unless it is a suggestion; Gone once it has lapsed
    */
-  async approve(actor: Actor, projectId: string, invitationId: string): Promise<InvitationView> {
-    return this.#ownerChange(
+  async approve(
+    actor: Actor,
+    projectId: string,
+    invitationId: string,
+  ): Promise<SentInvitationView> {
+    let link: string | null = null;
+    const view = await this.#ownerChange(
       actor,
       projectId,
       invitationId,
@@ -202,10 +218,11 @@ export class InvitationService {
         const token = this.#token(pending);
         const sent: Invitation = { ...pending, tokenHash: token?.hash ?? null };
         await this.#deps.invitations.update(sent);
-        await this.#send(actor, sent, project, token?.token ?? null);
+        link = await this.#send(actor, sent, project, token?.token ?? null);
         return sent;
       },
     );
+    return { ...view, link };
   }
 
   /** Withdraws an open invitation or suggestion: owners only. */
@@ -235,8 +252,9 @@ export class InvitationService {
    *
    * @throws InvalidState `invitation_<status>` for one that is not pending or expired
    */
-  async resend(actor: Actor, projectId: string, invitationId: string): Promise<InvitationView> {
-    return this.#ownerChange(
+  async resend(actor: Actor, projectId: string, invitationId: string): Promise<SentInvitationView> {
+    let link: string | null = null;
+    const view = await this.#ownerChange(
       actor,
       projectId,
       invitationId,
@@ -265,10 +283,11 @@ export class InvitationService {
         const token = this.#token(reopened);
         const resent: Invitation = { ...reopened, tokenHash: token?.hash ?? null };
         await this.#deps.invitations.update(resent);
-        await this.#send(actor, resent, project, token?.token ?? null);
+        link = await this.#send(actor, resent, project, token?.token ?? null);
         return resent;
       },
     );
+    return { ...view, link };
   }
 
   /** The project's invitations, newest first: members see them all. */
@@ -568,30 +587,35 @@ export class InvitationService {
   /**
    * Records that the invitation went out. An invitation to an address nobody has claimed is
    * emailed here, as its link carries the token; an invitee with an account hears through their
-   * notifications (#25), in the app and by email as they chose.
+   * notifications (#25), in the app and by email as they chose. Returns the link while email is
+   * off, for the owner to pass on themselves (#32); otherwise null.
    */
   async #send(
     actor: EventActor,
     invitation: Invitation,
     project: Project,
     token: string | null,
-  ): Promise<void> {
+  ): Promise<string | null> {
     const { email, users, webUrl } = this.#deps;
+    let link: string | null = null;
     if (token !== null && invitation.inviteeEmail !== null) {
       const inviter = await users.get(invitation.approvedBy ?? invitation.invitedBy);
-      await email.queue({
+      // In the fragment, which browsers never send to a server or a referrer.
+      const url = `${webUrl}/invitations/claim#token=${token}`;
+      const queued = await email.queue({
         to: invitation.inviteeEmail,
         template: invitationEmail,
         data: {
           inviterName: inviter?.displayName ?? 'A creator',
           projectTitle: project.title,
-          // In the fragment, which browsers never send to a server or a referrer.
-          url: `${webUrl}/invitations/claim#token=${token}`,
+          url,
           openUntil: invitation.expiresAt.toISOString().slice(0, 10),
         },
       });
+      if (!queued.queued && queued.reason === 'disabled') link = url;
     }
     await this.#record('invitation.sent', actor, invitation);
+    return link;
   }
 
   async #record(type: string, actor: EventActor, invitation: Invitation): Promise<void> {

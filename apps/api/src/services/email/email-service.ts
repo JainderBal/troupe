@@ -43,7 +43,7 @@ export interface EmailRequest<T> {
 
 export type QueueResult =
   | { readonly queued: true; readonly emailId: string }
-  | { readonly queued: false; readonly reason: 'suppressed' | 'throttled' };
+  | { readonly queued: false; readonly reason: 'suppressed' | 'throttled' | 'disabled' };
 
 export interface EmailServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -59,6 +59,11 @@ export interface EmailServiceDeps {
    * production, where a sent email keeps only its metadata and the recipient's hash.
    */
   readonly keepContent: boolean;
+  /**
+   * Troupe sends no email (`EMAIL_MODE=disabled`, #32): `queue` keeps nothing and says so, and an
+   * email queued before is skipped. Default false.
+   */
+  readonly disabled?: boolean;
   readonly publicFormThrottle?: EmailThrottle;
 }
 
@@ -78,8 +83,9 @@ export class EmailService {
 
   /**
    * Queues an email in the current unit of work. Suppressed addresses are skipped, and so are
-   * public-form emails past the throttle; both skips are logged (without the address) and
-   * reported in the result, and the caller carries on as if the email went out.
+   * public-form emails past the throttle and every email while email is disabled; skips are
+   * logged (without the address) and reported in the result, and the caller carries on as if the
+   * email went out, unless it has another way to reach the person.
    *
    * @throws Validation when `to` is not an email address.
    */
@@ -91,6 +97,10 @@ export class EmailService {
     const recipientHash = recipientHashOf(to);
     const source = request.source ?? 'app';
     const template = request.template.name;
+    if (this.#deps.disabled === true) {
+      this.#logSkip('disabled', template, recipientHash);
+      return { queued: false, reason: 'disabled' };
+    }
     if (await suppressions.isSuppressed(recipientHash)) {
       this.#logSkip('suppressed', template, recipientHash);
       return { queued: false, reason: 'suppressed' };
@@ -141,6 +151,11 @@ export class EmailService {
       return;
     }
     if (email.status !== 'queued') return;
+    if (this.#deps.disabled === true) {
+      this.#logSkip('disabled', email.template, email.recipientHash);
+      await this.#finish(email, { status: 'skipped', error: 'Email is turned off.' });
+      return;
+    }
     if (await suppressions.isSuppressed(email.recipientHash)) {
       this.#logSkip('suppressed', email.template, email.recipientHash);
       await this.#finish(email, { status: 'skipped', error: 'The address is suppressed.' });
@@ -222,7 +237,11 @@ export class EmailService {
     );
   }
 
-  #logSkip(reason: 'suppressed' | 'throttled', template: string, recipientHash: string): void {
+  #logSkip(
+    reason: 'suppressed' | 'throttled' | 'disabled',
+    template: string,
+    recipientHash: string,
+  ): void {
     const fields = { reason, template, recipient: shortHash(recipientHash) };
     if (reason === 'throttled') this.#deps.logger.warn(fields, 'email skipped');
     else this.#deps.logger.info(fields, 'email skipped');

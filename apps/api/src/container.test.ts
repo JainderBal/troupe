@@ -609,13 +609,19 @@ describe('createContainer', () => {
     }
   });
 
-  it('runs jobs in the worker, and in the API only with memory data', () => {
+  it('runs jobs in the worker, and in the API with memory data or RUN_WORKER', () => {
     const memory = testConfig();
     const postgres = testConfig({ DATABASE_URL: 'postgres://localhost:5432/troupe' });
+    const combined = testConfig({
+      DATABASE_URL: 'postgres://localhost:5432/troupe',
+      RUN_WORKER: 'true',
+    });
     expect(runsJobs(memory, 'api')).toBe(true);
     expect(runsJobs(memory, 'worker')).toBe(true);
     expect(runsJobs(postgres, 'api')).toBe(false);
     expect(runsJobs(postgres, 'worker')).toBe(true);
+    expect(runsJobs(combined, 'api')).toBe(true);
+    expect(runsJobs(combined, 'worker')).toBe(true);
   });
 
   it('derives HTTP settings from the configuration', () => {
@@ -631,7 +637,7 @@ describe('createContainer', () => {
       devAuth: true,
       webOrigins: ['https://app.troupe.test', 'https://preview.troupe.test'],
       bodyLimitBytes: 2048,
-      trustProxy: true,
+      trustedProxies: 1,
       rateLimit: { limit: 120, windowMs: 60_000 },
       lookupRateLimit: { limit: 60, windowMs: 60_000 },
       agentRateLimit: { limit: 30, windowMs: 60_000 },
@@ -731,9 +737,64 @@ describe('createContainer', () => {
 
   it('sends email with Resend when a key is configured, and to the log otherwise', () => {
     const logger = new MemoryLogger();
-    expect(createEmailSender(testConfig(), logger)).toBeInstanceOf(ConsoleEmailSender);
-    const withKey = testConfig({ RESEND_API_KEY: `re_${randomUUID().replaceAll('-', '')}` });
-    expect(createEmailSender(withKey, logger)).toBeInstanceOf(ResendEmailSender);
+    const sender = (env: Record<string, string>) => createEmailSender(testConfig(env), logger);
+    // Made up for the test: building the sender calls nobody.
+    const key = `re_${randomUUID().replaceAll('-', '')}`;
+    expect(sender({})).toBeInstanceOf(ConsoleEmailSender);
+    expect(sender({ RESEND_API_KEY: key })).toBeInstanceOf(ResendEmailSender);
+    expect(sender({ RESEND_API_KEY: key, EMAIL_MODE: 'log' })).toBeInstanceOf(ConsoleEmailSender);
+    // Disabled email queues nothing, so this sender is never called.
+    expect(sender({ EMAIL_MODE: 'disabled' })).toBeInstanceOf(ConsoleEmailSender);
+  });
+
+  it('runs with email and file storage turned off, saying so once, in the API', async () => {
+    const config = testConfig({ EMAIL_MODE: 'disabled', STORAGE_DRIVER: 'none' });
+    const warnings = (logger: MemoryLogger) =>
+      logger.entries
+        .filter(
+          (entry) => entry.level === 'warn' && /^(EMAIL_MODE|STORAGE_DRIVER)=/.test(entry.message),
+        )
+        .map((entry) => entry.message);
+    const workerLogger = new MemoryLogger();
+    const worker = createContainer(config, { logger: workerLogger, role: 'worker' });
+    await worker.close();
+    expect(warnings(workerLogger)).toEqual([]);
+
+    const logger = new MemoryLogger();
+    const container = createContainer(config, { logger });
+    const call = (name: string, method: string, url: string, body?: unknown) =>
+      container.app.request(url, {
+        method,
+        headers: { ...signedInAs(name), 'Content-Type': 'application/json' },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    try {
+      expect(warnings(logger)).toEqual([
+        'EMAIL_MODE=disabled: Troupe sends no email; owners get each invitation link to share',
+        'STORAGE_DRIVER=none: uploads answer 503 storage_not_configured; links still work',
+      ]);
+      const created = await call('ada', 'POST', '/api/v1/projects', { title: 'Spring launch' });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+
+      const invited = await call('ada', 'POST', `${project}/invitations`, {
+        email: 'grace@dev.troupe.localhost',
+      });
+      expect(invited.status).toBe(201);
+      const { link } = (await invited.json()) as { link: string };
+      expect(link.startsWith('http://localhost:5173/invitations/claim#token=')).toBe(true);
+      const mailbox = await container.app.request('/api/dev/mailbox');
+      expect(await mailbox.json()).toEqual({ emails: [] });
+
+      const upload = await call('ada', 'POST', `${project}/assets/uploads`, {
+        filename: 'Treatment.pdf',
+        size: 32,
+      });
+      expect(upload.status).toBe(503);
+      expect(await upload.json()).toMatchObject({ code: 'storage_not_configured' });
+    } finally {
+      await container.close();
+    }
   });
 
   it('words briefs with Claude when an Anthropic key is configured, and the template otherwise', () => {

@@ -27,6 +27,8 @@ the typed client in `packages/client`.
 
 - [Connect your Claude Code](docs/creator-guide-claude-code.md): install it, sign in with your
   own account, connect it to Troupe once, then start it on a task with one command.
+- [Deploy v0](docs/deploy.md): put the API online for friends on free plans (Render, Neon and
+  Clerk), then smoke test it with `corepack pnpm smoke --url <api>`.
 
 ## Setup
 

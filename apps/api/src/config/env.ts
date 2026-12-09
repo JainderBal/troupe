@@ -20,8 +20,12 @@ export interface HttpConfig {
   readonly webOrigins: readonly string[];
   /** Public URL of this API, used in links and in the `claude mcp add` command. No trailing slash. */
   readonly publicApiUrl: string;
-  /** Trust the first `X-Forwarded-For` hop (only behind the hosting provider's proxy). */
-  readonly trustProxy: boolean;
+  /**
+   * How many proxies in front of the API each append the address they were called from to
+   * `X-Forwarded-For`: 0 ignores the header. The client is that many entries from the right,
+   * since entries further left are whatever the client sent.
+   */
+  readonly trustedProxies: number;
   readonly bodyLimitBytes: number;
   readonly rateLimitPerMinute: number;
   /** Calls one agent token may make to `/mcp` per minute (#27). */
@@ -45,15 +49,25 @@ export type AuthConfig =
       readonly webhookSigningSecret: Secret | null;
     };
 
+/**
+ * How Troupe sends email: through Resend; to the log and the development mailbox (never in
+ * production); or not at all, until a sending domain is verified (#32).
+ */
+export const EMAIL_MODES = ['resend', 'log', 'disabled'] as const;
+export type EmailMode = (typeof EMAIL_MODES)[number];
+
 export interface EmailConfig {
+  readonly mode: EmailMode;
   /** The From header, for example `Troupe <hello@example.com>`. */
   readonly from: string;
-  /** Without a Resend key, emails are written to the log instead of being sent. */
+  /** Set whenever `mode` is `resend`. */
   readonly resendApiKey: Secret | null;
 }
 
 export type StorageConfig =
   | { readonly driver: 'local'; readonly dir: string }
+  /** No file storage (#32): uploads answer 503 `storage_not_configured`; links still work. */
+  | { readonly driver: 'none' }
   | {
       readonly driver: 's3';
       readonly endpoint: string | null;
@@ -96,6 +110,11 @@ export interface Config {
   readonly stripe: StripeConfig | null;
   /** Null without an Anthropic key: the daily brief uses templates. */
   readonly anthropic: AnthropicConfig | null;
+  /**
+   * The API runs the worker's jobs too (`RUN_WORKER`), for hosts with no worker service, such as
+   * free plans (#32). With memory data it always does.
+   */
+  readonly runWorker: boolean;
 }
 
 export interface ConfigProblem {
@@ -128,6 +147,16 @@ const wholeNumber = (min: number, max: number) =>
     .max(max, { error: `must be at most ${max}` });
 
 const flag = z.stringbool({ error: 'must be true or false' });
+
+/** `TRUST_PROXY`: false (none), true (one) or a number of proxies. */
+const proxyCount = z
+  .string()
+  .trim()
+  .regex(/^(true|false|\d)$/i, { error: 'must be true, false or a number of proxies (0 to 9)' })
+  .transform((value) => {
+    const word = value.toLowerCase();
+    return word === 'true' ? 1 : word === 'false' ? 0 : Number(word);
+  });
 
 const httpUrl = z
   .url({ protocol: /^https?$/, error: 'must be an http(s) URL' })
@@ -225,7 +254,7 @@ const VARIABLES = {
 
   WEB_ORIGIN: originList.optional(),
   PUBLIC_API_URL: publicApiUrl.optional(),
-  TRUST_PROXY: flag.default(false),
+  TRUST_PROXY: proxyCount.default(0),
   HTTP_BODY_LIMIT_BYTES: wholeNumber(1_024, 50 * 1_024 * 1_024).default(1_048_576),
   RATE_LIMIT_PER_MINUTE: wholeNumber(1, 100_000).default(300),
   AGENT_RATE_LIMIT_PER_MINUTE: wholeNumber(1, 10_000).default(120),
@@ -234,6 +263,7 @@ const VARIABLES = {
   DATA_DRIVER: z.enum(['memory', 'postgres'], { error: 'must be memory or postgres' }).optional(),
   DATABASE_URL: postgresUrl.optional(),
   DATABASE_URL_DIRECT: postgresUrl.optional(),
+  RUN_WORKER: flag.default(false),
 
   AUTH_MODE: z.enum(['clerk', 'dev'], { error: 'must be clerk or dev' }).optional(),
   CLERK_SECRET_KEY: z
@@ -266,13 +296,16 @@ const VARIABLES = {
   STRIPE_WEBHOOK_SECRET: webhookSecret.optional(),
   STRIPE_CONNECT_WEBHOOK_SECRET: webhookSecret.optional(),
 
+  EMAIL_MODE: z.enum(EMAIL_MODES, { error: 'must be resend, log or disabled' }).optional(),
   EMAIL_FROM: sender.optional(),
   RESEND_API_KEY: z
     .string()
     .regex(/^re_\S+$/, { error: 'must be a Resend API key (re_…)' })
     .optional(),
 
-  STORAGE_DRIVER: z.enum(['local', 's3'], { error: 'must be local or s3' }).optional(),
+  STORAGE_DRIVER: z
+    .enum(['local', 's3', 'none'], { error: 'must be local, s3 or none' })
+    .optional(),
   STORAGE_LOCAL_DIR: z.string().default('.data/uploads'),
   S3_ENDPOINT: httpUrl.optional(),
   S3_REGION: z
@@ -333,7 +366,8 @@ interface Derived {
   readonly production: boolean;
   readonly dataDriver: 'memory' | 'postgres';
   readonly authMode: 'clerk' | 'dev';
-  readonly storageDriver: 'local' | 's3';
+  readonly emailMode: EmailMode;
+  readonly storageDriver: 'local' | 's3' | 'none';
 }
 
 /**
@@ -349,6 +383,8 @@ function derive(values: Partial<Variables>, env: Env): Derived {
     production: nodeEnv === 'production',
     dataDriver: values.DATA_DRIVER ?? (isSet('DATABASE_URL') ? 'postgres' : 'memory'),
     authMode: values.AUTH_MODE ?? (nodeEnv === 'production' ? 'clerk' : 'dev'),
+    emailMode:
+      values.EMAIL_MODE ?? (isSet('RESEND_API_KEY') || nodeEnv === 'production' ? 'resend' : 'log'),
     storageDriver: values.STORAGE_DRIVER ?? (isSet('S3_BUCKET') ? 's3' : 'local'),
   };
 }
@@ -383,16 +419,24 @@ function checkProductionGuards(values: Partial<Variables>, derived: Derived, rep
       'is required in production: agent tokens are kept hashed with it, and a new one ends them all',
     );
   }
-  if (!values.EMAIL_FROM) {
-    report('EMAIL_FROM', 'is required in production: a sender on a domain verified in Resend');
-  } else if (RESERVED_EMAIL_DOMAIN.test(values.EMAIL_FROM.domain)) {
-    report('EMAIL_FROM', 'must use a real, verified domain in production');
-  }
-  if (!values.RESEND_API_KEY) {
-    report('RESEND_API_KEY', 'is required in production: without it emails are only logged');
+  if (derived.emailMode === 'log') {
+    report('EMAIL_MODE', 'log is refused in production: addresses and links would go to the log');
+  } else if (derived.emailMode === 'resend') {
+    if (!values.EMAIL_FROM) {
+      report(
+        'EMAIL_FROM',
+        'is required in production: a sender on a domain verified in Resend (or EMAIL_MODE=disabled)',
+      );
+    } else if (RESERVED_EMAIL_DOMAIN.test(values.EMAIL_FROM.domain)) {
+      report('EMAIL_FROM', 'must use a real, verified domain in production');
+    }
   }
   if (derived.storageDriver === 'local') {
-    report('STORAGE_DRIVER', 'local is refused in production: the disk is wiped on redeploy');
+    report(
+      'STORAGE_DRIVER',
+      'local is refused in production: the disk is wiped on redeploy (set S3_BUCKET, or none to ' +
+        'turn uploads off)',
+    );
   }
 }
 
@@ -412,6 +456,14 @@ function checkRules(values: Partial<Variables>, derived: Derived, report: Report
     ) {
       report('CLERK_PUBLISHABLE_KEY', 'must come from the same Clerk instance as the secret key');
     }
+  }
+  if (derived.emailMode === 'resend' && !values.RESEND_API_KEY) {
+    report(
+      'RESEND_API_KEY',
+      derived.production
+        ? 'is required in production to send email (or EMAIL_MODE=disabled)'
+        : 'is required when EMAIL_MODE=resend',
+    );
   }
   if (derived.storageDriver === 's3') {
     for (const name of ['S3_BUCKET', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
@@ -438,7 +490,7 @@ function toConfig(v: Variables, derived: Derived): Config {
     http: {
       webOrigins: v.WEB_ORIGIN ?? ['http://localhost:5173'],
       publicApiUrl: v.PUBLIC_API_URL ?? `http://localhost:${v.PORT}`,
-      trustProxy: v.TRUST_PROXY,
+      trustedProxies: v.TRUST_PROXY,
       bodyLimitBytes: v.HTTP_BODY_LIMIT_BYTES,
       rateLimitPerMinute: v.RATE_LIMIT_PER_MINUTE,
       agentRateLimitPerMinute: v.AGENT_RATE_LIMIT_PER_MINUTE,
@@ -463,6 +515,7 @@ function toConfig(v: Variables, derived: Derived): Config {
           }
         : { mode: 'dev' },
     email: {
+      mode: derived.emailMode,
       from: v.EMAIL_FROM?.header ?? 'Troupe <no-reply@troupe.localhost>',
       resendApiKey: secretOrNull(v.RESEND_API_KEY),
     },
@@ -477,7 +530,9 @@ function toConfig(v: Variables, derived: Derived): Config {
             secretAccessKey: new Secret(present(v.S3_SECRET_ACCESS_KEY, 'S3_SECRET_ACCESS_KEY')),
             forcePathStyle: v.S3_FORCE_PATH_STYLE,
           }
-        : { driver: 'local', dir: v.STORAGE_LOCAL_DIR },
+        : derived.storageDriver === 'none'
+          ? { driver: 'none' }
+          : { driver: 'local', dir: v.STORAGE_LOCAL_DIR },
     agentTokens: { pepper: secretOrNull(v.AGENT_TOKEN_PEPPER) },
     stripe: v.STRIPE_SECRET_KEY
       ? {
@@ -489,6 +544,7 @@ function toConfig(v: Variables, derived: Derived): Config {
     anthropic: v.ANTHROPIC_API_KEY
       ? { apiKey: new Secret(v.ANTHROPIC_API_KEY), model: v.ANTHROPIC_MODEL }
       : null,
+    runWorker: v.RUN_WORKER,
   };
 }
 

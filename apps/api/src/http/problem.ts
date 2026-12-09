@@ -28,6 +28,7 @@ export const STATUS_BY_KIND: Readonly<Record<ErrorKind, ContentfulStatusCode>> =
   rate_limited: 429,
   quota: 429,
   external_service: 502,
+  unavailable: 503,
 };
 
 const TITLE_BY_KIND: Readonly<Record<ErrorKind, string>> = {
@@ -42,6 +43,7 @@ const TITLE_BY_KIND: Readonly<Record<ErrorKind, string>> = {
   rate_limited: 'Too many requests',
   quota: 'Quota exceeded',
   external_service: 'Upstream service failed',
+  unavailable: 'Not set up on this server',
 };
 
 /** Problem types are URNs: stable identifiers that never depend on where the API is hosted. */

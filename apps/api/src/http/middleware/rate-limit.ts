@@ -58,13 +58,20 @@ interface NodeBindings {
 }
 
 /**
- * The client's address. Behind a trusted proxy the first `X-Forwarded-For` entry is used;
- * otherwise the socket address from the Node server. Falls back to `unknown`.
+ * The client's address. Each of the `trustedProxies` proxies in front of the API appends the
+ * address it was called from to `X-Forwarded-For`, so the client is that many entries from the
+ * right (the leftmost, when there are fewer). Entries further left are whatever the client sent,
+ * so trusting them would let anyone pick the address their requests count against. With no
+ * trusted proxy, or no header, it is the socket address from the Node server; then `unknown`.
  */
-export function clientAddress(c: Context, trustProxy: boolean): string {
-  if (trustProxy) {
-    const forwarded = c.req.header('x-forwarded-for')?.split(',')[0]?.trim();
-    if (forwarded) return forwarded;
+export function clientAddress(c: Context, trustedProxies: number): string {
+  if (trustedProxies > 0) {
+    const entries = (c.req.header('x-forwarded-for') ?? '')
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '');
+    const forwarded = entries[Math.max(entries.length - trustedProxies, 0)];
+    if (forwarded !== undefined) return forwarded;
   }
   const env = c.env as NodeBindings | undefined;
   return env?.incoming?.socket?.remoteAddress ?? 'unknown';
@@ -74,7 +81,7 @@ export function clientAddress(c: Context, trustProxy: boolean): string {
  * Who is calling, as a key: `user:<id>` once authentication (#10) has identified the caller,
  * otherwise `ip:<client address>`.
  */
-export function callerKey(c: Context<AppEnv>, trustProxy: boolean): string {
+export function callerKey(c: Context<AppEnv>, trustedProxies: number): string {
   const userId = c.get('userId');
-  return userId === undefined ? `ip:${clientAddress(c, trustProxy)}` : `user:${userId}`;
+  return userId === undefined ? `ip:${clientAddress(c, trustedProxies)}` : `user:${userId}`;
 }

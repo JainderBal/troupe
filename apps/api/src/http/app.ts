@@ -123,7 +123,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       limit: settings.rateLimit.limit,
       windowMs: settings.rateLimit.windowMs,
       key: (c) =>
-        c.req.method === 'OPTIONS' ? null : `ip:${clientAddress(c, settings.trustProxy)}`,
+        c.req.method === 'OPTIONS' ? null : `ip:${clientAddress(c, settings.trustedProxies)}`,
     }),
   );
   // After the address limit, so a flood of forged tokens is cut off before it costs a check.
@@ -135,7 +135,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
     '/api/*',
     idempotency(deps.idempotencyStore, deps.clock, deps.ids, {
       ...settings.idempotency,
-      scope: (c) => callerKey(c, settings.trustProxy),
+      scope: (c) => callerKey(c, settings.trustedProxies),
     }),
   );
 
@@ -154,7 +154,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       name: 'lookup',
       limit: settings.lookupRateLimit.limit,
       windowMs: settings.lookupRateLimit.windowMs,
-      key: (c) => callerKey(c, settings.trustProxy),
+      key: (c) => callerKey(c, settings.trustedProxies),
     }),
   );
   registerProjectRoutes(app, deps.projects);
