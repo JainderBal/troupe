@@ -43,6 +43,11 @@ interface Expectation {
    * reads do.
    */
   readonly readsWhenDone?: boolean;
+  /**
+   * A write of the `privacy` kind, which only takes something out of reach (#90): it goes on in a
+   * done project, though it can still be refused for reasons of its own.
+   */
+  readonly privacy?: boolean;
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -103,6 +108,10 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/projects/{projectId}/terms/proposals/{version}/diff': { access: 'member' },
   'POST /api/v1/projects/{projectId}/activate': { access: 'owner' },
   'POST /api/v1/projects/{projectId}/complete': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/page': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/page/open': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/page/close': { access: 'owner', privacy: true },
+  'POST /api/v1/projects/{projectId}/page/rotate': { access: 'owner', privacy: true },
   'GET /api/v1/projects/{projectId}/agreements': { access: 'member' },
   'GET /api/v1/projects/{projectId}/agreements/current': { access: 'member' },
   'GET /api/v1/projects/{projectId}/agreements/at': {
@@ -381,6 +390,9 @@ describe('route permissions', () => {
       const response = await send('ada');
       if (operation.method === 'get' || expectationOf(operation).readsWhenDone === true) {
         expect([400, 401, 403, 404, 409]).not.toContain(response.status);
+      } else if (expectationOf(operation).privacy === true) {
+        expect([400, 401, 403, 404]).not.toContain(response.status);
+        expect(((await response.json()) as Partial<Problem>).code).not.toBe('project_done');
       } else {
         expect(response.status).toBe(409);
         expect(((await response.json()) as Problem).code).toBe('project_done');
