@@ -9,9 +9,11 @@ import {
 } from '../domain/pagination.js';
 import { type Permissions, permissionsOf } from '../domain/policies.js';
 import {
+  checkPitchChange,
   DRAFT_PAGE,
   parseNewProject,
   parseProjectChanges,
+  pitchFingerprintText,
   type Project,
   type ProjectFields,
   type ProjectStatus,
@@ -28,6 +30,7 @@ import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { UserRepository } from '../repositories/users.js';
 import { assertWebActor, type Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import { pitchRecorded } from './pitch.js';
 
 export interface ProjectServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -170,9 +173,11 @@ export class ProjectService {
 
   /**
    * Changes the project's title, description, pitch video, plan or time zone, as of the version the
-   * actor last loaded.
+   * actor last loaded. While the page is open (#90), a change to what it pitches records a new
+   * fingerprint, so the project's history shows every version that was public.
    *
    * @throws Validation `project_invalid` with field errors, before anything is loaded
+   * @throws Validation `page_needs_description` for an open page's description taken away
    * @throws NotFound, Forbidden or InvalidState from `Authz`
    * @throws PreconditionFailed `stale_version`
    */
@@ -190,6 +195,7 @@ export class ProjectService {
         forUpdate: true,
       });
       assertVersion(project.version, expectedVersion, 'project');
+      checkPitchChange(project, changes);
       const updated: Project = {
         ...project,
         ...changes,
@@ -197,13 +203,19 @@ export class ProjectService {
         version: nextVersion(project.version),
       };
       await projects.update(updated);
-      await events.record({
-        type: 'project.updated',
-        projectId,
-        actor,
-        audience: { kind: 'members' },
-        payload: { fields },
-      });
+      const repitched =
+        updated.pageStatus === 'open' &&
+        pitchFingerprintText(updated) !== pitchFingerprintText(project);
+      await events.record(
+        {
+          type: 'project.updated',
+          projectId,
+          actor,
+          audience: { kind: 'members' },
+          payload: { fields },
+        },
+        ...(repitched ? [pitchRecorded(updated, actor)] : []),
+      );
       return { project: updated, role: membership.role };
     });
     logger.info({ projectId, fields }, 'project updated');

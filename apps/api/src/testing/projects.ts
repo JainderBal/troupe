@@ -44,6 +44,7 @@ import { ChatService } from '../services/chat.js';
 import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
+import { ProjectPageService } from '../services/project-pages.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
 import { ProjectService } from '../services/projects.js';
@@ -150,6 +151,14 @@ export function createMemoryProjects(
     authz,
     proposals,
     events,
+    ...deps,
+  });
+  const pages = new ProjectPageService({
+    unitOfWork,
+    projects: projectRepository,
+    authz,
+    events,
+    webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
   const taskRepository = new MemoryTaskRepository(store);
@@ -371,6 +380,7 @@ export function createMemoryProjects(
     terms,
     agreements,
     lifecycle,
+    pages,
     activity,
     tasks,
     ops,
