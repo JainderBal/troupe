@@ -78,8 +78,8 @@ describe('GET /api/v1/handles/{handle}/availability', () => {
 });
 
 describe('GET /api/v1/creators/{handle}', () => {
-  it("returns a creator's public profile, without their email", async () => {
-    const { get, creator } = setup();
+  it("returns a co-member's public profile, without their email", async () => {
+    const { get, creator, share } = setup();
     await creator('ada', {
       handle: 'ada.l',
       displayName: 'Ada Lovelace',
@@ -87,6 +87,7 @@ describe('GET /api/v1/creators/{handle}', () => {
       niches: ['math'],
       timezone: 'Europe/London',
     });
+    await share('ada', 'grace');
 
     const response = await get('/api/v1/creators/@Ada.L', 'grace');
 

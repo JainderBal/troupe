@@ -220,8 +220,10 @@ describe('ProfileService', () => {
   it("shows a creator's public profile, and nothing for a deleted one", async () => {
     const ada = await creator('ada', 'ada', 'Ada Lovelace');
     await memory.profiles.replaceSocialLinks(ada, 2, [{ platform: 'x', url: 'https://x.com/ada' }]);
+    const grace = await signIn('grace');
+    await share(ada, grace);
 
-    expect(await memory.profiles.creator('@ADA')).toEqual({
+    expect(await memory.profiles.creator(grace, '@ADA')).toEqual({
       id: ada.userId,
       handle: 'ada',
       displayName: 'Ada Lovelace',
@@ -231,13 +233,70 @@ describe('ProfileService', () => {
       socialLinks: [{ platform: 'x', url: 'https://x.com/ada' }],
       timezone: 'UTC',
     });
-    await expect(memory.profiles.creator('nobody')).rejects.toBeInstanceOf(NotFound);
-    await expect(memory.profiles.creator('  ')).rejects.toMatchObject({
+    await expect(memory.profiles.creator(grace, 'nobody')).rejects.toBeInstanceOf(NotFound);
+    await expect(memory.profiles.creator(grace, '  ')).rejects.toMatchObject({
       code: 'creator_not_found',
     });
 
     await deleteUser('ada');
-    await expect(memory.profiles.creator('ada')).rejects.toMatchObject({
+    await expect(memory.profiles.creator(grace, 'ada')).rejects.toMatchObject({
+      code: 'creator_not_found',
+    });
+  });
+
+  it('shows a profile only to its owner and to people who share a current project with them', async () => {
+    const ada = await creator('ada', 'ada');
+    const grace = await creator('grace', 'grace');
+    const alan = await creator('alan', 'alan');
+    const linus = await creator('linus', 'linus');
+    const [, , alanIn] = await share(ada, grace, alan);
+    /** Whether `viewer` gets the profile, or the same 404 as a handle nobody holds. */
+    const sees = async (viewer: Actor, handle: string) => {
+      try {
+        await memory.profiles.creator(viewer, handle);
+        return true;
+      } catch (error) {
+        if (error instanceof NotFound && error.code === 'creator_not_found') return false;
+        throw error;
+      }
+    };
+
+    // Their own, with or without a project.
+    expect(await sees(ada, 'ada')).toBe(true);
+    expect(await sees(linus, 'linus')).toBe(true);
+    // A shared project, both ways.
+    expect(await sees(grace, 'ada')).toBe(true);
+    expect(await sees(ada, 'alan')).toBe(true);
+    // No shared project.
+    expect(await sees(linus, 'ada')).toBe(false);
+    expect(await sees(ada, 'linus')).toBe(false);
+
+    // Leaving the only shared project ends it, both ways.
+    await leave(alanIn);
+    expect(await sees(ada, 'alan')).toBe(false);
+    expect(await sees(alan, 'ada')).toBe(false);
+    expect(await sees(alan, 'alan')).toBe(true);
+
+    // A deleted co-member is gone.
+    await deleteUser('grace');
+    expect(await sees(ada, 'grace')).toBe(false);
+  });
+
+  it('looks up an exact handle, showing only the handle and the name', async () => {
+    await creator('ada', 'ada.l', 'Ada Lovelace');
+
+    expect(await memory.profiles.lookupHandle(' @Ada.L ')).toEqual({
+      handle: 'ada.l',
+      displayName: 'Ada Lovelace',
+    });
+    for (const handle of ['ada', 'nobody', '  ']) {
+      await expect(memory.profiles.lookupHandle(handle)).rejects.toMatchObject({
+        code: 'creator_not_found',
+      });
+    }
+
+    await deleteUser('ada');
+    await expect(memory.profiles.lookupHandle('ada.l')).rejects.toMatchObject({
       code: 'creator_not_found',
     });
   });

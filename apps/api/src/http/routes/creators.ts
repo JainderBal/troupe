@@ -120,8 +120,7 @@ export function registerCreatorRoutes(
   });
 
   app.openapi(getCreator, async (c) => {
-    actorOf(c);
-    const creator = await profiles.creator(c.req.valid('param').handle);
+    const creator = await profiles.creator(actorOf(c), c.req.valid('param').handle);
     return c.json(toCreatorProfile(creator), 200);
   });
 

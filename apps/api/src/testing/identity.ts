@@ -10,6 +10,7 @@ import {
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryOutboxRepository } from '../repositories/memory/outbox.js';
+import { MemoryMembershipRepository } from '../repositories/memory/projects.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryUserRepository } from '../repositories/memory/users.js';
@@ -98,6 +99,12 @@ export function createMemoryIdentity(options: MemoryIdentityOptions) {
     ids,
     logger,
   });
-  const profiles = new ProfileService({ unitOfWork, users, clock, logger });
+  const profiles = new ProfileService({
+    unitOfWork,
+    users,
+    memberships: new MemoryMembershipRepository(store),
+    clock,
+    logger,
+  });
   return { identity, userSync, profiles, users, outbox, store, unitOfWork };
 }
