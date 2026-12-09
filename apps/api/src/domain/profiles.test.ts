@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Validation } from './errors.js';
 import {
+  canSeeProfile,
   checkHandle,
   creatorProfileOf,
   isDiscoverable,
@@ -267,6 +268,33 @@ describe('what other creators see', () => {
     expect(isDiscoverable(user)).toBe(true);
     expect(isDiscoverable({ ...user, handle: null })).toBe(false);
     expect(isDiscoverable({ ...user, deletedAt: new Date() })).toBe(false);
+  });
+
+  const viewer = '00000000-0000-7000-8000-000000000002';
+  const deleted = { ...user, handle: null, deletedAt: new Date('2026-02-01T00:00:00.000Z') };
+
+  // Leaving a project is the store's part: it reports sharing from current memberships only.
+  it.each([
+    ['their own profile', true, { viewerId: user.id, person: user, shareProject: false }],
+    ['a co-member', true, { viewerId: viewer, person: user, shareProject: true }],
+    [
+      'someone they share no project with',
+      false,
+      { viewerId: viewer, person: user, shareProject: false },
+    ],
+    ['a deleted co-member', false, { viewerId: viewer, person: deleted, shareProject: true }],
+    [
+      'their own deleted account',
+      false,
+      { viewerId: user.id, person: deleted, shareProject: false },
+    ],
+    [
+      'a co-member without a handle',
+      false,
+      { viewerId: viewer, person: { ...user, handle: null }, shareProject: true },
+    ],
+  ])('a viewer looking at %s sees it: %s', (_case, visible, viewing) => {
+    expect(canSeeProfile(viewing)).toBe(visible);
   });
 
   it('ranks the exact handle, then a handle prefix, then any match', () => {
