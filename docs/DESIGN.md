@@ -488,8 +488,8 @@ explains why that window is accepted.
   (`rate_limit_counters`: one row per key and fixed window, one upsert per hit). With
   `DATA_DRIVER=postgres`, which production requires, every instance counts in the same rows.
 - Keys are `<limit>:<caller>`, for example `global:ip:203.0.113.7`. The global limit is
-  `RATE_LIMIT_PER_MINUTE` per client; features add their own, such as public RSVPs (#47), and
-  `/mcp` counts each agent token apart (`agent:token:<id>`, §29).
+  `RATE_LIMIT_PER_MINUTE` per client; features add their own, such as the project page
+  (`page:ip:<address>`, §37), and `/mcp` counts each agent token apart (`agent:token:<id>`, §29).
 - If the store fails, the request is let through and a warning is logged: a counter outage must
   not take the API down.
 - Ended windows and expired keys are deleted by the `maintenance.purge-expired` job every 10
@@ -557,15 +557,15 @@ is for hosts with no worker service, such as Render's free plan (§34). Without 
 
 ### Jobs so far
 
-| Job                         | Schedule      | What it does                                                                                                                                                                                                                                                                                                                               |
-| --------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, notifications over 90 days old (§27), agent tokens revoked or expired over 30 days ago (§28), and agents' tool calls over 90 days old (§29) |
-| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                                                               |
-| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                                                             |
-| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                   |
-| `brief.sweep`               | every 15 min. | Enqueues the daily brief of each project in its morning that has none for its day yet (§33)                                                                                                                                                                                                                                                |
-| `brief.write`               | on demand     | Writes one brief and posts it in its project's channel (§33)                                                                                                                                                                                                                                                                               |
-| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                                                            |
+| Job                         | Schedule      | What it does                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, notifications over 90 days old (§27), agent tokens revoked or expired over 30 days ago (§28), agents' tool calls over 90 days old (§29), and page visitors after their hour and visit salts after their day (§37) |
+| `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                                                                                                                                     |
+| `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                                                                                                                                   |
+| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                                                                                         |
+| `brief.sweep`               | every 15 min. | Enqueues the daily brief of each project in its morning that has none for its day yet (§33)                                                                                                                                                                                                                                                                                                                      |
+| `brief.write`               | on demand     | Writes one brief and posts it in its project's channel (§33)                                                                                                                                                                                                                                                                                                                                                     |
+| `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                                                                                                                                  |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
@@ -1035,6 +1035,8 @@ kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (�
 | `page.close`        | yes   | no     | privacy |
 | `role.manage`       | yes   | no     | write   |
 | `member.manage`     | yes   | no     | write   |
+| `member.show`       | yes   | yes    | write   |
+| `member.hide`       | yes   | yes    | privacy |
 | `invite.create`     | yes   | no     | write   |
 | `invite.suggest`    | yes   | yes    | write   |
 | `terms.propose`     | yes   | yes    | write   |
@@ -1115,14 +1117,15 @@ every member carries a referral code, so what they bring in is credited to them.
   memberships, locking their projects in id order. A project left with no owner passes to the
   member who joined earliest; one left with nobody stays, unseen.
 
-| Endpoint                                          | Who     | Result                                 |
-| ------------------------------------------------- | ------- | -------------------------------------- |
-| `GET /api/v1/projects/{id}/members`               | members | Current members, earliest joined first |
-| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners  | Change the role                        |
-| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners  | End the membership (`removed`)         |
-| `POST /api/v1/projects/{id}/leave`                | members | End your own (`left`)                  |
-| `POST /api/v1/projects/{id}/transfer-ownership`   | owners  | Hand the project to a member           |
-| `GET /api/v1/projects/{id}/members/me/referral`   | members | Your referral code                     |
+| Endpoint                                          | Who     | Result                                   |
+| ------------------------------------------------- | ------- | ---------------------------------------- |
+| `GET /api/v1/projects/{id}/members`               | members | Current members, earliest joined first   |
+| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners  | Change the role                          |
+| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners  | End the membership (`removed`)           |
+| `POST /api/v1/projects/{id}/leave`                | members | End your own (`left`)                    |
+| `POST /api/v1/projects/{id}/transfer-ownership`   | owners  | Hand the project to a member             |
+| `GET /api/v1/projects/{id}/members/me/referral`   | members | Your referral code                       |
+| `PATCH /api/v1/projects/{id}/members/me`          | members | Whether the project page shows you (§37) |
 
 Events: `member.role_changed` goes to members; `member.left` (with the reason: `left`,
 `removed` or `account_deleted`) goes by user id to whoever remains and to the member who left,
@@ -2530,7 +2533,7 @@ stateDiagram-v2
 | `POST /api/v1/projects/{projectId}/page/close`  | Closes it; the link stops working until it reopens |
 | `POST /api/v1/projects/{projectId}/page/rotate` | Gives it a new link; the old one stops working     |
 
-The public page that people open is #92.
+The page that people open with the link is §37.
 
 ### The fingerprint
 
@@ -2556,7 +2559,7 @@ plan; and `test/persistence/projects.pg.test.ts` the page check and the unique l
 A pitch asks for people by what they do, not by their following: an editor, an illustrator,
 someone in the right city. Each role says up front what it pays, so nobody applies on a guess.
 Owners write roles in the web app; members read them, and so does their Claude Code. The project
-page (#92) shows the open ones, and applications (#93) come in against them.
+page (§37) shows the open ones, and applications (#93) come in against them.
 
 | Field           | Rule                                                                           |
 | --------------- | ------------------------------------------------------------------------------ |
@@ -2643,7 +2646,86 @@ versions, who may act and a done project; `src/http/routes/roles.test.ts` the st
 `src/mcp/tools/roles.test.ts` the tool, with what owners wrote marked. The persistence contract
 runs both stores, and Postgres refuses rows that break the rules.
 
-## 37. Conventions
+## 37. The project page (#92)
+
+The link in an organizer's bio, or in an AutoDM, opens the project page: the pitch video, the
+description, the organizers, the members who chose to be on it, and the open roles. Anyone with
+the link can open it, signed in or not. It is unlisted: nothing in Troupe links to it, search
+engines are told to leave it out, and a page that is closed is as unknown as one that never was.
+
+| Field                                   | What it shows                                                                                                                            |
+| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`, `description`, `pitchVideoUrl` | The pitch (§35)                                                                                                                          |
+| `owners`                                | Every owner, earliest joined first: a display name and a picture                                                                         |
+| `members`                               | The members who chose to be on it, likewise                                                                                              |
+| `roles`                                 | The open roles in order, as §36 describes them, with the `id` to apply with (#93) and `slotsLeft`, which is `slots` until #94 fills them |
+
+Never on it: the plan, the project's id or status, anyone's id, handle or referral code, the
+link's token, or a version. `src/domain/public-pages.test.ts` checks the view for each.
+
+- **Who is on it.** Owners always are, as the project's organizers. A member is on it only once
+  they choose to be, with `PATCH /api/v1/projects/{projectId}/members/me` and
+  `{ "showOnPage": true }` (`member.show`), and the member list says what each chose. Taking
+  yourself off (`member.hide`) is a `privacy` action, so it still works once the project is
+  done; going on it then is 409 `project_done`. Nobody chooses for someone else, and someone who
+  leaves and joins again starts off the page.
+- **One 404.** A draft, closed or rotated page, a malformed token and one that matches nothing
+  all answer the same 404 `page_not_found`. A token that isn't 22 base64url characters
+  (`isPageToken`) never reaches the database.
+- **Headers.** Every answer, a 404 or a 429 too, carries `X-Robots-Tag: noindex, nofollow`,
+  `Referrer-Policy: no-referrer`, so links out don't pass the page's address on, and
+  `Cache-Control: no-store`.
+- **A limit per address.** Each client address may open 60 pages a minute
+  (`PAGE_VIEWS_PER_MINUTE`), signed in or not, on top of the global limit (§8). Trying links
+  counts too.
+- **Never logged.** The access log writes the path as `/api/v1/public/pages/:token`
+  (`loggedPath`), and nothing else logs the token ([ADR 0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)).
+
+### Visits
+
+Every view counts as a visit, at most once an hour for each visitor to each page.
+
+- **Through whose link.** `?ref=` carries the referral code of the member who shared the link
+  (§16). A current member's code credits their membership; any other code, or none, counts as
+  nobody's, and given twice, the first counts. A member who leaves keeps the visits they
+  brought.
+- **Not the team.** The project's own members, signed in, aren't counted.
+- **Who a visitor is.** Troupe stores no address and no browser. A visitor is a key:
+  HMAC-SHA256, under the day's salt, of `JSON.stringify([projectId, address, userAgent])`
+  (`visitorKey` in `services/visitors.ts`). The salt is 32 random bytes, one per UTC day, kept
+  in `page_visit_salts` so every process uses the same one, and each process keeps the day's
+  salt once it has read it. A visitor has another key on another page and another day.
+- **Once an hour.** `page_visitors` keeps when each key was last counted. A view counts only
+  when its key is new or was last counted over an hour ago; the insert's
+  `on conflict … do update … where` decides, so two views at once count once.
+- **By day.** `page_visits` keeps a count per project, day and member, the day in the project's
+  time zone. `unique … nulls not distinct` makes nobody's one row a day too.
+- **Forgetting.** `maintenance.purge-expired` (§9) deletes visitors after their hour and the
+  salts of past days, so an old key can't be rebuilt from an address. The counts go with their
+  project.
+
+Owners read the last 90 days with `GET /api/v1/projects/{projectId}/page/visits`
+(`page.read`), even once the project is done: `{ from, to, items }`, with days in the project's
+time zone, the newest first, and nobody's first within a day. Migration `0031_page_visits` adds
+the three tables and `project_members.show_on_page`.
+
+| Route                                           | Who     | Does                         |
+| ----------------------------------------------- | ------- | ---------------------------- |
+| `GET /api/v1/public/pages/{token}?ref=`         | anyone  | The page, counting the visit |
+| `GET /api/v1/projects/{projectId}/page/visits`  | owners  | Visits for the last 90 days  |
+| `PATCH /api/v1/projects/{projectId}/members/me` | members | Whether the page shows you   |
+
+Events, to members: `member.page_shown` and `member.page_hidden`, with `membershipId` and
+`userId`. A visit records none.
+
+Tests: `src/domain/public-pages.test.ts` the view and what it leaves out;
+`src/services/public-pages.test.ts` the 404s, counting by ref, once an hour, by the project's
+day and a new salt each day; `src/services/visitors.test.ts` keys worked out with Python;
+`src/http/routes/public-pages.test.ts` the headers, the limit and the log. The persistence
+contract runs both stores, two views at once included, and Postgres refuses rows that break the
+rules.
+
+## 38. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2659,7 +2741,7 @@ runs both stores, and Postgres refuses rows that break the rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 38. Decision records
+## 39. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
