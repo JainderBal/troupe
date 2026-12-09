@@ -94,7 +94,7 @@ export class RoleService {
         type: 'role.opened',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { roleId: role.id, title: role.title },
       });
       return role;
@@ -135,7 +135,7 @@ export class RoleService {
         type: 'role.updated',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { roleId: change.role.id, title: change.role.title, fields: [...change.fields] },
       });
       return change;
@@ -211,7 +211,7 @@ export class RoleService {
         type: 'role.reordered',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { roleId: updated.id },
       });
       return { role: updated, changed: true };
@@ -238,7 +238,7 @@ export class RoleService {
         type: status === 'open' ? 'role.opened' : 'role.closed',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { roleId: updated.id, title: updated.title },
       });
       return { role: updated, changed: true };

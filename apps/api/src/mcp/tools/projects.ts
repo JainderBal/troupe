@@ -55,7 +55,7 @@ function contextOutput(context: ProjectContext, actor: Actor) {
             notes: untrusted(agreement.notes),
             deliverables: agreement.deliverables.map(deliverableSummary),
           },
-    board: { ...board },
+    board: board === null ? null : { ...board },
     due: due.map((task) => taskSummary(task, actor)),
   };
 }
@@ -66,10 +66,11 @@ export function projectTools({ projects, projectContext }: McpServices): AgentTo
       name: 'list_projects',
       title: 'List my projects',
       description:
-        'Lists the Troupe projects the person is in, newest first, with their role (owner or ' +
-        "member) and each project's state: forming (agreeing on terms), active (the work is on) " +
-        'or done. A token limited to one project sees only that one. Use the ids with the other ' +
-        'tools. When `nextCursor` is not null, pass it as `cursor` for the next page.',
+        'Lists the Troupe projects the person is in, newest first, with their role (owner, ' +
+        "member, or joining while they agree the terms) and each project's state: forming " +
+        '(agreeing on terms), active (the work is on) or done. A token limited to one project ' +
+        'sees only that one. Use the ids with the other tools. When `nextCursor` is not null, ' +
+        'pass it as `cursor` for the next page.',
       input: z
         .object({
           status: z.enum(PROJECT_STATUSES).optional().describe('Only projects in this state.'),
@@ -89,7 +90,9 @@ export function projectTools({ projects, projectContext }: McpServices): AgentTo
         'Everything to find your way in a project, in one call: its title, plan and state, the ' +
         "person's role, the members (with the handles to mention them by), the agreed terms' " +
         'dates and deliverables (who delivers what, by when), how many tasks each column of the ' +
-        'board holds, and the open tasks due soonest. Read it before working in a project.',
+        'board holds, and the open tasks due soonest. Read it before working in a project. ' +
+        'Someone still joining gets no plan, board or tasks (they are null or empty) until the ' +
+        'terms that name them are agreed.',
       input: z
         .object({ projectId: z.uuid().describe('The project, by its id from list_projects.') })
         .strict(),

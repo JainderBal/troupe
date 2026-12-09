@@ -18,6 +18,7 @@ import { isUuid } from '../domain/ids.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import type { Actor, User } from '../domain/users.js';
 import { assertVersion, FIRST_VERSION } from '../domain/versioning.js';
+import { inWorkspace } from '../domain/policies.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -163,7 +164,7 @@ export class ChatService {
   ): Promise<ChannelView[]> {
     const { unitOfWork, authz, chat, tasks } = this.#deps;
     return unitOfWork.run(async () => {
-      await authz.require(actor, projectId, 'project.read');
+      await authz.require(actor, projectId, 'workspace.read');
       const taskId = input.taskId ?? null;
       if (taskId !== null) {
         const task = isUuid(taskId) ? await tasks.get(projectId, taskId) : null;
@@ -196,7 +197,7 @@ export class ChatService {
     input: MessagesInput = {},
   ): Promise<Page<MessageView>> {
     const { authz, chat } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const channel = await this.#channel(actor, projectId, channelId);
     const page = pageRequest(input);
     const rows = await chat.listMessages(channel.id, {
@@ -420,14 +421,19 @@ export class ChatService {
     return channelMessage(this.#deps.chat, channel, messageId);
   }
 
-  /** The members a body mentions who see the channel, in the order their handles first appear. */
+  /**
+   * The members a body mentions who see the channel, in the order their handles first appear.
+   * Someone still joining (#94) reads no chat yet, so nobody mentions them.
+   */
   async #mentions(projectId: string, channel: Channel, body: string): Promise<string[]> {
     const handles = mentionedHandles(body);
     if (handles.length === 0) return [];
     const members = await this.#deps.memberships.list(projectId);
     const byHandle = new Map(
-      members.flatMap(({ user }) =>
-        user.handle === null ? [] : [[user.handle, user.id] as const],
+      members.flatMap(({ membership, user }) =>
+        user.handle === null || !inWorkspace(membership.role)
+          ? []
+          : [[user.handle, user.id] as const],
       ),
     );
     return handles.flatMap((handle) => {

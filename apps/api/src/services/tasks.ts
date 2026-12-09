@@ -28,6 +28,7 @@ import {
 import { cleanLine } from '../domain/text.js';
 import { type Actor, reaches } from '../domain/users.js';
 import { assertVersion, FIRST_VERSION } from '../domain/versioning.js';
+import { inWorkspace } from '../domain/policies.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -226,7 +227,7 @@ export class TaskService {
 
   /** One task of the project. */
   async get(actor: Actor, projectId: string, taskId: string): Promise<Task> {
-    await this.#deps.authz.require(actor, projectId, 'project.read');
+    await this.#deps.authz.require(actor, projectId, 'workspace.read');
     return this.#task(projectId, taskId);
   }
 
@@ -247,7 +248,7 @@ export class TaskService {
     if (dueBefore !== null && !isIsoDate(dueBefore)) {
       throw invalidFilter('dueBefore', 'Use a date such as 2026-05-01.');
     }
-    await this.#deps.authz.require(actor, projectId, 'project.read');
+    await this.#deps.authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await this.#deps.tasks.list(projectId, {
       status: input.status ?? null,
@@ -426,7 +427,7 @@ export class TaskService {
   /** The actor's lane in a project: their open tasks, and their agreed deliverables. */
   async lane(actor: Actor, projectId: string): Promise<Lane> {
     const { authz, tasks, agreements } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const mine = await tasks.listAssigned(actor.userId, {
       projectId,
       statuses: OPEN_STATUSES,
@@ -479,7 +480,8 @@ export class TaskService {
     const member = isUuid(assigneeId)
       ? await this.#deps.memberships.get(projectId, assigneeId)
       : null;
-    if (member === null) {
+    // Someone still joining (#94) takes work once the terms that name them are agreed.
+    if (member === null || !inWorkspace(member.role)) {
       throw taskInvalid({
         path: 'assigneeId',
         code: 'not_a_member',

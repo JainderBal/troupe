@@ -113,7 +113,7 @@ export class AgentWorkService {
     const projectId = pointer.projectId ?? actor.projectId ?? null;
     if (projectId !== null) {
       if (!isUuid(projectId)) throw projectNotFound();
-      await authz.require(actor, projectId, 'project.read');
+      await authz.require(actor, projectId, 'workspace.read');
       const task = await tasks.getByNumber(projectId, number);
       if (task === null) throw taskNotFound(pointer.taskRef);
       return task;
@@ -129,7 +129,7 @@ export class AgentWorkService {
         found.map((each) => each.projectId),
       );
     }
-    await authz.require(actor, task.projectId, 'project.read');
+    await authz.require(actor, task.projectId, 'workspace.read');
     return task;
   }
 

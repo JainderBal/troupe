@@ -85,9 +85,11 @@ export function streamStart(
 
 /**
  * Event types after which a project stream checks again that its viewer is a member, and in what
- * role: someone who left stops at once, and an owner's own events follow their role.
+ * role: someone who left stops at once, an owner's own events follow their role, and someone
+ * whom an agreement makes a member (#94) sees the work from then on.
  */
 export const MEMBERSHIP_EVENT_TYPES: ReadonlySet<string> = new Set([
+  'member.joined',
   'member.left',
   'member.role_changed',
   'project.deleted',

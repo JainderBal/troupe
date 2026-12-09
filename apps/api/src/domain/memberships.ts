@@ -60,6 +60,17 @@ export function assertOwnerRemains(ownersAfter: number): void {
 }
 
 /**
+ * Someone still joining (#94), whom an owner tried to make an owner or a member: they become a
+ * member when an agreement that names them is in force, and can be made an owner after that.
+ */
+export function memberJoining(): Conflict {
+  return new Conflict(
+    'member_joining',
+    'They are still joining. They become a member once the terms that name them are agreed.',
+  );
+}
+
+/**
  * Someone picked for the project (#94), from an application or an invitation: a joining member
  * until an agreement that names them is in force. Someone who was in it before comes back on
  * their old row (`previous`), with its id and referral code; a newcomer gets `fresh`. Either way

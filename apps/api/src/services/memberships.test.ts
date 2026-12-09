@@ -81,7 +81,7 @@ describe('MembershipService', () => {
       expect(memberEvents()).toEqual([
         {
           type: 'member.role_changed',
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: { membershipId: graceId, userId: grace.userId, from: 'member', to: 'owner' },
         },
         expect.objectContaining({ payload: expect.objectContaining({ to: 'member' }) as unknown }),
@@ -112,6 +112,19 @@ describe('MembershipService', () => {
       expect(await roles()).toEqual([
         ['ada', 'member'],
         ['grace', 'owner'],
+      ]);
+    });
+
+    it('leaves someone still joining to the terms (#94)', async () => {
+      const linusId = (await addMember(memory, project.id, linus.userId, 'joining')).id;
+      for (const role of ['owner', 'member'] as const) {
+        await expect(
+          memory.members.changeRole(ada, project.id, linusId, role),
+        ).rejects.toMatchObject({ code: 'member_joining' });
+      }
+      expect(await roles()).toEqual([
+        ['ada', 'owner'],
+        ['linus', 'joining'],
       ]);
     });
 
@@ -226,6 +239,17 @@ describe('MembershipService', () => {
         memory.members.transferOwnership(ada, project.id, '00000000-0000-7000-8000-00000000abcd'),
       ).rejects.toMatchObject({ code: 'member_not_found' });
     });
+
+    it('refuses handing the project to someone still joining: its owner sees the plan (#94)', async () => {
+      const linusId = (await addMember(memory, project.id, linus.userId, 'joining')).id;
+      await expect(
+        memory.members.transferOwnership(ada, project.id, linusId),
+      ).rejects.toMatchObject({ code: 'member_joining' });
+      expect(await roles()).toEqual([
+        ['ada', 'owner'],
+        ['linus', 'joining'],
+      ]);
+    });
   });
 
   describe('showOnPage', () => {
@@ -240,8 +264,8 @@ describe('MembershipService', () => {
 
       const payload = { membershipId: graceId, userId: grace.userId };
       expect(memberEvents()).toEqual([
-        { type: 'member.page_shown', audience: { kind: 'members' }, payload },
-        { type: 'member.page_hidden', audience: { kind: 'members' }, payload },
+        { type: 'member.page_shown', audience: { kind: 'everyone' }, payload },
+        { type: 'member.page_hidden', audience: { kind: 'everyone' }, payload },
       ]);
     });
 
@@ -338,6 +362,28 @@ describe('MembershipService', () => {
         ['member.role_changed', ada.userId, 'system'],
         ['member.left', ada.userId, 'system'],
       ]);
+    });
+
+    it('hands the project to a member before someone still joining, else to them (#94)', async () => {
+      await addMember(memory, project.id, linus.userId, 'joining');
+      clock.advance({ minutes: 1 });
+      await join(grace);
+      const { project: picked } = await memory.projects.create(ada, { title: 'Picked' });
+      await addMember(memory, picked.id, linus.userId, 'joining');
+
+      await identity.unitOfWork.run(() => memory.members.endForDeletedUser(ada.userId));
+
+      const tiers = async (projectId: string) =>
+        (await memory.membershipRepository.list(projectId)).map(({ user, membership }) => [
+          user.displayName,
+          membership.role,
+        ]);
+      expect(await tiers(project.id)).toEqual([
+        ['linus', 'joining'],
+        ['grace', 'owner'],
+      ]);
+      // A project always has an owner, even when only someone joining is left.
+      expect(await tiers(picked.id)).toEqual([['linus', 'owner']]);
     });
 
     it('leaves a project with nobody in it when its only member is deleted', async () => {

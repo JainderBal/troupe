@@ -18,6 +18,7 @@ import { rankBetween } from '../domain/ranks.js';
 import { type Task, taskOwnership } from '../domain/tasks.js';
 import type { Actor } from '../domain/users.js';
 import { assertVersion, FIRST_VERSION, nextVersion } from '../domain/versioning.js';
+import { inWorkspace } from '../domain/policies.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -105,7 +106,7 @@ export class OpsService {
    */
   async get(actor: Actor, projectId: string, taskId: string): Promise<TaskOps> {
     const { authz, ops } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const task = await this.#task(projectId, taskId);
     assertOpsTask(task);
     return {
@@ -377,7 +378,8 @@ export class OpsService {
     const member = isUuid(assigneeId)
       ? await this.#deps.memberships.get(projectId, assigneeId)
       : null;
-    if (member === null) {
+    // Someone still joining (#94) takes work once the terms that name them are agreed.
+    if (member === null || !inWorkspace(member.role)) {
       throw checklistItemInvalid(
         'assigneeId',
         'not_a_member',

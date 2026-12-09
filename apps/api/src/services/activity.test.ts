@@ -115,7 +115,7 @@ describe('ActivityService', () => {
       via: 'web',
       object: { kind: 'project', id: project.id },
       data: { agreementVersion: 1 },
-      audience: { kind: 'members' },
+      audience: { kind: 'everyone' },
     });
   });
 

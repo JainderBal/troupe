@@ -1,4 +1,5 @@
 import { assertReadyToActivate, transition } from '../domain/lifecycle.js';
+import { inWorkspace } from '../domain/policies.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
@@ -48,13 +49,17 @@ export class LifecycleService {
       });
       const activated = transition(project, 'activate', clock.now());
       const agreement = await agreements.current(projectId);
-      assertReadyToActivate(agreement, await memberships.count(projectId));
+      // Those who work in it: someone still joining (#94) doesn't count yet.
+      const working = (await memberships.list(projectId)).filter(({ membership: member }) =>
+        inWorkspace(member.role),
+      );
+      assertReadyToActivate(agreement, working.length);
       await projects.update(activated);
       await events.record({
         type: 'project.activated',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { agreementVersion: agreement.version },
       });
       return { project: activated, role: membership.role };
@@ -82,7 +87,7 @@ export class LifecycleService {
         type: 'project.completed',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: {},
       });
       return { project: completed, role: membership.role };

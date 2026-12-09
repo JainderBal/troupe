@@ -218,6 +218,16 @@ describe('TaskProposalService', () => {
       expect(events('task_proposal.created')).toEqual([]);
     });
 
+    it('suggests nobody still joining for the work (#94)', async () => {
+      await addMember(memory, spring.id, linus.userId, 'joining');
+      await expect(
+        propose({ title: 'Who', suggestedAssigneeId: linus.userId }),
+      ).rejects.toMatchObject({
+        code: 'task_proposal_invalid',
+        fieldErrors: [{ path: 'proposals.0.suggestedAssigneeId', code: 'not_a_member' }],
+      });
+    });
+
     it(`takes from 1 to ${String(MAX_PROPOSALS_AT_ONCE)} at once`, async () => {
       for (const count of [0, MAX_PROPOSALS_AT_ONCE + 1]) {
         await expect(

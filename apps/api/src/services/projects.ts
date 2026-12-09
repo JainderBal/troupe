@@ -7,7 +7,7 @@ import {
   pageRequest,
   toPage,
 } from '../domain/pagination.js';
-import { type Permissions, permissionsOf } from '../domain/policies.js';
+import { inWorkspace, type Permissions, permissionsOf } from '../domain/policies.js';
 import {
   checkPitchChange,
   DRAFT_PAGE,
@@ -49,6 +49,14 @@ export interface ProjectServiceDeps {
 export interface ProjectView {
   readonly project: Project;
   readonly role: Role;
+}
+
+/**
+ * A project as someone in it sees it: with its plan only for those who work in it (#94). Someone
+ * joining reads the rest, and the plan once an agreement that names them is in force.
+ */
+export function projectView(project: Project, role: Role): ProjectView {
+  return { project: inWorkspace(role) ? project : { ...project, plan: null }, role };
 }
 
 /** What the actor may do in a project. */
@@ -132,7 +140,7 @@ export class ProjectService {
         type: 'project.created',
         projectId: project.id,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { title: project.title },
       });
       return { project, role: 'owner' as const };
@@ -141,17 +149,24 @@ export class ProjectService {
     return view;
   }
 
-  /** @throws NotFound `project_not_found` unless the actor is a member */
+  /**
+   * The project, without its plan for someone still joining it (#94).
+   *
+   * @throws NotFound `project_not_found` unless the actor is in it
+   */
   async get(actor: Actor, projectId: string): Promise<ProjectView> {
     const { project, membership } = await this.#deps.authz.require(
       actor,
       projectId,
       'project.read',
     );
-    return { project, role: membership.role };
+    return projectView(project, membership.role);
   }
 
-  /** The actor's projects, newest first; for an agent token limited to one (#26), that one. */
+  /**
+   * The actor's projects, newest first, without the plans of those they are still joining (#94);
+   * for an agent token limited to one (#26), that one.
+   */
   async list(actor: Actor, input: ProjectListInput = {}): Promise<Page<ProjectView>> {
     const page = pageRequest(input);
     if (actor.projectId !== undefined) {
@@ -163,14 +178,15 @@ export class ProjectService {
         membership !== null &&
         project !== null &&
         (input.status === undefined || input.status === null || project.status === input.status);
-      return { items: shown ? [{ project, role: membership.role }] : [], nextCursor: null };
+      return { items: shown ? [projectView(project, membership.role)] : [], nextCursor: null };
     }
     const rows = await this.#deps.projects.listForMember(actor.userId, {
       status: input.status ?? null,
       after: page.after === null ? null : projectCursor(page.after),
       limit: page.limit,
     });
-    return toPage(rows, page.limit, (row) => [row.project.id]);
+    const views = rows.map(({ project, role }) => projectView(project, role));
+    return toPage(views, page.limit, (view) => [view.project.id]);
   }
 
   /**
@@ -213,7 +229,7 @@ export class ProjectService {
           type: 'project.updated',
           projectId,
           actor,
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: { fields },
         },
         ...(repitched ? [pitchRecorded(updated, actor)] : []),

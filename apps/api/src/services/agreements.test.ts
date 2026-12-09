@@ -97,7 +97,7 @@ describe('agreements', () => {
     });
     expect(events()).toEqual([
       {
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: {
           agreementId: agreement.id,
           version: 1,

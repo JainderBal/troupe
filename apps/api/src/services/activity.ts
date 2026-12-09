@@ -82,7 +82,7 @@ export class ActivityService {
     if (actorId !== null && !isUuid(actorId)) {
       throw invalidFilter('actorId', 'Use the id of a person.');
     }
-    const { membership } = await this.#deps.authz.require(actor, projectId, 'project.read');
+    const { membership } = await this.#deps.authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await this.#deps.activities.list(projectId, {
       viewer: { userId: actor.userId, membership: membership.role },

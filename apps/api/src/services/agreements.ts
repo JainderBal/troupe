@@ -42,7 +42,7 @@ export class AgreementRecorder {
       type: 'agreement.created',
       projectId: agreement.projectId,
       actor,
-      audience: { kind: 'members' },
+      audience: { kind: 'everyone' },
       payload: {
         agreementId: agreement.id,
         version: agreement.version,

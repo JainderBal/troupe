@@ -415,7 +415,7 @@ describe('InvitationService', () => {
         },
         {
           type: 'member.joined',
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: {
             membershipId: membership!.id,
             userId: grace.userId,

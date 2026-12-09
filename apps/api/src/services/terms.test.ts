@@ -97,7 +97,7 @@ describe('TermsService', () => {
       expect(events()).toEqual([
         {
           type: 'terms.proposed',
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: {
             proposalId: proposal.id,
             version: 1,
@@ -247,7 +247,7 @@ describe('TermsService', () => {
       ]);
       expect(events().at(-1)).toEqual({
         type: 'terms.accepted',
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: agreed.id, version: 1 },
       });
       await expect(memory.terms.accept(grace, project.id, 1)).rejects.toMatchObject({
@@ -289,7 +289,7 @@ describe('TermsService', () => {
       expect(declined).toMatchObject({ status: 'declined', closedAt: clock.now() });
       expect(events().at(-1)).toEqual({
         type: 'terms.declined',
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: declined.id, version: 1, userId: ada.userId },
       });
       await expect(memory.terms.decline(ada, project.id, 1)).rejects.toMatchObject({
@@ -334,7 +334,7 @@ describe('TermsService', () => {
       expect(await statusOf(1)).toBe('cancelled');
       expect(events().at(-1)).toEqual({
         type: 'terms.cancelled',
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: expect.any(String) as string, version: 1, reason: 'member_joined' },
       });
       // A new proposal must cover the new member.

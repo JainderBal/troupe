@@ -296,7 +296,7 @@ export class InvitationService {
     projectId: string,
     input: ProjectInvitationsInput = {},
   ): Promise<Page<InvitationView>> {
-    const { project } = await this.#deps.authz.require(actor, projectId, 'project.read');
+    const { project } = await this.#deps.authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await this.#deps.invitations.listForProject(projectId, {
       status: input.status ?? null,
@@ -383,7 +383,7 @@ export class InvitationService {
         type: 'member.joined',
         projectId: project.id,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { membershipId: membership.id, userId: actor.userId, invitationId },
       });
       return (await this.#views([accepted], [project]))[0]!;
