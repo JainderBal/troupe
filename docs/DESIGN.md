@@ -909,8 +909,8 @@ cases on memory and Postgres; `src/http/routes/webhooks.test.ts` goes through HT
 
 ## 14. Creator profiles (#12)
 
-Creators find and invite each other by handle, and show who they are: a name, a bio, niches,
-links and a time zone, which due dates and briefs are shown in.
+Creators invite each other by handle, and show the people they work with who they are: a name, a
+bio, niches, links and a time zone, which due dates and briefs are shown in.
 
 | Field         | Rule                                                                                                                                                                                                                             |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -947,25 +947,44 @@ Until a creator sets a display name in Troupe, it follows Clerk's (§13). Settin
 `display_name_chosen`; from then on Clerk's changes still update the email and picture, but leave
 the name alone.
 
-### What other creators see
+### What other people see (#89)
 
-- `GET /api/v1/creators/{handle}` returns a `CreatorProfile`: id, handle, name, picture, bio,
-  niches, links and time zone. Search returns `CreatorSummary` items: id, handle, name, picture
-  and niches. Neither ever holds the email or anything else about the account.
+v1 is private (`docs/direction.md`): nobody can browse who is on Troupe. A profile is seen only by
+its owner and by the people who share a current project with them, both being members and
+neither having left. `canSeeProfile` in `src/domain/profiles.ts` is the rule, and
+`MembershipRepository.shareProject` answers from current memberships, so leaving a project, on
+either side, ends it at once. #93 adds an owner reviewing that person's open application.
+
+- `GET /api/v1/creators/{handle}` returns a `CreatorProfile` (id, handle, name, picture, bio,
+  niches, links and time zone) to those people only. Anyone else gets `creator_not_found`, the
+  same 404 as a handle nobody holds, so a hidden profile never shows that it exists.
+- `GET /api/v1/creators?query=` finds only the searcher and the people who share a current project
+  with them, as `CreatorSummary` items: id, handle, name, picture and niches. It matches 2 to 50
+  characters anywhere in a handle or a name: the exact handle first, then handles that start with
+  the query, then the rest, each in handle order (byte order, the same in memory and Postgres).
+  The cursor holds the rank and handle of the last item. `pg_trgm` GIN indexes on the handle and
+  the lowercased name keep `%query%` matching off a full scan; LIKE wildcards in a query match
+  only themselves. In Postgres, an `exists` over two aliases of `project_members` keeps the
+  results to co-members, answered by its (user, project) and (project, user) indexes.
+- `GET /api/v1/handles/{handle}/lookup` finds who holds exactly one handle, as
+  `{ handle, displayName }` and nothing else, so someone can invite a person they already know
+  (#15). Nothing matches partly, and a deleted person's handle is a 404, like one nobody holds.
+- Pictures come only with what the viewer may see: their own profile, co-members' profiles and
+  search results, member lists (§16), and the people on an invitation they sent or received
+  (§17). Nothing here ever holds the email or anything else about the account.
 - Only creators with a handle who are not deleted can be found. Anonymizing (§13) clears the handle
   and deletes the links.
-- `GET /api/v1/creators?query=` matches 2 to 50 characters anywhere in a handle or a name: the
-  exact handle first, then handles that start with the query, then the rest, each in handle order
-  (byte order, the same in memory and Postgres). The cursor holds the rank and handle of the last
-  item. `pg_trgm` GIN indexes on the handle and the lowercased name keep `%query%` matching off a
-  full scan; LIKE wildcards in a query match only themselves.
-- These lookups also count against a per-user limit (`lookup`, 60 a minute), so nobody can walk
-  every handle.
+- Profiles, search, handle checks and handle lookups count against a per-user limit (`lookup`, 60
+  a minute), so nobody can walk every handle.
+- Each of these takes the signed-in person as its viewer, so nothing acting for them, their own
+  Claude Code included, sees more than they do.
 
 `src/domain/profiles.test.ts` holds the rule tables. `src/services/profiles.test.ts` covers
-versions, conflicts, availability and search; the users contract runs handles in any case, links,
-search order, paging and wildcards on memory and Postgres; the route tests cover each status,
-including the 429.
+versions, conflicts, availability, search and who sees which profile: their own, a co-member's,
+a stranger's, after leaving, and a deleted person's. The users contract runs handles in any case,
+links, search order, paging, wildcards and search among co-members on memory and Postgres, and the
+projects contract runs `shareProject`. The route tests cover each status, the hidden profile's
+404, a project ending for either side, the lookup and the 429.
 
 ## 15. Projects and permissions (#13)
 
