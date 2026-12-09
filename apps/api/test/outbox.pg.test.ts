@@ -57,16 +57,53 @@ async function relayUntil(relay: OutboxRelay, producing: { done: boolean }): Pro
   }
 }
 
+/** The units the stress test runs, half on each instance. */
+const UNITS = 40;
+/**
+ * The units an instance has open at once in the stress test. With its relay's, that is one for
+ * each connection of its pool, so no unit waits in line for one: a wait could pass the pool's 5 s
+ * and fail the unit while a full test run keeps Postgres busy.
+ */
+const OPEN_UNITS = 9;
+
+/** Calls `work` with 0 to `count - 1`, `lanes` at a time: each lane takes the next when free. */
+async function inLanes(
+  lanes: number,
+  count: number,
+  work: (n: number) => Promise<void>,
+): Promise<void> {
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: lanes }, async () => {
+      while (next < count) {
+        const n = next;
+        next += 1;
+        await work(n);
+      }
+    }),
+  );
+}
+
 describe('the outbox in Postgres', () => {
+  // Two instances' pools, as two processes have: a connection for each unit open at once, and one
+  // for the relay.
+  let first: PostgresDatabase;
   let second: PostgresDatabase;
   const P1 = randomUUID();
   const P2 = randomUUID();
 
   beforeAll(() => {
-    second = createPostgresDatabase({ url: testDatabase.url, logger: silentLogger });
+    const pool = () =>
+      createPostgresDatabase({
+        url: testDatabase.url,
+        logger: silentLogger,
+        maxConnections: OPEN_UNITS + 1,
+      });
+    first = pool();
+    second = pool();
   });
   afterAll(async () => {
-    await second.close();
+    await Promise.all([first.close(), second.close()]);
   });
   beforeEach(async () => {
     await testDatabase.database.db.execute(
@@ -152,27 +189,31 @@ describe('the outbox in Postgres', () => {
   });
 
   it('keeps every stream gap-free while many units append and two relays run at once', async () => {
-    const a = instance(testDatabase.database);
+    const a = instance(first);
     const b = instance(second);
     const producing = { done: false };
     const relays = Promise.all([relayUntil(a.relay, producing), relayUntil(b.relay, producing)]);
 
     const produced: DomainEvent[] = [];
-    await Promise.all(
-      Array.from({ length: 40 }, async (_, index) => {
-        const { uow, outbox } = index % 2 === 0 ? a : b;
-        const events = [
-          event({ projectId: index % 3 === 0 ? P2 : P1 }),
-          ...(index % 4 === 0
-            ? [event({ audience: { kind: 'users', userIds: ['user-2', `user-${index}`] } })]
-            : []),
-        ];
-        await uow.run(() => outbox.append(events));
-        produced.push(...events);
-      }),
-    );
-    producing.done = true;
-    await relays;
+    const append = async (index: number) => {
+      const { uow, outbox } = index % 2 === 0 ? a : b;
+      const events = [
+        event({ projectId: index % 3 === 0 ? P2 : P1 }),
+        ...(index % 4 === 0
+          ? [event({ audience: { kind: 'users', userIds: ['user-2', `user-${index}`] } })]
+          : []),
+      ];
+      await uow.run(() => outbox.append(events));
+      produced.push(...events);
+    };
+    // Each instance appends its half, the even units or the odd ones, OPEN_UNITS at a time.
+    const units = Promise.all(
+      [0, 1].map((half) => inLanes(OPEN_UNITS, UNITS / 2, (n) => append(2 * n + half))),
+    ).finally(() => {
+      producing.done = true;
+    });
+    // Awaited together: a unit that fails still stops the relays, and fails the test on its own.
+    await Promise.all([units, relays]);
 
     const perStream = new Map<string, number>();
     for (const produce of produced) {
@@ -192,7 +233,7 @@ describe('the outbox in Postgres', () => {
   });
 
   it('numbers dependent events in the order they happened, while relays run', async () => {
-    const a = instance(testDatabase.database);
+    const a = instance(first);
     const b = instance(second);
     const producing = { done: false };
     const relays = Promise.all([relayUntil(a.relay, producing), relayUntil(b.relay, producing)]);

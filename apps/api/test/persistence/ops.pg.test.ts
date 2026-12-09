@@ -27,7 +27,7 @@ async function harness() {
 
 opsContract('postgres', harness);
 
-/** A person, their project, and an ops task in it, inserted directly. */
+/** A person, two projects of theirs, and an ops task in the first, inserted directly. */
 async function setting() {
   const { users, projects, tasks } = await harness();
   const at = new Date('2026-03-01T09:00:00.000Z');
@@ -43,20 +43,22 @@ async function setting() {
     clerkUpdatedAt: null,
     createdAt: at,
   });
-  const projectId = randomUUID();
-  await projects.insert({
-    id: projectId,
-    title: 'Rules',
-    story: null,
-    timezone: 'UTC',
-    status: 'active',
-    activatedAt: at,
-    completedAt: null,
-    createdBy: userId,
-    createdAt: at,
-    updatedAt: at,
-    version: 1,
-  });
+  const [projectId, otherProjectId] = [randomUUID(), randomUUID()];
+  for (const id of [projectId, otherProjectId]) {
+    await projects.insert({
+      id,
+      title: 'Rules',
+      story: null,
+      timezone: 'UTC',
+      status: 'active',
+      activatedAt: at,
+      completedAt: null,
+      createdBy: userId,
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    });
+  }
   const taskId = randomUUID();
   await tasks.insert({
     id: taskId,
@@ -78,7 +80,7 @@ async function setting() {
     updatedAt: at,
     version: 1,
   });
-  return { userId, projectId, taskId };
+  return { userId, projectId, otherProjectId, taskId };
 }
 
 /** The SQLSTATE a statement failed with, or `ok`. */
@@ -101,8 +103,9 @@ describe('ops tasks in Postgres', () => {
 
   it('refuses checklist items that break its rules', async () => {
     const { db } = testDatabase.database;
-    const { userId, projectId, taskId } = await setting();
+    const { userId, projectId, otherProjectId, taskId } = await setting();
     const row = {
+      project: projectId,
       task: taskId,
       done: false,
       doneBy: null as string | null,
@@ -117,7 +120,7 @@ describe('ops tasks in Postgres', () => {
         db.execute(
           sql`insert into checklist_items (id, project_id, task_id, text, done, done_by, done_at,
                 assignee_id, rank, created_by, created_at, updated_at, version)
-              values (${randomUUID()}, ${projectId}, ${values.task}, 'Call the venue',
+              values (${randomUUID()}, ${values.project}, ${values.task}, 'Call the venue',
                 ${values.done}, ${values.doneBy}, ${values.doneAt}, ${values.assignee},
                 ${values.rank}, ${userId}, now(), now(), ${values.version})`,
         ),
@@ -135,21 +138,23 @@ describe('ops tasks in Postgres', () => {
     expect(await insert({ rank: 'i0' })).toBe('23514');
     expect(await insert({ rank: 'I' })).toBe('23514');
     expect(await insert({ version: 0 })).toBe('23514');
-    // 23503: foreign_key_violation, for a task or a person that does not exist.
+    // 23503: foreign_key_violation, for a task or a person that does not exist, or a task of
+    // another project.
     expect(await insert({ task: randomUUID() })).toBe('23503');
     expect(await insert({ assignee: randomUUID() })).toBe('23503');
+    expect(await insert({ project: otherProjectId })).toBe('23503');
   });
 
-  it('refuses ops details with an unknown category, a link that is not https, or no task', async () => {
+  it('refuses ops details with an unknown category, a link that is not https, or no task in their project', async () => {
     const { db } = testDatabase.database;
-    const { userId, projectId, taskId } = await setting();
-    const insert = (values: { task?: string; category?: string; url?: string }) =>
+    const { userId, projectId, otherProjectId, taskId } = await setting();
+    const insert = (values: { project?: string; task?: string; category?: string; url?: string }) =>
       outcome(
         db.execute(
           sql`insert into ops_details (task_id, project_id, category, vendor_url, updated_by,
                 updated_at)
-              values (${values.task ?? taskId}, ${projectId}, ${values.category ?? null},
-                ${values.url ?? null}, ${userId}, now())
+              values (${values.task ?? taskId}, ${values.project ?? projectId},
+                ${values.category ?? null}, ${values.url ?? null}, ${userId}, now())
               on conflict (task_id) do nothing`,
         ),
       );
@@ -157,7 +162,9 @@ describe('ops tasks in Postgres', () => {
     expect(await insert({ category: 'catering' })).toBe('23514');
     expect(await insert({ url: 'http://oldmill.example' })).toBe('23514');
     expect(await insert({ url: 'javascript:alert(1)' })).toBe('23514');
+    // Before any row is there: a conflicting insert does nothing, and checks nothing.
     expect(await insert({ task: randomUUID() })).toBe('23503');
+    expect(await insert({ project: otherProjectId })).toBe('23503');
     expect(await insert({ category: 'venue', url: 'https://oldmill.example/' })).toBe('ok');
     expect(await insert({})).toBe('ok');
   });
