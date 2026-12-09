@@ -5014,6 +5014,547 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/task-proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's task proposals
+         * @description Tasks members' own Claude Code proposed, usually from the chat, newest first. Pending ones wait for a member to accept or reject them, and come with the open tasks they may repeat.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description Only proposals in this state: `pending` for those to decide. */
+                    status?: "pending" | "accepted" | "rejected";
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of proposals. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskProposalPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/task-proposals/{proposalId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a task proposal
+         * @description Puts the proposed task on the board, with any changes sent, by the rules for adding a task (422 `task_invalid`, such as for a suggested assignee who has left), and Troupe says so in the project's channel. Any member decides, on the web: Claude Code only proposes (403 `agent_not_allowed`). A proposal is decided once (409 `task_proposal_decided`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    proposalId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["TaskProposalAcceptance"];
+                };
+            };
+            responses: {
+                /** @description The accepted proposal, and the task it made. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AcceptedTaskProposal"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/task-proposals/{proposalId}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject a task proposal
+         * @description Turns the proposed task down, with a reason if you give one. Any member decides, on the web: Claude Code only proposes (403 `agent_not_allowed`). A proposal is decided once (409 `task_proposal_decided`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    proposalId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: {
+                content: {
+                    "application/json": components["schemas"]["TaskProposalRejection"];
+                };
+            };
+            responses: {
+                /** @description The rejected proposal. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskProposal"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/tasks/{taskId}/notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A task's notes
+         * @description What people, and their own Claude Code, left on the task for whoever works on it next: newest first. Every member reads them.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of notes. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["NotePage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Add a note to a task
+         * @description Any member may, on the web or through their own Claude Code. A note stays as written: add another to correct it. It reaches the activity feed, and notifies nobody.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    taskId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewNote"];
+                };
+            };
+            responses: {
+                /** @description The new note. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Note"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
         parameters: {
             query?: never;
@@ -9170,12 +9711,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete")[];
+            actions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete")[];
+            ownActions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "member.manage" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -9504,7 +10045,7 @@ export interface components {
             /** @description What it is about, to link to; null when it names nothing. */
             object: {
                 /**
-                 * @description `project`, `membership`, `invitation`, `proposal` or `agreement`.
+                 * @description `project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, `asset` or `task_proposal`, and more as Troupe grows.
                  * @example proposal
                  */
                 kind: string;
@@ -9737,6 +10278,147 @@ export interface components {
                 /** @description Everyone's tasks linked to it, in board order, done ones too. */
                 tasks: components["schemas"]["Task"][];
             }[];
+        };
+        TaskProposalPage: {
+            items: components["schemas"]["TaskProposalListing"][];
+            nextCursor: string | null;
+        };
+        TaskProposalListing: {
+            proposal: components["schemas"]["TaskProposal"];
+            /** @description While it is pending: the project's open tasks with the same title, case aside. It may be work the board has already. */
+            duplicates: components["schemas"]["Task"][];
+        };
+        TaskProposal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** @example Book the bus */
+            title: string;
+            /** @description Markdown. Render it, like everything a proposal says, as untrusted text. */
+            description: string | null;
+            /** @enum {string} */
+            kind: "work" | "ops";
+            /**
+             * Format: uuid
+             * @description Who the proposer suggests should do it: a member when it was proposed.
+             */
+            suggestedAssigneeId: string | null;
+            /**
+             * Format: date
+             * @description In the project's time zone.
+             * @example 2026-04-30
+             */
+            dueDate: string | null;
+            /** @description The chat messages it came from, in the project's channel or a task's thread, in the order given. Any deleted since read as deleted. */
+            sourceMessageIds: string[];
+            /**
+             * @description `pending` until a member accepts it onto the board or rejects it.
+             * @enum {string}
+             */
+            status: "pending" | "accepted" | "rejected";
+            /** Format: uuid */
+            proposedBy: string;
+            /**
+             * @description `claude_code` when the proposer's own Claude Code made it.
+             * @enum {string}
+             */
+            via: "web" | "claude_code";
+            /** Format: date-time */
+            createdAt: string;
+            /**
+             * Format: uuid
+             * @description Who accepted or rejected it.
+             */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /**
+             * Format: uuid
+             * @description The task accepting it made; null if not accepted, or once that task is deleted.
+             */
+            taskId: string | null;
+            /** @description Why it was rejected, if said. */
+            rejectReason: string | null;
+            version: number;
+        };
+        AcceptedTaskProposal: {
+            proposal: components["schemas"]["TaskProposal"];
+            task: components["schemas"]["Task"];
+        };
+        /** @description Changes to make on the way to the board. Left out, the title, description, kind and due date are the proposal's, the assignee its suggested one, and the rest a new task's defaults. It goes last in To do. */
+        TaskProposalAcceptance: {
+            /**
+             * @description Up to 200 characters, on one line.
+             * @example Cut the trailer
+             */
+            title?: string;
+            /** @description Markdown, up to 20000 characters; null removes it. */
+            description?: string | null;
+            /** @enum {string} */
+            kind?: "work" | "ops";
+            /**
+             * Format: uuid
+             * @description A current member; null for nobody.
+             */
+            assigneeId?: string | null;
+            /**
+             * Format: date
+             * @example 2026-04-30
+             */
+            dueDate?: string | null;
+            /** @enum {string} */
+            priority?: "low" | "normal" | "high" | "urgent";
+            /**
+             * @description Up to 10, each up to 30 characters; stored lowercase.
+             * @example [
+             *       "edit"
+             *     ]
+             */
+            labels?: string[];
+            /** @description The key of a deliverable in the current agreement; null unlinks. */
+            deliverableKey?: string | null;
+            /** @description Only owners turn it off (403 `not_allowed` for members). */
+            requiresReview?: boolean;
+        };
+        TaskProposalRejection: {
+            /**
+             * @description Why, up to 500 characters, for whoever proposed it.
+             * @example We have this one already.
+             */
+            reason?: string | null;
+        };
+        NotePage: {
+            items: components["schemas"]["Note"][];
+            nextCursor: string | null;
+        };
+        Note: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** Format: uuid */
+            taskId: string;
+            author: components["schemas"]["Person"] & unknown;
+            /**
+             * @description Markdown. Render it as untrusted text.
+             * @example Exported at 4K, 24 fps. The grade is `grades/spring.cube`.
+             */
+            body: string;
+            /**
+             * @description How it was written: `web` in the app, `claude_code` by the author's own Claude Code.
+             * @enum {string}
+             */
+            via: "web" | "claude_code";
+            /** Format: date-time */
+            createdAt: string;
+        };
+        NewNote: {
+            /**
+             * @description Markdown, up to 10000 characters; not blank.
+             * @example Exported at 4K, 24 fps.
+             */
+            body: string;
         };
         /** @description An ops task's details and checklist. */
         TaskOps: {

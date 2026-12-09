@@ -1,5 +1,7 @@
 import type { Membership, Project } from '../../domain/projects.js';
-import { type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
+import type { Note } from '../../domain/notes.js';
+import { titleKey, type TaskProposal } from '../../domain/task-proposals.js';
+import { TASK_STATUSES, type Task, type TaskStatus, UNASSIGNED } from '../../domain/tasks.js';
 import { nextVersion } from '../../domain/versioning.js';
 import {
   type AssignedQuery,
@@ -11,8 +13,10 @@ import {
   taskNotFound,
 } from '../tasks.js';
 import { MemoryAssetTables } from './assets.js';
+import { NOTES } from './notes.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
+import { TASK_PROPOSALS } from './task-proposals.js';
 
 /** The memory table of each project's last task number (#28), keyed by project id. */
 export const TASK_COUNTERS = 'task_counters';
@@ -45,6 +49,9 @@ export class MemoryTaskRepository implements TaskRepository {
   readonly #reads: MemoryTable<{ readonly id: string; readonly marker: { channelId: string } }>;
   /** And what is attached to it (#24). */
   readonly #assets: MemoryAssetTables;
+  /** Its notes go with it; a proposal it was made from lets go of it (#29). */
+  readonly #notes: MemoryTable<Note>;
+  readonly #proposals: MemoryTable<TaskProposal>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -57,6 +64,8 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#messages = new MemoryTable(store, 'messages');
     this.#reads = new MemoryTable(store, 'channel_reads');
     this.#assets = new MemoryAssetTables(store);
+    this.#notes = new MemoryTable(store, NOTES);
+    this.#proposals = new MemoryTable(store, TASK_PROPOSALS);
   }
 
   nextNumber(projectId: string): Promise<number> {
@@ -127,6 +136,12 @@ export class MemoryTaskRepository implements TaskRepository {
         if (read.marker.channelId === channel.id) this.#reads.delete(read.id);
       }
       this.#channels.delete(channel.id);
+    }
+    for (const note of this.#notes.all()) {
+      if (note.taskId === id) this.#notes.delete(note.id);
+    }
+    for (const proposal of this.#proposals.all()) {
+      if (proposal.taskId === id) this.#proposals.update({ ...proposal, taskId: null });
     }
     this.#rows.delete(id);
     return Promise.resolve();
@@ -208,6 +223,33 @@ export class MemoryTaskRepository implements TaskRepository {
           (task) => task.deliverableKey !== null && deliverableKeys.includes(task.deliverableKey),
         )
         .sort(byBoardOrder),
+    );
+  }
+
+  findOpenByTitles(projectId: string, titles: readonly string[]): Promise<Task[]> {
+    const keys = new Set(titles.map(titleKey));
+    return Promise.resolve(
+      this.#project(projectId)
+        .filter((task) => task.status !== 'done' && keys.has(titleKey(task.title)))
+        .sort(byBoardOrder),
+    );
+  }
+
+  countByStatus(projectId: string): Promise<Record<TaskStatus, number>> {
+    const counts = Object.fromEntries(TASK_STATUSES.map((status) => [status, 0])) as Record<
+      TaskStatus,
+      number
+    >;
+    for (const task of this.#project(projectId)) counts[task.status] += 1;
+    return Promise.resolve(counts);
+  }
+
+  listDue(projectId: string, limit: number): Promise<Task[]> {
+    return Promise.resolve(
+      this.#project(projectId)
+        .filter((task) => task.status !== 'done' && task.dueDate !== null)
+        .sort((a, b) => compare(a.dueDate ?? '', b.dueDate ?? '') || a.number - b.number)
+        .slice(0, limit),
     );
   }
 

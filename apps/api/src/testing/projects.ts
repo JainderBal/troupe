@@ -14,6 +14,8 @@ import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryReadRepository } from '../repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
+import { MemoryNoteRepository } from '../repositories/memory/notes.js';
+import { MemoryTaskProposalRepository } from '../repositories/memory/task-proposals.js';
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
@@ -40,6 +42,9 @@ import { ProjectService } from '../services/projects.js';
 import { OpsService } from '../services/ops.js';
 import { ReadService } from '../services/reads.js';
 import { RealtimeService } from '../services/realtime.js';
+import { NoteService } from '../services/notes.js';
+import { ProjectContextService } from '../services/project-context.js';
+import { TaskProposalService } from '../services/task-proposals.js';
 import { TaskService, TaskUnassigner } from '../services/tasks.js';
 import { ProposalCanceller, TermsService } from '../services/terms.js';
 import { createMemoryEmail } from './email.js';
@@ -53,8 +58,8 @@ export const TEST_API_URL = 'http://localhost:4000';
 
 /**
  * Projects, members, invitations, terms, agreements, the lifecycle, the activity feed, the board,
- * chat, read state, realtime streams, files, notifications and agent tokens over the same memory
- * store and unit of work as `identity`, as the container wires them. `mail` keeps the email they queue; `storage`
+ * chat, read state, realtime streams, files, notifications, agent tokens, task proposals and notes
+ * over the same memory store and unit of work as `identity`, as the container wires them. `mail` keeps the email they queue; `storage`
  * the files uploaded; `relayActivity` numbers recorded events, hints the realtime hub and delivers
  * them to the feed, as the relay would; `relayEvents` delivers them to notifications too.
  */
@@ -178,6 +183,35 @@ export function createMemoryProjects(
     assets,
     ops,
   });
+  const taskProposalRepository = new MemoryTaskProposalRepository(store);
+  const taskProposals = new TaskProposalService({
+    unitOfWork,
+    authz,
+    proposals: taskProposalRepository,
+    tasks: taskRepository,
+    chat: chatRepository,
+    memberships: membershipRepository,
+    board: tasks,
+    notices: chat,
+    events,
+    ...deps,
+  });
+  const noteRepository = new MemoryNoteRepository(store);
+  const notes = new NoteService({
+    unitOfWork,
+    authz,
+    notes: noteRepository,
+    tasks: taskRepository,
+    users,
+    events,
+    ...deps,
+  });
+  const projectContext = new ProjectContextService({
+    authz,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    tasks: taskRepository,
+  });
   const readRepository = new MemoryReadRepository(store);
   const reads = new ReadService({
     unitOfWork,
@@ -283,6 +317,9 @@ export function createMemoryProjects(
     agentTokens,
     agentCalls,
     agentWork,
+    taskProposals,
+    notes,
+    projectContext,
     relayActivity,
     relayEvents,
     projectRepository,
@@ -299,6 +336,8 @@ export function createMemoryProjects(
     notificationRepository,
     agentTokenRepository,
     agentToolCallRepository,
+    taskProposalRepository,
+    noteRepository,
     storage,
     streamTickets,
     hub,

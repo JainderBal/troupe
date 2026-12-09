@@ -1,9 +1,12 @@
 import { z } from 'zod';
-import { DEFAULT_PAGE_LIMIT, MAX_PAGE_LIMIT } from '../../domain/pagination.js';
 import { PROJECT_STATUSES } from '../../domain/projects.js';
+import type { Actor } from '../../domain/users.js';
+import type { ProjectContext } from '../../services/project-context.js';
 import type { ProjectView } from '../../services/projects.js';
 import { defineTool, type AgentTool, type McpServices } from '../registry.js';
 import { untrusted } from '../untrusted.js';
+import { pageInput } from './paging.js';
+import { deliverableSummary, personSummary, taskSummary } from './tasks.js';
 
 /** A project as tools show it in lists: what it is called, its state, and the person's role. */
 export function projectSummary({ project, role }: ProjectView) {
@@ -19,7 +22,45 @@ export function projectSummary({ project, role }: ProjectView) {
   };
 }
 
-export function projectTools({ projects }: McpServices): AgentTool[] {
+/**
+ * A project at a glance, as tools show it. Of the agreement, what the work needs: its dates and
+ * deliverables. How the money is split stays in the web app.
+ */
+function contextOutput(context: ProjectContext, actor: Actor) {
+  const { project, role, members, agreement, board, due } = context;
+  return {
+    project: {
+      id: project.id,
+      title: untrusted(project.title),
+      story: untrusted(project.story),
+      status: project.status,
+      timezone: project.timezone,
+      activatedAt: project.activatedAt?.toISOString() ?? null,
+      completedAt: project.completedAt?.toISOString() ?? null,
+    },
+    role,
+    members: members.map(({ membership, user }) => ({
+      ...personSummary(user),
+      role: membership.role,
+      you: user.id === actor.userId,
+    })),
+    agreement:
+      agreement === null
+        ? null
+        : {
+            version: agreement.version,
+            effectiveFrom: agreement.effectiveFrom.toISOString(),
+            startDate: agreement.startDate,
+            endDate: agreement.endDate,
+            notes: untrusted(agreement.notes),
+            deliverables: agreement.deliverables.map(deliverableSummary),
+          },
+    board: { ...board },
+    due: due.map((task) => taskSummary(task, actor)),
+  };
+}
+
+export function projectTools({ projects, projectContext }: McpServices): AgentTool[] {
   return [
     defineTool({
       name: 'list_projects',
@@ -32,25 +73,29 @@ export function projectTools({ projects }: McpServices): AgentTool[] {
       input: z
         .object({
           status: z.enum(PROJECT_STATUSES).optional().describe('Only projects in this state.'),
-          limit: z
-            .number()
-            .int()
-            .min(1)
-            .max(MAX_PAGE_LIMIT)
-            .optional()
-            .describe(`How many to return; ${String(DEFAULT_PAGE_LIMIT)} when left out.`),
-          cursor: z
-            .string()
-            .min(1)
-            .max(512)
-            .optional()
-            .describe('The `nextCursor` of the previous page.'),
+          ...pageInput,
         })
         .strict(),
       readOnly: true,
       async run({ actor }, input) {
         const page = await projects.list(actor, input);
         return { items: page.items.map(projectSummary), nextCursor: page.nextCursor };
+      },
+    }),
+    defineTool({
+      name: 'get_project_context',
+      title: 'Read a project at a glance',
+      description:
+        'Everything to find your way in a project, in one call: its title, story and state, the ' +
+        "person's role, the members (with the handles to mention them by), the agreed terms' " +
+        'dates and deliverables (who delivers what, by when), how many tasks each column of the ' +
+        'board holds, and the open tasks due soonest. Read it before working in a project.',
+      input: z
+        .object({ projectId: z.uuid().describe('The project, by its id from list_projects.') })
+        .strict(),
+      readOnly: true,
+      async run({ actor }, { projectId }) {
+        return contextOutput(await projectContext.context(actor, projectId), actor);
       },
     }),
   ];

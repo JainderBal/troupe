@@ -31,7 +31,7 @@ const status = z.enum(TASK_STATUSES).openapi({
     'submitted) or `done`.',
 });
 
-const TaskSchema = z
+export const TaskSchema = z
   .object({
     id: z.uuid(),
     projectId: z.uuid(),
@@ -152,6 +152,9 @@ const fields = {
     example: 'Waiting on the footage',
   }),
 };
+
+/** A task's fields as requests send them, for routes that make tasks some other way. */
+export { title as taskTitleSchema, fields as taskFieldSchemas };
 
 const NewTaskSchema = z
   .strictObject({
@@ -386,7 +389,7 @@ const getMyLane = createRoute({
   },
 });
 
-function toTask(task: Task): z.infer<typeof TaskSchema> {
+export function toTask(task: Task): z.infer<typeof TaskSchema> {
   return {
     ...task,
     ref: taskRef(task),

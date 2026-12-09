@@ -39,6 +39,8 @@ import { PostgresOpsRepository } from './infra/db/ops-repository.js';
 import { PostgresChatRepository } from './infra/db/chat-repository.js';
 import { PostgresReadRepository } from './infra/db/read-repository.js';
 import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-repository.js';
+import { PostgresNoteRepository } from './infra/db/note-repository.js';
+import { PostgresTaskProposalRepository } from './infra/db/task-proposal-repository.js';
 import { PostgresTaskRepository } from './infra/db/task-repository.js';
 import { PostgresAgreementRepository } from './infra/db/agreement-repository.js';
 import { PostgresAssetRepository } from './infra/db/asset-repository.js';
@@ -92,6 +94,8 @@ import { MemoryOpsRepository } from './repositories/memory/ops.js';
 import { MemoryChatRepository } from './repositories/memory/chat.js';
 import { MemoryReadRepository } from './repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js';
+import { MemoryNoteRepository } from './repositories/memory/notes.js';
+import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
 import { MemoryAssetRepository } from './repositories/memory/assets.js';
@@ -103,6 +107,8 @@ import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
 import type { ReadRepository } from './repositories/reads.js';
 import type { StreamTicketRepository } from './repositories/realtime.js';
+import type { NoteRepository } from './repositories/notes.js';
+import type { TaskProposalRepository } from './repositories/task-proposals.js';
 import type { TaskRepository } from './repositories/tasks.js';
 import type { AgreementRepository } from './repositories/agreements.js';
 import type { AssetRepository } from './repositories/assets.js';
@@ -139,6 +145,9 @@ import { OpsService } from './services/ops.js';
 import { ChatService } from './services/chat.js';
 import { ReadService } from './services/reads.js';
 import { RealtimeService } from './services/realtime.js';
+import { NoteService } from './services/notes.js';
+import { ProjectContextService } from './services/project-context.js';
+import { TaskProposalService } from './services/task-proposals.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -371,6 +380,20 @@ function createTaskRepository(persistence: Persistence): TaskRepository {
 function createOpsRepository(persistence: Persistence): OpsRepository {
   if (persistence.kind === 'postgres') return new PostgresOpsRepository(persistence.unitOfWork);
   return new MemoryOpsRepository(persistence.store);
+}
+
+/** Tasks proposed from each project's chat, in the unit of work's database. */
+function createTaskProposalRepository(persistence: Persistence): TaskProposalRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresTaskProposalRepository(persistence.unitOfWork);
+  }
+  return new MemoryTaskProposalRepository(persistence.store);
+}
+
+/** Notes on each project's tasks, in the unit of work's database. */
+function createNoteRepository(persistence: Persistence): NoteRepository {
+  if (persistence.kind === 'postgres') return new PostgresNoteRepository(persistence.unitOfWork);
+  return new MemoryNoteRepository(persistence.store);
 }
 
 /** Each project's chat channels and messages, in the unit of work's database. */
@@ -755,6 +778,37 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     assets,
     ops,
   });
+  const taskProposals = new TaskProposalService({
+    unitOfWork,
+    authz,
+    proposals: createTaskProposalRepository(persistence),
+    tasks: taskRepository,
+    chat: chatRepository,
+    memberships: projectRepositories.memberships,
+    board: tasks,
+    notices: chat,
+    events,
+    ids,
+    clock,
+    logger,
+  });
+  const notes = new NoteService({
+    unitOfWork,
+    authz,
+    notes: createNoteRepository(persistence),
+    tasks: taskRepository,
+    users,
+    events,
+    ids,
+    clock,
+    logger,
+  });
+  const projectContext = new ProjectContextService({
+    authz,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    tasks: taskRepository,
+  });
   const reads = new ReadService({
     unitOfWork,
     reads: createReadRepository(persistence),
@@ -904,7 +958,18 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
 
   // Before the pools close, so no tool call is left reading one.
   const mcp = createMcpEndpoint(
-    { agentCalls, agentTokens, agentWork, profiles, projects, tasks },
+    {
+      agentCalls,
+      agentTokens,
+      agentWork,
+      chat,
+      notes,
+      profiles,
+      projectContext,
+      projects,
+      taskProposals,
+      tasks,
+    },
     {
       onError: (error) => {
         logger.warn({ err: error.message }, 'mcp request refused');
@@ -933,6 +998,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     lifecycle,
     activity,
     tasks,
+    taskProposals,
+    notes,
     ops,
     chat,
     reads,

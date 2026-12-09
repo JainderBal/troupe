@@ -407,6 +407,49 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
       expect(await tasks.listByNumber(grace, 9)).toEqual([]);
     });
 
+    it('finds open tasks by title regardless of case, counts columns and lists what is due', async () => {
+      const ada = await user();
+      const spring = await project(ada);
+      const other = await project(ada);
+      const trailer = task(spring, ada, { title: 'Cut the Trailer', rank: 'b' });
+      const again = task(spring, ada, {
+        title: 'cut the trailer',
+        status: 'blocked',
+        blockedReason: 'Waiting for music',
+        rank: 'a',
+      });
+      const done = task(spring, ada, { title: 'Cut the trailer', status: 'done' });
+      const teaser = task(spring, ada, { title: 'Post the teaser', dueDate: '2026-03-09' });
+      const venue = task(spring, ada, { title: 'Book a venue', dueDate: '2026-03-02' });
+      const tie = task(spring, ada, { title: 'Book a bus', dueDate: '2026-03-02' });
+      const finished = task(spring, ada, { title: 'Old', dueDate: '2026-03-01', status: 'done' });
+      const elsewhere = task(other, ada, { title: 'Cut the trailer', dueDate: '2026-03-01' });
+      await insert(trailer, again, done, teaser, venue, tie, finished, elsewhere);
+
+      expect(ids(await tasks.findOpenByTitles(spring, ['CUT THE TRAILER', 'Nothing']))).toEqual([
+        again.id,
+        trailer.id,
+      ]);
+      expect(await tasks.findOpenByTitles(spring, [])).toEqual([]);
+      expect(await tasks.countByStatus(spring)).toEqual({
+        todo: 4,
+        in_progress: 0,
+        blocked: 1,
+        in_review: 0,
+        done: 2,
+      });
+      expect(await tasks.countByStatus(await project(ada))).toEqual({
+        todo: 0,
+        in_progress: 0,
+        blocked: 0,
+        in_review: 0,
+        done: 0,
+      });
+      const [first, second] = [venue, tie].sort((a, b) => a.number - b.number);
+      expect(ids(await tasks.listDue(spring, 10))).toEqual([first!.id, second!.id, teaser.id]);
+      expect(ids(await tasks.listDue(spring, 1))).toEqual([first!.id]);
+    });
+
     it('deletes a project’s tasks with the project', async () => {
       const ada = await user();
       const projectId = await project(ada, { status: 'forming', activatedAt: null });

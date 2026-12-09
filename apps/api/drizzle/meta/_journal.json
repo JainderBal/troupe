@@ -176,6 +176,13 @@
       "when": 1796778847985,
       "tag": "0024_task_numbers",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796778935014,
+      "tag": "0025_task_proposals_and_notes",
+      "breakpoints": true
     }
   ]
 }

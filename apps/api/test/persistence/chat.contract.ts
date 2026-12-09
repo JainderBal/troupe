@@ -237,6 +237,20 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
         expect(await chat.getMessage(general.id, randomUUID())).toBeNull();
       });
 
+      it('finds the project’s messages by id, in any of its channels (#29)', async () => {
+        const general = await chat.ensureChannel(channel());
+        const lane = await chat.ensureChannel(channel({ kind: 'lane', ownerId: ada }));
+        const inGeneral = message(general.id);
+        const inLane = message(lane.id);
+        await chat.insertMessage(inGeneral);
+        await chat.insertMessage(inLane);
+
+        const found = await chat.findMessages(projectId, [inLane.id, inGeneral.id, randomUUID()]);
+        expect(found.map(({ id }) => id).sort()).toEqual([inGeneral.id, inLane.id].sort());
+        expect(await chat.findMessages(projectId, [])).toEqual([]);
+        expect(await chat.findMessages(randomUUID(), [inGeneral.id])).toEqual([]);
+      });
+
       it('saves an edit and a deletion', async () => {
         const general = await chat.ensureChannel(channel());
         const stored = message(general.id, { mentions: [grace], assetIds: [randomUUID()] });

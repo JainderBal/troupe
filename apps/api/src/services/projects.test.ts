@@ -306,13 +306,22 @@ describe('ProjectService', () => {
           'terms.propose',
           'terms.respond',
           'task.create',
+          'task.propose',
+          'note.add',
           'message.post',
           'chat.mark_read',
           'asset.add',
         ],
       });
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
-        actions: ['project.read', 'task.update', 'message.post', 'asset.add'],
+        actions: [
+          'project.read',
+          'task.update',
+          'task.propose',
+          'note.add',
+          'message.post',
+          'asset.add',
+        ],
       });
       await setStatus(created.id, 'done');
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({

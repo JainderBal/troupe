@@ -70,6 +70,12 @@ describe('objectOf', () => {
     ['task.created', { taskId: OBJECT }, { kind: 'task', id: OBJECT }],
     ['checklist.item_checked', { taskId: OBJECT, itemId: PROJECT }, { kind: 'task', id: OBJECT }],
     ['ops_task.done', { opsTaskId: OBJECT }, { kind: 'ops_task', id: OBJECT }],
+    [
+      'task_proposal.accepted',
+      { taskProposalId: OBJECT, taskId: PROJECT },
+      { kind: 'task_proposal', id: OBJECT },
+    ],
+    ['note.added', { noteId: PROJECT, taskId: OBJECT }, { kind: 'task', id: OBJECT }],
   ])('finds what %s is about', (type, payload, object) => {
     expect(objectOf({ type, projectId: PROJECT, payload })).toEqual(object);
   });

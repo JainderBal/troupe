@@ -26,9 +26,31 @@ describe.each(ERAS)('the MCP endpoint, %s era', (era) => {
     expect(client.getInstructions()).toBe(SERVER_INSTRUCTIONS);
 
     const { tools } = await client.listTools();
-    const reads = ['whoami', 'list_projects', 'list_my_tasks', 'get_task_brief'];
-    const changes = ['start_work', 'post_update', 'set_task_status', 'finish_work'];
-    expect(tools.map((tool) => tool.name)).toEqual([...reads, ...changes]);
+    expect(tools.map((tool) => tool.name)).toEqual([
+      'whoami',
+      'list_projects',
+      'get_project_context',
+      'list_my_tasks',
+      'get_task_brief',
+      'start_work',
+      'post_update',
+      'set_task_status',
+      'finish_work',
+      'add_note',
+      'read_notes',
+      'read_chat',
+      'post_to_chat',
+      'propose_tasks',
+    ]);
+    const reads = [
+      'whoami',
+      'list_projects',
+      'get_project_context',
+      'list_my_tasks',
+      'get_task_brief',
+      'read_notes',
+      'read_chat',
+    ];
     for (const tool of tools) {
       expect(tool.annotations).toMatchObject({
         readOnlyHint: reads.includes(tool.name),
