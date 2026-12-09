@@ -253,6 +253,17 @@ export function withdrawn(application: Application, now: Date): Application | nu
 }
 
 /**
+ * The application, accepted by an owner (#94); null when it is accepted already.
+ *
+ * @throws InvalidState `application_closed` once it was declined or withdrawn
+ */
+export function accepted(application: Application, by: string, now: Date): Application | null {
+  if (application.status === 'accepted') return null;
+  if (application.status !== 'open') throw applicationClosed();
+  return closed(application, 'accepted', by, now);
+}
+
+/**
  * The application, declined by an owner, with what they wrote to the applicant; null when it is
  * declined already.
  *

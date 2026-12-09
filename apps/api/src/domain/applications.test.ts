@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  accepted,
   alreadyMember,
   applicantOf,
   type Application,
@@ -237,6 +238,28 @@ describe('withdrawn', () => {
     expect(withdrawn(application({ status: 'withdrawn' }), LATER)).toBeNull();
     for (const status of ['accepted', 'declined'] as const) {
       expect(() => withdrawn(application({ status }), LATER)).toThrow(
+        expect.objectContaining({ code: 'application_closed' }) as unknown,
+      );
+    }
+  });
+});
+
+describe('accepted', () => {
+  it('closes an open application, by the owner who accepted it (#94)', () => {
+    expect(accepted(application(), 'ada', LATER)).toMatchObject({
+      status: 'accepted',
+      declineMessage: null,
+      decidedAt: LATER,
+      decidedBy: 'ada',
+      updatedAt: LATER,
+      version: 2,
+    });
+  });
+
+  it('changes nothing once accepted, and refuses one declined or withdrawn', () => {
+    expect(accepted(application({ status: 'accepted' }), 'ada', LATER)).toBeNull();
+    for (const status of ['declined', 'withdrawn'] as const) {
+      expect(() => accepted(application({ status }), 'ada', LATER)).toThrow(
         expect.objectContaining({ code: 'application_closed' }) as unknown,
       );
     }

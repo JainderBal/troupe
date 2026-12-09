@@ -1,3 +1,5 @@
+import { inWorkspace } from './policies.js';
+import type { Role } from './projects.js';
 import { ACTOR_CHANNELS } from './users.js';
 
 /**
@@ -26,7 +28,15 @@ export function systemActor(userId: string): EventActor {
  * never reach anyone else.
  */
 export type Audience =
-  /** Every member of the event's project, owners included. */
+  /**
+   * Everyone in the event's project, joining members (#94) included: for what they all read, the
+   * project itself, its roles, members and terms.
+   */
+  | { readonly kind: 'everyone' }
+  /**
+   * The members who work in the event's project, owners included: for the work, which joining
+   * members (#94) don't see yet. An event of the work never says `everyone`.
+   */
   | { readonly kind: 'members' }
   /** The project's owners only. */
   | { readonly kind: 'owners' }
@@ -67,8 +77,8 @@ export interface NumberedEvent extends DomainEvent {
 /** The person an event is about to be shown to, and their place in the event's project. */
 export interface Viewer {
   readonly userId: string;
-  /** Null when the viewer is not a member of the event's project (or it has none). */
-  readonly membership: 'owner' | 'member' | null;
+  /** Null when the viewer is not in the event's project (or it has none). */
+  readonly membership: Role | null;
 }
 
 const EVENT_TYPE = /^[a-z][a-z_]*(?:\.[a-z][a-z_]*)+$/;
@@ -110,8 +120,10 @@ export function createEvent(event: DomainEvent): DomainEvent {
 /** Whether `viewer` may see an event with this audience. */
 export function canSee(event: Pick<DomainEvent, 'audience'>, viewer: Viewer): boolean {
   switch (event.audience.kind) {
-    case 'members':
+    case 'everyone':
       return viewer.membership !== null;
+    case 'members':
+      return viewer.membership !== null && inWorkspace(viewer.membership);
     case 'owners':
       return viewer.membership === 'owner';
     case 'users':

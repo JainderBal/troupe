@@ -5,13 +5,14 @@ import {
   AGENT_ALLOWED_ACTIONS,
   decide,
   type Decision,
+  inWorkspace,
   OPEN_WHEN_DONE as OPEN_WHEN_DONE_KINDS,
   permissionsOf,
   POLICY,
   type Policy,
   type PolicySubject,
 } from './policies.js';
-import { PROJECT_STATUSES, ROLES } from './projects.js';
+import { PROJECT_STATUSES, type Role, ROLES } from './projects.js';
 
 const ALLOWED: Decision = { allowed: true };
 const ROLE: Decision = { allowed: false, refusal: 'role' };
@@ -23,49 +24,51 @@ function subject(overrides: Partial<PolicySubject> = {}): PolicySubject {
 }
 
 /**
- * The policy written out by hand: for each action, what an owner and a member get in the web app
- * in a forming project. A change to `POLICY` must change this table too.
+ * The policy written out by hand: for each action, what an owner, a member and a joining member
+ * (#94) get in the web app in a forming project. A change to `POLICY` must change this table too.
  */
-const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
-  'project.read': { owner: ALLOWED, member: ALLOWED },
-  'project.update': { owner: ALLOWED, member: ROLE },
-  'project.delete': { owner: ALLOWED, member: ROLE },
-  'project.activate': { owner: ALLOWED, member: ROLE },
-  'project.complete': { owner: ALLOWED, member: ROLE },
-  'project.leave': { owner: ALLOWED, member: ALLOWED },
-  'page.read': { owner: ALLOWED, member: ROLE },
-  'page.open': { owner: ALLOWED, member: ROLE },
-  'page.close': { owner: ALLOWED, member: ROLE },
-  'role.manage': { owner: ALLOWED, member: ROLE },
-  'application.read': { owner: ALLOWED, member: ROLE },
-  'application.decide': { owner: ALLOWED, member: ROLE },
-  'member.manage': { owner: ALLOWED, member: ROLE },
-  'member.show': { owner: ALLOWED, member: ALLOWED },
-  'member.hide': { owner: ALLOWED, member: ALLOWED },
-  'invite.create': { owner: ALLOWED, member: ROLE },
-  'invite.suggest': { owner: ALLOWED, member: ALLOWED },
-  'terms.propose': { owner: ALLOWED, member: ALLOWED },
-  'terms.respond': { owner: ALLOWED, member: ALLOWED },
-  // `own`: a member's own proposals only, so not without one.
-  'terms.withdraw': { owner: ALLOWED, member: ROLE },
-  'task.create': { owner: ALLOWED, member: ALLOWED },
+const EXPECTED: Record<Action, Record<Role, Decision>> = {
+  'project.read': { owner: ALLOWED, member: ALLOWED, joining: ALLOWED },
+  // The work: everyone but joining members, until an agreement names them.
+  'workspace.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'project.update': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'project.delete': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'project.activate': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'project.complete': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'project.leave': { owner: ALLOWED, member: ALLOWED, joining: ALLOWED },
+  'page.read': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'page.open': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'page.close': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'role.manage': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'application.read': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'application.decide': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'member.manage': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'member.show': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'member.hide': { owner: ALLOWED, member: ALLOWED, joining: ALLOWED },
+  'invite.create': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'invite.suggest': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'terms.propose': { owner: ALLOWED, member: ALLOWED, joining: ALLOWED },
+  'terms.respond': { owner: ALLOWED, member: ALLOWED, joining: ALLOWED },
+  // `own`: a member's or joining member's own proposals only, so not without one.
+  'terms.withdraw': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'task.create': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   // `own`: tasks the member created or is assigned to.
-  'task.update': { owner: ALLOWED, member: ROLE },
+  'task.update': { owner: ALLOWED, member: ROLE, joining: ROLE },
   // `own`: tasks the member created.
-  'task.delete': { owner: ALLOWED, member: ROLE },
-  'task.waive_review': { owner: ALLOWED, member: ROLE },
-  'task.propose': { owner: ALLOWED, member: ALLOWED },
-  'note.add': { owner: ALLOWED, member: ALLOWED },
-  'message.post': { owner: ALLOWED, member: ALLOWED },
+  'task.delete': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'task.waive_review': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'task.propose': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'note.add': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'message.post': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   // `own` for everyone: only a message's author edits it.
-  'message.edit': { owner: ROLE, member: ROLE },
+  'message.edit': { owner: ROLE, member: ROLE, joining: ROLE },
   // `own`: a member's own messages.
-  'message.delete': { owner: ALLOWED, member: ROLE },
-  'chat.mark_read': { owner: ALLOWED, member: ALLOWED },
-  'asset.add': { owner: ALLOWED, member: ALLOWED },
+  'message.delete': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'chat.mark_read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'asset.add': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   // `own`: files and links the member added.
-  'asset.delete': { owner: ALLOWED, member: ROLE },
-  'brief.create': { owner: ALLOWED, member: ROLE },
+  'asset.delete': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'brief.create': { owner: ALLOWED, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -102,11 +105,13 @@ const PERSON_ONLY: readonly Action[] = [
 ];
 
 /**
- * Actions that still work once a project is done: reading it, its page, its applications (#93)
- * and its chat, taking the page out of reach (#90), and taking yourself off it (#92).
+ * Actions that still work once a project is done: reading it, its work, its page, its
+ * applications (#93) and its chat, taking the page out of reach (#90), and taking yourself off it
+ * (#92).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
+  'workspace.read',
   'page.read',
   'page.close',
   'application.read',
@@ -158,6 +163,7 @@ describe('the permission policy', () => {
   it('lets agents read, work on tasks, propose tasks, add notes, post and keep links', () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
+      'workspace.read',
       'task.update',
       'task.propose',
       'note.add',
@@ -175,7 +181,7 @@ describe('the permission policy', () => {
   describe('an `own` grant', () => {
     const policy: Policy = {
       ...POLICY,
-      'project.update': { owner: 'yes', member: 'own', kind: 'write' },
+      'project.update': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
     };
     const member = subject({ actorId: 'grace', role: 'member' });
 
@@ -205,8 +211,14 @@ describe('the permission policy', () => {
   });
 });
 
+describe('inWorkspace', () => {
+  it('is true for owners and members, not for joining members', () => {
+    expect(ROLES.filter(inWorkspace)).toEqual(['owner', 'member']);
+  });
+});
+
 describe('permissionsOf', () => {
-  it('lists what an owner, a member and an agent may do', () => {
+  it('lists what an owner, a member, a joining member and an agent may do', () => {
     expect(permissionsOf(subject())).toEqual({
       actions: ACTIONS.filter((action) => action !== 'message.edit'),
       ownActions: ['message.edit'],
@@ -214,6 +226,7 @@ describe('permissionsOf', () => {
     expect(permissionsOf(subject({ role: 'member' }))).toEqual({
       actions: [
         'project.read',
+        'workspace.read',
         'project.leave',
         'member.show',
         'member.hide',
@@ -236,9 +249,15 @@ describe('permissionsOf', () => {
         'asset.delete',
       ],
     });
+    // The project, its roles, members and terms, and nothing of the work (#94).
+    expect(permissionsOf(subject({ role: 'joining' }))).toEqual({
+      actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
+      ownActions: ['terms.withdraw'],
+    });
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: [
         'project.read',
+        'workspace.read',
         'task.update',
         'task.propose',
         'note.add',
@@ -249,8 +268,20 @@ describe('permissionsOf', () => {
     });
     // Within the person's role: a member's agent moves only their own tasks.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'member' }))).toEqual({
-      actions: ['project.read', 'task.propose', 'note.add', 'message.post', 'asset.add'],
+      actions: [
+        'project.read',
+        'workspace.read',
+        'task.propose',
+        'note.add',
+        'message.post',
+        'asset.add',
+      ],
       ownActions: ['task.update'],
+    });
+    // A joining member's agent reads what they read, and nothing else.
+    expect(permissionsOf(subject({ via: 'claude_code', role: 'joining' }))).toEqual({
+      actions: ['project.read'],
+      ownActions: [],
     });
   });
 
@@ -258,6 +289,7 @@ describe('permissionsOf', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
       actions: [
         'project.read',
+        'workspace.read',
         'page.read',
         'page.close',
         'application.read',

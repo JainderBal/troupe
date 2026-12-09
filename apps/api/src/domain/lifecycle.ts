@@ -51,7 +51,9 @@ export function transition(project: Project, action: LifecycleAction, at: Date):
 
 /**
  * Checks that a forming project can start: it needs an agreement and at least two members.
+ * Joining members (#94) don't count: they aren't working in it yet.
  *
+ * @param members how many owners and members the project has
  * @throws InvalidState `agreement_missing`
  * @throws Conflict `too_few_members`
  */

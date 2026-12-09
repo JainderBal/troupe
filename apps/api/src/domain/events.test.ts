@@ -30,6 +30,7 @@ function event(overrides: Partial<DomainEvent> = {}): DomainEvent {
 const owner: Viewer = { userId: 'u1', membership: 'owner' };
 const member: Viewer = { userId: 'u2', membership: 'member' };
 const outsider: Viewer = { userId: 'u3', membership: null };
+const joining: Viewer = { userId: 'u4', membership: 'joining' };
 
 describe('createEvent', () => {
   it('accepts a well-formed event as it is', () => {
@@ -44,7 +45,7 @@ describe('createEvent', () => {
     },
   );
 
-  it.each<Audience>([{ kind: 'members' }, { kind: 'owners' }])(
+  it.each<Audience>([{ kind: 'everyone' }, { kind: 'members' }, { kind: 'owners' }])(
     'refuses a %o audience without a project',
     (audience) => {
       expect(() => createEvent(event({ projectId: null, audience }))).toThrow(/has no project/);
@@ -63,15 +64,22 @@ describe('createEvent', () => {
 });
 
 describe('canSee', () => {
-  it('shows member events to every member, and owner events to owners only', () => {
-    expect([owner, member, outsider].map((v) => canSee(event(), v))).toEqual([true, true, false]);
+  const viewers = [owner, member, joining, outsider];
+
+  it('shows member events to owners and members, and owner events to owners only', () => {
+    expect(viewers.map((v) => canSee(event(), v))).toEqual([true, true, false, false]);
     const owners = event({ audience: { kind: 'owners' } });
-    expect([owner, member, outsider].map((v) => canSee(owners, v))).toEqual([true, false, false]);
+    expect(viewers.map((v) => canSee(owners, v))).toEqual([true, false, false, false]);
+  });
+
+  it('shows events for everyone to everyone in the project, joining members too (#94)', () => {
+    const everyone = event({ audience: { kind: 'everyone' } });
+    expect(viewers.map((v) => canSee(everyone, v))).toEqual([true, true, true, false]);
   });
 
   it('shows user events to the listed people only, members or not', () => {
-    const lane = event({ audience: { kind: 'users', userIds: ['u2', 'u3'] } });
-    expect([owner, member, outsider].map((v) => canSee(lane, v))).toEqual([false, true, true]);
+    const lane = event({ audience: { kind: 'users', userIds: ['u2', 'u3', 'u4'] } });
+    expect(viewers.map((v) => canSee(lane, v))).toEqual([false, true, true, true]);
   });
 });
 

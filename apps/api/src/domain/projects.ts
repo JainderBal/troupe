@@ -10,8 +10,12 @@ import { checkWebUrl } from './urls.js';
 export const PROJECT_STATUSES = ['forming', 'active', 'done'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 
-/** A member's role. Owners run the project; every member works in it and shares in it. */
-export const ROLES = ['owner', 'member'] as const;
+/**
+ * A member's role. Owners run the project; members work in it and share in it. Joining members
+ * (#94) were picked for it, from an application or an invitation, and agree its terms first: they
+ * become members once an agreement that names them is in force.
+ */
+export const ROLES = ['owner', 'member', 'joining'] as const;
 export type Role = (typeof ROLES)[number];
 
 /**
@@ -68,6 +72,11 @@ export interface Membership {
   readonly projectId: string;
   readonly userId: string;
   readonly role: Role;
+  /**
+   * The open role (#91) they were picked for, from an application (#94); null for an owner who
+   * started the project and for someone invited. It stays theirs once they are a member.
+   */
+  readonly roleId: string | null;
   /** The member's referral code: leads, RSVPs and sales that carry it are credited to them. */
   readonly refCode: string;
   /**
