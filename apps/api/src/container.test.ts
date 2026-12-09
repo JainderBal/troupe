@@ -33,6 +33,44 @@ import { MemoryLogger } from './testing/memory-logger.js';
 import { SequentialIds } from './testing/sequential-ids.js';
 import { SseReader } from './testing/sse.js';
 
+/** A request to a container's app as a development user. */
+type Call = (
+  name: string,
+  method: string,
+  path: string,
+  body?: unknown,
+) => Response | Promise<Response>;
+
+/**
+ * Ada proposes even terms with Grace, who joined by an invitation, and Grace accepts: the
+ * agreement makes her a member, who sees the work (#94).
+ */
+async function agreeWithGrace(call: Call, projectId: string): Promise<void> {
+  const idOf = async (name: string) =>
+    ((await (await call(name, 'GET', '/api/v1/me')).json()) as { id: string }).id;
+  const [ada, grace] = [await idOf('ada'), await idOf('grace')];
+  const proposals = `/api/v1/projects/${projectId}/terms/proposals`;
+  const proposed = await call('ada', 'POST', proposals, {
+    deliverables: [],
+    split: [
+      { userId: ada, bps: 5_000 },
+      { userId: grace, bps: 5_000 },
+    ],
+  });
+  expect(proposed.status).toBe(201);
+  const { version } = (await proposed.json()) as { version: number };
+  expect((await call('grace', 'POST', `${proposals}/${String(version)}/accept`)).status).toBe(200);
+}
+
+/** What agreeWithGrace puts in the feed, newest first. */
+const AGREED = [
+  'member.joined',
+  'agreement.created',
+  'terms.accepted',
+  'terms.member_accepted',
+  'terms.proposed',
+];
+
 describe('createContainer', () => {
   it('wires the system clock, UUIDv7 ids and the pino logger by default', () => {
     const container = createContainer(testConfig());
@@ -158,20 +196,23 @@ describe('createContainer', () => {
       });
       const { id: invitationId } = (await invited.json()) as { id: string };
       await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      const activity = `/api/v1/projects/${projectId}/activity`;
       const feed = async (name: string) => {
-        const response = await call(name, 'GET', `/api/v1/projects/${projectId}/activity`);
-        const { items } = (await response.json()) as { items: { type: string }[] };
+        const { items } = (await (await call(name, 'GET', activity)).json()) as {
+          items: { type: string }[];
+        };
         return items.map(({ type }) => type);
       };
 
       await expect
-        .poll(() => feed('ada'), { timeout: 5_000 })
-        .toEqual(['member.joined', 'invitation.accepted', 'invitation.sent', 'project.created']);
-      expect(await feed('grace')).toEqual([
-        'member.joined',
-        'invitation.accepted',
-        'project.created',
-      ]);
+        .poll(() => feed('ada'), { timeout: 2_000 })
+        .toEqual(['member.joining', 'invitation.accepted', 'invitation.sent', 'project.created']);
+      // Grace reads the feed once the terms that name her are agreed (#94).
+      expect((await call('grace', 'GET', activity)).status).toBe(403);
+      await agreeWithGrace(call, projectId);
+      await expect
+        .poll(() => feed('grace'), { timeout: 2_000 })
+        .toEqual([...AGREED, 'member.joining', 'invitation.accepted', 'project.created']);
     } finally {
       await container.close();
     }
@@ -203,6 +244,7 @@ describe('createContainer', () => {
       });
       const { id: invitationId } = (await invited.json()) as { id: string };
       await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      await agreeWithGrace(call, projectId);
 
       const tasks = `/api/v1/projects/${projectId}/tasks`;
       const made = await call('ada', 'POST', tasks, { title: 'Cut', assigneeId: me.id });
@@ -236,7 +278,8 @@ describe('createContainer', () => {
           'task.updated',
           'task.moved',
           'task.created',
-          'member.joined',
+          ...AGREED,
+          'member.joining',
           'invitation.accepted',
           'invitation.sent',
           'project.created',
@@ -272,6 +315,7 @@ describe('createContainer', () => {
       });
       const { id: invitationId } = (await invited.json()) as { id: string };
       await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      await agreeWithGrace(call, projectId);
 
       const made = await call('ada', 'POST', `/api/v1/projects/${projectId}/tasks`, {
         title: 'Book the venue',
@@ -333,7 +377,8 @@ describe('createContainer', () => {
           'checklist.item_added',
           'task.ops_changed',
           'task.created',
-          'member.joined',
+          ...AGREED,
+          'member.joining',
           'invitation.accepted',
           'invitation.sent',
           'project.created',
@@ -368,6 +413,7 @@ describe('createContainer', () => {
       const invited = await call('ada', 'POST', `${project}/invitations`, { handle: 'grace_chat' });
       const { id: invitationId } = (await invited.json()) as { id: string };
       await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      await agreeWithGrace(call, projectId);
 
       type Channel = { id: string; kind: string };
       const channels = async (name: string) =>
@@ -412,7 +458,13 @@ describe('createContainer', () => {
         };
         await expect
           .poll(feed, { timeout: 2_000 })
-          .toEqual(['task.created', 'member.joined', ...invitations, 'project.created']);
+          .toEqual([
+            'task.created',
+            ...AGREED,
+            'member.joining',
+            ...invitations,
+            'project.created',
+          ]);
       }
     } finally {
       await container.close();
@@ -452,6 +504,7 @@ describe('createContainer', () => {
       });
       const { id: invitationId } = (await invited.json()) as { id: string };
       await call('grace', 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      await agreeWithGrace(call, projectId);
       const listed = await call('grace', 'GET', `${project}/channels`);
       const [general, lane] = ((await listed.json()) as { items: { id: string }[] }).items;
       const say = async (name: string, channelId: string, body: string) => {

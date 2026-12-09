@@ -1,6 +1,7 @@
 import { type Agreement, agreementFrom } from '../domain/agreements.js';
 import { NotFound } from '../domain/errors.js';
 import type { EventActor } from '../domain/events.js';
+import { promotedBy } from '../domain/memberships.js';
 import {
   type CursorValue,
   invalidCursor,
@@ -12,11 +13,13 @@ import type { TermsProposal } from '../domain/terms.js';
 import type { Actor } from '../domain/users.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
+import type { MembershipRepository } from '../repositories/projects.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
 
 export interface AgreementRecorderDeps {
   readonly agreements: AgreementRepository;
+  readonly memberships: MembershipRepository;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
 }
@@ -24,7 +27,8 @@ export interface AgreementRecorderDeps {
 /**
  * Freezes accepted terms into the project's next agreement (#17). The terms service calls it in
  * the unit that accepts them, under the project's lock, so versions are numbered one at a time
- * and accepted terms always have their agreement.
+ * and accepted terms always have their agreement. In the same unit (ADR 0012), every joining
+ * member the agreement names becomes a member (#94): from then on they see the plan and the work.
  */
 export class AgreementRecorder {
   readonly #deps: AgreementRecorderDeps;
@@ -34,7 +38,7 @@ export class AgreementRecorder {
   }
 
   async record(proposal: TermsProposal, actor: EventActor, at: Date): Promise<Agreement> {
-    const { agreements, events, ids } = this.#deps;
+    const { agreements, memberships, events, ids } = this.#deps;
     const previous = await agreements.current(proposal.projectId);
     const agreement = agreementFrom(proposal, previous, ids.next(), at);
     await agreements.insert(agreement);
@@ -50,6 +54,24 @@ export class AgreementRecorder {
         effectiveFrom: agreement.effectiveFrom.toISOString(),
       },
     });
+    const named = new Set(agreement.split.map(({ userId }) => userId));
+    const current = (await memberships.list(agreement.projectId)).map(
+      ({ membership }) => membership,
+    );
+    for (const promoted of promotedBy(current, named)) {
+      await memberships.update(promoted);
+      await events.record({
+        type: 'member.joined',
+        projectId: agreement.projectId,
+        actor,
+        audience: { kind: 'everyone' },
+        payload: {
+          membershipId: promoted.id,
+          userId: promoted.userId,
+          agreementId: agreement.id,
+        },
+      });
+    }
     return agreement;
   }
 }

@@ -1,6 +1,9 @@
 import {
+  accepted,
   alreadyMember,
   type Applicant,
+  applicantGone,
+  applicantInProject,
   applicantOf,
   type Application,
   applicationExists,
@@ -28,15 +31,22 @@ import {
 import { InvalidState } from '../domain/errors.js';
 import type { EventPayload } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
-import { parseRefCode } from '../domain/memberships.js';
+import { MAX_MEMBERS, projectFull } from '../domain/invitations.js';
+import {
+  assertSlotLeft,
+  joiningMembership,
+  parseRefCode,
+  slotsLeft,
+} from '../domain/memberships.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
 import { isPageToken, pageNotFound } from '../domain/public-pages.js';
-import type { Role } from '../domain/roles.js';
+import { type Role, withStatus } from '../domain/roles.js';
 import type { Actor, User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { RefCodeGenerator } from '../ports/ref-codes.js';
 import type { ObjectStorage } from '../ports/storage.js';
 import type { ApplicationRepository } from '../repositories/applications.js';
 import { type AssetRepository, assetNotFound } from '../repositories/assets.js';
@@ -47,6 +57,7 @@ import type { UserRepository } from '../repositories/users.js';
 import { checkStoredFile, type Download, signDownload, type UploadTicket } from './assets.js';
 import { assertWebActor, type Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import type { ProposalCanceller } from './terms.js';
 
 export interface ApplicationServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -59,7 +70,10 @@ export interface ApplicationServiceDeps {
   readonly storage: ObjectStorage;
   readonly authz: Authz;
   readonly events: EventRecorder;
+  /** Cancels open terms when an applicant joins (#94): they no longer name everyone. */
+  readonly proposals: ProposalCanceller;
   readonly ids: IdGenerator;
+  readonly refCodes: RefCodeGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -465,6 +479,86 @@ export class ApplicationService {
   }
 
   /**
+   * Accepts an open application (#94): in one unit, its applicant joins the project as a joining
+   * member, picked for the role they applied for, and is told. They see the plan and the work
+   * once an agreement that names them is in force; the open terms, which no longer name everyone,
+   * are cancelled. Filling the role's last slot closes it. A closed role with a slot left still
+   * takes the people who applied before it closed. Accepting an accepted application changes
+   * nothing.
+   *
+   * @throws NotFound `project_not_found`, `application_not_found` or `role_not_found`
+   * @throws Forbidden `not_allowed` for a member, `agent_not_allowed` for an agent
+   * @throws InvalidState `application_closed` once declined or withdrawn, `applicant_gone`, or
+   *   `project_done`
+   * @throws Conflict `already_member`, `project_full` or `role_full`
+   */
+  async accept(
+    actor: Actor,
+    projectId: string,
+    applicationId: string,
+  ): Promise<ApplicationReviewDetails> {
+    const { unitOfWork, authz, applications, memberships, roles, users, events, clock, logger } =
+      this.#deps;
+    const result = await unitOfWork.run(async () => {
+      // The project's lock: two owners accepting into the last slot fill it once.
+      await authz.require(actor, projectId, 'application.decide', { forUpdate: true });
+      const application = await this.#inProject(projectId, applicationId);
+      const now = clock.now();
+      const changed = accepted(application, actor.userId, now);
+      if (changed === null) return { application, changed: false };
+      const { applicantId } = application;
+      const applicant = await users.get(applicantId);
+      if (applicant === null || applicant.deletedAt !== null) throw applicantGone();
+      if ((await memberships.get(projectId, applicantId)) !== null) throw applicantInProject();
+      if ((await memberships.count(projectId)) >= MAX_MEMBERS) throw projectFull();
+      const role = await roles.get(projectId, application.roleId);
+      if (role === null) throw roleNotFound();
+      const current = await memberships.list(projectId);
+      const left = slotsLeft(
+        role,
+        current.map(({ membership }) => membership),
+      );
+      assertSlotLeft(left);
+
+      const membership = await this.#join(projectId, applicantId, role.id, now);
+      await applications.update(changed);
+      await this.#deps.proposals.cancelOpen(projectId, actor, 'member_joined');
+      await events.record({
+        type: 'application.accepted',
+        projectId,
+        actor,
+        audience: { kind: 'owners' },
+        payload: applicationPayload(changed, role),
+      });
+      await events.record({
+        type: 'member.joining',
+        projectId,
+        actor,
+        audience: { kind: 'everyone' },
+        payload: {
+          membershipId: membership.id,
+          userId: applicantId,
+          applicationId,
+          roleId: role.id,
+        },
+      });
+      if (left === 1 && role.status === 'open') {
+        await roles.update(withStatus(role, 'closed', now));
+        await events.record({
+          type: 'role.closed',
+          projectId,
+          actor,
+          audience: { kind: 'everyone' },
+          payload: { roleId: role.id, title: role.title },
+        });
+      }
+      return { application: changed, changed: true };
+    });
+    if (result.changed) logger.info({ projectId, applicationId }, 'application accepted');
+    return this.#reviewDetails(result.application);
+  }
+
+  /**
    * A URL to download a file sent with one of the project's applications.
    *
    * @throws NotFound `project_not_found`, `application_not_found` or `asset_not_found`
@@ -483,6 +577,19 @@ export class ApplicationService {
   }
 
   // --- Helpers -----------------------------------------------------------------------------------
+
+  /**
+   * Puts an accepted applicant in the project as a joining member (#94), on their old row if
+   * they were in it before.
+   */
+  async #join(projectId: string, userId: string, roleId: string, now: Date) {
+    const { memberships, ids, refCodes } = this.#deps;
+    const previous = await memberships.getIncludingEnded(projectId, userId);
+    const fresh = () => ({ id: ids.next(), projectId, userId, refCode: refCodes.next() });
+    const membership = joiningMembership(previous, fresh, roleId, now);
+    await (previous === null ? memberships.insert(membership) : memberships.update(membership));
+    return membership;
+  }
 
   /**
    * The project an open page's link leads to.

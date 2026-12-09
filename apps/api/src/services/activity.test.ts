@@ -88,16 +88,23 @@ describe('ActivityService', () => {
 
   it('records the events of a project in order, each shown to the people it was for', async () => {
     await graceJoins();
+    await memory.relayActivity();
+    // The feed is the work's (#94): Grace reads it once the terms that name her are agreed.
+    await expect(feed(grace)).rejects.toMatchObject({
+      code: 'not_allowed',
+      details: { action: 'workspace.read' },
+    });
     await agreeAndActivate();
     await memory.relayActivity();
 
     const everything = [
       'project.activated',
+      'member.joined',
       'agreement.created',
       'terms.accepted',
       'terms.member_accepted',
       'terms.proposed',
-      'member.joined',
+      'member.joining',
       'invitation.accepted',
       'invitation.sent',
       'project.created',
@@ -124,14 +131,15 @@ describe('ActivityService', () => {
     await memory.relayActivity();
 
     const page = await memory.activity.list(ada, project.id);
-    const [joined] = page.items;
-    expect(joined?.activity.type).toBe('member.joined');
-    expect(joined?.actor).toMatchObject({ id: grace.userId, handle: 'grace' });
+    const [joining] = page.items;
+    expect(joining?.activity.type).toBe('member.joining');
+    expect(joining?.actor).toMatchObject({ id: grace.userId, handle: 'grace' });
     expect(page.items.at(-1)?.actor).toMatchObject({ id: ada.userId });
   });
 
   it('shows a private entry only to the people it names', async () => {
     await graceJoins();
+    await agreeAndActivate();
     await record({
       type: 'lane.message_posted',
       projectId: project.id,
@@ -164,7 +172,7 @@ describe('ActivityService', () => {
     const via = (type: string) => entries.find((entry) => entry.type === type)?.via;
     expect(via('task.created')).toBe('claude_code');
     expect(via('invitation.expired')).toBe('system');
-    expect(via('member.joined')).toBe('web');
+    expect(via('member.joining')).toBe('web');
   });
 
   it('records each event once, however often it is delivered', async () => {
@@ -237,12 +245,14 @@ describe('ActivityService', () => {
       'terms.proposed',
     ]);
     expect(types(await feed(ada, { type: 'member.joined' }))).toEqual(['member.joined']);
-    // Grace's acceptance was the last one, so the agreement it made is hers too.
+    // Grace's acceptance was the last one, so the agreement it made is hers too, and so is
+    // her becoming a member by it.
     expect(types(await feed(ada, { actorId: grace.userId }))).toEqual([
+      'member.joined',
       'agreement.created',
       'terms.accepted',
       'terms.member_accepted',
-      'member.joined',
+      'member.joining',
       'invitation.accepted',
     ]);
     expect(types(await feed(ada, { type: 'terms', actorId: grace.userId }))).toEqual([

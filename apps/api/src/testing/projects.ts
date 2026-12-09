@@ -124,7 +124,12 @@ export function createMemoryProjects(
     memberships: membershipRepository,
     authz,
     events,
-    agreements: new AgreementRecorder({ agreements: agreementRepository, events, ids: deps.ids }),
+    agreements: new AgreementRecorder({
+      agreements: agreementRepository,
+      memberships: membershipRepository,
+      events,
+      ids: deps.ids,
+    }),
     ...deps,
   });
   const agreements = new AgreementService({ agreements: agreementRepository, authz });
@@ -226,6 +231,8 @@ export function createMemoryProjects(
     storage: options.fileStorage ?? storage,
     authz,
     events,
+    proposals,
+    refCodes,
     ...deps,
   });
   const chatRepository = new MemoryChatRepository(store);

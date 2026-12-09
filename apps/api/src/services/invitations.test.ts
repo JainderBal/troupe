@@ -71,7 +71,10 @@ describe('InvitationService', () => {
 
   function events() {
     return [...identity.store.table<OutboxEvent>('outbox_events').values()]
-      .filter(({ type }) => type.startsWith('invitation.') || type === 'member.joined')
+      .filter(
+        ({ type }) =>
+          type.startsWith('invitation.') || ['member.joining', 'member.joined'].includes(type),
+      )
       .map(({ type, audience, payload }) => ({ type, audience, payload }));
   }
 
@@ -377,7 +380,7 @@ describe('InvitationService', () => {
 
       expect(view.invitation.status).toBe('pending');
       await memory.invitations.accept(grace, invitation.id);
-      expect(await members()).toEqual(['ada:owner', 'grace:member']);
+      expect(await members()).toEqual(['ada:owner', 'grace:joining']);
     });
 
     it('refuses to resend a suggestion or an answered invitation, and members may not', async () => {
@@ -396,7 +399,7 @@ describe('InvitationService', () => {
   });
 
   describe('accept and decline', () => {
-    it('joins the project as a member, once', async () => {
+    it('joins the project as someone joining, once (#94)', async () => {
       const { invitation } = await memory.invitations.create(ada, project.id, {
         handle: 'grace',
       });
@@ -405,7 +408,8 @@ describe('InvitationService', () => {
       const view = await memory.invitations.accept(grace, invitation.id);
 
       expect(view.invitation).toMatchObject({ status: 'accepted', respondedAt: clock.now() });
-      expect(await members()).toEqual(['ada:owner', 'grace:member']);
+      // They see the plan and the work once terms that name them are agreed.
+      expect(await members()).toEqual(['ada:owner', 'grace:joining']);
       const membership = await memory.membershipRepository.get(project.id, grace.userId);
       expect(events().slice(-2)).toEqual([
         {
@@ -414,7 +418,7 @@ describe('InvitationService', () => {
           payload: { invitationId: invitation.id, status: 'accepted' },
         },
         {
-          type: 'member.joined',
+          type: 'member.joining',
           audience: { kind: 'everyone' },
           payload: {
             membershipId: membership!.id,
@@ -455,6 +459,7 @@ describe('InvitationService', () => {
 
       expect(await memory.membershipRepository.get(project.id, grace.userId)).toEqual({
         ...before,
+        role: 'joining',
         showOnPage: false,
         joinedAt: clock.now(),
         leftAt: null,
@@ -545,7 +550,7 @@ describe('InvitationService', () => {
       ).toEqual([id]);
 
       await memory.invitations.accept(linus, id);
-      expect(await members()).toEqual(['ada:owner', 'linus:member']);
+      expect(await members()).toEqual(['ada:owner', 'linus:joining']);
     });
 
     it('refuses a user whose address differs or is not verified, and a second claimant', async () => {

@@ -320,6 +320,16 @@ export function alreadyMember(): Conflict {
   return new Conflict('already_member', 'You are in this project already.');
 }
 
+/** An owner accepting someone who is in the project already, by an invitation say (#94). */
+export function applicantInProject(): Conflict {
+  return new Conflict('already_member', 'They are in this project already.');
+}
+
+/** An owner accepting someone whose account is gone (#94): nobody is left to join. */
+export function applicantGone(): InvalidState {
+  return new InvalidState('applicant_gone', 'The applicant deleted their account.');
+}
+
 /**
  * Refuses a person's next application while they have made `APPLICATIONS_PER_DAY` in the last
  * `APPLICATION_WINDOW_MS`, across projects, withdrawn ones included.
