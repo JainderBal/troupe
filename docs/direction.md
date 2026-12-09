@@ -25,7 +25,7 @@ cuts everyone agreed to.
 ```mermaid
 flowchart TD
   post["Pitch video on TikTok, Instagram or YouTube<br/>'comment CREW to join'"] --> dm["AutoDM or link in bio<br/>sends the project link"]
-  dm --> page["Project page, unlisted<br/>teaser, pitch video, organizer, open roles and what each pays"]
+  dm --> page["Project page, unlisted<br/>pitch video, a description of the idea,<br/>organizer, open roles and what each pays"]
   page --> apply["Anyone applies for a role<br/>their own video link and a few questions"]
   apply --> pick["The organizer picks the team"]
   pick --> terms["The team agrees to the terms<br/>then the full plan unlocks"]
@@ -52,9 +52,10 @@ flowchart TD
    and the DM text, so it works with Stan's AutoDM, or any other comment-to-DM tool, from day
    one. Troupe's own comment-to-DM would need Meta's approval for Instagram messaging access, so
    it is not in v1.
-3. **The project page.** Unlisted (section 5). It shows the teaser, the pitch video, the
-   organizer and the open roles. Each role says what it pays: a share, a fixed amount, or credit
-   only.
+3. **The project page.** Unlisted (section 5). It shows the pitch video, a description of the
+   idea, the organizer and the open roles. The organizer decides how much of the idea the
+   description gives away; the rest goes in the private plan. Each role says what it pays: a
+   share, a fixed amount, or credit only.
 4. **Anyone applies.** A role is a skill, not a follower count: an editor, an illustrator, a
    musician, a cook, someone who lives in the right city. An application is a link to the
    applicant's own video, saying why they're interested and what they could do (a post, or an
