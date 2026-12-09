@@ -22,6 +22,7 @@ import { BRIEFS } from './briefs.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 import { NOTES } from './notes.js';
+import { PAGE_VISITORS, PAGE_VISITS } from './page-visits.js';
 import { ROLES } from './roles.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 import { TASK_COUNTERS, type TaskCounter } from './tasks.js';
@@ -35,7 +36,6 @@ function current(membership: Membership): boolean {
   return membership.leftAt === null;
 }
 
-/** Earliest joined first; ties (one instant) by id, as in Postgres. */
 /** A row of a table that belongs to a project, as far as deleting the project goes. */
 interface ProjectRow {
   readonly id: string;
@@ -43,6 +43,7 @@ interface ProjectRow {
   readonly projectId: string | null;
 }
 
+/** Earliest joined first; ties (one instant) by id, as in Postgres. */
 function byJoined(a: Membership, b: Membership): number {
   return a.joinedAt.getTime() - b.joinedAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
@@ -69,6 +70,8 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #agentToolCalls: MemoryTable<AgentToolCall>;
   readonly #briefs: MemoryTable<ProjectRow>;
   readonly #roles: MemoryTable<ProjectRow>;
+  readonly #pageVisits: MemoryTable<ProjectRow>;
+  readonly #pageVisitors: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -94,6 +97,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#agentToolCalls = new MemoryTable(store, AGENT_TOOL_CALLS);
     this.#briefs = new MemoryTable(store, BRIEFS);
     this.#roles = new MemoryTable(store, ROLES);
+    this.#pageVisits = new MemoryTable(store, PAGE_VISITS);
+    this.#pageVisitors = new MemoryTable(store, PAGE_VISITORS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -116,6 +121,10 @@ export class MemoryProjectRepository implements ProjectRepository {
     );
   }
 
+  getByPageToken(token: string): Promise<Project | null> {
+    return Promise.resolve(this.#rows.all().find((project) => project.pageToken === token) ?? null);
+  }
+
   getForUpdate(id: string): Promise<Project | null> {
     // Units run one at a time, so holding the unit is holding the lock.
     if (!this.#uow.isActive()) return Promise.reject(new UnitOfWorkRequiredError('getForUpdate'));
@@ -132,7 +141,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     // activity, tasks (and its task counter) with their ops details, checklists, notes, agent
     // sessions and the proposals they came from, its chat and read markers, its files and links
     // (their stored objects discarded), the notifications about it, the agent tokens limited to
-    // it, its briefs and its roles.
+    // it, its briefs, its roles, and its page's visits and visitors.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -154,6 +163,8 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#agentSessions,
       this.#briefs,
       this.#roles,
+      this.#pageVisits,
+      this.#pageVisitors,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;
@@ -235,6 +246,12 @@ export class MemoryMembershipRepository implements MembershipRepository {
   getById(projectId: string, membershipId: string): Promise<Membership | null> {
     return Promise.resolve(
       this.#current(projectId).find((membership) => membership.id === membershipId) ?? null,
+    );
+  }
+
+  getByRefCode(projectId: string, refCode: string): Promise<Membership | null> {
+    return Promise.resolve(
+      this.#current(projectId).find((membership) => membership.refCode === refCode) ?? null,
     );
   }
 

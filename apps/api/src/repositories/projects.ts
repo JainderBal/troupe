@@ -20,6 +20,8 @@ export interface ProjectRepository {
   get(id: string): Promise<Project | null>;
   /** The projects with these ids that exist, in no particular order. */
   getMany(ids: readonly string[]): Promise<Project[]>;
+  /** The project whose page token this is, in any page status (#92). */
+  getByPageToken(token: string): Promise<Project | null>;
   /** Loads and locks the project until the unit ends. Only inside `uow.run`. */
   getForUpdate(id: string): Promise<Project | null>;
   /** @throws NotFound when there is no such project. */
@@ -55,7 +57,9 @@ export interface MembershipRepository {
   getIncludingEnded(projectId: string, userId: string): Promise<Membership | null>;
   /** A current membership of the project, by its id. */
   getById(projectId: string, membershipId: string): Promise<Membership | null>;
-  /** Saves a changed role, or the end of a membership. @throws NotFound */
+  /** The current membership of the project that holds this referral code (#14, #92). */
+  getByRefCode(projectId: string, refCode: string): Promise<Membership | null>;
+  /** Saves a changed role or page choice, or the end of a membership. @throws NotFound */
   update(membership: Membership): Promise<void>;
   /** Current members. */
   count(projectId: string): Promise<number>;

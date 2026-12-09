@@ -84,6 +84,7 @@ export function invitationContract(name: string, create: () => Promise<Invitatio
         userId: ownerId,
         role: 'owner',
         refCode: `INV${String(codes).padStart(5, '2')}`,
+        showOnPage: false,
         joinedAt: at,
         leftAt: null,
       });

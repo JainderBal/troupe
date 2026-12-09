@@ -44,6 +44,15 @@ export class PostgresProjectRepository implements ProjectRepository {
       .where(inArray(projects.id, [...new Set(ids)]));
   }
 
+  async getByPageToken(token: string): Promise<Project | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(projects)
+      .where(eq(projects.pageToken, token));
+    return row ?? null;
+  }
+
   async getForUpdate(id: string): Promise<Project | null> {
     const [row] = await this.#uow
       .transaction('ProjectRepository.getForUpdate')
@@ -130,6 +139,15 @@ export class PostgresMembershipRepository implements MembershipRepository {
       .select()
       .from(projectMembers)
       .where(and(currentIn(projectId), eq(projectMembers.id, membershipId)));
+    return row ?? null;
+  }
+
+  async getByRefCode(projectId: string, refCode: string): Promise<Membership | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(projectMembers)
+      .where(and(currentIn(projectId), eq(projectMembers.refCode, refCode)));
     return row ?? null;
   }
 

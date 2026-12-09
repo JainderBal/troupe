@@ -352,13 +352,21 @@ export class InvitationService {
           userId: actor.userId,
           role: 'member',
           refCode: refCodes.next(),
+          showOnPage: false,
           joinedAt: now,
           leftAt: null,
         };
         await memberships.insert(membership);
       } else {
-        // Someone who left comes back on their old row, with the same referral code.
-        membership = { ...previous, role: 'member', joinedAt: now, leftAt: null };
+        // Someone who left comes back on their old row, with the same referral code, and
+        // chooses again whether the page shows them.
+        membership = {
+          ...previous,
+          role: 'member',
+          showOnPage: false,
+          joinedAt: now,
+          leftAt: null,
+        };
         await memberships.update(membership);
       }
       const accepted: Invitation = {

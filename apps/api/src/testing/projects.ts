@@ -462,6 +462,7 @@ export async function addMember(
     userId,
     role,
     refCode: memory.refCodes.next(),
+    showOnPage: false,
     joinedAt: memory.clock.now(),
     leftAt: null,
   };

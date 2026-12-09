@@ -100,6 +100,7 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
         userId,
         role: 'member',
         refCode: `RD${String(sequence).padStart(6, '2')}`,
+        showOnPage: false,
         joinedAt,
         leftAt: null,
       };
