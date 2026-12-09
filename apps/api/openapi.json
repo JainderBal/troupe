@@ -4624,6 +4624,171 @@
           "items"
         ]
       },
+      "AgentSessionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentSession"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "AgentSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Whose Claude Code it is. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "task": {
+            "$ref": "#/components/schemas/Task"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "working",
+              "idle",
+              "finished"
+            ],
+            "description": "`working` while its calls come; `idle` after 30 minutes without one, until its next call about the task; `finished` once its Claude Code calls `finish_work`."
+          },
+          "startedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When its latest tool call was made."
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "toolCallCount": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The tool calls it made."
+          },
+          "lastTool": {
+            "type": "string",
+            "example": "post_update",
+            "description": "The Troupe tool its latest call was to."
+          }
+        },
+        "required": [
+          "id",
+          "person",
+          "task",
+          "status",
+          "startedAt",
+          "lastSeenAt",
+          "finishedAt",
+          "toolCallCount",
+          "lastTool"
+        ],
+        "description": "One person's own Claude Code on one task, from `start_work` to `finish_work`, as its calls to Troupe tell it. Only which tool and when: never what a call sent or got back."
+      },
+      "ClaudeCodeConnection": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "`claude mcp add`, adding Troupe's MCP server as `troupe` for every folder on the computer, with a new token: paste it in a terminal once. It holds the token, so it is in this response only, and Troupe keeps only the token's hash.",
+            "example": "claude mcp add --transport http troupe https://api.troupe.example/mcp --scope user --header \"Authorization: Bearer trp_…\""
+          },
+          "tokenId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its token, as `GET /api/v1/me/tokens` lists it: revoking it there disconnects this Claude Code."
+          }
+        },
+        "required": [
+          "command",
+          "tokenId"
+        ]
+      },
+      "NewClaudeCodeConnection": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "Studio MacBook",
+            "description": "What to call its token, such as the computer it is for: 1 to 60 characters. Left out, \"Claude Code\"."
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The one project it may reach, among yours (404 `project_not_found` for another). Left out, it reaches every project you are in, now and later."
+          },
+          "expiresInDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 90,
+            "description": "Days until it stops working, 1 to 365. Left out, it does not expire."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClaudeCodeTaskCommand": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ref": {
+            "type": "string",
+            "example": "T-12"
+          },
+          "prompt": {
+            "type": "string",
+            "description": "What to ask Claude Code, in a session already open.",
+            "example": "Work on Troupe task T-12: Cut the trailer"
+          },
+          "command": {
+            "type": "string",
+            "description": "The same as a command that opens a session: paste it in a terminal in the folder with the task's files. The title keeps only what means itself in any shell.",
+            "example": "claude \"Work on Troupe task T-12: Cut the trailer\""
+          }
+        },
+        "required": [
+          "taskId",
+          "ref",
+          "prompt",
+          "command"
+        ]
+      },
       "Mailbox": {
         "type": "object",
         "properties": {
@@ -14929,6 +15094,324 @@
           },
           "403": {
             "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/agent-activity": {
+      "get": {
+        "tags": [
+          "Claude Code"
+        ],
+        "summary": "Whose Claude Code is working on what",
+        "description": "The project's agent sessions, last seen first, for every member to see. A session seen again while you page moves to the top.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of sessions.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentSessionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/claude-code/connect": {
+      "post": {
+        "tags": [
+          "Claude Code"
+        ],
+        "summary": "Connect your Claude Code",
+        "description": "Makes an agent token, as `POST /api/v1/me/tokens` does, and the command that gives it to your Claude Code. The response is `Cache-Control: no-store`: a retry with the same `Idempotency-Key` gets 409 `idempotency_response_not_kept`, not the command again. You can have 20 tokens that work at a time (409 `too_many_tokens`). No Claude Code can connect another (403 `agent_not_allowed`).",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewClaudeCodeConnection"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The command, with its new token, this once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCodeConnection"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/tasks/{taskId}/claude-code-command": {
+      "get": {
+        "tags": [
+          "Claude Code"
+        ],
+        "summary": "The command that starts Claude Code on a task",
+        "description": "For any member, with their Claude Code connected: it finds the task by its reference through Troupe, so the command holds no secret.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "taskId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The prompt and the command.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaudeCodeTaskCommand"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -1,5 +1,6 @@
 import { createPublicKey } from 'node:crypto';
 import { z } from 'zod';
+import { isPlainUrl } from '../domain/claude-code.js';
 import { Secret } from './secret.js';
 
 /**
@@ -132,6 +133,13 @@ const httpUrl = z
   .url({ protocol: /^https?$/, error: 'must be an http(s) URL' })
   .transform((url) => url.replace(/\/+$/, ''));
 
+/** Troupe's own address, which goes unquoted in the `claude mcp add` command people paste (#30). */
+const publicApiUrl = httpUrl.refine(isPlainUrl, {
+  error:
+    'must be a plain http(s) URL, with no query, fragment, credentials or characters a shell ' +
+    'acts on: it goes in the command that connects Claude Code',
+});
+
 const postgresUrl = z
   .string()
   .refine(
@@ -216,7 +224,7 @@ const VARIABLES = {
   LOG_LEVEL: z.enum(LOG_LEVELS, { error: `must be one of: ${LOG_LEVELS.join(', ')}` }).optional(),
 
   WEB_ORIGIN: originList.optional(),
-  PUBLIC_API_URL: httpUrl.optional(),
+  PUBLIC_API_URL: publicApiUrl.optional(),
   TRUST_PROXY: flag.default(false),
   HTTP_BODY_LIMIT_BYTES: wholeNumber(1_024, 50 * 1_024 * 1_024).default(1_048_576),
   RATE_LIMIT_PER_MINUTE: wholeNumber(1, 100_000).default(300),

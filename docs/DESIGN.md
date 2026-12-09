@@ -2054,8 +2054,8 @@ sequenceDiagram
   for a call that worked, the one it acted in, such as a task's found by its reference, §30), `ok`
   or `error` with the error's code, and how long it took. A failure to record is logged and never changes
   the call's outcome. Calls go with their token, deleted 30 days after it ended or with its
-  person's account or its project, and maintenance deletes calls over 90 days old. #30 shows them
-  to the person.
+  person's account or its project, and maintenance deletes calls over 90 days old. Members see
+  the sessions the calls add up to (§32).
 - **Layers.** `mcp/` imports `services/` and `domain/` only (`mcp-sees-only-services`), and
   `http/` never imports `mcp/` (`controllers-stay-apart`): it mounts the endpoint through
   `McpEndpoint` in `http/types.ts`, which the composition root fills.
@@ -2202,7 +2202,72 @@ decided, and how. Notes left through Claude Code reach every member, on the web 
 own Claude Code. The persistence contract runs both stores, and Postgres refuses rows that break
 the decision's rules.
 
-## 32. Conventions
+## 32. Agent activity and terminal setup (#30)
+
+Teammates see whose Claude Code is working on what, and a creator connects theirs with one
+pasted command. [ADR 0022](adr/0022-agent-sessions-from-tool-calls.md) explains why sessions come
+from tool calls, and the [creator guide](creator-guide-claude-code.md) walks a creator through it.
+
+- **Sessions.** One person's Claude Code on one task (`domain/agent-sessions.ts`): when it
+  started, when it was last seen, how many calls and the last tool. It is `working`, `idle` once
+  30 minutes pass without a call (`AGENT_IDLE_AFTER_MS`), or `finished`. The status is worked out
+  from the clock when read, so nothing has to run for a session to go idle.
+- **From tool calls.** `AgentCallService.track` records each call (§29), then tells
+  `AgentActivityService.seen` of it, in a unit of its own; a failure is logged and never changes
+  the call's outcome. Tools that act on a task say which (`taskOf`); `start_work` and
+  `finish_work` say what they do to its session (`session`):
+  - `start_work` opens a session on its task, or counts towards the one open, idle or not.
+  - Any other call about a task counts towards the person's open session on it, waking an idle
+    one. Reading a task opens nothing.
+  - `finish_work` finishes the open session at its latest call. With none open, it is kept as a
+    finished session of one call.
+  - A call about no task, refused ones included, counts towards the person's sessions still
+    working in its project, or in every project for a call about none. An idle session waits for
+    a call about its task.
+- **Races.** A person has at most one open session on a task, by a partial unique index on
+  `(user_id, task_id) where finished_at is null`. Opening one inserts with
+  `on conflict do nothing`, so two calls racing to open the same session never abort a
+  transaction: the second counts towards the first's session. Open sessions are locked
+  `for update` in id order, so one person's overlapping calls wait for each other and never
+  deadlock. A call that ends after a later one counts, without moving `last_seen_at` back.
+- **What members see.** The project's sessions, last seen first, with the person, the task and
+  the status: which tool and when, never a call's arguments or results. A session seen again
+  while someone pages moves to the top.
+- **Connect command.** `POST /api/v1/me/claude-code/connect` makes an agent token (§28), named
+  "Claude Code" unless the person names it, and returns once, with no logging, the
+  `claude mcp add` command that adds `<PUBLIC_API_URL>/mcp` over HTTP for every folder on the
+  computer, with the token in an `Authorization` header (`domain/claude-code.ts`; the creator
+  guide shows it). `--header` takes several values, so it goes last. The response is
+  `no-store`, so neither a cache nor the idempotency store keeps it. `PUBLIC_API_URL` must be a
+  plain http(s) address (no query, fragment, credentials or brackets), as it goes in unquoted.
+- **Task command.** `claude "Work on Troupe task T-12: <title>"`, pasted in the folder with the
+  task's files. The reference is what Claude Code needs; the title is for people, and tells apart
+  tasks with the same number in different projects. Characters a shell acts on inside double
+  quotes become spaces (``" $ ` \ ! %`` and PowerShell's curly double quotes, for sh, bash, zsh,
+  fish, PowerShell and cmd), and controls and invisible formatting are dropped. It holds no
+  secret.
+- **Storage.** `agent_sessions`, listed through `(project_id, last_seen_at, id)`, goes with its
+  task and its project. Checks: one call at least, a snake_case tool, last seen no earlier than
+  started, and finished exactly at the last call.
+
+| Endpoint                                                              | Who                    |
+| --------------------------------------------------------------------- | ---------------------- |
+| `GET /api/v1/projects/{projectId}/agent-activity`                     | Members                |
+| `POST /api/v1/me/claude-code/connect`                                 | The person, on the web |
+| `GET /api/v1/projects/{projectId}/tasks/{taskId}/claude-code-command` | Members                |
+
+The domain's tests run both commands through `sh`, with `claude` a function that prints its
+arguments, and read the connect command the way `claude mcp add --help` describes its options.
+Titles that try `$HOME`, backticks, `$(…)`, quotes, `%PATH%` or a line break stay text. Sessions
+go from working to idle and back, and finish, on a fake clock. The service's tests cover opening,
+counting and finishing, a call racing to open the same session, calls about no task, and the
+list for members only. The tools' test pastes the connect command through `sh`, connects the
+official MCP client with what it gives, and takes a session from `start_work` to `finish_work`
+through idling, in both eras. The persistence contract runs both stores; Postgres also refuses a
+second open session and rows that break the checks. A test checks that every relative link in
+the repository's Markdown leads to a file.
+
+## 33. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2218,7 +2283,7 @@ the decision's rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 33. Decision records
+## 34. Decision records
 
 | ADR                                                              | Decision                                      |
 | ---------------------------------------------------------------- | --------------------------------------------- |
@@ -2243,3 +2308,4 @@ the decision's rules.
 | [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited   |
 | [0020](adr/0020-task-numbers-from-a-counter-row.md)              | Task numbers per project, from a counter row  |
 | [0021](adr/0021-agents-propose-people-decide.md)                 | Agents propose tasks; people decide           |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)               | Agent sessions come from tool calls           |

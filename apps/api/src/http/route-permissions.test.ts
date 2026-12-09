@@ -155,6 +155,8 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'member',
     body: () => ({ body: 'Matrix note' }),
   },
+  'GET /api/v1/projects/{projectId}/tasks/{taskId}/claude-code-command': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/agent-activity': { access: 'member' },
   'GET /api/v1/projects/{projectId}/channels': { access: 'member' },
   'GET /api/v1/projects/{projectId}/channels/{channelId}/messages': { access: 'member' },
   'POST /api/v1/projects/{projectId}/channels/{channelId}/messages': {
@@ -213,6 +215,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/me/tokens': { access: 'signed-in', body: () => ({ name: 'Matrix token' }) },
   'GET /api/v1/me/tokens': { access: 'signed-in' },
   'DELETE /api/v1/me/tokens/{tokenId}': { access: 'signed-in' },
+  'POST /api/v1/me/claude-code/connect': { access: 'signed-in' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

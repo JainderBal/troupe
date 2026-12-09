@@ -6,10 +6,13 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { AgentToolCallRepository } from '../repositories/agent-tool-calls.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
+import type { AgentActivityService, AgentCallSeen, SessionEffect } from './agent-activity.js';
 
 export interface AgentCallServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly agentToolCalls: AgentToolCallRepository;
+  /** Where each call goes next, for the sessions members see (#30). */
+  readonly activity: Pick<AgentActivityService, 'seen'>;
   readonly ids: IdGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -28,11 +31,16 @@ export interface ToolCallRef<T = unknown> {
   readonly projectId: string | null;
   /** The project a call that worked acted in, as its result shows: kept instead, when known. */
   readonly projectOf?: (result: T) => string | null;
+  /** The task a call that worked was about, as its result shows (#30). */
+  readonly taskOf?: (result: T) => string | null;
+  /** What a call that worked does to its person's session on that task (#30). */
+  readonly session?: SessionEffect;
 }
 
 /**
  * The audit of agents' tool calls (#27): every call through MCP is recorded with how it ended and
- * how long it took, failures included, so a person can see what their Claude Code did.
+ * how long it took, failures included, so a person can see what their Claude Code did. Each call
+ * then counts towards its person's agent sessions (#30), which every member of the project sees.
  */
 export class AgentCallService {
   readonly #deps: AgentCallServiceDeps;
@@ -42,9 +50,10 @@ export class AgentCallService {
   }
 
   /**
-   * Runs a tool call and records it. What `run` returns or throws passes through unchanged: a
-   * failure to record is logged, and never changes the call's outcome. A failure that is not a
-   * domain error is logged too, as it is not the agent's to fix.
+   * Runs a tool call, records it and counts it towards its person's sessions. What `run` returns
+   * or throws passes through unchanged: a failure to record or count is logged, and never changes
+   * the call's outcome. A failure that is not a domain error is logged too, as it is not the
+   * agent's to fix.
    */
   async track<T>(caller: AgentCaller, call: ToolCallRef<T>, run: () => Promise<T>): Promise<T> {
     const started = this.#deps.clock.now();
@@ -67,11 +76,44 @@ export class AgentCallService {
       }
       const errorCode = isDomainError(error) ? error.code : INTERNAL_ERROR;
       await this.#record(caller, call.tool, call.projectId, started, errorCode);
+      // A call that failed was about no task: it keeps working sessions working.
+      await this.#seen(caller, {
+        userId: caller.actor.userId,
+        tool: call.tool,
+        at: started,
+        projectId: call.projectId,
+        taskId: null,
+        effect: null,
+      });
       throw error;
     }
     const projectId = call.projectOf?.(result) ?? call.projectId;
+    const taskId = call.taskOf?.(result) ?? null;
     await this.#record(caller, call.tool, projectId, started, null);
+    await this.#seen(caller, {
+      userId: caller.actor.userId,
+      tool: call.tool,
+      at: started,
+      projectId,
+      taskId,
+      effect: taskId === null ? null : (call.session ?? null),
+    });
     return result;
+  }
+
+  async #seen(caller: AgentCaller, call: AgentCallSeen): Promise<void> {
+    try {
+      await this.#deps.activity.seen(call);
+    } catch (error) {
+      this.#deps.logger.error(
+        {
+          tool: call.tool,
+          tokenId: caller.tokenId,
+          err: error instanceof Error ? error.message : String(error),
+        },
+        'agent activity could not be recorded',
+      );
+    }
   }
 
   async #record(

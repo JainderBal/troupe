@@ -8,6 +8,7 @@ import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
+import type { AgentCallSeen } from './agent-activity.js';
 import { type AgentCaller, AgentCallService } from './agent-calls.js';
 
 const caller: AgentCaller = {
@@ -20,12 +21,23 @@ describe('AgentCallService', () => {
   let clock: FixedClock;
   let logger: MemoryLogger;
   let calls: MemoryAgentToolCallRepository;
+  /** What agent activity was told of each call (#30). */
+  let seen: AgentCallSeen[];
 
-  function service(agentToolCalls: AgentToolCallRepository = calls) {
+  function service(
+    agentToolCalls: AgentToolCallRepository = calls,
+    activity = {
+      seen: (call: AgentCallSeen) => {
+        seen.push(call);
+        return Promise.resolve();
+      },
+    },
+  ) {
     const store = new MemoryStore();
     return new AgentCallService({
       unitOfWork: new MemoryUnitOfWork(store, logger),
       agentToolCalls,
+      activity,
       ids: new SequentialIds(),
       clock,
       logger,
@@ -40,6 +52,7 @@ describe('AgentCallService', () => {
     clock = new FixedClock('2026-02-01T10:00:00.000Z');
     logger = new MemoryLogger();
     calls = new MemoryAgentToolCallRepository(new MemoryStore());
+    seen = [];
   });
 
   it('records a call that worked, with its tool, project and how long it took', async () => {
@@ -117,6 +130,80 @@ describe('AgentCallService', () => {
     expect(logger.find('agent tool call could not be recorded')).toMatchObject({
       level: 'error',
       fields: { err: 'audit table locked' },
+    });
+  });
+  it('tells agent activity of every call: its task and effect only when it worked (#30)', async () => {
+    const agentCalls = service();
+    interface Found {
+      readonly id: string;
+      readonly projectId: string;
+    }
+    const start = {
+      tool: 'start_work',
+      projectId: null,
+      projectOf: (task: Found) => task.projectId,
+      taskOf: (task: Found): string | null => task.id,
+      session: 'start' as const,
+    };
+    const task: Found = { id: 'task-trailer', projectId: 'project-summer' };
+    await agentCalls.track(caller, start, () => Promise.resolve(task));
+    clock.advance({ ms: 5 });
+    await agentCalls.track(caller, call, () => Promise.resolve({ projects: [] }));
+    clock.advance({ ms: 5 });
+    const refusal = new NotFound('task_not_found', 'No such task.');
+    await expect(agentCalls.track(caller, start, () => Promise.reject(refusal))).rejects.toBe(
+      refusal,
+    );
+    // A tool that names a task's session but found no task starts nothing.
+    await agentCalls.track(caller, { ...start, taskOf: () => null }, () => Promise.resolve(task));
+
+    const at = (ms: number) => new Date(Date.parse('2026-02-01T10:00:00.000Z') + ms);
+    expect(seen).toEqual([
+      {
+        userId: 'user-ada',
+        tool: 'start_work',
+        at: at(0),
+        projectId: 'project-summer',
+        taskId: 'task-trailer',
+        effect: 'start',
+      },
+      {
+        userId: 'user-ada',
+        tool: 'list_projects',
+        at: at(5),
+        projectId: 'project-spring',
+        taskId: null,
+        effect: null,
+      },
+      {
+        userId: 'user-ada',
+        tool: 'start_work',
+        at: at(10),
+        projectId: null,
+        taskId: null,
+        effect: null,
+      },
+      {
+        userId: 'user-ada',
+        tool: 'start_work',
+        at: at(10),
+        projectId: 'project-summer',
+        taskId: null,
+        effect: null,
+      },
+    ]);
+  });
+
+  it("keeps the call's outcome when its activity cannot be counted, and logs that", async () => {
+    const failing = { seen: () => Promise.reject(new Error('sessions table locked')) };
+    const agentCalls = service(calls, failing);
+    expect(await agentCalls.track(caller, call, () => Promise.resolve('done'))).toBe('done');
+    const crash = new Error('database went away');
+    await expect(agentCalls.track(caller, call, () => Promise.reject(crash))).rejects.toBe(crash);
+    expect(await recorded()).toHaveLength(2);
+    expect(logger.find('agent activity could not be recorded')).toMatchObject({
+      level: 'error',
+      fields: { tool: 'list_projects', tokenId: 'token-studio', err: 'sessions table locked' },
     });
   });
 });

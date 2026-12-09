@@ -178,6 +178,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         return briefOutput(await agentWork.brief(actor, input), actor);
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
     }),
     defineTool({
       name: 'start_work',
@@ -191,6 +192,8 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         return { task: taskSummary(await agentWork.start(actor, input), actor) };
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
+      session: 'start',
     }),
     defineTool({
       name: 'post_update',
@@ -213,6 +216,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         return { task: taskSummary(posted.task, actor), message: messageSummary(posted.message) };
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
     }),
     defineTool({
       name: 'set_task_status',
@@ -242,6 +246,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         return { task: taskSummary(moved, actor) };
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
     }),
     defineTool({
       name: 'finish_work',
@@ -290,6 +295,8 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         };
       },
       projectOf: (output) => output.task.projectId,
+      taskOf: (output) => output.task.id,
+      session: 'finish',
     }),
   ];
 }

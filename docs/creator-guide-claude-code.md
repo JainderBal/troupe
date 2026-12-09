@@ -1,0 +1,122 @@
+# Connect your Claude Code to Troupe
+
+Troupe does not run an agent for you. You bring your own Claude Code: it runs on your computer,
+next to your footage, with your own Claude account, and works on your Troupe tasks through
+Troupe's tools. You connect it once. After that, each task starts with one command.
+
+## 1. Install Claude Code
+
+Follow Claude Code's [setup guide](https://code.claude.com/docs/en/setup). In short, on macOS,
+Linux or WSL:
+
+```bash
+curl -fsSL https://claude.ai/install.sh | bash
+```
+
+On Windows, in PowerShell:
+
+```powershell
+irm https://claude.ai/install.ps1 | iex
+```
+
+On a Mac you can use Homebrew instead:
+
+```bash
+brew install --cask claude-code
+```
+
+Then check that it runs:
+
+```bash
+claude --version
+```
+
+## 2. Sign in with your own account
+
+Run `claude` and follow the prompts in your browser. Claude Code signs in on its own, with your
+Claude plan. Troupe never sees your Claude account or its credentials.
+
+## 3. Connect it to Troupe, once on each computer
+
+In Troupe, choose **Connect Claude Code**. You can name the connection after the computer, limit
+it to one project, or have it expire. Troupe makes a token for it and shows a command like this
+one, **once**:
+
+```text
+claude mcp add --transport http troupe https://api.troupe.example/mcp --scope user --header "Authorization: Bearer trp_…"
+```
+
+Paste it in a terminal and run it. `--scope user` gives Claude Code Troupe's tools in every
+folder on this computer.
+
+The command holds your token, which acts as you. Troupe keeps only a hash of it, so copy the
+command straight away and do not save it anywhere: if you lose it, connect again for a new one.
+Never paste it in a chat or commit it to a repository.
+
+To check the connection, list Claude Code's servers. `troupe` should be there, connected:
+
+```bash
+claude mcp list
+```
+
+Inside a Claude Code session, `/mcp` shows the same.
+
+## 4. Work on a task
+
+Every task in Troupe has a command that starts Claude Code on it, such as:
+
+```bash
+claude "Work on Troupe task T-12: Cut the trailer"
+```
+
+Open a terminal in the folder with the task's files, paste the command and run it. Claude Code
+finds the task by its number, then:
+
+- reads the brief, the task's thread and the notes left on it
+- starts work: the task moves to In progress, and your teammates see your Claude Code on it
+- posts progress and questions in the task's thread
+- leaves notes for whoever works on the task next
+- finishes: it keeps links to the finished work, posts a summary and moves the task to done, or
+  leaves it for review when the task needs one
+
+In a Claude Code session that is already open, just ask: `Work on Troupe task T-12`.
+
+## What your teammates see
+
+Everyone in the project sees whose Claude Code is on which task, and how it is going: working,
+idle after 30 minutes without doing anything in Troupe, or finished. They see when it started,
+when it was last active, how many times it used Troupe's tools and which tool it used last.
+
+They never see what it sent or read: no prompts, no files, no tool inputs. What it does in Troupe
+it does as you, marked "via Claude Code".
+
+## What it cannot do
+
+Your Claude Code cannot accept terms, approve or review work, add or remove members, or touch
+money. Those stay with people, in the web app. It can propose tasks from what the team agreed in
+the chat, and a member decides whether they go on the board.
+
+## Disconnect or reconnect
+
+To disconnect a computer, revoke its token in Troupe, in your tokens. Claude Code's next call is
+refused. Then remove the server from Claude Code:
+
+```bash
+claude mcp remove troupe --scope user
+```
+
+To reconnect, with a new token or a new address, remove the server first, then connect again
+(step 3): Claude Code keeps one server called `troupe`.
+
+## When something goes wrong
+
+- **`agent_token_expired` or `agent_token_revoked`**: the token stopped working. Connect again.
+- **`task_ref_ambiguous`**: you are in two projects with a task of that number. Say which one,
+  such as `Work on Troupe task T-12 in Spring launch`.
+- **`troupe` does not connect in `/mcp`**: check the address with `claude mcp get troupe`. If it
+  is wrong, reconnect.
+
+## Running Troupe on your own computer
+
+With the API running locally (see the [README](../README.md)), the connect command points Claude
+Code at `http://localhost:4000/mcp`. Everything else works the same.

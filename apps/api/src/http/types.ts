@@ -6,8 +6,10 @@ import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { ActivityService } from '../services/activity.js';
+import type { AgentActivityService } from '../services/agent-activity.js';
 import type { AgentCaller } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
+import type { ClaudeCodeService } from '../services/claude-code.js';
 import type { AssetService } from '../services/assets.js';
 import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
@@ -104,6 +106,8 @@ export interface HttpDeps {
   readonly assets: AssetService;
   readonly notifications: NotificationService;
   readonly agentTokens: AgentTokenService;
+  readonly agentActivity: AgentActivityService;
+  readonly claudeCode: ClaudeCodeService;
   readonly mcp: McpEndpoint;
   /** The local storage driver's upload and download URLs; null when files are in a bucket. */
   readonly localFiles: LocalObjectEndpoints | null;

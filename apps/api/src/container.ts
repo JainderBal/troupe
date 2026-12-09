@@ -47,6 +47,7 @@ import { PostgresAssetRepository } from './infra/db/asset-repository.js';
 import { PostgresNotificationRepository } from './infra/db/notification-repository.js';
 import { PostgresAgentTokenRepository } from './infra/db/agent-token-repository.js';
 import { PostgresAgentToolCallRepository } from './infra/db/agent-tool-call-repository.js';
+import { PostgresAgentSessionRepository } from './infra/db/agent-session-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -102,6 +103,7 @@ import { MemoryAssetRepository } from './repositories/memory/assets.js';
 import { MemoryNotificationRepository } from './repositories/memory/notifications.js';
 import { MemoryAgentTokenRepository } from './repositories/memory/agent-tokens.js';
 import { MemoryAgentToolCallRepository } from './repositories/memory/agent-tool-calls.js';
+import { MemoryAgentSessionRepository } from './repositories/memory/agent-sessions.js';
 import type { ActivityRepository } from './repositories/activity.js';
 import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
@@ -115,6 +117,7 @@ import type { AssetRepository } from './repositories/assets.js';
 import type { NotificationRepository } from './repositories/notifications.js';
 import type { AgentTokenRepository } from './repositories/agent-tokens.js';
 import type { AgentToolCallRepository } from './repositories/agent-tool-calls.js';
+import type { AgentSessionRepository } from './repositories/agent-sessions.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -137,6 +140,8 @@ import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
 import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
+import { AgentActivityService } from './services/agent-activity.js';
+import { ClaudeCodeService } from './services/claude-code.js';
 import { AgentTokenService } from './services/agent-tokens.js';
 import { LifecycleService } from './services/lifecycle.js';
 import { MaintenanceService } from './services/maintenance.js';
@@ -436,6 +441,14 @@ function createAgentToolCallRepository(persistence: Persistence): AgentToolCallR
     return new PostgresAgentToolCallRepository(persistence.unitOfWork);
   }
   return new MemoryAgentToolCallRepository(persistence.store);
+}
+
+/** Agent sessions (#30), in the unit of work's database. */
+function createAgentSessionRepository(persistence: Persistence): AgentSessionRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresAgentSessionRepository(persistence.unitOfWork);
+  }
+  return new MemoryAgentSessionRepository(persistence.store, persistence.unitOfWork);
 }
 
 function createAgentTokenRepository(persistence: Persistence): AgentTokenRepository {
@@ -873,9 +886,19 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
   });
   const agentToolCallRepository = createAgentToolCallRepository(persistence);
+  const agentActivity = new AgentActivityService({
+    unitOfWork,
+    authz,
+    sessions: createAgentSessionRepository(persistence),
+    tasks: taskRepository,
+    users,
+    ids,
+    clock,
+  });
   const agentCalls = new AgentCallService({
     unitOfWork,
     agentToolCalls: agentToolCallRepository,
+    activity: agentActivity,
     ids,
     clock,
     logger,
@@ -1007,6 +1030,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     assets,
     notifications,
     agentTokens,
+    agentActivity,
+    claudeCode: new ClaudeCodeService({
+      agentTokens,
+      board: tasks,
+      apiUrl: config.http.publicApiUrl,
+    }),
     mcp,
     localFiles: files.localFiles,
     settings: httpSettings(config),
