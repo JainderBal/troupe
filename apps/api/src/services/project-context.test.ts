@@ -32,7 +32,7 @@ describe('ProjectContextService', () => {
     ];
     ({ project: spring } = await memory.projects.create(ada, {
       title: 'Spring launch',
-      story: 'A short film for the spring drop.',
+      plan: 'A short film for the spring drop.',
     }));
     ({ project: summer } = await memory.projects.create(ada, { title: 'Summer tour' }));
     await addMember(memory, spring.id, grace.userId);

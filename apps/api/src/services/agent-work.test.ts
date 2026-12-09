@@ -39,7 +39,7 @@ describe('AgentWorkService', () => {
     ];
     ({ project: spring } = await memory.projects.create(ada, {
       title: 'Spring launch',
-      story: 'A short film for the spring drop.',
+      plan: 'A short film for the spring drop.',
     }));
     ({ project: summer } = await memory.projects.create(ada, { title: 'Summer tour' }));
     await addMember(memory, spring.id, grace.userId);
@@ -183,7 +183,7 @@ describe('AgentWorkService', () => {
         project: {
           id: spring.id,
           title: 'Spring launch',
-          story: 'A short film for the spring drop.',
+          plan: 'A short film for the spring drop.',
           status: 'forming',
         },
         deliverable: { key, userId: grace.userId, description: 'Edit the launch film' },

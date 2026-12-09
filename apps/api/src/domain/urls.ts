@@ -1,5 +1,6 @@
 /**
- * Links people type for others to open: a creator's profile links (#12), a vendor's site (#20).
+ * Links people type for others to open: a creator's profile links (#12), a vendor's site (#20),
+ * a project's pitch video (#90).
  * The web app renders them as links, so only whole https URLs to a named site get through: never
  * `javascript:`, `data:` or plain http, a bare address, or a user name and password.
  */
@@ -13,15 +14,18 @@ export interface UrlProblem {
 }
 
 /**
- * Checks a link to a website.
+ * Checks a link to a website, of at most `maxLength` characters.
  *
  * @returns the URL in its normalized form (`https://Example.com` becomes `https://example.com/`),
  *   or why it was refused
  */
-export function checkWebUrl(value: string): { readonly url: string } | UrlProblem {
+export function checkWebUrl(
+  value: string,
+  maxLength = MAX_URL_LENGTH,
+): { readonly url: string } | UrlProblem {
   const text = value.trim();
-  if (text.length > MAX_URL_LENGTH) {
-    return { code: 'url_too_long', message: `A link has at most ${MAX_URL_LENGTH} characters.` };
+  if (text.length > maxLength) {
+    return { code: 'url_too_long', message: `A link has at most ${maxLength} characters.` };
   }
   let url: URL;
   try {

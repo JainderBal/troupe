@@ -997,11 +997,13 @@ invitations (#15), as members (§16).
 | `active`  | Running on an agreement (#17)                             | `done` when the owner completes it |
 | `done`    | Finished and read-only: history and payouts stay readable | none                               |
 
-| Field      | Rule                                                                               |
-| ---------- | ---------------------------------------------------------------------------------- |
-| `title`    | 1 to 120 characters on one line                                                    |
-| `story`    | Up to 10,000 characters, line breaks kept; `null` removes it. The shared narrative |
-| `timezone` | An IANA name (§14); the creator's own when left out                                |
+| Field           | Rule                                                              |
+| --------------- | ----------------------------------------------------------------- |
+| `title`         | 1 to 120 characters on one line                                   |
+| `description`   | The public pitch: Markdown, up to 5,000 characters (§35)          |
+| `pitchVideoUrl` | An https link to the pitch video (§35)                            |
+| `plan`          | The private plan, up to 10,000 characters, for members only (§35) |
+| `timezone`      | An IANA name (§14); the creator's own when left out               |
 
 - `project_members` holds one row per user and project (`project_members_project_user_key`), with
   the role: `owner` or `member`. Rows go when their project does (`on delete cascade`).
@@ -1020,33 +1022,36 @@ invitations (#15), as members (§16).
 grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and a
 kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (§19).
 
-| Action              | Owner | Member | Kind  |
-| ------------------- | ----- | ------ | ----- |
-| `project.read`      | yes   | yes    | read  |
-| `project.update`    | yes   | no     | write |
-| `project.delete`    | yes   | no     | write |
-| `project.activate`  | yes   | no     | write |
-| `project.complete`  | yes   | no     | write |
-| `project.leave`     | yes   | yes    | write |
-| `member.manage`     | yes   | no     | write |
-| `invite.create`     | yes   | no     | write |
-| `invite.suggest`    | yes   | yes    | write |
-| `terms.propose`     | yes   | yes    | write |
-| `terms.respond`     | yes   | yes    | write |
-| `terms.withdraw`    | yes   | own    | write |
-| `task.create`       | yes   | yes    | write |
-| `task.update`       | yes   | own    | write |
-| `task.delete`       | yes   | own    | write |
-| `task.waive_review` | yes   | no     | write |
-| `task.propose`      | yes   | yes    | write |
-| `note.add`          | yes   | yes    | write |
-| `message.post`      | yes   | yes    | write |
-| `message.edit`      | own   | own    | write |
-| `message.delete`    | yes   | own    | write |
-| `chat.mark_read`    | yes   | yes    | read  |
-| `asset.add`         | yes   | yes    | write |
-| `asset.delete`      | yes   | own    | write |
-| `brief.create`      | yes   | no     | write |
+| Action              | Owner | Member | Kind    |
+| ------------------- | ----- | ------ | ------- |
+| `project.read`      | yes   | yes    | read    |
+| `project.update`    | yes   | no     | write   |
+| `project.delete`    | yes   | no     | write   |
+| `project.activate`  | yes   | no     | write   |
+| `project.complete`  | yes   | no     | write   |
+| `project.leave`     | yes   | yes    | write   |
+| `page.read`         | yes   | no     | read    |
+| `page.open`         | yes   | no     | write   |
+| `page.close`        | yes   | no     | privacy |
+| `member.manage`     | yes   | no     | write   |
+| `invite.create`     | yes   | no     | write   |
+| `invite.suggest`    | yes   | yes    | write   |
+| `terms.propose`     | yes   | yes    | write   |
+| `terms.respond`     | yes   | yes    | write   |
+| `terms.withdraw`    | yes   | own    | write   |
+| `task.create`       | yes   | yes    | write   |
+| `task.update`       | yes   | own    | write   |
+| `task.delete`       | yes   | own    | write   |
+| `task.waive_review` | yes   | no     | write   |
+| `task.propose`      | yes   | yes    | write   |
+| `note.add`          | yes   | yes    | write   |
+| `message.post`      | yes   | yes    | write   |
+| `message.edit`      | own   | own    | write   |
+| `message.delete`    | yes   | own    | write   |
+| `chat.mark_read`    | yes   | yes    | read    |
+| `asset.add`         | yes   | yes    | write   |
+| `asset.delete`      | yes   | own    | write   |
+| `brief.create`      | yes   | no     | write   |
 
 `decide` checks, in order:
 
@@ -1078,7 +1083,8 @@ The server checks every request regardless.
   a stranger, 403 to a member when it is owners-only, and let its role through. Only routes under
   `/api/v1/projects/{projectId}` may need a role, and every one of them must. In a done project
   reads go on and writes get 409 `project_done`, apart from marking chat read (§24), which only
-  records the caller's own reading.
+  records the caller's own reading, and closing the project page or rotating its link (§35),
+  which only take it out of reach.
 - The project contract runs memory and Postgres: paging, the status filter, the cascade and the
   one-membership rule.
 
@@ -2176,7 +2182,7 @@ ops' own services, so their rules, the policy and its allowlist hold as they do 
   even the message.
 - **What tools show.** Tasks come with their reference, state and people's text marked untrusted
   (§29), and whether they are assigned to the person; messages with their author, channel and
-  attachments; the brief with the project's story, the agreed deliverable the task works towards,
+  attachments; the brief with the project's plan, the agreed deliverable the task works towards,
   an ops task's details and checklist, and the thread's last 20 messages, oldest first.
 
 | Tool              | Reads only | What it does                                                                      |
@@ -2202,7 +2208,7 @@ A creator's own Claude Code can find its way around a project, read and write in
 turn what the team agreed there into tasks, without putting anything on the board by itself:
 it proposes, and a person decides.
 
-- **Project context.** `get_project_context` gives a project in one call: its title, story and
+- **Project context.** `get_project_context` gives a project in one call: its title, plan and
   state, the person's role, the members with the handles to mention them by, the agreed dates and
   deliverables, how many tasks each column holds, and the 10 open tasks due soonest
   (`ProjectContextService`, `services/project-context.ts`). Of the agreement, tools show what the
@@ -2466,7 +2472,85 @@ starts two instances together (§7); `test/render-blueprint.test.ts` checks the 
 `test/smoke.test.ts` runs the smoke script against the real entry point, a server that answers
 200 to everything, a service that wakes slowly and a closed port.
 
-## 35. Conventions
+## 35. The pitch and its page (#90)
+
+A pitch has two audiences. Anyone with the project page's link sees the pitch video and the
+description; only members see the plan. The organizer decides how much of the idea the
+description gives away, and the project's history keeps a dated fingerprint of every version that
+was public, so the organizer can show the idea was out under their name first.
+
+| Field           | Rule                                                                            |
+| --------------- | ------------------------------------------------------------------------------- |
+| `description`   | Markdown, up to 5,000 characters, line breaks kept. **Public** on the page      |
+| `pitchVideoUrl` | An https link of up to 2,048 characters, checked like every link; never fetched |
+| `plan`          | Up to 10,000 characters, line breaks kept. Members only; once the `story`       |
+
+Each one can be set when the project is made, and owners change them with
+`PATCH /api/v1/projects/{projectId}` and `If-Match`, like the title; `null` or blank removes one.
+Troupe stores the video's link, never the video. Migration `0029_pitch_page` renames the `story`
+column to `plan`, so every project keeps its text, and the MCP tools `get_project_context` and
+`get_task_brief` return `plan` in its place.
+
+### The page
+
+```mermaid
+stateDiagram-v2
+  [*] --> draft
+  draft --> open: open, with a description (makes the link)
+  open --> closed: close
+  closed --> open: open (the same link)
+  open --> open: rotate (a new link)
+  closed --> closed: rotate (a new link)
+```
+
+- **On the project row.** `page_status`, `page_token`, `page_opened_at` and `page_closed_at`.
+  `projects_page_check` ties each status to exactly its link and times, and
+  `projects_page_token_key` keeps every link unique.
+- **The link.** `{webUrl}/p/{token}`, with 128 random bits in base64url (`newPageToken`), never
+  the project id, whose UUIDv7 gives away when it was made. The token is meant to be shared, so
+  it is stored as is and travels in the path ([ADR 0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)).
+  It never goes in a log line, an event or the activity feed, and only owners get it.
+- **The rules.** Opening needs a description, which is what people read: 422
+  `page_needs_description`. The first opening makes the link; reopening keeps it, and rotating
+  replaces it so the old one stops working at once. Opening an open page, or closing a closed
+  one, changes nothing and records nothing. Closing or rotating a page never opened is 409
+  `page_not_opened`. While the page is open its description can't be taken away (422
+  `page_needs_description`): close it first.
+- **Not a project field.** Page changes leave the project's version and `updatedAt` alone, so an
+  owner's `If-Match` stays good.
+- **Owners only, and never through Claude Code.** `page.read`, `page.open` and `page.close`
+  (§15). Closing and rotating are `privacy` actions: they only take the page out of reach, so they
+  still work once the project is done; opening it then is 409 `project_done`.
+
+| Route                                           | Does                                               |
+| ----------------------------------------------- | -------------------------------------------------- |
+| `GET /api/v1/projects/{projectId}/page`         | The status, the link and when it opened and closed |
+| `POST /api/v1/projects/{projectId}/page/open`   | Opens it; the first time makes the link            |
+| `POST /api/v1/projects/{projectId}/page/close`  | Closes it; the link stops working until it reopens |
+| `POST /api/v1/projects/{projectId}/page/rotate` | Gives it a new link; the old one stops working     |
+
+The public page that people open is #92.
+
+### The fingerprint
+
+Opening the page records `project.pitch_recorded`, and so does every change to the description,
+the plan or the video link while it is open. Its payload is `{ sha256 }`: the SHA-256 of
+`JSON.stringify([description, plan, pitchVideoUrl])` in UTF-8 (`pitchFingerprintText`, hashed by
+`services/pitch.ts`), and the event's time is when it was taken. Whoever holds the three texts can
+rebuild the hash and find it in the activity feed (§20). The event carries the hash alone: never
+the plan, nor the description or the link. A change that leaves the three as they were, such as a
+new title, records none.
+
+Events, to members: `project.page_opened`, `project.page_closed`, `project.page_rotated` and
+`project.pitch_recorded`. None carries the token.
+
+Tests: `src/domain/projects.test.ts` runs every page status × action, the description rule and
+the field limits; `src/services/project-pages.test.ts` the link, the fingerprints, who may act
+and a done project; `src/services/pitch.test.ts` the token's shape and fingerprints worked out
+with other tools; `test/persistence/pitch-page-migration.pg.test.ts` keeps every story as the
+plan; and `test/persistence/projects.pg.test.ts` the page check and the unique link.
+
+## 36. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2482,7 +2566,7 @@ starts two instances together (§7); `test/render-blueprint.test.ts` checks the 
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 36. Decision records
+## 37. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
@@ -2510,3 +2594,4 @@ starts two instances together (§7); `test/render-blueprint.test.ts` checks the 
 | [0022](adr/0022-agent-sessions-from-tool-calls.md)               | Agent sessions come from tool calls              |
 | [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md) | Briefs: Troupe's facts, a checked writer's words |
 | [0024](adr/0024-v0-on-free-plans.md)                             | v0 on free plans: one process, explicit opt-outs |
+| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)         | Page tokens in the link's path, stored as is     |

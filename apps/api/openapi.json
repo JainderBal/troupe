@@ -619,12 +619,27 @@
             "type": "string",
             "example": "Spring launch"
           },
-          "story": {
+          "description": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The shared narrative: what the collab is and why the creators do it together."
+            "description": "Public: anyone with the project page link reads it, next to the pitch video. As much of the idea as the organizer wants to share."
+          },
+          "pitchVideoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The organizer's pitch video: an https link. Troupe never stores the video.",
+            "example": "https://www.youtube.com/watch?v=abc123"
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Private: the whole idea and how the team makes it, for members only."
           },
           "timezone": {
             "type": "string",
@@ -685,7 +700,9 @@
         "required": [
           "id",
           "title",
-          "story",
+          "description",
+          "pitchVideoUrl",
+          "plan",
           "timezone",
           "status",
           "activatedAt",
@@ -705,13 +722,29 @@
             "description": "Up to 120 characters, on one line.",
             "example": "Spring launch"
           },
-          "story": {
+          "description": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Up to 10000 characters; null removes it.",
+            "description": "Up to 5000 characters of Markdown, public on the project page; null removes it.",
             "example": "A short film about engines, shot on two channels at once."
+          },
+          "pitchVideoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An https link of up to 2048 characters; null removes it.",
+            "example": "https://www.youtube.com/watch?v=abc123"
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 10000 characters, for members only; null removes it.",
+            "example": "Week one: scripts. Week two: shoot on both channels."
           },
           "timezone": {
             "type": "string",
@@ -754,13 +787,29 @@
             "description": "Up to 120 characters, on one line.",
             "example": "Spring launch"
           },
-          "story": {
+          "description": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Up to 10000 characters; null removes it.",
+            "description": "Up to 5000 characters of Markdown, public on the project page; null removes it.",
             "example": "A short film about engines, shot on two channels at once."
+          },
+          "pitchVideoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An https link of up to 2048 characters; null removes it.",
+            "example": "https://www.youtube.com/watch?v=abc123"
+          },
+          "plan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 10000 characters, for members only; null removes it.",
+            "example": "Week one: scripts. Week two: shoot on both channels."
           },
           "timezone": {
             "type": "string",
@@ -792,6 +841,9 @@
                 "project.activate",
                 "project.complete",
                 "project.leave",
+                "page.read",
+                "page.open",
+                "page.close",
                 "member.manage",
                 "invite.create",
                 "invite.suggest",
@@ -830,6 +882,9 @@
                 "project.activate",
                 "project.complete",
                 "project.leave",
+                "page.read",
+                "page.open",
+                "page.close",
                 "member.manage",
                 "invite.create",
                 "invite.suggest",
@@ -1707,6 +1762,51 @@
           "deliverables",
           "split"
         ]
+      },
+      "PitchPage": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "open",
+              "closed"
+            ],
+            "description": "`draft` until an owner first opens it; then `open`, when its link works, or `closed`, when it does not."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The link to share, on the web app: null until the page is first opened. Rotating replaces it, and the old one stops working.",
+            "example": "https://app.troupe.example/p/Mx3d4QvQ8b2Lw1u0k9zZ7A"
+          },
+          "openedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was last opened."
+          },
+          "closedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was closed."
+          }
+        },
+        "required": [
+          "status",
+          "url",
+          "openedAt",
+          "closedAt"
+        ],
+        "description": "The project's unlisted page, as its owners see it: the pitch video and the description, for anyone with the link. The plan is never on it."
       },
       "AgreementPage": {
         "type": "object",
@@ -9298,6 +9398,414 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/page": {
+      "get": {
+        "tags": [
+          "Project page"
+        ],
+        "summary": "Get the project page",
+        "description": "Owners only. Whether the page is open, and its link.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PitchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/page/open": {
+      "post": {
+        "tags": [
+          "Project page"
+        ],
+        "summary": "Open the project page",
+        "description": "Owners only, in the web app. The first opening makes the link; opening again keeps it. Each opening records a fingerprint of the pitch in the project's history. The page needs a description first (422 `page_needs_description`). Opening an open page changes nothing; a done project's page can't be opened (409 `project_done`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The open page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PitchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/page/close": {
+      "post": {
+        "tags": [
+          "Project page"
+        ],
+        "summary": "Close the project page",
+        "description": "Owners only, in the web app, even once the project is done. The link stops working until the page is opened again. A page never opened is a 409 `page_not_opened`; closing a closed page changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The closed page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PitchPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/page/rotate": {
+      "post": {
+        "tags": [
+          "Project page"
+        ],
+        "summary": "Get a new page link",
+        "description": "Owners only, in the web app, even once the project is done. The page gets a new link at once, open or closed, and the old one stops working. A page never opened is a 409 `page_not_opened`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page, with its new link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PitchPage"
                 }
               }
             }

@@ -98,6 +98,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     terms: memoryProjects.terms,
     agreements: memoryProjects.agreements,
     lifecycle: memoryProjects.lifecycle,
+    pages: memoryProjects.pages,
     activity: memoryProjects.activity,
     tasks: memoryProjects.tasks,
     taskProposals: memoryProjects.taskProposals,

@@ -87,7 +87,7 @@ function briefOutput(brief: TaskBrief, actor: Actor) {
     project: {
       id: project.id,
       title: untrusted(project.title),
-      story: untrusted(project.story),
+      plan: untrusted(project.plan),
       status: project.status,
       timezone: project.timezone,
     },
@@ -169,7 +169,7 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
       title: 'Read a task brief',
       description:
         'Everything to start work on a task: the task and its description, the project and its ' +
-        'story, the agreed deliverable it works towards, an ops task’s details and checklist, ' +
+        'plan, the agreed deliverable it works towards, an ops task’s details and checklist, ' +
         'and the latest messages in its thread, oldest first. Read it before starting, and ' +
         'again to catch up; read_notes has what people left on it.',
       input: z.object(taskPointer).strict(),

@@ -54,7 +54,13 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       const created: Project = {
         id: nextId(),
         title: 'Spring launch',
-        story: null,
+        description: null,
+        pitchVideoUrl: null,
+        plan: null,
+        pageStatus: 'draft',
+        pageToken: null,
+        pageOpenedAt: null,
+        pageClosedAt: null,
         timezone: 'Europe/London',
         status: 'forming',
         activatedAt: null,
@@ -93,7 +99,11 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
     }
 
     it('stores a project and finds it by id', async () => {
-      const created = await project(await user(), { story: 'Two channels, one film.' });
+      const created = await project(await user(), {
+        description: 'Two channels, one film.',
+        pitchVideoUrl: 'https://example.com/pitch',
+        plan: 'Week one: scripts.',
+      });
       expect(await projects.get(created.id)).toEqual(created);
       expect(await projects.get(randomUUID())).toBeNull();
     });
@@ -112,10 +122,14 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       const changed: Project = {
         ...created,
         title: 'Summer launch',
-        story: 'Now in summer.',
+        plan: 'Now in summer.',
         timezone: 'America/New_York',
         status: 'active',
         activatedAt: later,
+        pageStatus: 'closed',
+        pageToken: 'c'.repeat(22),
+        pageOpenedAt: at,
+        pageClosedAt: later,
         updatedAt: later,
         version: 2,
       };

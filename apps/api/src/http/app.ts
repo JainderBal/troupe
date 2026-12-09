@@ -33,6 +33,7 @@ import { registerReadRoutes } from './routes/reads.js';
 import { registerRealtimeRoutes } from './routes/realtime.js';
 import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
+import { registerProjectPageRoutes } from './routes/project-pages.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerActivityRoutes } from './routes/activity.js';
 import { registerAgentTokenRoutes } from './routes/agent-tokens.js';
@@ -162,6 +163,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerInvitationRoutes(app, deps.invitations);
   registerTermsRoutes(app, deps.terms);
   registerLifecycleRoutes(app, deps.lifecycle);
+  registerProjectPageRoutes(app, deps.pages);
   registerAgreementRoutes(app, deps.agreements);
   registerActivityRoutes(app, deps.activity);
   registerTaskRoutes(app, deps.tasks);

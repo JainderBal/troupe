@@ -32,7 +32,7 @@ function contextOutput(context: ProjectContext, actor: Actor) {
     project: {
       id: project.id,
       title: untrusted(project.title),
-      story: untrusted(project.story),
+      plan: untrusted(project.plan),
       status: project.status,
       timezone: project.timezone,
       activatedAt: project.activatedAt?.toISOString() ?? null,
@@ -86,7 +86,7 @@ export function projectTools({ projects, projectContext }: McpServices): AgentTo
       name: 'get_project_context',
       title: 'Read a project at a glance',
       description:
-        'Everything to find your way in a project, in one call: its title, story and state, the ' +
+        'Everything to find your way in a project, in one call: its title, plan and state, the ' +
         "person's role, the members (with the handles to mention them by), the agreed terms' " +
         'dates and deliverables (who delivers what, by when), how many tasks each column of the ' +
         'board holds, and the open tasks due soonest. Read it before working in a project.',

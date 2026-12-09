@@ -14,7 +14,9 @@ export type Grant = 'yes' | 'no' | 'own';
 /**
  * What an action does to a project, which decides whether a done project still allows it (#17).
  * A done project is read-only: it allows `read`s, and the writes that come after the work is
- * over: money (`ledger`: sales, refunds and payouts, #39) and privacy requests (`privacy`, #58).
+ * over: money (`ledger`: sales, refunds and payouts, #39), and what only takes things out of
+ * reach (`privacy`): privacy requests (#58), and closing the project page or changing its link
+ * (#90).
  * Every other `write` is refused with 409 `project_done`. Webhook deliveries are nobody's action
  * in a project, so the policy never stops them.
  */
@@ -40,6 +42,12 @@ export const POLICY = {
   'project.activate': { owner: 'yes', member: 'no', kind: 'write' },
   'project.complete': { owner: 'yes', member: 'no', kind: 'write' },
   'project.leave': { owner: 'yes', member: 'yes', kind: 'write' },
+  // The unlisted project page (#90): owners see its link, and open, close and rotate it. Agents
+  // may not: who can find the project is the organizer's call. Closing the page, or rotating its
+  // link, only takes it out of reach, so that still works once the project is done.
+  'page.read': { owner: 'yes', member: 'no', kind: 'read' },
+  'page.open': { owner: 'yes', member: 'no', kind: 'write' },
+  'page.close': { owner: 'yes', member: 'no', kind: 'privacy' },
   'member.manage': { owner: 'yes', member: 'no', kind: 'write' },
   'invite.create': { owner: 'yes', member: 'no', kind: 'write' },
   'invite.suggest': { owner: 'yes', member: 'yes', kind: 'write' },

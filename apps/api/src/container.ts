@@ -145,6 +145,7 @@ import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
+import { ProjectPageService } from './services/project-pages.js';
 import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
 import { AgentActivityService } from './services/agent-activity.js';
@@ -936,6 +937,15 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   // Links in emails open the first web origin: the web app's own.
   const webUrl = config.http.webOrigins[0] ?? 'http://localhost:5173';
+  const pages = new ProjectPageService({
+    unitOfWork,
+    projects: projectRepositories.projects,
+    authz,
+    events,
+    clock,
+    logger,
+    webUrl,
+  });
   const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
     unitOfWork,
@@ -1115,6 +1125,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     terms,
     agreements,
     lifecycle,
+    pages,
     activity,
     tasks,
     taskProposals,
