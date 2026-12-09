@@ -225,6 +225,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
       actions: [
         'project.read',
         'project.leave',
+        'member.show',
+        'member.hide',
         'invite.suggest',
         'terms.propose',
         'terms.respond',
