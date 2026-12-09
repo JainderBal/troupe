@@ -1810,6 +1810,394 @@
         ],
         "description": "The project's unlisted page, as its owners see it: the pitch video and the description, for anyone with the link. The plan is never on it."
       },
+      "RoleList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "Role": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string",
+            "example": "Editor"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pay": {
+            "$ref": "#/components/schemas/Pay"
+          },
+          "slots": {
+            "type": "integer",
+            "description": "How many people it takes.",
+            "example": 1
+          },
+          "adultsOnly": {
+            "type": "boolean",
+            "description": "Only adults may apply. Always true for a paid or in-person role."
+          },
+          "inPerson": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the work is: always set for an in-person role.",
+            "example": "London"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What applicants answer, in order."
+          },
+          "videoRequired": {
+            "type": "boolean",
+            "description": "Whether an application needs a video link."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ],
+            "description": "`open` takes applications and shows on the project page; `closed` does not."
+          },
+          "position": {
+            "type": "string",
+            "description": "Its place among the project’s roles: sort by position, then by id, comparing them as plain strings."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Also sent as the ETag: send it back in If-Match to change the role.",
+            "example": 1
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "title",
+          "description",
+          "pay",
+          "slots",
+          "adultsOnly",
+          "inPerson",
+          "location",
+          "questions",
+          "videoRequired",
+          "status",
+          "position",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ]
+      },
+      "Pay": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "bps": {
+                "type": "integer",
+                "example": 1500
+              }
+            },
+            "required": [
+              "kind",
+              "bps"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "cents": {
+                "type": "integer",
+                "example": 50000
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ],
+                "example": "usd"
+              }
+            },
+            "required": [
+              "kind",
+              "cents",
+              "currency"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "credit"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ],
+        "description": "What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms."
+      },
+      "NewRole": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Up to 80 characters, on one line.",
+            "example": "Editor"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters; null removes it.",
+            "example": "Cuts the launch film: ninety seconds, vertical."
+          },
+          "pay": {
+            "$ref": "#/components/schemas/PayInput"
+          },
+          "slots": {
+            "type": "integer",
+            "description": "1 to 20.",
+            "example": 1
+          },
+          "adultsOnly": {
+            "type": "boolean",
+            "description": "A paid or in-person role is for adults only whatever is sent: false there is a 422 `adults_only_required`."
+          },
+          "inPerson": {
+            "type": "boolean",
+            "description": "An in-person role needs a location."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 120 characters, on one line; null removes it.",
+            "example": "London"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 5, of up to 300 characters each.",
+            "example": [
+              "What have you edited that you are proud of?"
+            ]
+          },
+          "videoRequired": {
+            "type": "boolean",
+            "description": "Whether an application needs a video link."
+          }
+        },
+        "required": [
+          "title",
+          "pay"
+        ],
+        "additionalProperties": false,
+        "description": "Left out: one slot, done from anywhere, open to everyone unless it pays, no questions, and a video asked for."
+      },
+      "PayInput": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "bps": {
+                "type": "integer",
+                "description": "1 to 10000, for each person in the role.",
+                "example": 1500
+              }
+            },
+            "required": [
+              "kind",
+              "bps"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "cents": {
+                "type": "integer",
+                "description": "Above nothing.",
+                "example": 50000
+              },
+              "currency": {
+                "type": "string",
+                "description": "One of usd, cad, eur, gbp, aud.",
+                "example": "usd"
+              }
+            },
+            "required": [
+              "kind",
+              "cents",
+              "currency"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "credit"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "additionalProperties": false
+          }
+        ],
+        "description": "What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms."
+      },
+      "RoleChanges": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Up to 80 characters, on one line.",
+            "example": "Editor"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters; null removes it.",
+            "example": "Cuts the launch film: ninety seconds, vertical."
+          },
+          "pay": {
+            "$ref": "#/components/schemas/PayInput"
+          },
+          "slots": {
+            "type": "integer",
+            "description": "1 to 20.",
+            "example": 1
+          },
+          "adultsOnly": {
+            "type": "boolean",
+            "description": "A paid or in-person role is for adults only whatever is sent: false there is a 422 `adults_only_required`."
+          },
+          "inPerson": {
+            "type": "boolean",
+            "description": "An in-person role needs a location."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 120 characters, on one line; null removes it.",
+            "example": "London"
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 5, of up to 300 characters each.",
+            "example": [
+              "What have you edited that you are proud of?"
+            ]
+          },
+          "videoRequired": {
+            "type": "boolean",
+            "description": "Whether an application needs a video link."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Fields left out stay as they are."
+      },
+      "RoleMove": {
+        "type": "object",
+        "properties": {
+          "afterId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The role it goes after; null puts it first."
+          }
+        },
+        "required": [
+          "afterId"
+        ],
+        "additionalProperties": false
+      },
       "AgreementPage": {
         "type": "object",
         "properties": {
@@ -1986,7 +2374,7 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "description": "`project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, `asset` or `task_proposal`, and more as Troupe grows.",
+                "description": "`project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, `asset`, `task_proposal` or `role`, and more as Troupe grows.",
                 "example": "proposal"
               },
               "id": {
@@ -9854,6 +10242,734 @@
           },
           "409": {
             "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/roles": {
+      "get": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "List the roles",
+        "description": "Members, and their Claude Code, read the project’s roles, open and closed, in order.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The roles in order.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Open a role",
+        "description": "Owners only, in the web app. The role is open, last in the list. Every rule broken is reported at once (422 `role_invalid`). The open roles’ shares, each counted once a slot, add up to at most 10000 basis points (422 `shares_over_total`). A project has at most 50 roles (409 `too_many_roles`). Send an Idempotency-Key so a retry does not add it twice.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRole"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/roles/{roleId}": {
+      "patch": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Change a role",
+        "description": "Owners only, in the web app, as of the version in If-Match. Every rule broken is reported at once (422 `role_invalid`). The open roles’ shares, each counted once a slot, add up to at most 10000 basis points (422 `shares_over_total`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "roleId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:W\\/)?\"([1-9][0-9]{0,8})\"$",
+              "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+              "example": "\"3\""
+            },
+            "required": true,
+            "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The changed role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match version is stale.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/roles/{roleId}/close": {
+      "post": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Close a role",
+        "description": "Owners only, in the web app. A closed role leaves the project page and takes no applications. Closing a closed role changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "roleId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The closed role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/roles/{roleId}/reopen": {
+      "post": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Reopen a role",
+        "description": "Owners only, in the web app. The open roles’ shares, each counted once a slot, add up to at most 10000 basis points (422 `shares_over_total`). Reopening an open role changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "roleId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The open role.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/roles/{roleId}/move": {
+      "post": {
+        "tags": [
+          "Roles"
+        ],
+        "summary": "Move a role",
+        "description": "Owners only, in the web app. Puts the role after another of the project’s roles (422 `position_invalid` otherwise), or first.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "roleId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleMove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The role where it now is.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Role"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
             "content": {
               "application/problem+json": {
                 "schema": {

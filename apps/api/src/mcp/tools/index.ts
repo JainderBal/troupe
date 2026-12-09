@@ -6,6 +6,7 @@ import { chatTools } from './chat.js';
 import { noteTools } from './notes.js';
 import { projectTools } from './projects.js';
 import { proposalTools } from './proposals.js';
+import { roleTools } from './roles.js';
 import { taskTools } from './tasks.js';
 
 /** Every tool the MCP endpoint offers, in the order agents see them. */
@@ -13,6 +14,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
   const tools = [
     ...accountTools(services),
     ...projectTools(services),
+    ...roleTools(services),
     ...briefTools(services),
     ...taskTools(services),
     ...noteTools(services),

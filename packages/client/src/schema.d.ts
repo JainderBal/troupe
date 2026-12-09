@@ -4255,6 +4255,669 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the roles
+         * @description Members, and their Claude Code, read the project’s roles, open and closed, in order.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The roles in order. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RoleList"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Open a role
+         * @description Owners only, in the web app. The role is open, last in the list. Every rule broken is reported at once (422 `role_invalid`). The open roles’ shares, each counted once a slot, add up to at most 10000 basis points (422 `shares_over_total`). A project has at most 50 roles (409 `too_many_roles`). Send an Idempotency-Key so a retry does not add it twice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewRole"];
+                };
+            };
+            responses: {
+                /** @description The new role. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Role"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/roles/{roleId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Change a role
+         * @description Owners only, in the web app, as of the version in If-Match. Every rule broken is reported at once (422 `role_invalid`). The open roles’ shares, each counted once a slot, add up to at most 10000 basis points (422 `shares_over_total`).
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                    roleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RoleChanges"];
+                };
+            };
+            responses: {
+                /** @description The changed role. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Role"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/roles/{roleId}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Close a role
+         * @description Owners only, in the web app. A closed role leaves the project page and takes no applications. Closing a closed role changes nothing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    roleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The closed role. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Role"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/roles/{roleId}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reopen a role
+         * @description Owners only, in the web app. The open roles’ shares, each counted once a slot, add up to at most 10000 basis points (422 `shares_over_total`). Reopening an open role changes nothing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    roleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The open role. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Role"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/roles/{roleId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move a role
+         * @description Owners only, in the web app. Puts the role after another of the project’s roles (422 `position_invalid` otherwise), or first.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    roleId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["RoleMove"];
+                };
+            };
+            responses: {
+                /** @description The role where it now is. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Role"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/agreements": {
         parameters: {
             query?: never;
@@ -11063,6 +11726,179 @@ export interface components {
              */
             closedAt: string | null;
         };
+        RoleList: {
+            items: components["schemas"]["Role"][];
+        };
+        Role: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** @example Editor */
+            title: string;
+            description: string | null;
+            pay: components["schemas"]["Pay"];
+            /**
+             * @description How many people it takes.
+             * @example 1
+             */
+            slots: number;
+            /** @description Only adults may apply. Always true for a paid or in-person role. */
+            adultsOnly: boolean;
+            inPerson: boolean;
+            /**
+             * @description Where the work is: always set for an in-person role.
+             * @example London
+             */
+            location: string | null;
+            /** @description What applicants answer, in order. */
+            questions: string[];
+            /** @description Whether an application needs a video link. */
+            videoRequired: boolean;
+            /**
+             * @description `open` takes applications and shows on the project page; `closed` does not.
+             * @enum {string}
+             */
+            status: "open" | "closed";
+            /** @description Its place among the project’s roles: sort by position, then by id, comparing them as plain strings. */
+            position: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * @description Also sent as the ETag: send it back in If-Match to change the role.
+             * @example 1
+             */
+            version: number;
+        };
+        /** @description What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms. */
+        Pay: {
+            /** @enum {string} */
+            kind: "share";
+            /** @example 1500 */
+            bps: number;
+        } | {
+            /** @enum {string} */
+            kind: "fixed";
+            /** @example 50000 */
+            cents: number;
+            /**
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+        } | {
+            /** @enum {string} */
+            kind: "credit";
+        };
+        /** @description Left out: one slot, done from anywhere, open to everyone unless it pays, no questions, and a video asked for. */
+        NewRole: {
+            /**
+             * @description Up to 80 characters, on one line.
+             * @example Editor
+             */
+            title: string;
+            /**
+             * @description Up to 2000 characters; null removes it.
+             * @example Cuts the launch film: ninety seconds, vertical.
+             */
+            description?: string | null;
+            pay: components["schemas"]["PayInput"];
+            /**
+             * @description 1 to 20.
+             * @example 1
+             */
+            slots?: number;
+            /** @description A paid or in-person role is for adults only whatever is sent: false there is a 422 `adults_only_required`. */
+            adultsOnly?: boolean;
+            /** @description An in-person role needs a location. */
+            inPerson?: boolean;
+            /**
+             * @description Up to 120 characters, on one line; null removes it.
+             * @example London
+             */
+            location?: string | null;
+            /**
+             * @description Up to 5, of up to 300 characters each.
+             * @example [
+             *       "What have you edited that you are proud of?"
+             *     ]
+             */
+            questions?: string[];
+            /** @description Whether an application needs a video link. */
+            videoRequired?: boolean;
+        };
+        /** @description What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms. */
+        PayInput: {
+            /** @enum {string} */
+            kind: "share";
+            /**
+             * @description 1 to 10000, for each person in the role.
+             * @example 1500
+             */
+            bps: number;
+        } | {
+            /** @enum {string} */
+            kind: "fixed";
+            /**
+             * @description Above nothing.
+             * @example 50000
+             */
+            cents: number;
+            /**
+             * @description One of usd, cad, eur, gbp, aud.
+             * @example usd
+             */
+            currency: string;
+        } | {
+            /** @enum {string} */
+            kind: "credit";
+        };
+        /** @description Fields left out stay as they are. */
+        RoleChanges: {
+            /**
+             * @description Up to 80 characters, on one line.
+             * @example Editor
+             */
+            title?: string;
+            /**
+             * @description Up to 2000 characters; null removes it.
+             * @example Cuts the launch film: ninety seconds, vertical.
+             */
+            description?: string | null;
+            pay?: components["schemas"]["PayInput"];
+            /**
+             * @description 1 to 20.
+             * @example 1
+             */
+            slots?: number;
+            /** @description A paid or in-person role is for adults only whatever is sent: false there is a 422 `adults_only_required`. */
+            adultsOnly?: boolean;
+            /** @description An in-person role needs a location. */
+            inPerson?: boolean;
+            /**
+             * @description Up to 120 characters, on one line; null removes it.
+             * @example London
+             */
+            location?: string | null;
+            /**
+             * @description Up to 5, of up to 300 characters each.
+             * @example [
+             *       "What have you edited that you are proud of?"
+             *     ]
+             */
+            questions?: string[];
+            /** @description Whether an application needs a video link. */
+            videoRequired?: boolean;
+        };
+        RoleMove: {
+            /**
+             * Format: uuid
+             * @description The role it goes after; null puts it first.
+             */
+            afterId: string | null;
+        };
         AgreementPage: {
             items: components["schemas"]["Agreement"][];
             nextCursor: string | null;
@@ -11129,7 +11965,7 @@ export interface components {
             /** @description What it is about, to link to; null when it names nothing. */
             object: {
                 /**
-                 * @description `project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, `asset` or `task_proposal`, and more as Troupe grows.
+                 * @description `project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, `asset`, `task_proposal` or `role`, and more as Troupe grows.
                  * @example proposal
                  */
                 kind: string;

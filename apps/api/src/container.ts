@@ -41,6 +41,7 @@ import { PostgresReadRepository } from './infra/db/read-repository.js';
 import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
+import { PostgresRoleRepository } from './infra/db/role-repository.js';
 import { anthropicBriefClient, ClaudeBriefWriter } from './infra/claude-brief-writer.js';
 import { TemplateBriefWriter } from './infra/template-brief-writer.js';
 import { PostgresTaskProposalRepository } from './infra/db/task-proposal-repository.js';
@@ -102,6 +103,7 @@ import { MemoryReadRepository } from './repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
+import { MemoryRoleRepository } from './repositories/memory/roles.js';
 import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
 import { MemoryTaskRepository } from './repositories/memory/tasks.js';
 import { MemoryAgreementRepository } from './repositories/memory/agreements.js';
@@ -125,6 +127,7 @@ import type { AgentTokenRepository } from './repositories/agent-tokens.js';
 import type { AgentToolCallRepository } from './repositories/agent-tool-calls.js';
 import type { AgentSessionRepository } from './repositories/agent-sessions.js';
 import type { BriefRepository } from './repositories/briefs.js';
+import type { RoleRepository } from './repositories/roles.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -146,6 +149,7 @@ import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
 import { ProjectPageService } from './services/project-pages.js';
+import { RoleService } from './services/roles.js';
 import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
 import { AgentActivityService } from './services/agent-activity.js';
@@ -418,6 +422,12 @@ function createNoteRepository(persistence: Persistence): NoteRepository {
 function createBriefRepository(persistence: Persistence): BriefRepository {
   if (persistence.kind === 'postgres') return new PostgresBriefRepository(persistence.unitOfWork);
   return new MemoryBriefRepository(persistence.store);
+}
+
+/** Each project's open roles (#91), in the unit of work's database. */
+function createRoleRepository(persistence: Persistence): RoleRepository {
+  if (persistence.kind === 'postgres') return new PostgresRoleRepository(persistence.unitOfWork);
+  return new MemoryRoleRepository(persistence.store);
 }
 
 /** Each project's chat channels and messages, in the unit of work's database. */
@@ -946,6 +956,15 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const roles = new RoleService({
+    unitOfWork,
+    roles: createRoleRepository(persistence),
+    authz,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
     unitOfWork,
@@ -1096,6 +1115,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       profiles,
       projectContext,
       projects,
+      roles,
       taskProposals,
       tasks,
     },
@@ -1126,6 +1146,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements,
     lifecycle,
     pages,
+    roles,
     activity,
     tasks,
     taskProposals,

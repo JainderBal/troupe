@@ -28,6 +28,7 @@ import type { TermsService } from '../services/terms.js';
 import type { AgreementService } from '../services/agreements.js';
 import type { LifecycleService } from '../services/lifecycle.js';
 import type { ProjectPageService } from '../services/project-pages.js';
+import type { RoleService } from '../services/roles.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectService } from '../services/projects.js';
 import type { UserSyncService } from '../services/user-sync.js';
@@ -102,6 +103,8 @@ export interface HttpDeps {
   readonly lifecycle: LifecycleService;
   /** The unlisted project page (#90). */
   readonly pages: ProjectPageService;
+  /** Open roles (#91). */
+  readonly roles: RoleService;
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;

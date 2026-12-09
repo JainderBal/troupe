@@ -43,7 +43,7 @@ const ActivitySchema = z
         kind: z.string().openapi({
           description:
             '`project`, `membership`, `invitation`, `proposal` (of terms), `agreement`, `task`, ' +
-            '`asset` or `task_proposal`, and more as Troupe grows.',
+            '`asset`, `task_proposal` or `role`, and more as Troupe grows.',
           example: 'proposal',
         }),
         id: z.uuid(),
