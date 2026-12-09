@@ -127,6 +127,43 @@ describe('PgBossJobQueue', () => {
     });
   });
 
+  it('claims a backlog in batches, one after another, not one job per poll (#113)', async () => {
+    const { queue } = await startQueue([{ ...spec('test.backlog'), batchSize: 5 }], {
+      pollingIntervalSeconds: 5,
+    });
+    for (let n = 0; n < 12; n += 1) await queue.enqueue('test.backlog', { n });
+    const seen: number[] = [];
+    await queue.work('test.backlog', (payload) => {
+      seen.push((payload as { n: number }).n);
+      return Promise.resolve();
+    });
+
+    // One job per 5-second poll would take a minute.
+    await expect.poll(() => seen.length, { timeout: 3_000 }).toBe(12);
+    expect(seen.toSorted((a, b) => a - b)).toEqual(Array.from({ length: 12 }, (_, n) => n));
+  });
+
+  it('retries only the job that failed in a batch (#113)', async () => {
+    const { queue } = await startQueue([{ ...spec('test.batch-retry', 2), batchSize: 3 }]);
+    const ids: string[] = [];
+    for (const n of [1, 2, 3]) ids.push((await queue.enqueue('test.batch-retry', { n })) ?? '');
+    const runs: string[] = [];
+    await queue.work('test.batch-retry', (payload, job) => {
+      const { n } = payload as { n: number };
+      runs.push(`${n}@${job.attempt}`);
+      return n === 2 && job.attempt === 1
+        ? Promise.reject(new Error('mail provider down'))
+        : Promise.resolve();
+    });
+
+    for (const id of ids) {
+      await expect
+        .poll(() => queue.state('test.batch-retry', id), { timeout: 10_000 })
+        .toBe('completed');
+    }
+    expect(runs.toSorted()).toEqual(['1@1', '2@1', '2@2', '3@1']);
+  });
+
   it('fails an unrecoverable job without retrying it', async () => {
     const { queue, logger } = await startQueue([spec('test.unrecoverable', 3)]);
     let runs = 0;

@@ -19,12 +19,19 @@ describe('the job list', () => {
 
   it('lists the queue of every job, and nothing else', () => {
     expect(queueSpecs(JOBS)).toEqual(
-      JOBS.map(({ name, attempts, retryDelaySeconds, timeoutSeconds }) => ({
+      JOBS.map(({ name, attempts, retryDelaySeconds, timeoutSeconds, batchSize }) => ({
         name,
         attempts,
         retryDelaySeconds,
         timeoutSeconds,
+        batchSize: batchSize ?? 1,
       })),
     );
+  });
+
+  it('claims event deliveries in batches and every other job one at a time (#113)', () => {
+    for (const { name, batchSize } of queueSpecs(JOBS)) {
+      expect(batchSize, name).toBe(name.startsWith('events.') ? 10 : 1);
+    }
   });
 });

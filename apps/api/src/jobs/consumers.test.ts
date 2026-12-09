@@ -16,7 +16,11 @@ describe('event consumer jobs', () => {
   it('gets a queue of its own, and tells the relay what it wants', () => {
     expect(consumerQueue(consumer)).toBe('events.activity');
     expect(subscriptionOf(consumer)).toEqual({ queue: 'events.activity', types: ['task.created'] });
-    expect(consumerJob(consumer)).toMatchObject({ name: 'events.activity', attempts: 5 });
+    expect(consumerJob(consumer)).toMatchObject({
+      name: 'events.activity',
+      attempts: 5,
+      batchSize: 10,
+    });
   });
 
   it('consumes the event once through the event service, handing it to the consumer', async () => {

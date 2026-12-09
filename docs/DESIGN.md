@@ -517,10 +517,16 @@ flowchart LR
 ### Defining a job
 
 - A job is a `defineJob({...})` in `src/jobs/`, listed in `JOBS` (`src/jobs/index.ts`). It has a
-  name (`maintenance.purge-expired`), attempts, a first retry delay, a timeout, a zod payload
-  schema, an optional cron expression (UTC) and `run(payload, job, services)`.
+  name (`maintenance.purge-expired`), attempts, a first retry delay, a timeout, an optional batch
+  size, a zod payload schema, an optional cron expression (UTC) and `run(payload, job, services)`.
 - Each job name is its own pg-boss queue with those settings. Retries back off exponentially
   (pg-boss adds jitter). An attempt that outlives its timeout counts as failed and is retried.
+- A worker claims a queue's `batchSize` jobs at once (default 1), then waits for its next poll
+  (every 2 seconds), unless the claim came back full: then it claims again at once (pg-boss's
+  `burstWhenBatchFull`), so a backlog drains at the speed of the handler. A batch's jobs run one
+  after another, each with its own result, so one that fails is retried alone; together they must
+  finish within the timeout. Event deliveries take batches of 10, every other job batches of one,
+  which pg-boss claims one per poll (#113).
 - `run` calls services only (the layer rules forbid repositories and infra in `jobs/`) and must
   be safe to run twice: an attempt can finish its work and then fail to report it.
 - Payloads carry ids, never secrets or whole records. A payload that fails its schema throws
@@ -569,8 +575,9 @@ is for hosts with no worker service, such as Render's free plan (§34). Without 
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
 instance runs on a worker instance, a key runs once, a failing job is retried then failed, an
-unrecoverable one fails at once, `startAfter` holds, schedules are stored in UTC, and `stop()`
-waits for a running job. `test/worker.pg.test.ts` starts the real worker process, checks its
+unrecoverable one fails at once, a backlog is claimed in batches back to back, a job that fails in
+a batch is retried alone, `startAfter` holds, schedules are stored in UTC, and `stop()` waits for
+a running job. `test/worker.pg.test.ts` starts the real worker process, checks its
 jobs and schedules and sends SIGTERM.
 
 ## 10. Domain events and the outbox (#8)
@@ -628,7 +635,8 @@ sequenceDiagram
   ones without numbers in insert order. A stream counter row (`outbox_streams`) gives the next
   number. It is updated in the same transaction, so a failed pass gives no numbers away.
 - **Delivery.** Each consumer has its own queue, `events.<name>`, so one that fails or falls
-  behind holds up no other. The job payload is the event id only. If a pass dies after numbering,
+  behind holds up no other. It takes its jobs ten at a time (§9), so a burst of events is worked
+  through at once, not one event per poll. The job payload is the event id only. If a pass dies after numbering,
   the next pass finds the same events: they keep their numbers, and the job keys refuse
   duplicates.
 - **Exactly-once effects.** `EventConsumption.consume` runs the consumer in one unit of work that

@@ -40,10 +40,11 @@ export const JOBS: readonly DefinedJob[] = jobsWith(EVENT_CONSUMERS);
 
 /** The queue of each job, for queue adapters, which create queues before handlers exist. */
 export function queueSpecs(jobs: readonly DefinedJob[]): QueueSpec[] {
-  return jobs.map(({ name, attempts, retryDelaySeconds, timeoutSeconds }) => ({
+  return jobs.map(({ name, attempts, retryDelaySeconds, timeoutSeconds, batchSize }) => ({
     name,
     attempts,
     retryDelaySeconds,
     timeoutSeconds,
+    batchSize: batchSize ?? 1,
   }));
 }

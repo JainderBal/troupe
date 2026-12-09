@@ -124,7 +124,13 @@ export class PgBossJobQueue implements JobQueue {
     const spec = this.#spec(name);
     await this.#boss.work<unknown>(
       name,
-      { batchSize: 1, pollingIntervalSeconds: this.#pollingIntervalSeconds, perJobResults: true },
+      {
+        batchSize: spec.batchSize ?? 1,
+        // Claims again at once while batches come back full. pg-boss ignores it for a batch of one.
+        burstWhenBatchFull: true,
+        pollingIntervalSeconds: this.#pollingIntervalSeconds,
+        perJobResults: true,
+      },
       async (jobs) => {
         const results: JobResult[] = [];
         for (const job of jobs) results.push(await this.#run(spec, job, handler));

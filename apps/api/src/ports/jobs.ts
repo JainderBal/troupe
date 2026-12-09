@@ -11,6 +11,13 @@ export interface QueueSpec {
   readonly retryDelaySeconds: number;
   /** How long one attempt may run before it counts as failed. */
   readonly timeoutSeconds: number;
+  /**
+   * How many jobs a worker claims at once. Default 1. While claims come back full, it claims
+   * again at once instead of waiting for its next poll, so a backlog drains at the speed of the
+   * handler (#113). A batch's jobs run one after another and must all finish within
+   * `timeoutSeconds`, so slow jobs keep 1. The memory queue ignores it.
+   */
+  readonly batchSize?: number;
 }
 
 export interface EnqueueOptions {
