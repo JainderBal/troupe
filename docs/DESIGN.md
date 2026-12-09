@@ -5,22 +5,28 @@ each section names the issue that introduced it.
 
 ## 1. What Troupe is
 
-Troupe is where a group of creators who already know each other run a collab from start to
-finish: they agree on the deal, do the work with their **own Claude Code**, and get paid without
-having to trust each other.
+Troupe helps small creators make one ambitious project together. An organizer pitches it on their
+own channels, anyone can apply for a role, the team agrees the terms, fans back it, and whatever
+money it makes is split without anyone having to trust anyone. The direction, and why, is in
+[direction.md](direction.md).
 
-Chat apps are where creators talk. Troupe is where they make the deal, do the work and get paid:
+Chat apps are where creators talk. Troupe is where a team forms around a project, makes the deal,
+does the work and gets paid:
 
-- **Terms before work.** Deliverables, dates and the revenue split are negotiated and frozen
-  into an agreement before anything starts.
-- **Bring your own agent.** Each creator connects their own Claude Code once from the terminal.
-  It works on their tasks through Troupe's MCP tools, while their footage stays on their own
-  computer. Troupe never touches anyone's Claude credentials.
-- **Money by rules.** Stripe Connect splits every sale automatically; shared costs are collected
-  only after unanimous approval and are released or refunded by rules, never by a person.
+- **A pitch, then a team.** An unlisted project page with a pitch video and open roles that say
+  what they pay. Anyone applies, with their own video, and the organizer picks.
+- **Terms before work.** Each member's pay, the deliverables, the dates and the revenue sources
+  are negotiated and frozen into an agreement before anything starts.
+- **Bring your own agent.** Each member can connect their own Claude Code once from the
+  terminal. It works through Troupe's MCP tools, while their footage stays on their own
+  computer. Troupe runs no AI of its own and never touches anyone's Claude credentials.
+- **Money by rules.** Fans back a project all-or-nothing, and Stripe Connect pays each member's
+  cut when it ships. Every money move needs every member's approval, given by hand; shared
+  costs are released or refunded by rules, never by a person.
 - **Proof of delivery.** Work is checked against what was agreed: rule checks and teammates'
-  agents first, then owners approve.
-- **Attribution.** Every lead, RSVP and sale is credited to the creator who brought it.
+  agents first, then people approve.
+- **Attribution.** Every applicant, backer and sale is credited to the member whose link brought
+  them.
 
 ### Goals
 
@@ -32,9 +38,12 @@ Chat apps are where creators talk. Troupe is where they make the deal, do the wo
 
 ### Non-goals
 
-- Editing video. Creators' own Claude Code edits footage locally (ffmpeg and friends); Troupe
-  has no editor and no footage library.
-- Hosting creators' agents. Troupe exposes tools; the agent runs on the creator's machine.
+- Editing or hosting video. Members' own Claude Code edits footage locally (ffmpeg and
+  friends); Troupe has no editor and no footage library, and stores links to videos, never the
+  videos.
+- Hosting members' agents, or paying for AI. Troupe exposes tools; the agent runs on the
+  member's machine on their own Claude plan.
+- A public marketplace. v1 has no directory, feed or search of projects or people.
 
 ## 2. System context
 
