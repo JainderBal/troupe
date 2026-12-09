@@ -37,6 +37,7 @@ import { registerLifecycleRoutes, registerProjectRoutes } from './routes/project
 import { registerActivityRoutes } from './routes/activity.js';
 import { registerAgentTokenRoutes } from './routes/agent-tokens.js';
 import { registerAssetRoutes } from './routes/assets.js';
+import { registerMcpRoute } from './routes/mcp.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerOpsRoutes } from './routes/ops.js';
@@ -133,6 +134,9 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       scope: (c) => callerKey(c, settings.trustProxy),
     }),
   );
+
+  // Creators' own Claude Code (#27): an agent token, never a session or a browser.
+  registerMcpRoute(app, deps);
 
   app.openAPIRegistry.register('Problem', ProblemSchema);
   app.openAPIRegistry.registerComponent('securitySchemes', BEARER_AUTH, bearerAuthScheme);

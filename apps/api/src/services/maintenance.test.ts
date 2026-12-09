@@ -7,11 +7,13 @@ import {
   MemoryProcessedEventRepository,
 } from '../repositories/memory/outbox.js';
 import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
+import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
 import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
 import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
+import { AGENT_CALL_RETENTION_MS, type AgentToolCall } from '../domain/agent-calls.js';
 import { type AgentToken, ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS, type Notification } from '../domain/notifications.js';
 import { FixedClock } from '../testing/fixed-clock.js';
@@ -42,6 +44,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: new MemoryStreamTicketRepository(store),
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger,
     });
 
@@ -71,6 +74,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: 0,
       notifications: 0,
       agentTokens: 0,
+      agentToolCalls: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -99,6 +103,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: new MemoryStreamTicketRepository(store),
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -142,6 +147,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: new MemoryStreamTicketRepository(store),
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger: new MemoryLogger(),
     });
     await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
@@ -168,6 +174,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: new MemoryStreamTicketRepository(store),
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();
@@ -208,6 +215,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets,
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger: new MemoryLogger(),
     });
     const ticket = (hash: string, expiresAt: string) =>
@@ -241,6 +249,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: new MemoryStreamTicketRepository(store),
       notifications,
       agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -288,6 +297,7 @@ describe('MaintenanceService.purgeExpired', () => {
       streamTickets: new MemoryStreamTicketRepository(store),
       notifications: new MemoryNotificationRepository(store),
       agentTokens,
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -319,5 +329,46 @@ describe('MaintenanceService.purgeExpired', () => {
     expect((await agentTokens.listForUser('user-1')).map(({ prefix }) => prefix)).toEqual([
       'lasting1',
     ]);
+  });
+
+  it("deletes agents' tool calls made longer ago than the retention period", async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const agentToolCalls = new MemoryAgentToolCallRepository(store);
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
+      streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
+      agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls,
+      logger: new MemoryLogger(),
+    });
+    const ids = new SequentialIds();
+    const call = (minutes: number): AgentToolCall => ({
+      id: ids.next(),
+      tokenId: 'token-1',
+      userId: 'user-1',
+      tool: 'whoami',
+      projectId: null,
+      outcome: 'ok',
+      errorCode: null,
+      durationMs: 3,
+      createdAt: new Date(clock.now().getTime() + minutes * 60_000),
+    });
+    await agentToolCalls.insert(call(0));
+    await agentToolCalls.insert(call(1));
+
+    clock.advance({ ms: AGENT_CALL_RETENTION_MS });
+    expect(await service.purgeExpired()).toMatchObject({ agentToolCalls: 0 });
+    clock.advance({ ms: 1 });
+    expect(await service.purgeExpired()).toMatchObject({ agentToolCalls: 1 });
+    expect(await agentToolCalls.listForToken('token-1', 10)).toHaveLength(1);
   });
 });

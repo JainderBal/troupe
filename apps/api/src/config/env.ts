@@ -23,6 +23,8 @@ export interface HttpConfig {
   readonly trustProxy: boolean;
   readonly bodyLimitBytes: number;
   readonly rateLimitPerMinute: number;
+  /** Calls one agent token may make to `/mcp` per minute (#27). */
+  readonly agentRateLimitPerMinute: number;
   /** How long SIGTERM waits for in-flight requests before closing connections. */
   readonly shutdownTimeoutMs: number;
 }
@@ -218,6 +220,7 @@ const VARIABLES = {
   TRUST_PROXY: flag.default(false),
   HTTP_BODY_LIMIT_BYTES: wholeNumber(1_024, 50 * 1_024 * 1_024).default(1_048_576),
   RATE_LIMIT_PER_MINUTE: wholeNumber(1, 100_000).default(300),
+  AGENT_RATE_LIMIT_PER_MINUTE: wholeNumber(1, 10_000).default(120),
   SHUTDOWN_TIMEOUT_MS: wholeNumber(0, 120_000).default(10_000),
 
   DATA_DRIVER: z.enum(['memory', 'postgres'], { error: 'must be memory or postgres' }).optional(),
@@ -430,6 +433,7 @@ function toConfig(v: Variables, derived: Derived): Config {
       trustProxy: v.TRUST_PROXY,
       bodyLimitBytes: v.HTTP_BODY_LIMIT_BYTES,
       rateLimitPerMinute: v.RATE_LIMIT_PER_MINUTE,
+      agentRateLimitPerMinute: v.AGENT_RATE_LIMIT_PER_MINUTE,
       shutdownTimeoutMs: v.SHUTDOWN_TIMEOUT_MS,
     },
     data:

@@ -230,6 +230,40 @@ describe('AgentTokenService', () => {
     });
   });
 
+  describe('current', () => {
+    it('shows an agent the token it came with, and its project, as the list would', async () => {
+      const limited = await make(ada, { name: 'Studio', projectId: summer.id, expiresInDays: 7 });
+      const everywhere = await make(ada, { name: 'Laptop' });
+
+      const viaLimited = await caller(limited.secret);
+      expect(await memory.agentTokens.current(viaLimited, limited.token.id)).toEqual({
+        // Signing in with it just now counted as using it.
+        token: { ...limited.token, lastUsedAt: clock.now() },
+        status: 'active',
+        project: { id: summer.id, title: 'Summer tour' },
+      });
+      const viaEverywhere = await caller(everywhere.secret);
+      expect(await memory.agentTokens.current(viaEverywhere, everywhere.token.id)).toMatchObject({
+        token: { id: everywhere.token.id, name: 'Laptop', projectId: null },
+        project: null,
+      });
+      expect(
+        JSON.stringify(await memory.agentTokens.current(viaEverywhere, everywhere.token.id)),
+      ).not.toContain(everywhere.secret);
+    });
+
+    it("answers someone else's token, or one revoked meanwhile, as not found", async () => {
+      const { token, secret } = await make(ada, { name: 'Laptop' });
+      const viaToken = await caller(secret);
+
+      const theirs = await failure(() => memory.agentTokens.current(agent(grace), token.id));
+      expect((theirs as NotFound).code).toBe('token_not_found');
+      await memory.agentTokens.revoke(ada, token.id);
+      const revoked = await failure(() => memory.agentTokens.current(viaToken, token.id));
+      expect((revoked as NotFound).code).toBe('token_not_found');
+    });
+  });
+
   describe('authenticate', () => {
     it("acts as the token's person through Claude Code, limited to its project if it is", async () => {
       const everywhere = await make(ada, { name: 'Laptop' });

@@ -1,3 +1,4 @@
+import { AGENT_CALL_RETENTION_MS } from '../domain/agent-calls.js';
 import { ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS } from '../domain/notifications.js';
 import type { Clock } from '../ports/clock.js';
@@ -5,6 +6,7 @@ import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { AgentTokenRepository } from '../repositories/agent-tokens.js';
+import type { AgentToolCallRepository } from '../repositories/agent-tool-calls.js';
 import type { EmailRepository } from '../repositories/emails.js';
 import type { NotificationRepository } from '../repositories/notifications.js';
 import type { OutboxRepository, ProcessedEventRepository } from '../repositories/outbox.js';
@@ -27,6 +29,7 @@ export interface MaintenanceDeps {
   readonly streamTickets: StreamTicketRepository;
   readonly notifications: NotificationRepository;
   readonly agentTokens: AgentTokenRepository;
+  readonly agentToolCalls: AgentToolCallRepository;
   readonly logger: Logger;
 }
 
@@ -40,6 +43,7 @@ export interface PurgeResult {
   readonly streamTickets: number;
   readonly notifications: number;
   readonly agentTokens: number;
+  readonly agentToolCalls: number;
 }
 
 /** Housekeeping the worker runs on a schedule, so tables only hold rows that still matter. */
@@ -55,8 +59,9 @@ export class MaintenanceService {
    * processed them) relayed more than `EVENT_RETENTION_MS` ago, emails queued more than
    * `EMAIL_RETENTION_MS` ago, webhook deliveries processed more than `WEBHOOK_RETENTION_MS`
    * ago, stream tickets that expired unredeemed, notifications about what happened more than
-   * `NOTIFICATION_RETENTION_MS` ago, and agent tokens revoked or expired more than
-   * `ENDED_TOKEN_RETENTION_MS` ago.
+   * `NOTIFICATION_RETENTION_MS` ago, agent tokens revoked or expired more than
+   * `ENDED_TOKEN_RETENTION_MS` ago, and agents' tool calls made more than
+   * `AGENT_CALL_RETENTION_MS` ago.
    */
   async purgeExpired(): Promise<PurgeResult> {
     const now = this.#deps.clock.now();
@@ -72,6 +77,7 @@ export class MaintenanceService {
       streamTickets,
       notifications,
       agentTokens,
+      agentToolCalls,
     ] = await Promise.all([
       this.#deps.idempotencyStore.purgeExpired(now),
       this.#deps.rateLimitStore.purgeExpired(now),
@@ -82,6 +88,7 @@ export class MaintenanceService {
       this.#deps.streamTickets.purgeExpired(now),
       this.#deps.notifications.purgeBefore(before(NOTIFICATION_RETENTION_MS)),
       this.#deps.agentTokens.purgeEndedBefore(before(ENDED_TOKEN_RETENTION_MS)),
+      this.#deps.agentToolCalls.purgeBefore(before(AGENT_CALL_RETENTION_MS)),
     ]);
     const result = {
       idempotencyKeys,
@@ -93,6 +100,7 @@ export class MaintenanceService {
       streamTickets,
       notifications,
       agentTokens,
+      agentToolCalls,
     };
     this.#deps.logger.info(result, 'expired rows purged');
     return result;

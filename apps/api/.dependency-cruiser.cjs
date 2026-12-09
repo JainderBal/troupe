@@ -60,6 +60,22 @@ module.exports = {
       to: { path: `^src/(repositories|infra|jobs)/|${COMPOSITION_ROOT}` },
     },
     {
+      name: 'mcp-sees-only-services',
+      severity: 'error',
+      comment:
+        "mcp/ sees Troupe only through services and the domain (#27): an agent's tools can do no more than a service lets them.",
+      from: { path: '^src/mcp/', pathNot: TESTS },
+      to: { path: '^src/', pathNot: '^src/(mcp|services|domain)/' },
+    },
+    {
+      name: 'controllers-stay-apart',
+      severity: 'error',
+      comment:
+        'http/ mounts the MCP endpoint through an interface of its own; the composition root wires them.',
+      from: { path: '^src/http/', pathNot: TESTS },
+      to: { path: '^src/mcp/' },
+    },
+    {
       name: 'jobs-call-services',
       severity: 'error',
       comment: 'Job handlers call services; they never touch repositories, infra or controllers.',

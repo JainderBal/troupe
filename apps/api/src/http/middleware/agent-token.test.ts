@@ -8,12 +8,15 @@ import type { Problem } from '../problem.js';
 import { requireAgentToken } from './agent-token.js';
 import { actorOf } from './authentication.js';
 
-/** The test app with a stand-in for the MCP endpoint (#27) behind the door, two calls a minute. */
+/** A path of its own, so the middleware is tested apart from the real endpoint behind it (#27). */
+const DOOR = '/test/agent-door';
+
+/** The test app with a stand-in behind the door that answers with the actor, two calls a minute. */
 function setup() {
   const testApp = createTestApp();
   const { app, clock, projects } = testApp;
   app.use(
-    '/mcp',
+    DOOR,
     requireAgentToken(projects.agentTokens, {
       store: new MemoryRateLimitStore(),
       clock,
@@ -21,7 +24,7 @@ function setup() {
       windowMs: 60_000,
     }),
   );
-  app.post('/mcp', (c) => c.json(actorOf(c)));
+  app.post(DOOR, (c) => c.json(actorOf(c)));
 
   const issue = async (name: string, body: Record<string, unknown> = {}) => {
     const response = await app.request('/api/v1/me/tokens', {
@@ -38,7 +41,7 @@ function setup() {
         id: string;
       }
     ).id;
-  const mcp = (headers: Record<string, string>) => app.request('/mcp', { method: 'POST', headers });
+  const mcp = (headers: Record<string, string>) => app.request(DOOR, { method: 'POST', headers });
   const bearer = (secret: string) => ({ Authorization: `Bearer ${secret}` });
   return { ...testApp, issue, idOf, mcp, bearer };
 }
@@ -58,7 +61,7 @@ describe('requireAgentToken', () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ userId: await idOf('ada'), via: 'claude_code' });
     const access = logger.entries.find(
-      ({ message, fields }) => message === 'request' && fields.path === '/mcp',
+      ({ message, fields }) => message === 'request' && fields.path === DOOR,
     );
     expect(access?.fields).toMatchObject({ status: 200, tokenId: token.id });
   });

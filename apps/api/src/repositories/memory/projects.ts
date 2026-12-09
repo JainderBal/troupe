@@ -1,4 +1,5 @@
 import type { Activity } from '../../domain/activity.js';
+import type { AgentToolCall } from '../../domain/agent-calls.js';
 import type { Agreement } from '../../domain/agreements.js';
 import { Conflict, NotFound } from '../../domain/errors.js';
 import type { Invitation } from '../../domain/invitations.js';
@@ -14,6 +15,7 @@ import type {
   ProjectRepository,
 } from '../projects.js';
 import { UnitOfWorkRequiredError } from '../unit-of-work.js';
+import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
 import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
@@ -54,6 +56,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #reads: MemoryTable<ProjectRow>;
   readonly #notifications: MemoryTable<ProjectRow>;
   readonly #agentTokens: MemoryTable<ProjectRow>;
+  readonly #agentToolCalls: MemoryTable<AgentToolCall>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -72,6 +75,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#reads = new MemoryTable(store, 'channel_reads');
     this.#notifications = new MemoryTable(store, 'notifications');
     this.#agentTokens = new MemoryTable(store, 'agent_tokens');
+    this.#agentToolCalls = new MemoryTable(store, AGENT_TOOL_CALLS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -127,7 +131,14 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#agentTokens,
     ]) {
       for (const row of table.all()) {
-        if (row.projectId === id) table.delete(row.id);
+        if (row.projectId !== id) continue;
+        // A token limited to the project takes its calls (#27) with it.
+        if (table === this.#agentTokens) {
+          for (const call of this.#agentToolCalls.all()) {
+            if (call.tokenId === row.id) this.#agentToolCalls.delete(call.id);
+          }
+        }
+        table.delete(row.id);
       }
     }
     this.#rows.delete(id);

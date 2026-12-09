@@ -1,5 +1,7 @@
+import type { AgentToolCall } from '../../domain/agent-calls.js';
 import type { AgentToken } from '../../domain/agent-tokens.js';
 import type { AgentTokenRepository } from '../agent-tokens.js';
+import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 
@@ -17,9 +19,12 @@ function endedBefore(token: AgentToken, before: Date): boolean {
 
 export class MemoryAgentTokenRepository implements AgentTokenRepository {
   readonly #rows: MemoryTable<AgentToken>;
+  /** A token's calls go with it (#27), as the foreign key cascades in Postgres. */
+  readonly #calls: MemoryTable<AgentToolCall>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'agent_tokens');
+    this.#calls = new MemoryTable(store, AGENT_TOOL_CALLS);
   }
 
   insert(token: AgentToken): Promise<boolean> {
@@ -97,6 +102,9 @@ export class MemoryAgentTokenRepository implements AgentTokenRepository {
     let deleted = 0;
     for (const row of this.#rows.all()) {
       if (matches(row)) {
+        for (const call of this.#calls.all()) {
+          if (call.tokenId === row.id) this.#calls.delete(call.id);
+        }
         this.#rows.delete(row.id);
         deleted += 1;
       }

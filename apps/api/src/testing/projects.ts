@@ -7,6 +7,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryActivityRepository } from '../repositories/memory/activity.js';
 import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
+import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -23,6 +24,7 @@ import {
 } from '../repositories/memory/projects.js';
 import { ActivityService } from '../services/activity.js';
 import { AgentTokenSecrets } from '../services/agent-token-secrets.js';
+import { AgentCallService } from '../services/agent-calls.js';
 import { AgentTokenService } from '../services/agent-tokens.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
 import { AssetService } from '../services/assets.js';
@@ -224,6 +226,12 @@ export function createMemoryProjects(
     ...deps,
   });
   const agentTokenRepository = new MemoryAgentTokenRepository(store);
+  const agentToolCallRepository = new MemoryAgentToolCallRepository(store);
+  const agentCalls = new AgentCallService({
+    unitOfWork,
+    agentToolCalls: agentToolCallRepository,
+    ...deps,
+  });
   const agentTokens = new AgentTokenService({
     unitOfWork,
     agentTokens: agentTokenRepository,
@@ -261,6 +269,7 @@ export function createMemoryProjects(
     assets,
     notifications,
     agentTokens,
+    agentCalls,
     relayActivity,
     relayEvents,
     projectRepository,
@@ -276,6 +285,7 @@ export function createMemoryProjects(
     assetRepository,
     notificationRepository,
     agentTokenRepository,
+    agentToolCallRepository,
     storage,
     streamTickets,
     hub,

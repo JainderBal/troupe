@@ -204,6 +204,25 @@ export class AgentTokenService {
   }
 
   /**
+   * The token an agent's call came with, as its person sees it in their list, for the agent to
+   * say who it acts as (`whoami`, #27). The token id comes from authentication, never from the
+   * agent.
+   *
+   * @throws NotFound `token_not_found` for another person's token, or one revoked meanwhile
+   */
+  async current(actor: Actor, tokenId: string): Promise<AgentTokenView> {
+    const { agentTokens, projects, clock } = this.#deps;
+    const token = await agentTokens.get(actor.userId, tokenId);
+    if (token === null || token.revokedAt !== null) throw tokenNotFound();
+    const project = token.projectId === null ? null : await projects.get(token.projectId);
+    return {
+      token,
+      status: tokenStatus(token, clock.now()) === 'active' ? 'active' : 'expired',
+      project: project === null ? null : { id: project.id, title: project.title },
+    };
+  }
+
+  /**
    * Revokes one of the person's tokens: the next call with it is refused.
    *
    * @throws Forbidden `agent_not_allowed` for an agent
