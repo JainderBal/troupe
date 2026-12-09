@@ -365,6 +365,7 @@ export function createMemoryProjects(
     ...repositories,
     invitations: invitationRepository,
     terms: termsRepository,
+    applications: applicationRepository,
     events,
     email: mail.email,
     webUrl: TEST_WEB_ORIGIN,

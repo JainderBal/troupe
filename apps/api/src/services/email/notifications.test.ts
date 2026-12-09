@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applicationDeclinedEmail,
+  applicationReceivedEmail,
   assignmentEmail,
   mentionEmail,
   suggestionEmail,
@@ -76,10 +78,54 @@ describe('notification emails', () => {
     expect(byAddress.text).toContain('suggested inviting someone, by email address, to');
   });
 
+  it('tells owners who applied, and for which role, without what they wrote', () => {
+    const rendered = renderEmail(applicationReceivedEmail, { ...common, roleTitle: 'Editor <2>' });
+    expect(rendered.subject).toBe('Ada <Lovelace> applied to Spring & Summer');
+    expect(rendered.text).toContain(
+      'Ada <Lovelace> applied for Editor <2> in "Spring & Summer" on Troupe.',
+    );
+    expect(rendered.html).toContain(
+      '<p>Ada &lt;Lovelace&gt; applied for Editor &lt;2&gt; in <strong>Spring &amp; Summer</strong> on Troupe.</p>',
+    );
+    expect(renderEmail(applicationReceivedEmail, { ...common, roleTitle: null }).text).toContain(
+      'Ada <Lovelace> applied to "Spring & Summer" on Troupe.',
+    );
+  });
+
+  it('tells an applicant they were declined, naming no owner and keeping the message in the app', () => {
+    const { actorName: _owner, ...declined } = {
+      ...common,
+      roleTitle: 'Editor',
+      withMessage: true,
+    };
+    const rendered = renderEmail(applicationDeclinedEmail, declined);
+    expect(rendered.subject).toBe('Your application to Spring & Summer');
+    expect(rendered.text).toContain(
+      `"Spring & Summer" didn't pick you for Editor this time. They left you a message.`,
+    );
+    expect(rendered.html).toContain('<strong>Spring &amp; Summer</strong> didn');
+    expect(rendered.text).not.toContain('Ada');
+
+    const plain = renderEmail(applicationDeclinedEmail, {
+      ...declined,
+      roleTitle: null,
+      withMessage: false,
+    });
+    expect(plain.text).toContain(`"Spring & Summer" didn't pick you this time.\n`);
+  });
+
   it('says why it was sent, and where to choose which arrive', () => {
     for (const rendered of [
       renderEmail(mentionEmail, { ...common, place: 'project' }),
       renderEmail(termsWaitingEmail, { ...common, version: 1 }),
+      renderEmail(applicationReceivedEmail, { ...common, roleTitle: 'Editor' }),
+      renderEmail(applicationDeclinedEmail, {
+        projectTitle: 'Spring & Summer',
+        roleTitle: 'Editor',
+        withMessage: false,
+        url: common.url,
+        settingsUrl: common.settingsUrl,
+      }),
     ]) {
       expect(rendered.text).toContain(
         'Choose which you get: https://app.troupe.test/settings/notifications',

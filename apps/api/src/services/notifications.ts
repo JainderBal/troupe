@@ -1,3 +1,4 @@
+import type { Application } from '../domain/applications.js';
 import { NotFound } from '../domain/errors.js';
 import { type DomainEvent, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
@@ -8,6 +9,7 @@ import {
   type Notification,
   type NotificationContent,
   type NotificationPreference,
+  type NotificationType,
   noticeOf,
   parsePreferences,
   preferencesFrom,
@@ -27,6 +29,7 @@ import type { Actor, User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { ApplicationRepository } from '../repositories/applications.js';
 import type { InvitationRepository } from '../repositories/invitations.js';
 import type { NotificationRepository } from '../repositories/notifications.js';
 import type {
@@ -41,6 +44,8 @@ import { assertWebActor } from './authz.js';
 import type { EmailService } from './email/email-service.js';
 import { invitationEmail } from './email/invitation.js';
 import {
+  applicationDeclinedEmail,
+  applicationReceivedEmail,
   assignmentEmail,
   mentionEmail,
   suggestionEmail,
@@ -56,6 +61,7 @@ export interface NotificationServiceDeps {
   readonly memberships: MembershipRepository;
   readonly invitations: InvitationRepository;
   readonly terms: TermsRepository;
+  readonly applications: ApplicationRepository;
   readonly events: EventRecorder;
   readonly email: EmailService;
   readonly ids: IdGenerator;
@@ -100,9 +106,10 @@ export interface ReadAllInput {
 interface Resolved {
   readonly userIds: readonly string[];
   readonly invitation: Invitation | null;
+  readonly application: Application | null;
 }
 
-const NOBODY: Resolved = { userIds: [], invitation: null };
+const NOBODY: Resolved = { userIds: [], invitation: null, application: null };
 
 function notificationNotFound(): NotFound {
   return new NotFound('notification_not_found', 'You have no such notification.');
@@ -272,6 +279,7 @@ export class NotificationService {
         actor: people.get(event.actorId) ?? null,
         project,
         invitation: resolved.invitation,
+        application: resolved.application,
       });
       if (outcome === 'duplicate') continue;
       if (outcome.notified) notified += 1;
@@ -282,7 +290,8 @@ export class NotificationService {
 
   /**
    * Who the recipients are now: members still in the project, the invitee of an invitation still
-   * waiting for them, the members yet to accept a proposal still open.
+   * waiting for them, the members yet to accept a proposal still open, the owners while an
+   * application waits for them, and an applicant while their application stays declined.
    */
   async #resolve(
     projectId: string,
@@ -293,29 +302,36 @@ export class NotificationService {
     switch (recipients.kind) {
       case 'users':
         return {
+          ...NOBODY,
           userIds: recipients.userIds.filter((id) => memberIds.includes(id)),
-          invitation: null,
         };
       case 'owners': {
         const invitation = await this.#deps.invitations.get(recipients.invitationId);
         if (invitation?.status !== 'suggested') return NOBODY;
-        return {
-          userIds: members
-            .filter(({ membership }) => membership.role === 'owner')
-            .map(({ user }) => user.id),
-          invitation,
-        };
+        return { ...NOBODY, userIds: ownerIds(members), invitation };
       }
       case 'awaiting_acceptance': {
         const proposal = await this.#deps.terms.get(projectId, recipients.version);
         if (proposal === null || proposal.status !== 'open') return NOBODY;
         const accepted = new Set(proposal.acceptances.map(({ userId }) => userId));
-        return { userIds: memberIds.filter((id) => !accepted.has(id)), invitation: null };
+        return { ...NOBODY, userIds: memberIds.filter((id) => !accepted.has(id)) };
       }
       case 'invitee': {
         const invitation = await this.#deps.invitations.get(recipients.invitationId);
         if (invitation?.status !== 'pending' || invitation.inviteeUserId === null) return NOBODY;
-        return { userIds: [invitation.inviteeUserId], invitation };
+        return { ...NOBODY, userIds: [invitation.inviteeUserId], invitation };
+      }
+      case 'reviewers': {
+        const application = await this.#deps.applications.get(recipients.applicationId);
+        if (application?.projectId !== projectId || application.status !== 'open') return NOBODY;
+        return { ...NOBODY, userIds: ownerIds(members), application };
+      }
+      case 'applicant': {
+        const application = await this.#deps.applications.get(recipients.applicationId);
+        if (application?.projectId !== projectId || application.status !== 'declined') {
+          return NOBODY;
+        }
+        return { ...NOBODY, userIds: [application.applicantId], application };
       }
     }
   }
@@ -363,7 +379,7 @@ export class NotificationService {
   async #email(
     person: User,
     content: NotificationContent,
-    { actor, project, invitation }: EmailContext,
+    { actor, project, invitation, application }: EmailContext,
   ): Promise<boolean> {
     if (person.email === null || !person.emailVerified) return false;
     const { email, users, webUrl } = this.#deps;
@@ -405,6 +421,21 @@ export class NotificationService {
         const data = { ...common, version: content.data.version };
         return (await email.queue({ to, template: termsWaitingEmail, data })).queued;
       }
+      case 'application_received': {
+        const data = { ...common, roleTitle: content.data.roleTitle };
+        return (await email.queue({ to, template: applicationReceivedEmail, data })).queued;
+      }
+      case 'application_declined': {
+        // Found through the application, so it is there. Its message stays in the app.
+        const data = {
+          projectTitle: project.title,
+          roleTitle: content.data.roleTitle,
+          withMessage: (application?.declineMessage ?? null) !== null,
+          url: common.url,
+          settingsUrl: common.settingsUrl,
+        };
+        return (await email.queue({ to, template: applicationDeclinedEmail, data })).queued;
+      }
     }
   }
 
@@ -418,7 +449,7 @@ export class NotificationService {
     const projectById = new Map(titled.map(({ id, title }) => [id, { id, title }]));
     return rows.map((notification) => ({
       notification,
-      actor: personById.get(notification.actorId) ?? null,
+      actor: shownActor(notification.type, personById.get(notification.actorId) ?? null),
       project:
         notification.projectId === null ? null : (projectById.get(notification.projectId) ?? null),
     }));
@@ -430,4 +461,33 @@ interface EmailContext {
   readonly project: Project;
   /** The invitation an invitation notification is about. */
   readonly invitation: Invitation | null;
+  /** The application an application notification is about. */
+  readonly application: Application | null;
+}
+
+/**
+ * Who a notification shows as having done what it is about. An application's never show more of a
+ * person than the other side may see: owners see the applicant there by name only, since the
+ * application shows them in full only while it is open, and an applicant is told the project
+ * declined them, not which owner did.
+ */
+function shownActor(type: NotificationType, actor: User | null): User | null {
+  if (actor === null) return null;
+  switch (type) {
+    case 'application_received':
+      return { ...actor, handle: null, avatarUrl: null };
+    case 'application_declined':
+      return null;
+    case 'invitation_received':
+    case 'invitation_suggested':
+    case 'mentioned':
+    case 'task_assigned':
+    case 'terms_waiting':
+      return actor;
+  }
+}
+
+/** The project's owners among its members. */
+function ownerIds(members: readonly MemberListing[]): string[] {
+  return members.filter(({ membership }) => membership.role === 'owner').map(({ user }) => user.id);
 }

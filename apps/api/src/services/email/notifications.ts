@@ -36,6 +36,23 @@ export interface SuggestionEmail extends NotificationEmail {
   readonly inviteeName: string | null;
 }
 
+export interface ApplicationReceivedEmail extends NotificationEmail {
+  /** The role they applied for, by its title then. */
+  readonly roleTitle: string | null;
+}
+
+/**
+ * To someone whose application was declined: that they weren't picked, and whether the owners
+ * left them a message, which the app shows. It names no owner.
+ */
+export interface ApplicationDeclinedEmail {
+  readonly projectTitle: string;
+  readonly roleTitle: string | null;
+  readonly withMessage: boolean;
+  readonly url: string;
+  readonly settingsUrl: string;
+}
+
 const PLACES: Readonly<Record<ChannelKind, string>> = {
   project: 'the chat',
   task: "a task's thread",
@@ -105,5 +122,39 @@ export const suggestionEmail: EmailTemplate<SuggestionEmail> = {
   body: ({ actorName, projectTitle, inviteeName, url, settingsUrl }) =>
     markup`<p>${actorName} suggested inviting ${inviteeName ?? 'someone, by email address,'} to <strong>${projectTitle}</strong> on Troupe. Nothing is sent until an owner approves it.</p>
 <p><a href="${url}">Approve or withdraw it</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+function forRole(roleTitle: string | null): string {
+  return roleTitle === null ? '' : ` for ${roleTitle}`;
+}
+
+/** "applied for Editor in", or "applied to" when the role has no title to give. */
+function applied(roleTitle: string | null): string {
+  return roleTitle === null ? 'applied to' : `applied for ${roleTitle} in`;
+}
+
+export const applicationReceivedEmail: EmailTemplate<ApplicationReceivedEmail> = {
+  name: 'application-received',
+  subject: ({ actorName, projectTitle }) => `${actorName} applied to ${projectTitle}`,
+  text: ({ actorName, projectTitle, roleTitle, url, settingsUrl }) =>
+    `${actorName} ${applied(roleTitle)} "${projectTitle}" on Troupe.\n\n` +
+    `Read their application here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, roleTitle, url, settingsUrl }) =>
+    markup`<p>${actorName} ${applied(roleTitle)} <strong>${projectTitle}</strong> on Troupe.</p>
+<p><a href="${url}">Read their application</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const applicationDeclinedEmail: EmailTemplate<ApplicationDeclinedEmail> = {
+  name: 'application-declined',
+  subject: ({ projectTitle }) => `Your application to ${projectTitle}`,
+  text: ({ projectTitle, roleTitle, withMessage, url, settingsUrl }) =>
+    `"${projectTitle}" didn't pick you${forRole(roleTitle)} this time.` +
+    (withMessage ? ' They left you a message.' : '') +
+    `\n\nSee your application here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, roleTitle, withMessage, url, settingsUrl }) =>
+    markup`<p><strong>${projectTitle}</strong> didn't pick you${forRole(roleTitle)} this time.${withMessage ? ' They left you a message.' : ''}</p>
+<p><a href="${url}">See your application</a></p>
 ${htmlFooter(settingsUrl)}`,
 };

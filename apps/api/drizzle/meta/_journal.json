@@ -232,6 +232,13 @@
       "when": 1796854201153,
       "tag": "0032_applications",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796855121729,
+      "tag": "0033_application_notifications",
+      "breakpoints": true
     }
   ]
 }

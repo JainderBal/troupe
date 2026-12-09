@@ -1031,6 +1031,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ...projectRepositories,
     invitations: invitationRepository,
     terms: termsRepository,
+    applications: applicationRepository,
     events,
     email,
     ids,

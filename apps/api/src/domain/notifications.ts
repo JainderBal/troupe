@@ -20,6 +20,10 @@ export const NOTIFICATION_TYPES = [
   'task_assigned',
   /** Terms were proposed, and wait for you to accept them. */
   'terms_waiting',
+  /** To owners: someone applied for one of the project's roles (#93). */
+  'application_received',
+  /** To the applicant: the owners declined their application (#93). */
+  'application_declined',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -56,6 +60,14 @@ export interface TermsWaitingData {
   readonly version: number;
 }
 
+/** The application, and the role it is for. */
+export interface ApplicationNoticeData {
+  readonly applicationId: string;
+  readonly roleId: string;
+  /** The role's title when it happened. */
+  readonly roleTitle: string | null;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -63,6 +75,8 @@ export interface NotificationDataByType {
   readonly mentioned: MentionData;
   readonly task_assigned: AssignmentData;
   readonly terms_waiting: TermsWaitingData;
+  readonly application_received: ApplicationNoticeData;
+  readonly application_declined: ApplicationNoticeData;
 }
 
 /** A type with its data. */
@@ -95,7 +109,11 @@ export type Recipients =
   /** The project's owners, while a member's suggestion waits for one of them to send it. */
   | { readonly kind: 'owners'; readonly invitationId: string }
   /** The members yet to accept a proposal, while it is open. */
-  | { readonly kind: 'awaiting_acceptance'; readonly version: number };
+  | { readonly kind: 'awaiting_acceptance'; readonly version: number }
+  /** The project's owners, while an application to it waits for them to decide. */
+  | { readonly kind: 'reviewers'; readonly applicationId: string }
+  /** Who applied, while their application stays declined. They are no member. */
+  | { readonly kind: 'applicant'; readonly applicationId: string };
 
 /** What an event asks of the notification center. */
 export type Notice =
@@ -121,6 +139,8 @@ export const NOTIFYING_EVENT_TYPES = [
   'checklist.item_added',
   'checklist.item_changed',
   'terms.proposed',
+  'application.submitted',
+  'application.declined',
   'member.left',
   'user.deleted',
 ] as const;
@@ -154,6 +174,18 @@ function textAt(event: DomainEvent, key: string): string {
   const value = event.payload[key];
   if (typeof value !== 'string') throw malformed(event, key);
   return value;
+}
+
+function optionalTextAt(event: DomainEvent, key: string): string | null {
+  return event.payload[key] === null ? null : textAt(event, key);
+}
+
+function applicationData(event: DomainEvent): ApplicationNoticeData {
+  return {
+    applicationId: idAt(event, 'applicationId'),
+    roleId: idAt(event, 'roleId'),
+    roleTitle: optionalTextAt(event, 'roleTitle'),
+  };
 }
 
 function versionAt(event: DomainEvent, key: string): number {
@@ -248,6 +280,22 @@ export function noticeOf(event: DomainEvent): Notice | null {
         event,
         { type: 'terms_waiting', data: { proposalId: idAt(event, 'proposalId'), version } },
         { kind: 'awaiting_acceptance', version },
+      );
+    }
+    case 'application.submitted': {
+      const data = applicationData(event);
+      return notify(
+        event,
+        { type: 'application_received', data },
+        { kind: 'reviewers', applicationId: data.applicationId },
+      );
+    }
+    case 'application.declined': {
+      const data = applicationData(event);
+      return notify(
+        event,
+        { type: 'application_declined', data },
+        { kind: 'applicant', applicationId: data.applicationId },
       );
     }
     case 'member.left':

@@ -367,6 +367,85 @@ describe('NotificationService', () => {
       ]);
     });
 
+    describe('applications', () => {
+      let token: string;
+      let editorId: string;
+
+      beforeEach(async () => {
+        const current = await memory.projectRepository.get(project.id);
+        await memory.projectRepository.update({ ...current!, description: 'A launch.' });
+        const { url } = await memory.pages.open(ada, project.id);
+        token = (url ?? '').slice(`${TEST_WEB_ORIGIN}/p/`.length);
+        editorId = (
+          await memory.roles.create(ada, project.id, {
+            title: 'Editor',
+            pay: { kind: 'credit' },
+            videoRequired: false,
+          })
+        ).id;
+        await memory.relayEvents();
+      });
+
+      it('tells the owners of an application, and the applicant once it is declined', async () => {
+        const { application } = await memory.applications.apply(margaret, token, {
+          roleId: editorId,
+        });
+        await memory.relayEvents();
+
+        const data = { applicationId: application.id, roleId: editorId, roleTitle: 'Editor' };
+        expect(await inbox(ada)).toEqual([{ type: 'application_received', data }]);
+        expect(await inbox(grace)).toEqual([]);
+        expect(await inbox(margaret)).toEqual([]);
+        const [received] = await mails();
+        expect(received).toMatchObject({
+          template: 'application-received',
+          to: devEmail('ada'),
+          subject: 'margaret applied to Spring launch',
+        });
+        expect(received?.text).toContain('margaret applied for Editor in "Spring launch"');
+
+        await memory.mail.email.clearMailbox();
+        await memory.applications.decline(ada, project.id, application.id, {
+          message: 'We went another way.',
+        });
+        await memory.relayEvents();
+
+        expect(await inbox(margaret)).toEqual([{ type: 'application_declined', data }]);
+        // Each side sees no more of the other than it may: the applicant by name, and no owner.
+        const [toOwner] = (await memory.notifications.list(ada, { limit: 1 })).items;
+        expect(toOwner?.actor).toMatchObject({
+          id: margaret.userId,
+          displayName: 'margaret',
+          handle: null,
+          avatarUrl: null,
+        });
+        const [toApplicant] = (await memory.notifications.list(margaret, { limit: 1 })).items;
+        expect(toApplicant).toMatchObject({ actor: null, project: { title: 'Spring launch' } });
+        const [declined] = await mails();
+        expect(declined).toMatchObject({
+          template: 'application-declined',
+          to: devEmail('margaret'),
+          subject: 'Your application to Spring launch',
+        });
+        expect(declined?.text).toContain(
+          `"Spring launch" didn't pick you for Editor this time. They left you a message.`,
+        );
+        // The message is read in the app, as a message's words always are.
+        expect(declined?.text).not.toContain('another way');
+      });
+
+      it('tells nobody of an application closed before it was delivered', async () => {
+        const { application } = await memory.applications.apply(margaret, token, {
+          roleId: editorId,
+        });
+        await memory.applications.withdraw(margaret, application.id);
+        await memory.relayEvents();
+
+        expect(await inbox(ada)).toEqual([]);
+        expect(await mails()).toEqual([]);
+      });
+    });
+
     it('leaves out members who left before it was delivered, and people outside the project', async () => {
       await post(ada, '@grace @linus @margaret Cut 2 is up');
       await memory.members.leave(linus, project.id);
