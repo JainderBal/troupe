@@ -494,6 +494,24 @@
           "detail"
         ]
       },
+      "HandleLookup": {
+        "type": "object",
+        "properties": {
+          "handle": {
+            "type": "string",
+            "example": "ada.l"
+          },
+          "displayName": {
+            "type": "string",
+            "example": "Ada Lovelace"
+          }
+        },
+        "required": [
+          "handle",
+          "displayName"
+        ],
+        "description": "Who holds a handle: the handle and display name, and nothing else."
+      },
       "CreatorProfile": {
         "allOf": [
           {
@@ -5755,13 +5773,96 @@
         }
       }
     },
+    "/api/v1/handles/{handle}/lookup": {
+      "get": {
+        "tags": [
+          "Creators"
+        ],
+        "summary": "Look up a handle",
+        "description": "Who holds exactly this handle, by handle and display name only, so you can invite someone you already know. Nothing matches partly, and a deleted creator's handle is a 404, like one nobody holds.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "example": "ada.l"
+            },
+            "required": true,
+            "name": "handle",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Who holds the handle.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandleLookup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/creators/{handle}": {
       "get": {
         "tags": [
           "Creators"
         ],
         "summary": "Get a creator's profile",
-        "description": "Public fields only. A deleted creator, or a handle nobody holds, is a 404.",
+        "description": "Public fields only, and only of people you may see: yourself, and anyone you share a current project with. Anyone else, a deleted creator and a handle nobody holds are the same 404, so a hidden profile never shows that it exists.",
         "parameters": [
           {
             "schema": {
@@ -5844,7 +5945,7 @@
           "Creators"
         ],
         "summary": "Search creators",
-        "description": "Creators whose handle or name contains the query, with public fields only. Creators without a handle, and deleted ones, are never found.",
+        "description": "You and the people you share a current project with, whose handle or name contains the query, with public fields only. Troupe has no open directory, so nobody else is ever found. Creators without a handle, and deleted ones, are never found either.",
         "parameters": [
           {
             "schema": {

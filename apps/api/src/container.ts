@@ -750,8 +750,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ids,
     logger,
   });
-  const profiles = new ProfileService({ unitOfWork, users, clock, logger });
   const projectRepositories = createProjectRepositories(persistence);
+  const profiles = new ProfileService({
+    unitOfWork,
+    users,
+    memberships: projectRepositories.memberships,
+    clock,
+    logger,
+  });
   const authz = new Authz(projectRepositories);
   const refCodes = new RandomRefCodes();
   const projects = new ProjectService({

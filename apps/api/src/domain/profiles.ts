@@ -390,6 +390,26 @@ export function isDiscoverable(user: User): user is User & { readonly handle: st
   return user.deletedAt === null && user.handle !== null;
 }
 
+/** What decides whether a viewer may see someone's profile (#89). */
+export interface ProfileViewing {
+  /** Who is looking. */
+  readonly viewerId: string;
+  /** Whose profile it is. */
+  readonly person: User;
+  /** Whether the two are current members of one project: neither has left it. */
+  readonly shareProject: boolean;
+}
+
+/**
+ * Whether a viewer may see a person's profile (#89): their own, or that of someone they share a
+ * current project with. Troupe has no open directory, so anyone else is refused exactly as a
+ * handle nobody holds is. A deleted person, or one without a handle, is never seen.
+ */
+export function canSeeProfile(viewing: ProfileViewing): boolean {
+  const { viewerId, person, shareProject } = viewing;
+  return isDiscoverable(person) && (person.id === viewerId || shareProject);
+}
+
 export function creatorProfileOf(
   user: User & { readonly handle: string },
   socialLinks: readonly SocialLink[],

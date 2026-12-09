@@ -1,12 +1,17 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Conflict } from '../../src/domain/errors.js';
+import type { Membership } from '../../src/domain/projects.js';
 import type { User } from '../../src/domain/users.js';
+import type { MembershipRepository, ProjectRepository } from '../../src/repositories/projects.js';
 import { UnitOfWorkRequiredError, type UnitOfWork } from '../../src/repositories/unit-of-work.js';
 import type { ClerkProfileChange, NewUser, UserRepository } from '../../src/repositories/users.js';
 
 export interface UserHarness {
   readonly users: UserRepository;
+  /** For the projects people share, which search keeps to (#89). */
+  readonly projects: ProjectRepository;
+  readonly memberships: MembershipRepository;
   readonly uow: UnitOfWork;
 }
 
@@ -14,11 +19,13 @@ export interface UserHarness {
 export function userContract(name: string, create: () => Promise<UserHarness>): void {
   describe(`UserRepository contract (${name})`, () => {
     let users: UserRepository;
+    let projects: ProjectRepository;
+    let memberships: MembershipRepository;
     let uow: UnitOfWork;
     const at = new Date('2026-02-01T10:00:00.000Z');
 
     beforeEach(async () => {
-      ({ users, uow } = await create());
+      ({ users, projects, memberships, uow } = await create());
     });
 
     function newUser(overrides: Partial<NewUser> = {}): NewUser {
@@ -256,6 +263,55 @@ export function userContract(name: string, create: () => Promise<UserHarness>): 
         return saveProfile(user.id, { handle });
       }
 
+      let projectCount = 0;
+      /** A project with these people in it, the first as its owner: their memberships, in order. */
+      async function project(...people: readonly User[]): Promise<Membership[]> {
+        projectCount += 1;
+        const [owner] = people;
+        if (owner === undefined) throw new Error('a project needs an owner');
+        const projectId = randomUUID();
+        await projects.insert({
+          id: projectId,
+          title: `Project ${String(projectCount)}`,
+          story: null,
+          timezone: 'UTC',
+          status: 'forming',
+          activatedAt: null,
+          completedAt: null,
+          createdBy: owner.id,
+          createdAt: at,
+          updatedAt: at,
+          version: 1,
+        });
+        const joined: Membership[] = [];
+        for (const [index, person] of people.entries()) {
+          const membership: Membership = {
+            id: randomUUID(),
+            projectId,
+            userId: person.id,
+            role: index === 0 ? 'owner' : 'member',
+            refCode: `P${String(projectCount)}M${String(index)}`,
+            joinedAt: at,
+            leftAt: null,
+          };
+          await memberships.insert(membership);
+          joined.push(membership);
+        }
+        return joined;
+      }
+
+      async function leave(membership: Membership | undefined): Promise<void> {
+        if (membership === undefined) throw new Error('no such membership');
+        await memberships.update({ ...membership, leftAt: later });
+      }
+
+      /** The handles `viewer` finds for `query`, on one page. */
+      async function found(viewer: User, query: string): Promise<(string | null)[]> {
+        return (await users.searchCreators(viewer.id, query, null, 10)).map(
+          ({ user }) => user.handle,
+        );
+      }
+
       it('saves a profile and finds the user by handle, whatever its case', async () => {
         const user = await users.provision(newUser());
         const saved = await saveProfile(user.id, {
@@ -361,15 +417,18 @@ export function userContract(name: string, create: () => Promise<UserHarness>): 
       });
 
       it('finds creators by handle and name: exact, then prefix, then anywhere', async () => {
-        await creator('ada', 'Ada Lovelace');
-        await creator('adam', 'Adam');
-        await creator('ada.codes', 'Codes');
-        await creator('the_ada', 'Fan');
-        await creator('grace', 'Grace Ada Hopper');
-        await creator('linus', 'Linus');
-        await users.provision(newUser({ displayName: 'Ada Without A Handle' }));
+        const ada = await creator('ada', 'Ada Lovelace');
+        await project(
+          ada,
+          await creator('adam', 'Adam'),
+          await creator('ada.codes', 'Codes'),
+          await creator('the_ada', 'Fan'),
+          await creator('grace', 'Grace Ada Hopper'),
+          await creator('linus', 'Linus'),
+          await users.provision(newUser({ displayName: 'Ada Without A Handle' })),
+        );
 
-        const matches = await users.searchCreators('ada', null, 10);
+        const matches = await users.searchCreators(ada.id, 'ada', null, 10);
         expect(matches.map(({ user, rank }) => [user.handle, rank])).toEqual([
           ['ada', 0],
           ['ada.codes', 1],
@@ -378,34 +437,71 @@ export function userContract(name: string, create: () => Promise<UserHarness>): 
           ['the_ada', 2],
         ]);
 
-        const first = await users.searchCreators('ada', null, 2);
+        const first = await users.searchCreators(ada.id, 'ada', null, 2);
         expect(first.map(({ user }) => user.handle)).toEqual(['ada', 'ada.codes', 'adam']);
-        const second = await users.searchCreators('ada', { rank: 1, handle: 'ada.codes' }, 2);
+        const second = await users.searchCreators(
+          ada.id,
+          'ada',
+          { rank: 1, handle: 'ada.codes' },
+          2,
+        );
         expect(second.map(({ user }) => user.handle)).toEqual(['adam', 'grace', 'the_ada']);
-        const last = await users.searchCreators('ada', { rank: 2, handle: 'grace' }, 2);
+        const last = await users.searchCreators(ada.id, 'ada', { rank: 2, handle: 'grace' }, 2);
         expect(last.map(({ user }) => user.handle)).toEqual(['the_ada']);
 
-        expect(
-          (await users.searchCreators('hopper', null, 10)).map(({ user }) => user.handle),
-        ).toEqual(['grace']);
+        expect(await found(ada, 'hopper')).toEqual(['grace']);
       });
 
       it('matches wildcard characters in a query only as themselves', async () => {
-        await creator('ada');
-        await creator('na_ada');
-        const handles = async (query: string) =>
-          (await users.searchCreators(query, null, 10)).map(({ user }) => user.handle);
-        expect(await handles('a_a')).toEqual(['na_ada']);
-        expect(await handles('%')).toEqual([]);
+        const ada = await creator('ada');
+        await project(ada, await creator('na_ada'));
+        expect(await found(ada, 'a_a')).toEqual(['na_ada']);
+        expect(await found(ada, '%')).toEqual([]);
       });
 
       it('leaves deleted users out of search', async () => {
-        const ada = await creator('ada');
+        const [grace, ada] = [await creator('grace'), await creator('ada')];
+        await project(grace, ada);
         await uow.run(() =>
           users.anonymize(ada.clerkUserId, { id: randomUUID(), timezone: 'UTC', at: later }),
         );
-        expect(await users.searchCreators('ada', null, 10)).toEqual([]);
-        expect(await users.searchCreators('deleted', null, 10)).toEqual([]);
+        expect(await found(grace, 'ada')).toEqual([]);
+        expect(await found(grace, 'deleted')).toEqual([]);
+      });
+
+      it('finds only the viewer and people who share a current project with them', async () => {
+        const ada = await creator('ada');
+        const grace = await creator('grace');
+        const alan = await creator('alan');
+        const katherine = await creator('katherine');
+        const linus = await creator('linus');
+        const hedy = await creator('hedy');
+        // Grace and Alan share a project with Ada, until Alan leaves it.
+        const [, , alanIn] = await project(ada, grace, alan);
+        // Ada and Hedy also share a second project.
+        await project(hedy, ada);
+        // Ada left the only project she shared with Katherine.
+        const [, adaIn] = await project(katherine, ada);
+        // Linus shares nothing with anyone.
+        await project(linus);
+
+        await leave(alanIn);
+        await leave(adaIn);
+
+        for (const [handle, visible] of [
+          ['ada', true],
+          ['grace', true],
+          ['hedy', true],
+          ['alan', false],
+          ['katherine', false],
+          ['linus', false],
+        ] as const) {
+          expect(await found(ada, handle), handle).toEqual(visible ? [handle] : []);
+        }
+        expect(await found(grace, 'ada')).toEqual(['ada']);
+        expect(await found(alan, 'grace')).toEqual([]);
+        expect(await found(linus, 'linus')).toEqual(['linus']);
+        expect(await found(linus, 'ada')).toEqual([]);
       });
     });
 

@@ -1,5 +1,6 @@
 import { NotFound } from '../../domain/errors.js';
 import { isDiscoverable, type SocialLink, searchRank } from '../../domain/profiles.js';
+import type { Membership } from '../../domain/projects.js';
 import { ANONYMIZED, anonymizeUser, type User } from '../../domain/users.js';
 import { FIRST_VERSION, nextVersion } from '../../domain/versioning.js';
 import { UnitOfWorkRequiredError } from '../unit-of-work.js';
@@ -39,11 +40,14 @@ function compareText(a: string, b: string): number {
 export class MemoryUserRepository implements UserRepository {
   readonly #rows: MemoryTable<User>;
   readonly #links: MemoryTable<SocialLinksRow>;
+  /** Project memberships, to find only people who share a project with the viewer (#89). */
+  readonly #memberships: MemoryTable<Membership>;
   readonly #uow: MemoryUnitOfWork;
 
   constructor(store: MemoryStore, uow: MemoryUnitOfWork) {
     this.#rows = new MemoryTable(store, 'users');
     this.#links = new MemoryTable(store, 'social_links');
+    this.#memberships = new MemoryTable(store, 'project_members');
     this.#uow = uow;
   }
 
@@ -191,13 +195,16 @@ export class MemoryUserRepository implements UserRepository {
   }
 
   searchCreators(
+    viewerId: string,
     query: string,
     after: SearchPosition | null,
     limit: number,
   ): Promise<CreatorMatch[]> {
+    const visible = this.#visibleTo(viewerId);
     const matches = this.#rows
       .all()
       .filter(isDiscoverable)
+      .filter((user) => visible.has(user.id))
       .flatMap((user) => {
         const rank = searchRank(user, query);
         return rank === null ? [] : [{ user, rank }];
@@ -210,6 +217,22 @@ export class MemoryUserRepository implements UserRepository {
       )
       .sort((a, b) => a.rank - b.rank || compareText(a.user.handle, b.user.handle));
     return Promise.resolve(matches.slice(0, limit + 1));
+  }
+
+  /** The viewer and everyone who shares a current project with them. */
+  #visibleTo(viewerId: string): Set<string> {
+    const current = this.#memberships.all().filter((membership) => membership.leftAt === null);
+    const projects = new Set(
+      current
+        .filter((membership) => membership.userId === viewerId)
+        .map((membership) => membership.projectId),
+    );
+    return new Set([
+      viewerId,
+      ...current
+        .filter((membership) => projects.has(membership.projectId))
+        .map((membership) => membership.userId),
+    ]);
   }
 
   #byClerkUserId(clerkUserId: string): User | null {

@@ -1,4 +1,5 @@
 import { and, asc, count, desc, eq, inArray, isNull, lt, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { Conflict, NotFound } from '../../domain/errors.js';
 import type { Membership, Project } from '../../domain/projects.js';
 import type {
@@ -178,5 +179,24 @@ export class PostgresMembershipRepository implements MembershipRepository {
       .from(projectMembers)
       .where(and(eq(projectMembers.userId, userId), isNull(projectMembers.leftAt)))
       .orderBy(asc(projectMembers.projectId));
+  }
+
+  async shareProject(userId: string, otherUserId: string): Promise<boolean> {
+    const theirs = alias(projectMembers, 'theirs');
+    const rows = await this.#uow
+      .executor()
+      .select({ projectId: projectMembers.projectId })
+      .from(projectMembers)
+      .innerJoin(theirs, eq(theirs.projectId, projectMembers.projectId))
+      .where(
+        and(
+          eq(projectMembers.userId, userId),
+          isNull(projectMembers.leftAt),
+          eq(theirs.userId, otherUserId),
+          isNull(theirs.leftAt),
+        ),
+      )
+      .limit(1);
+    return rows.length > 0;
   }
 }

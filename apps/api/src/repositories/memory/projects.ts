@@ -270,6 +270,14 @@ export class MemoryMembershipRepository implements MembershipRepository {
     );
   }
 
+  shareProject(userId: string, otherUserId: string): Promise<boolean> {
+    const rows = this.#rows.all().filter(current);
+    const mine = new Set(rows.filter((row) => row.userId === userId).map((row) => row.projectId));
+    return Promise.resolve(
+      rows.some((row) => row.userId === otherUserId && mine.has(row.projectId)),
+    );
+  }
+
   #current(projectId: string): Membership[] {
     return this.#rows
       .all()

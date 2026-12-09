@@ -7,6 +7,7 @@ import {
   toPage,
 } from '../domain/pagination.js';
 import {
+  canSeeProfile,
   checkHandle,
   type CreatorProfile,
   creatorProfileOf,
@@ -27,12 +28,15 @@ import type { Actor, User } from '../domain/users.js';
 import { assertVersion, nextVersion } from '../domain/versioning.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
+import type { MembershipRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { handleTaken, type SearchPosition, type UserRepository } from '../repositories/users.js';
 
 export interface ProfileServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly users: UserRepository;
+  /** Who shares a project with whom, which decides who sees whose profile (#89). */
+  readonly memberships: MembershipRepository;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -51,6 +55,12 @@ export interface HandleAvailability {
   readonly reason: 'available' | 'yours' | 'taken' | HandleRefusal;
   /** What to tell the creator, when there is something to tell. */
   readonly detail: string | null;
+}
+
+/** Who holds a handle, as an exact lookup shows them: nothing else about them (#89). */
+export interface HandleLookup {
+  readonly handle: string;
+  readonly displayName: string;
 }
 
 export interface SearchInput {
@@ -93,7 +103,9 @@ function searchPosition(values: readonly CursorValue[]): SearchPosition {
 
 /**
  * Creator profiles (#12): the signed-in user's own profile and links, handle checks, and finding
- * other creators. Other creators only ever see public fields (`CreatorProfile`), never the email.
+ * other creators. Other creators only ever see public fields (`CreatorProfile`), never the email,
+ * and only of people they may see (#89): themselves, and whoever they share a current project
+ * with. Troupe has no open directory of people.
  */
 export class ProfileService {
   readonly #deps: ProfileServiceDeps;
@@ -190,26 +202,45 @@ export class ProfileService {
   }
 
   /**
-   * A creator's public profile.
+   * A creator's public profile, when the actor may see it (#89): their own, or that of someone they
+   * share a current project with.
    *
-   * @throws NotFound `creator_not_found` for a handle nobody holds (or a deleted creator's)
+   * @throws NotFound `creator_not_found` for anyone else, exactly as for a handle nobody holds (or
+   *   a deleted creator's), so a hidden profile never shows that it exists
    */
-  async creator(handleInput: string): Promise<CreatorProfile> {
-    const { users } = this.#deps;
+  async creator(actor: Actor, handleInput: string): Promise<CreatorProfile> {
+    const { users, memberships } = this.#deps;
     const handle = normalizeHandle(handleInput);
-    const user = handle === '' ? null : await users.getByHandle(handle);
-    if (user === null || !isDiscoverable(user)) throw creatorNotFound();
-    return creatorProfileOf(user, await users.socialLinks(user.id));
+    const person = handle === '' ? null : await users.getByHandle(handle);
+    if (person === null || !isDiscoverable(person)) throw creatorNotFound();
+    const shareProject =
+      person.id !== actor.userId && (await memberships.shareProject(actor.userId, person.id));
+    if (!canSeeProfile({ viewerId: actor.userId, person, shareProject })) throw creatorNotFound();
+    return creatorProfileOf(person, await users.socialLinks(person.id));
+  }
+
+  /**
+   * Who holds exactly this handle: the handle and name, nothing else, so that someone can invite a
+   * person they already know (#15, #89). Only the exact handle matches, so it lists nobody.
+   *
+   * @throws NotFound `creator_not_found` for a handle nobody holds, or a deleted creator's
+   */
+  async lookupHandle(handleInput: string): Promise<HandleLookup> {
+    const handle = normalizeHandle(handleInput);
+    const person = handle === '' ? null : await this.#deps.users.getByHandle(handle);
+    if (person === null || !isDiscoverable(person)) throw creatorNotFound();
+    return { handle: person.handle, displayName: person.displayName };
   }
 
   /**
    * Creators whose handle or name contains the query: the exact handle first, then handles that
-   * start with it, then the rest, each by handle. Only creators with a handle are found.
+   * start with it, then the rest, each by handle. Only creators with a handle are found, and only
+   * the actor and people who share a current project with them: there is no open directory (#89).
    *
    * @throws Validation `search_query_invalid` for a query under 2 or over 50 characters
    * @throws Validation `invalid_cursor`
    */
-  async search(input: SearchInput): Promise<Page<CreatorSummary>> {
+  async search(actor: Actor, input: SearchInput): Promise<Page<CreatorSummary>> {
     const query = normalizeSearchQuery(input.query);
     const length = [...query].length;
     if (length < SEARCH_QUERY_MIN_LENGTH || length > SEARCH_QUERY_MAX_LENGTH) {
@@ -220,7 +251,7 @@ export class ProfileService {
     }
     const page = pageRequest(input);
     const after = page.after === null ? null : searchPosition(page.after);
-    const matches = await this.#deps.users.searchCreators(query, after, page.limit);
+    const matches = await this.#deps.users.searchCreators(actor.userId, query, after, page.limit);
     const result = toPage(matches, page.limit, (match) => [match.rank, match.user.handle]);
     return {
       items: result.items.map((match) => creatorSummaryOf(match.user)),

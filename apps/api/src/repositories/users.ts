@@ -96,9 +96,11 @@ export interface UserRepository {
   replaceSocialLinks(userId: string, links: readonly SocialLink[]): Promise<void>;
   /**
    * Discoverable creators (see `isDiscoverable`) matching a normalized query, by rank then handle,
-   * after `after`: up to `limit + 1`, so the caller can tell whether another page exists.
+   * after `after`: up to `limit + 1`, so the caller can tell whether another page exists. Only the
+   * viewer and people who share a current project with them are found (#89).
    */
   searchCreators(
+    viewerId: string,
     query: string,
     after: SearchPosition | null,
     limit: number,

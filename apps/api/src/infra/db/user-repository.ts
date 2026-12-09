@@ -1,4 +1,5 @@
-import { and, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, exists, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { NotFound } from '../../domain/errors.js';
 import type { SocialLink } from '../../domain/profiles.js';
 import { ANONYMIZED, type User } from '../../domain/users.js';
@@ -13,6 +14,7 @@ import {
   type UserRepository,
 } from '../../repositories/users.js';
 import { SQLSTATE, sqlStateOf } from './errors.js';
+import { projectMembers } from './schema/projects.js';
 import { socialLinks, users } from './schema/users.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
@@ -194,11 +196,33 @@ export class PostgresUserRepository implements UserRepository {
   }
 
   async searchCreators(
+    viewerId: string,
     query: string,
     after: SearchPosition | null,
     limit: number,
   ): Promise<CreatorMatch[]> {
     const literal = likeLiteral(query);
+    // The viewer, and people in a project the viewer is in, neither having left it (#89).
+    const mine = alias(projectMembers, 'mine');
+    const theirs = alias(projectMembers, 'theirs');
+    const visible = or(
+      eq(users.id, viewerId),
+      exists(
+        this.#uow
+          .executor()
+          .select({ one: sql`1` })
+          .from(mine)
+          .innerJoin(theirs, eq(theirs.projectId, mine.projectId))
+          .where(
+            and(
+              eq(mine.userId, viewerId),
+              isNull(mine.leftAt),
+              eq(theirs.userId, users.id),
+              isNull(theirs.leftAt),
+            ),
+          ),
+      ),
+    );
     // Byte order, as in memory: collations disagree on where `_` and `.` sort.
     const handle = sql`${users.handle} collate "C"`;
     const rank = sql<number>`(case when ${users.handle} = ${query} then 0 when ${users.handle} like ${`${literal}%`} then 1 else 2 end)`;
@@ -210,6 +234,7 @@ export class PostgresUserRepository implements UserRepository {
         and(
           isNull(users.deletedAt),
           isNotNull(users.handle),
+          visible,
           or(
             sql`${users.handle} like ${`%${literal}%`}`,
             sql`lower(${users.displayName}) like ${`%${literal}%`}`,
