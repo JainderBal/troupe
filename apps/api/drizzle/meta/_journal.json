@@ -239,6 +239,13 @@
       "when": 1796855121729,
       "tag": "0033_application_notifications",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796857206152,
+      "tag": "0034_joining_members",
+      "breakpoints": true
     }
   ]
 }

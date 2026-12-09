@@ -39,7 +39,7 @@ export const activities = pgTable(
     ),
     check(
       'activities_audience_check',
-      sql`(${table.audienceKind} in ('members', 'owners') and ${table.audienceUserIds} is null) or (${table.audienceKind} = 'users' and coalesce(cardinality(${table.audienceUserIds}), 0) > 0)`,
+      sql`(${table.audienceKind} in ('everyone', 'members', 'owners') and ${table.audienceUserIds} is null) or (${table.audienceKind} = 'users' and coalesce(cardinality(${table.audienceUserIds}), 0) > 0)`,
     ),
   ],
 );

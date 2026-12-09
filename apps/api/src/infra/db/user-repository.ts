@@ -14,7 +14,7 @@ import {
   type UserRepository,
 } from '../../repositories/users.js';
 import { SQLSTATE, sqlStateOf } from './errors.js';
-import { projectMembers } from './schema/projects.js';
+import { projectMembers } from './schema/members.js';
 import { socialLinks, users } from './schema/users.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 

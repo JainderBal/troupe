@@ -104,7 +104,12 @@ describe('activity in Postgres', () => {
     expect(await insert({ via: 'email' })).toBe('23514');
     expect(await insert({ objectKind: 'proposal' })).toBe('23514');
     expect(await insert({ objectId: randomUUID() })).toBe('23514');
-    expect(await insert({ audienceKind: 'everyone' })).toBe('23514');
+    expect(await insert({ audienceKind: 'public' })).toBe('23514');
+    // Everyone in the project, joining members too (#94); never named people as well.
+    expect(await insert({ audienceKind: 'everyone' })).toBe('ok');
+    expect(await insert({ audienceKind: 'everyone', audienceUserIds: `{${userId}}` })).toBe(
+      '23514',
+    );
     expect(await insert({ audienceUserIds: `{${userId}}` })).toBe('23514');
     expect(await insert({ audienceKind: 'users' })).toBe('23514');
     expect(await insert({ audienceKind: 'users', audienceUserIds: '{}' })).toBe('23514');

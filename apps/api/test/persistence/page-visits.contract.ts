@@ -84,6 +84,7 @@ export function pageVisitContract(name: string, create: () => Promise<PageVisitH
         projectId,
         userId,
         role,
+        roleId: null,
         refCode: `V${membershipId.slice(-7).toUpperCase()}`,
         showOnPage: false,
         joinedAt: at,

@@ -486,12 +486,14 @@ export async function addMember(
   projectId: string,
   userId: string,
   role: Role = 'member',
+  roleId: string | null = null,
 ): Promise<Membership> {
   const membership: Membership = {
     id: memory.ids.next(),
     projectId,
     userId,
     role,
+    roleId,
     refCode: memory.refCodes.next(),
     showOnPage: false,
     joinedAt: memory.clock.now(),

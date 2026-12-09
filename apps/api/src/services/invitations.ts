@@ -351,6 +351,7 @@ export class InvitationService {
           projectId: project.id,
           userId: actor.userId,
           role: 'member',
+          roleId: null,
           refCode: refCodes.next(),
           showOnPage: false,
           joinedAt: now,

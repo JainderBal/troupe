@@ -122,6 +122,7 @@ export class ProjectService {
         projectId: project.id,
         userId: user.id,
         role: 'owner',
+        roleId: null,
         refCode: refCodes.next(),
         showOnPage: false,
         joinedAt: now,

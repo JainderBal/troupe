@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { Conflict, NotFound } from '../../src/domain/errors.js';
 import type { Membership, Project, ProjectStatus, Role } from '../../src/domain/projects.js';
 import type { MembershipRepository, ProjectRepository } from '../../src/repositories/projects.js';
+import type { RoleRepository } from '../../src/repositories/roles.js';
 import { UnitOfWorkRequiredError, type UnitOfWork } from '../../src/repositories/unit-of-work.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
@@ -11,6 +12,8 @@ export interface ProjectHarness {
   readonly memberships: MembershipRepository;
   /** For the users that projects and memberships point at. */
   readonly users: UserRepository;
+  /** For the open roles (#94) members are picked for. */
+  readonly roles: RoleRepository;
   readonly uow: UnitOfWork;
 }
 
@@ -20,12 +23,13 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
     let projects: ProjectRepository;
     let memberships: MembershipRepository;
     let users: UserRepository;
+    let roles: RoleRepository;
     let uow: UnitOfWork;
     const at = new Date('2026-03-01T09:00:00.000Z');
     let sequence = 0;
 
     beforeEach(async () => {
-      ({ projects, memberships, users, uow } = await create());
+      ({ projects, memberships, users, roles, uow } = await create());
     });
 
     /** Time-ordered ids, like production's UUIDv7 ones. */
@@ -89,6 +93,7 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         projectId,
         userId,
         role,
+        roleId: null,
         refCode: `REF${String(codes).padStart(5, '2')}`,
         showOnPage: false,
         joinedAt: at,
@@ -325,6 +330,44 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         await expect(memberships.update({ ...membership, id: randomUUID() })).rejects.toMatchObject(
           { code: 'member_not_found' },
         );
+      });
+
+      it('keeps the open role someone was picked for, joining and once a member (#94)', async () => {
+        const owner = await user();
+        const created = await project(owner);
+        const roleId = randomUUID();
+        await roles.insert({
+          id: roleId,
+          projectId: created.id,
+          title: 'Editor',
+          description: null,
+          pay: { kind: 'credit' },
+          slots: 2,
+          adultsOnly: false,
+          inPerson: false,
+          location: null,
+          questions: [],
+          videoRequired: false,
+          status: 'open',
+          position: 'i',
+          createdAt: at,
+          updatedAt: at,
+          version: 1,
+        });
+        const picked = await join(created.id, await user(), 'joining', {
+          roleId,
+          joinedAt: later(1),
+        });
+        expect(await memberships.get(created.id, picked.userId)).toEqual(picked);
+        expect(await memberships.count(created.id)).toBe(2);
+
+        const promoted: Membership = { ...picked, role: 'member' };
+        await memberships.update(promoted);
+        const listed = (await memberships.list(created.id)).map((item) => item.membership);
+        expect(listed).toEqual([
+          expect.objectContaining({ role: 'owner', roleId: null }),
+          promoted,
+        ]);
       });
 
       it('keeps one row per user and project, even after the membership ends', async () => {

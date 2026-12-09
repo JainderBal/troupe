@@ -23,8 +23,8 @@ export interface ReadRepository {
   advanceAll(projectId: string, userId: string, at: Date): Promise<number>;
   /**
    * The member's unread messages (`isUnread`) in each channel they see, across the projects they
-   * are in now, and how many of those mention them: a row for each channel with any, by
-   * `byProjectAndKind`.
+   * work in now (not those they are still joining, #94), and how many of those mention them: a
+   * row for each channel with any, by `byProjectAndKind`.
    */
   unreadCounts(userId: string): Promise<ChannelUnread[]>;
 }

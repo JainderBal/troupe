@@ -296,6 +296,7 @@ export function userContract(name: string, create: () => Promise<UserHarness>): 
             projectId,
             userId: person.id,
             role: index === 0 ? 'owner' : 'member',
+            roleId: null,
             refCode: `P${String(projectCount)}M${String(index)}`,
             showOnPage: false,
             joinedAt: at,

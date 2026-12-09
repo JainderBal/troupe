@@ -1,6 +1,6 @@
 import { and, desc, eq, inArray, or, type SQL, sql } from 'drizzle-orm';
 import type { Activity } from '../../domain/activity.js';
-import type { Audience, Viewer } from '../../domain/events.js';
+import { type Audience, canSee, type Viewer } from '../../domain/events.js';
 import type { ActivityQuery, ActivityRepository } from '../../repositories/activity.js';
 import { activities } from './schema/activity.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
@@ -29,10 +29,12 @@ function toActivity(row: ActivityRow): Activity {
   };
 }
 
+/** The audiences of a whole project, or a part of it, as opposed to named people. */
+const PROJECT_AUDIENCES = ['everyone', 'members', 'owners'] as const;
+
 /** The entries `viewer` may see: what `canSee` decides, in SQL. */
 function visibleTo(viewer: Viewer): SQL {
-  const kinds: Audience['kind'][] =
-    viewer.membership === 'owner' ? ['members', 'owners'] : viewer.membership ? ['members'] : [];
+  const kinds = PROJECT_AUDIENCES.filter((kind) => canSee({ audience: { kind } }, viewer));
   const named = and(
     eq(activities.audienceKind, 'users'),
     sql`${viewer.userId}::uuid = any(${activities.audienceUserIds})`,
