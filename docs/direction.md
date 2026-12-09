@@ -100,10 +100,17 @@ there before putting weeks in.
   whose part wasn't delivered and approved isn't paid, and their share goes to whoever finished
   that part.
 - **After release:** later income is split the same way.
-- **If it never ships:** backers are refunded in full, because their money was never spent.
+- **If it never ships:** backers get their money back, because it was never spent. That happens
+  when every member agrees to cancel, or automatically once the project is 90 days past its agreed
+  release date without shipping. Troupe doesn't chase teams; the rule just makes sure backers'
+  money never sits in Troupe's account forever.
 
-Every money move needs every member's approval, given by hand in Troupe. No AI can approve
-anything, and nobody, the organizer included, can hold the money or take it.
+Every payout, every cost and every cancellation needs every member's approval, given by hand in
+Troupe. The only money that moves without a vote is a refund to whoever paid, by the rules. No AI
+can approve anything, and nobody, the organizer included, can hold the money or take it.
+
+Troupe never pays Stripe's fees. Stripe keeps its fee when a payment is refunded, so a refund
+returns what was paid minus the fee on that payment.
 
 ### Where the money comes from
 
