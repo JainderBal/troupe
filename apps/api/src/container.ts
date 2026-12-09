@@ -152,6 +152,7 @@ import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
 import { ProjectPageService } from './services/project-pages.js';
+import { PublicPageService } from './services/public-pages.js';
 import { RoleService } from './services/roles.js';
 import { AgentWorkService } from './services/agent-work.js';
 import { AgentCallService } from './services/agent-calls.js';
@@ -256,6 +257,7 @@ export function httpSettings(config: Config): HttpSettings {
     trustedProxies: config.http.trustedProxies,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
+    pageRateLimit: { limit: PAGE_VIEWS_PER_MINUTE, windowMs: 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
@@ -263,6 +265,12 @@ export function httpSettings(config: Config): HttpSettings {
 
 /** Creator searches and handle lookups one signed-in user may make per minute. */
 export const LOOKUPS_PER_MINUTE = 60;
+
+/**
+ * How often one address may open project pages (#92): plenty for people, even many behind one
+ * address, and a ceiling on anyone trying links.
+ */
+export const PAGE_VIEWS_PER_MINUTE = 60;
 
 /** Responses to `Idempotency-Key` requests are replayed for a day. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
@@ -979,6 +987,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const publicPages = new PublicPageService({
+    unitOfWork,
+    ...projectRepositories,
+    roles: roleRepository,
+    visits: pageVisits,
+    clock,
+  });
   const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
     unitOfWork,
@@ -1161,6 +1176,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements,
     lifecycle,
     pages,
+    publicPages,
     roles,
     activity,
     tasks,

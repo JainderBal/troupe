@@ -24,7 +24,7 @@ const PAY_DESCRIPTION =
   '`share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer ' +
   'is not yet anyone’s pay: each member’s pay is agreed in the terms.';
 
-const PaySchema = z
+export const PaySchema = z
   .discriminatedUnion('kind', [
     z.object({
       kind: z.literal('share'),

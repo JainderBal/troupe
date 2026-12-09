@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { PAGE_STATUSES } from '../../domain/projects.js';
-import type { PageView, ProjectPageService } from '../../services/project-pages.js';
+import { VISIT_HISTORY_DAYS } from '../../domain/public-pages.js';
+import type { PageView, PageVisitsView, ProjectPageService } from '../../services/project-pages.js';
 import { actorOf } from '../middleware/authentication.js';
 import { problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
@@ -32,6 +33,35 @@ const PitchPageSchema = z
     description:
       "The project's unlisted page, as its owners see it: the pitch video and the description, " +
       'for anyone with the link. The plan is never on it.',
+  });
+
+const PageVisitCountSchema = z
+  .object({
+    day: z.iso.date().openapi({ description: "The day, in the project's time zone." }),
+    memberId: z
+      .uuid()
+      .nullable()
+      .openapi({
+        description:
+          "The membership whose `?ref=` the visitors came with; null for nobody's, which counts " +
+          'a code no current member holds. A member who left stays in the counts they brought.',
+      }),
+    visits: z.number().int().openapi({ example: 12 }),
+  })
+  .openapi('PageVisitCount');
+
+const PageVisitsSchema = z
+  .object({
+    from: z.iso.date().openapi({ description: 'The first day counted.' }),
+    to: z.iso.date().openapi({ description: "Today, in the project's time zone." }),
+    items: z.array(PageVisitCountSchema).openapi({
+      description: "Days and members with visits: the newest day first, nobody's first in a day.",
+    }),
+  })
+  .openapi('PageVisits', {
+    description:
+      'How many people opened the page each day, through whose link. A visitor counts once an ' +
+      "hour; the project's own members never count.",
   });
 
 function pageResponse(description: string) {
@@ -100,6 +130,22 @@ const rotatePage = createRoute({
   },
 });
 
+const listVisits = createRoute({
+  method: 'get',
+  path: '/api/v1/projects/{projectId}/page/visits',
+  tags: ['Project page'],
+  summary: "Count the page's visits",
+  description: `Owners only, in the web app, even once the project is done: the last ${String(VISIT_HISTORY_DAYS)} days.`,
+  request: { params: ProjectParamsSchema },
+  responses: {
+    200: {
+      description: 'The visits.',
+      content: { 'application/json': { schema: PageVisitsSchema } },
+    },
+    ...problemResponses(400, 401, 403, 404, 429, 502),
+  },
+});
+
 function toPage(page: PageView): z.infer<typeof PitchPageSchema> {
   return {
     status: page.status,
@@ -109,7 +155,7 @@ function toPage(page: PageView): z.infer<typeof PitchPageSchema> {
   };
 }
 
-/** The unlisted project page (#90), for its owners. */
+/** The unlisted project page (#90), for its owners, and its visits (#92). */
 export function registerProjectPageRoutes(
   app: OpenAPIHono<AppEnv>,
   pages: ProjectPageService,
@@ -132,5 +178,10 @@ export function registerProjectPageRoutes(
   app.openapi(rotatePage, async (c) => {
     const page = await pages.rotate(actorOf(c), c.req.valid('param').projectId);
     return c.json(toPage(page), 200);
+  });
+
+  app.openapi(listVisits, async (c) => {
+    const visits: PageVisitsView = await pages.visits(actorOf(c), c.req.valid('param').projectId);
+    return c.json({ from: visits.from, to: visits.to, items: [...visits.items] }, 200);
   });
 }

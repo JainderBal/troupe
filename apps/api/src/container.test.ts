@@ -640,6 +640,7 @@ describe('createContainer', () => {
       trustedProxies: 1,
       rateLimit: { limit: 120, windowMs: 60_000 },
       lookupRateLimit: { limit: 60, windowMs: 60_000 },
+      pageRateLimit: { limit: 60, windowMs: 60_000 },
       agentRateLimit: { limit: 30, windowMs: 60_000 },
       idempotency: { ttlMs: 86_400_000, leaseMs: 60_000 },
     });

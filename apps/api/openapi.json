@@ -976,6 +976,10 @@
               "string",
               "null"
             ]
+          },
+          "showOnPage": {
+            "type": "boolean",
+            "description": "Whether the project page shows the member, as they chose. Owners are on it whatever this says."
           }
         },
         "required": [
@@ -985,8 +989,22 @@
           "joinedAt",
           "displayName",
           "handle",
-          "avatarUrl"
+          "avatarUrl",
+          "showOnPage"
         ]
+      },
+      "MemberChoice": {
+        "type": "object",
+        "properties": {
+          "showOnPage": {
+            "type": "boolean",
+            "description": "Whether the project page shows you: your name and picture."
+          }
+        },
+        "required": [
+          "showOnPage"
+        ],
+        "additionalProperties": false
       },
       "RoleChange": {
         "type": "object",
@@ -1814,6 +1832,270 @@
         ],
         "description": "The project's unlisted page, as its owners see it: the pitch video and the description, for anyone with the link. The plan is never on it."
       },
+      "PageVisits": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date",
+            "description": "The first day counted."
+          },
+          "to": {
+            "type": "string",
+            "format": "date",
+            "description": "Today, in the project's time zone."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageVisitCount"
+            },
+            "description": "Days and members with visits: the newest day first, nobody's first in a day."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "items"
+        ],
+        "description": "How many people opened the page each day, through whose link. A visitor counts once an hour; the project's own members never count."
+      },
+      "PageVisitCount": {
+        "type": "object",
+        "properties": {
+          "day": {
+            "type": "string",
+            "format": "date",
+            "description": "The day, in the project's time zone."
+          },
+          "memberId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The membership whose `?ref=` the visitors came with; null for nobody's, which counts a code no current member holds. A member who left stays in the counts they brought."
+          },
+          "visits": {
+            "type": "integer",
+            "example": 12
+          }
+        },
+        "required": [
+          "day",
+          "memberId",
+          "visits"
+        ]
+      },
+      "PublicPage": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "example": "Night Market"
+          },
+          "description": {
+            "type": "string",
+            "description": "Markdown: the part of the idea the organizer makes public. Never the plan."
+          },
+          "pitchVideoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The pitch video, where the organizer posted it. Troupe stores only the link."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PagePerson"
+            },
+            "description": "The organizers, always on the page, earliest joined first."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PagePerson"
+            },
+            "description": "The members who chose to be on the page, earliest joined first."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageRole"
+            },
+            "description": "The open roles, in the project's order."
+          }
+        },
+        "required": [
+          "title",
+          "description",
+          "pitchVideoUrl",
+          "owners",
+          "members",
+          "roles"
+        ],
+        "description": "A project page, as anyone with its link sees it. It holds what the organizer made public and the members who chose to be on it, and nothing from inside the project."
+      },
+      "PagePerson": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "example": "Ada Lovelace"
+          },
+          "avatarUrl": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "displayName",
+          "avatarUrl"
+        ],
+        "description": "Someone on the page: a name and a picture, and no more."
+      },
+      "PageRole": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The role, for applying to it (#93)."
+          },
+          "title": {
+            "type": "string",
+            "example": "Editor"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pay": {
+            "$ref": "#/components/schemas/Pay"
+          },
+          "slots": {
+            "type": "integer",
+            "description": "How many people the role takes."
+          },
+          "slotsLeft": {
+            "type": "integer",
+            "description": "The slots nobody has been picked for."
+          },
+          "adultsOnly": {
+            "type": "boolean",
+            "description": "Applicants confirm they are 18 or older."
+          },
+          "inPerson": {
+            "type": "boolean"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where, for an in-person role."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What an application answers."
+          },
+          "videoRequired": {
+            "type": "boolean",
+            "description": "Whether applying needs a video link."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "pay",
+          "slots",
+          "slotsLeft",
+          "adultsOnly",
+          "inPerson",
+          "location",
+          "questions",
+          "videoRequired"
+        ],
+        "description": "An open role, as applicants read it."
+      },
+      "Pay": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "bps": {
+                "type": "integer",
+                "example": 1500
+              }
+            },
+            "required": [
+              "kind",
+              "bps"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "cents": {
+                "type": "integer",
+                "example": 50000
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ],
+                "example": "usd"
+              }
+            },
+            "required": [
+              "kind",
+              "cents",
+              "currency"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "credit"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          }
+        ],
+        "description": "What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms."
+      },
       "RoleList": {
         "type": "object",
         "properties": {
@@ -1927,75 +2209,6 @@
           "updatedAt",
           "version"
         ]
-      },
-      "Pay": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "share"
-                ]
-              },
-              "bps": {
-                "type": "integer",
-                "example": 1500
-              }
-            },
-            "required": [
-              "kind",
-              "bps"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "fixed"
-                ]
-              },
-              "cents": {
-                "type": "integer",
-                "example": 50000
-              },
-              "currency": {
-                "type": "string",
-                "enum": [
-                  "usd",
-                  "cad",
-                  "eur",
-                  "gbp",
-                  "aud"
-                ],
-                "example": "usd"
-              }
-            },
-            "required": [
-              "kind",
-              "cents",
-              "currency"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "credit"
-                ]
-              }
-            },
-            "required": [
-              "kind"
-            ]
-          }
-        ],
-        "description": "What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms."
       },
       "NewRole": {
         "type": "object",
@@ -7266,6 +7479,118 @@
         }
       }
     },
+    "/api/v1/projects/{projectId}/members/me": {
+      "patch": {
+        "tags": [
+          "Members"
+        ],
+        "summary": "Choose whether the project page shows you",
+        "description": "Your own choice, in the web app, off until you turn it on. Taking yourself off the page still works once the project is done; going on it does not (409 `project_done`). Owners are on the page whatever they choose.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberChoice"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "You, as a member, with your choice.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Member"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/projects/{projectId}/members/{memberId}": {
       "patch": {
         "tags": [
@@ -10266,6 +10591,172 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/page/visits": {
+      "get": {
+        "tags": [
+          "Project page"
+        ],
+        "summary": "Count the page's visits",
+        "description": "Owners only, in the web app, even once the project is done: the last 90 days.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The visits.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageVisits"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/pages/{token}": {
+      "get": {
+        "tags": [
+          "Project page"
+        ],
+        "summary": "Open a project page",
+        "description": "For anyone with the link, signed in or not. A draft, closed or rotated page, and a link that never was one, are all the same 404 `page_not_found`. Each view counts as a visit, once an hour per visitor, unless it is by the project's own members. Answers are never indexed, cached or sent on as a referrer, and each address has its own limit.",
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "From the page's link."
+            },
+            "required": true,
+            "description": "From the page's link.",
+            "name": "token",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ],
+              "description": "The referral code of the member who shared the link (#14), whose visits it counts. One that isn't a current member's counts as nobody's; given twice, the first counts."
+            },
+            "required": false,
+            "description": "The referral code of the member who shared the link (#14), whose visits it counts. One that isn't a current member's counts as nobody's; given twice, the first counts.",
+            "name": "ref",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -1400,6 +1400,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/members/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Choose whether the project page shows you
+         * @description Your own choice, in the web app, off until you turn it on. Taking yourself off the page still works once the project is done; going on it does not (409 `project_done`). Owners are on the page whatever they choose.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberChoice"];
+                };
+            };
+            responses: {
+                /** @description You, as a member, with your choice. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/members/{memberId}": {
         parameters: {
             query?: never;
@@ -4249,6 +4357,164 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/page/visits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count the page's visits
+         * @description Owners only, in the web app, even once the project is done: the last 90 days.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The visits. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PageVisits"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/pages/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Open a project page
+         * @description For anyone with the link, signed in or not. A draft, closed or rotated page, and a link that never was one, are all the same 404 `page_not_found`. Each view counts as a visit, once an hour per visitor, unless it is by the project's own members. Answers are never indexed, cached or sent on as a referrer, and each address has its own limit.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description The referral code of the member who shared the link (#14), whose visits it counts. One that isn't a current member's counts as nobody's; given twice, the first counts. */
+                    ref?: string | string[];
+                };
+                header?: never;
+                path: {
+                    /** @description From the page's link. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PublicPage"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -11455,6 +11721,12 @@ export interface components {
             /** @example ada.l */
             handle: string | null;
             avatarUrl: string | null;
+            /** @description Whether the project page shows the member, as they chose. Owners are on it whatever this says. */
+            showOnPage: boolean;
+        };
+        MemberChoice: {
+            /** @description Whether the project page shows you: your name and picture. */
+            showOnPage: boolean;
         };
         RoleChange: {
             /** @enum {string} */
@@ -11726,6 +11998,101 @@ export interface components {
              */
             closedAt: string | null;
         };
+        /** @description How many people opened the page each day, through whose link. A visitor counts once an hour; the project's own members never count. */
+        PageVisits: {
+            /**
+             * Format: date
+             * @description The first day counted.
+             */
+            from: string;
+            /**
+             * Format: date
+             * @description Today, in the project's time zone.
+             */
+            to: string;
+            /** @description Days and members with visits: the newest day first, nobody's first in a day. */
+            items: components["schemas"]["PageVisitCount"][];
+        };
+        PageVisitCount: {
+            /**
+             * Format: date
+             * @description The day, in the project's time zone.
+             */
+            day: string;
+            /**
+             * Format: uuid
+             * @description The membership whose `?ref=` the visitors came with; null for nobody's, which counts a code no current member holds. A member who left stays in the counts they brought.
+             */
+            memberId: string | null;
+            /** @example 12 */
+            visits: number;
+        };
+        /** @description A project page, as anyone with its link sees it. It holds what the organizer made public and the members who chose to be on it, and nothing from inside the project. */
+        PublicPage: {
+            /** @example Night Market */
+            title: string;
+            /** @description Markdown: the part of the idea the organizer makes public. Never the plan. */
+            description: string;
+            /** @description The pitch video, where the organizer posted it. Troupe stores only the link. */
+            pitchVideoUrl: string | null;
+            /** @description The organizers, always on the page, earliest joined first. */
+            owners: components["schemas"]["PagePerson"][];
+            /** @description The members who chose to be on the page, earliest joined first. */
+            members: components["schemas"]["PagePerson"][];
+            /** @description The open roles, in the project's order. */
+            roles: components["schemas"]["PageRole"][];
+        };
+        /** @description Someone on the page: a name and a picture, and no more. */
+        PagePerson: {
+            /** @example Ada Lovelace */
+            displayName: string;
+            avatarUrl: string | null;
+        };
+        /** @description An open role, as applicants read it. */
+        PageRole: {
+            /**
+             * Format: uuid
+             * @description The role, for applying to it (#93).
+             */
+            id: string;
+            /** @example Editor */
+            title: string;
+            description: string | null;
+            pay: components["schemas"]["Pay"];
+            /** @description How many people the role takes. */
+            slots: number;
+            /** @description The slots nobody has been picked for. */
+            slotsLeft: number;
+            /** @description Applicants confirm they are 18 or older. */
+            adultsOnly: boolean;
+            inPerson: boolean;
+            /** @description Where, for an in-person role. */
+            location: string | null;
+            /** @description What an application answers. */
+            questions: string[];
+            /** @description Whether applying needs a video link. */
+            videoRequired: boolean;
+        };
+        /** @description What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms. */
+        Pay: {
+            /** @enum {string} */
+            kind: "share";
+            /** @example 1500 */
+            bps: number;
+        } | {
+            /** @enum {string} */
+            kind: "fixed";
+            /** @example 50000 */
+            cents: number;
+            /**
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+        } | {
+            /** @enum {string} */
+            kind: "credit";
+        };
         RoleList: {
             items: components["schemas"]["Role"][];
         };
@@ -11771,26 +12138,6 @@ export interface components {
              * @example 1
              */
             version: number;
-        };
-        /** @description What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms. */
-        Pay: {
-            /** @enum {string} */
-            kind: "share";
-            /** @example 1500 */
-            bps: number;
-        } | {
-            /** @enum {string} */
-            kind: "fixed";
-            /** @example 50000 */
-            cents: number;
-            /**
-             * @example usd
-             * @enum {string}
-             */
-            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
-        } | {
-            /** @enum {string} */
-            kind: "credit";
         };
         /** @description Left out: one slot, done from anywhere, open to everyone unless it pays, no questions, and a video asked for. */
         NewRole: {

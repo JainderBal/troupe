@@ -14,6 +14,11 @@ const MemberSchema = z
     displayName: z.string().openapi({ example: 'Ada Lovelace' }),
     handle: z.string().nullable().openapi({ example: 'ada.l' }),
     avatarUrl: z.string().nullable(),
+    showOnPage: z.boolean().openapi({
+      description:
+        'Whether the project page shows the member, as they chose. Owners are on it whatever ' +
+        'this says.',
+    }),
   })
   .openapi('Member');
 
@@ -42,6 +47,14 @@ const MemberParamsSchema = ProjectParamsSchema.extend({
 
 const RoleChangeSchema = z.strictObject({ role: z.enum(ROLES) }).openapi('RoleChange');
 
+const MemberChoiceSchema = z
+  .strictObject({
+    showOnPage: z.boolean().openapi({
+      description: 'Whether the project page shows you: your name and picture.',
+    }),
+  })
+  .openapi('MemberChoice');
+
 const OwnershipTransferSchema = z
   .strictObject({
     memberId: z.uuid().openapi({ description: 'The membership that becomes an owner.' }),
@@ -60,6 +73,28 @@ const listMembers = createRoute({
       content: { 'application/json': { schema: MemberListSchema } },
     },
     ...problemResponses(400, 401, 404, 429, 502),
+  },
+});
+
+const changeMe = createRoute({
+  method: 'patch',
+  path: '/api/v1/projects/{projectId}/members/me',
+  tags: ['Members'],
+  summary: 'Choose whether the project page shows you',
+  description:
+    'Your own choice, in the web app, off until you turn it on. Taking yourself off the page ' +
+    'still works once the project is done; going on it does not (409 `project_done`). Owners ' +
+    'are on the page whatever they choose.',
+  request: {
+    params: ProjectParamsSchema,
+    body: { required: true, content: { 'application/json': { schema: MemberChoiceSchema } } },
+  },
+  responses: {
+    200: {
+      description: 'You, as a member, with your choice.',
+      content: { 'application/json': { schema: MemberSchema } },
+    },
+    ...problemResponses(400, 401, 403, 404, 409, 429, 502),
   },
 });
 
@@ -161,6 +196,7 @@ function toMember({ membership, user }: MemberView): z.infer<typeof MemberSchema
     displayName: user.displayName,
     handle: user.handle,
     avatarUrl: user.avatarUrl,
+    showOnPage: membership.showOnPage,
   };
 }
 
@@ -168,6 +204,13 @@ export function registerMemberRoutes(app: OpenAPIHono<AppEnv>, members: Membersh
   app.openapi(listMembers, async (c) => {
     const listings = await members.list(actorOf(c), c.req.valid('param').projectId);
     return c.json({ items: listings.map(toMember) }, 200);
+  });
+
+  // Before `{memberId}`, which would otherwise take `me` for an id and refuse it.
+  app.openapi(changeMe, async (c) => {
+    const { projectId } = c.req.valid('param');
+    const { showOnPage } = c.req.valid('json');
+    return c.json(toMember(await members.showOnPage(actorOf(c), projectId, showOnPage)), 200);
   });
 
   app.openapi(changeRole, async (c) => {

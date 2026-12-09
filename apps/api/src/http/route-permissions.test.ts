@@ -78,6 +78,12 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   },
   'DELETE /api/v1/projects/{projectId}/members/{memberId}': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/members/me/referral': { access: 'member' },
+  // Taking yourself off the project page (#92) goes on in a done project; going on it doesn't.
+  'PATCH /api/v1/projects/{projectId}/members/me': {
+    access: 'member',
+    body: () => ({ showOnPage: false }),
+    privacy: true,
+  },
   'POST /api/v1/projects/{projectId}/leave': { access: 'member' },
   'POST /api/v1/projects/{projectId}/transfer-ownership': {
     access: 'owner',
@@ -96,6 +102,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/invitations/{invitationId}/decline': { access: 'signed-in' },
   'POST /api/v1/invitations/claim': { access: 'signed-in', body: () => ({ token: TOKEN }) },
   'POST /api/v1/public/invitations/preview': { access: 'public', body: () => ({ token: TOKEN }) },
+  'GET /api/v1/public/pages/{token}': { access: 'public' },
   'GET /api/v1/projects/{projectId}/terms/proposals': { access: 'member' },
   'POST /api/v1/projects/{projectId}/terms/proposals': {
     access: 'member',
@@ -113,6 +120,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/projects/{projectId}/page/open': { access: 'owner' },
   'POST /api/v1/projects/{projectId}/page/close': { access: 'owner', privacy: true },
   'POST /api/v1/projects/{projectId}/page/rotate': { access: 'owner', privacy: true },
+  'GET /api/v1/projects/{projectId}/page/visits': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/roles': { access: 'member' },
   'POST /api/v1/projects/{projectId}/roles': {
     access: 'owner',

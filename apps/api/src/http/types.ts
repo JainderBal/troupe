@@ -28,6 +28,7 @@ import type { TermsService } from '../services/terms.js';
 import type { AgreementService } from '../services/agreements.js';
 import type { LifecycleService } from '../services/lifecycle.js';
 import type { ProjectPageService } from '../services/project-pages.js';
+import type { PublicPageService } from '../services/public-pages.js';
 import type { RoleService } from '../services/roles.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectService } from '../services/projects.js';
@@ -74,6 +75,8 @@ export interface HttpSettings {
   readonly lookupRateLimit: { readonly limit: number; readonly windowMs: number };
   /** Limit per agent token on `/mcp` (#27), so one busy agent cannot crowd out the rest. */
   readonly agentRateLimit: { readonly limit: number; readonly windowMs: number };
+  /** Limit per client address on the public project page (#92), which anyone can open. */
+  readonly pageRateLimit: { readonly limit: number; readonly windowMs: number };
   /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
   readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
 }
@@ -101,8 +104,10 @@ export interface HttpDeps {
   readonly terms: TermsService;
   readonly agreements: AgreementService;
   readonly lifecycle: LifecycleService;
-  /** The unlisted project page (#90). */
+  /** The unlisted project page (#90), for its owners. */
   readonly pages: ProjectPageService;
+  /** The same page, for anyone with its link (#92). */
+  readonly publicPages: PublicPageService;
   /** Open roles (#91). */
   readonly roles: RoleService;
   readonly activity: ActivityService;
