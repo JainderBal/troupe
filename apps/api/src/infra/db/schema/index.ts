@@ -26,4 +26,5 @@ export * from './task-proposals.js';
 export * from './agent-sessions.js';
 export * from './briefs.js';
 export * from './roles.js';
+export * from './applications.js';
 export * from './page-visits.js';

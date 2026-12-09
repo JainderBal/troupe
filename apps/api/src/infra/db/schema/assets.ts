@@ -10,8 +10,9 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import type { AssetKind, AssetStatus, MediaType } from '../../../domain/assets.js';
+import type { AssetKind, AssetScope, AssetStatus, MediaType } from '../../../domain/assets.js';
 import type { ActorChannel } from '../../../domain/users.js';
+import { applications } from './applications.js';
 import { projects } from './projects.js';
 import { tasks } from './tasks.js';
 import { users } from './users.js';
@@ -21,6 +22,9 @@ import { users } from './users.js';
  * which never outlives it: whenever a file's row goes (deleted, expired unfinished, or with its
  * project), the trigger `assets_discard_object` puts its key in `discarded_objects`, and the
  * cleanup job deletes the object.
+ *
+ * Files sent with an application (#93) are rows here too, in the `application` scope: an
+ * applicant's, never the project's, and going with their application once they are in one.
  */
 export const assets = pgTable(
   'assets',
@@ -29,6 +33,9 @@ export const assets = pgTable(
     projectId: uuid()
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    scope: text().$type<AssetScope>().notNull().default('project'),
+    /** Application files: the application they went in with, once they did. */
+    applicationId: uuid().references(() => applications.id, { onDelete: 'cascade' }),
     kind: text().$type<AssetKind>().notNull(),
     status: text().$type<AssetStatus>().notNull(),
     title: text().notNull(),
@@ -59,11 +66,21 @@ export const assets = pgTable(
     index('assets_added_idx')
       .on(table.projectId, table.addedAt, table.id)
       .where(sql`${table.status} = 'ready'`),
+    // An application's files, and the cascade from it.
+    index('assets_application_idx').on(table.applicationId),
+    // Application files that never went in an application, for the cleanup job.
+    index('assets_unused_application_idx')
+      .on(table.createdAt)
+      .where(sql`${table.scope} = 'application' and ${table.applicationId} is null`),
     // Uploads nobody completed, for the cleanup job.
     index('assets_expires_at_idx')
       .on(table.expiresAt)
       .where(sql`${table.status} = 'pending'`),
     check('assets_kind_check', sql`${table.kind} in ('file', 'link')`),
+    check(
+      'assets_scope_check',
+      sql`${table.scope} = 'project' and ${table.applicationId} is null or ${table.scope} = 'application' and ${table.kind} = 'file'`,
+    ),
     check('assets_via_check', sql`${table.via} in ('web', 'claude_code')`),
     check(
       'assets_shape_check',

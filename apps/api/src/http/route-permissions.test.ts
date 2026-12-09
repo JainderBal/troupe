@@ -31,6 +31,8 @@ interface Ids {
   readonly assetId: string;
   readonly proposalId: string;
   readonly roleId: string;
+  readonly applicationId: string;
+  readonly fileId: string;
 }
 
 interface Expectation {
@@ -239,6 +241,26 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   // Streams check their single-use ticket themselves: `EventSource` cannot send a session.
   'GET /api/v1/realtime/projects/{projectId}/stream': { access: 'public' },
   'GET /api/v1/realtime/me/stream': { access: 'public' },
+  // Applying goes through a page's link, signed in; deciding is the owners'.
+  'POST /api/v1/pages/{token}/uploads': {
+    access: 'signed-in',
+    body: () => ({ filename: 'Reel.png', size: PNG.length }),
+  },
+  'POST /api/v1/pages/{token}/uploads/{assetId}/complete': { access: 'signed-in' },
+  'POST /api/v1/pages/{token}/applications': {
+    access: 'signed-in',
+    body: (ids) => ({ roleId: ids.roleId }),
+  },
+  'GET /api/v1/me/applications': { access: 'signed-in' },
+  'GET /api/v1/me/applications/{applicationId}': { access: 'signed-in' },
+  'POST /api/v1/me/applications/{applicationId}/withdraw': { access: 'signed-in' },
+  'GET /api/v1/me/applications/{applicationId}/files/{fileId}/download': { access: 'signed-in' },
+  'GET /api/v1/projects/{projectId}/applications': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/applications/{applicationId}': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/applications/{applicationId}/decline': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download': {
+    access: 'owner',
+  },
   'GET /api/v1/me/notifications': { access: 'signed-in' },
   'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },
   'POST /api/v1/me/notifications/{notificationId}/read': { access: 'signed-in' },
@@ -309,6 +331,8 @@ function request(
     assetId: PARAMETER,
     proposalId: PARAMETER,
     roleId: PARAMETER,
+    applicationId: PARAMETER,
+    fileId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -322,6 +346,8 @@ function request(
     .replace('{assetId}', ids.assetId)
     .replace('{proposalId}', ids.proposalId)
     .replace('{roleId}', ids.roleId)
+    .replace('{applicationId}', ids.applicationId)
+    .replace('{fileId}', ids.fileId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -432,14 +458,15 @@ describe('route permissions', () => {
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
  * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
  * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's),
- * Grace's Claude Code proposed a task for each caller, and Ada opened a role. Linus is not in it.
+ * Grace's Claude Code proposed a task for each caller, and Ada opened a role and the project's
+ * page, through which Margaret applied for the role with a file. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
   const created = await app.request('/api/v1/projects', {
     method: 'POST',
     headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
-    body: JSON.stringify({ title: 'Matrix' }),
+    body: JSON.stringify({ title: 'Matrix', description: 'A project to apply to.' }),
   });
   const { id: projectId } = (await created.json()) as { id: string };
   const call = (name: string, method: string, path: string, body?: unknown) =>
@@ -529,6 +556,9 @@ async function matrixProject(operation: Operation) {
   const opened = await call('ada', 'POST', 'roles', { title: 'Editor', pay: { kind: 'credit' } });
   expect(opened.status).toBe(201);
   const { id: roleId } = (await opened.json()) as { id: string };
+  const { applicationId, fileId } = await applyTo(app, await call('ada', 'POST', 'page/open'), {
+    roleId,
+  });
   const send = (name: string) =>
     app.request(
       request(operation, signedInAs(name), {
@@ -541,7 +571,49 @@ async function matrixProject(operation: Operation) {
         assetId: assetIds.get(name)!,
         proposalId: proposalIds.get(name)!,
         roleId,
+        applicationId,
+        fileId,
       }),
     );
   return { send, call };
+}
+
+/** Margaret, who is in no project, applies for the role through the page with a file of hers. */
+async function applyTo(
+  app: ReturnType<typeof createTestApp>['app'],
+  opened: Response,
+  { roleId }: { roleId: string },
+): Promise<{ applicationId: string; fileId: string }> {
+  expect(opened.status).toBe(200);
+  const { url } = (await opened.json()) as { url: string };
+  const page = `/api/v1/pages/${url.slice(url.lastIndexOf('/') + 1)}`;
+  const post = (path: string, body?: unknown) =>
+    app.request(`${page}/${path}`, {
+      method: 'POST',
+      headers: {
+        ...signedInAs('margaret'),
+        ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    });
+  const requested = await post('uploads', { filename: 'Reel.png', size: PNG.length });
+  expect(requested.status).toBe(201);
+  const { asset, upload } = (await requested.json()) as {
+    asset: { id: string };
+    upload: { url: string; headers: Record<string, string> };
+  };
+  const sent = await app.request(new URL(upload.url).pathname, {
+    method: 'PUT',
+    headers: { ...upload.headers, 'Content-Length': String(PNG.length) },
+    body: PNG,
+  });
+  expect(sent.status).toBe(204);
+  expect((await post(`uploads/${asset.id}/complete`)).status).toBe(200);
+  const applied = await post('applications', {
+    roleId,
+    videoUrl: 'https://www.youtube.com/watch?v=matrix',
+    assetIds: [asset.id],
+  });
+  expect(applied.status).toBe(201);
+  return { applicationId: ((await applied.json()) as { id: string }).id, fileId: asset.id };
 }

@@ -106,6 +106,37 @@ const TermsWaitingSchema = z
     description: 'Terms were proposed, and wait for you to accept them or propose others.',
   });
 
+const ApplicationNoticeDataSchema = z.object({
+  applicationId: z.uuid(),
+  roleId: z.uuid(),
+  roleTitle: z.string().nullable().openapi({ description: "The role's title then." }),
+});
+
+const ApplicationReceivedSchema = z
+  .object({
+    ...common,
+    type: z.literal('application_received'),
+    data: ApplicationNoticeDataSchema,
+  })
+  .openapi('ApplicationReceivedNotification', {
+    description:
+      "To owners: someone applied for one of the project's roles. The actor is who applied, by " +
+      "name only: the application, among the project's, shows them in full while it is open.",
+  });
+
+const ApplicationDeclinedSchema = z
+  .object({
+    ...common,
+    type: z.literal('application_declined'),
+    data: ApplicationNoticeDataSchema,
+  })
+  .openapi('ApplicationDeclinedNotification', {
+    description:
+      "The project's owners declined your application. The actor is null: the project " +
+      'decided, and no owner is named. It is among your own applications, with the message ' +
+      'they left you, if any.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -113,6 +144,8 @@ const NotificationSchema = z
     MentionedSchema,
     TaskAssignedSchema,
     TermsWaitingSchema,
+    ApplicationReceivedSchema,
+    ApplicationDeclinedSchema,
   ])
   .openapi('Notification');
 

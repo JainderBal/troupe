@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Notification } from '../../src/domain/notifications.js';
+import {
+  type Notification,
+  type NotificationDataByType,
+  NOTIFICATION_TYPES,
+  type NotificationType,
+} from '../../src/domain/notifications.js';
 import type { Project } from '../../src/domain/projects.js';
 import type { InboxQuery, NotificationRepository } from '../../src/repositories/notifications.js';
 import type { ProjectRepository } from '../../src/repositories/projects.js';
@@ -264,6 +269,42 @@ export function notificationContract(
       expect(await notifications.purgeBefore(minutes(3))).toBe(2);
       await projects.delete(doomed);
       expect(ids(await notifications.list(grace, inbox()))).toEqual([fresh.id]);
+    });
+
+    it('keeps every type, and a choice for each', async () => {
+      const [ada, grace] = [await user(), await user()];
+      const projectId = await project(ada);
+      const samples: { readonly [T in NotificationType]: NotificationDataByType[T] } = {
+        invitation_received: { invitationId: randomUUID() },
+        invitation_suggested: { invitationId: randomUUID() },
+        mentioned: {
+          channelId: randomUUID(),
+          messageId: randomUUID(),
+          channelKind: 'lane',
+          taskId: null,
+        },
+        task_assigned: { taskId: randomUUID(), title: 'Cut', itemId: null, itemText: null },
+        terms_waiting: { proposalId: randomUUID(), version: 2 },
+        application_received: {
+          applicationId: randomUUID(),
+          roleId: randomUUID(),
+          roleTitle: 'Editor',
+        },
+        application_declined: {
+          applicationId: randomUUID(),
+          roleId: randomUUID(),
+          roleTitle: null,
+        },
+      };
+      for (const type of NOTIFICATION_TYPES) {
+        const row = { ...notification(grace, ada, projectId), type, data: samples[type] };
+        await insert(row as Notification);
+        expect(await notifications.get(grace, row.id)).toEqual(row);
+      }
+
+      const every = NOTIFICATION_TYPES.map((type) => ({ type, inApp: false, email: true }));
+      await notifications.savePreferences(grace, every, at);
+      expect(await notifications.preferences(grace)).toHaveLength(NOTIFICATION_TYPES.length);
     });
 
     it("saves a person's choice per type, changing only the types given", async () => {

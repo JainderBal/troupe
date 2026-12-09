@@ -117,6 +117,8 @@ describe('AssetService', () => {
     return {
       id,
       projectId: project.id,
+      scope: 'project',
+      applicationId: null,
       kind: 'file',
       status: 'ready',
       title: 'Archive.zip',
@@ -147,6 +149,8 @@ describe('AssetService', () => {
       expect(ticket.asset).toEqual({
         id: ticket.asset.id,
         projectId: project.id,
+        scope: 'project',
+        applicationId: null,
         kind: 'file',
         status: 'pending',
         title: 'Cover art.PNG',
@@ -465,7 +469,7 @@ describe('AssetService', () => {
       });
       // The stored object goes with the next cleanup.
       expect(memory.storage.objects.has(cover.file!.key)).toBe(true);
-      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 1 });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, unused: 0, deleted: 1 });
       expect(memory.storage.objects.size).toBe(0);
     });
 
@@ -480,7 +484,7 @@ describe('AssetService', () => {
         code: 'storage_not_configured',
       });
       expect(memory.storage.objects.has(cover.file!.key)).toBe(true);
-      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 1 });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, unused: 0, deleted: 1 });
       expect(memory.storage.objects.size).toBe(0);
     });
 
@@ -609,9 +613,9 @@ describe('AssetService', () => {
       const cover = await uploaded(grace);
       clock.advance({ ms: PENDING_UPLOAD_TTL_MS });
 
-      expect(await memory.assets.cleanUp()).toEqual({ expired: 1, deleted: 1 });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 1, unused: 0, deleted: 1 });
       expect([...memory.storage.objects.keys()]).toEqual([cover.file!.key]);
-      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 0 });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, unused: 0, deleted: 0 });
     });
 
     it('works through more than a batch, and the objects of a deleted project', async () => {
@@ -619,10 +623,10 @@ describe('AssetService', () => {
       for (let index = 0; index < count; index += 1) await requestPng(grace);
       await uploaded(grace);
       clock.advance({ ms: PENDING_UPLOAD_TTL_MS });
-      expect(await memory.assets.cleanUp()).toEqual({ expired: count, deleted: count });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: count, unused: 0, deleted: count });
 
       await memory.projectRepository.delete(project.id);
-      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 1 });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, unused: 0, deleted: 1 });
       expect(memory.storage.objects.size).toBe(0);
     });
 
@@ -635,7 +639,7 @@ describe('AssetService', () => {
       });
 
       memory.storage.outage = false;
-      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, deleted: 1 });
+      expect(await memory.assets.cleanUp()).toEqual({ expired: 0, unused: 0, deleted: 1 });
       expect(memory.storage.objects.size).toBe(0);
     });
   });

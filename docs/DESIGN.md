@@ -562,7 +562,7 @@ is for hosts with no worker service, such as Render's free plan (§34). Without 
 | `maintenance.purge-expired` | every 10 min. | Deletes expired idempotency keys, ended rate-limit windows, events relayed (and processed records made), emails queued and webhook deliveries marked over 30 days ago, expired stream tickets, notifications over 90 days old (§27), agent tokens revoked or expired over 30 days ago (§28), agents' tool calls over 90 days old (§29), and page visitors after their hour and visit salts after their day (§37) |
 | `email.send`                | on demand     | Sends one queued email (§11)                                                                                                                                                                                                                                                                                                                                                                                     |
 | `invitations.expire`        | every 15 min. | Marks open invitations past their expiry as expired, 500 at a time, and tells the owners (§17)                                                                                                                                                                                                                                                                                                                   |
-| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time, then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                                                                                         |
+| `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time and application files that went in no application within a day (§38), then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                    |
 | `brief.sweep`               | every 15 min. | Enqueues the daily brief of each project in its morning that has none for its day yet (§33)                                                                                                                                                                                                                                                                                                                      |
 | `brief.write`               | on demand     | Writes one brief and posts it in its project's channel (§33)                                                                                                                                                                                                                                                                                                                                                     |
 | `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                                                                                                                                  |
@@ -953,7 +953,8 @@ v1 is private (`docs/direction.md`): nobody can browse who is on Troupe. A profi
 its owner and by the people who share a current project with them, both being members and
 neither having left. `canSeeProfile` in `src/domain/profiles.ts` is the rule, and
 `MembershipRepository.shareProject` answers from current memberships, so leaving a project, on
-either side, ends it at once. #93 adds an owner reviewing that person's open application.
+either side, ends it at once. An owner also sees the profile of someone with an open application
+to their project, until it closes (§38): `ApplicationRepository.reviewing` answers that.
 
 - `GET /api/v1/creators/{handle}` returns a `CreatorProfile` (id, handle, name, picture, bio,
   niches, links and time zone) to those people only. Anyone else gets `creator_not_found`, the
@@ -970,8 +971,9 @@ either side, ends it at once. #93 adds an owner reviewing that person's open app
   `{ handle, displayName }` and nothing else, so someone can invite a person they already know
   (#15). Nothing matches partly, and a deleted person's handle is a 404, like one nobody holds.
 - Pictures come only with what the viewer may see: their own profile, co-members' profiles and
-  search results, member lists (§16), and the people on an invitation they sent or received
-  (§17). Nothing here ever holds the email or anything else about the account.
+  search results, member lists (§16), the people on an invitation they sent or received (§17),
+  and an applicant to a project they own while the application is open (§38). Nothing here ever
+  holds the email or anything else about the account.
 - Only creators with a handle who are not deleted can be found. Anonymizing (§13) clears the handle
   and deletes the links.
 - Profiles, search, handle checks and handle lookups count against a per-user limit (`lookup`, 60
@@ -1022,39 +1024,41 @@ invitations (#15), as members (§16).
 grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and a
 kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (§19).
 
-| Action              | Owner | Member | Kind    |
-| ------------------- | ----- | ------ | ------- |
-| `project.read`      | yes   | yes    | read    |
-| `project.update`    | yes   | no     | write   |
-| `project.delete`    | yes   | no     | write   |
-| `project.activate`  | yes   | no     | write   |
-| `project.complete`  | yes   | no     | write   |
-| `project.leave`     | yes   | yes    | write   |
-| `page.read`         | yes   | no     | read    |
-| `page.open`         | yes   | no     | write   |
-| `page.close`        | yes   | no     | privacy |
-| `role.manage`       | yes   | no     | write   |
-| `member.manage`     | yes   | no     | write   |
-| `member.show`       | yes   | yes    | write   |
-| `member.hide`       | yes   | yes    | privacy |
-| `invite.create`     | yes   | no     | write   |
-| `invite.suggest`    | yes   | yes    | write   |
-| `terms.propose`     | yes   | yes    | write   |
-| `terms.respond`     | yes   | yes    | write   |
-| `terms.withdraw`    | yes   | own    | write   |
-| `task.create`       | yes   | yes    | write   |
-| `task.update`       | yes   | own    | write   |
-| `task.delete`       | yes   | own    | write   |
-| `task.waive_review` | yes   | no     | write   |
-| `task.propose`      | yes   | yes    | write   |
-| `note.add`          | yes   | yes    | write   |
-| `message.post`      | yes   | yes    | write   |
-| `message.edit`      | own   | own    | write   |
-| `message.delete`    | yes   | own    | write   |
-| `chat.mark_read`    | yes   | yes    | read    |
-| `asset.add`         | yes   | yes    | write   |
-| `asset.delete`      | yes   | own    | write   |
-| `brief.create`      | yes   | no     | write   |
+| Action               | Owner | Member | Kind    |
+| -------------------- | ----- | ------ | ------- |
+| `project.read`       | yes   | yes    | read    |
+| `project.update`     | yes   | no     | write   |
+| `project.delete`     | yes   | no     | write   |
+| `project.activate`   | yes   | no     | write   |
+| `project.complete`   | yes   | no     | write   |
+| `project.leave`      | yes   | yes    | write   |
+| `page.read`          | yes   | no     | read    |
+| `page.open`          | yes   | no     | write   |
+| `page.close`         | yes   | no     | privacy |
+| `role.manage`        | yes   | no     | write   |
+| `application.read`   | yes   | no     | read    |
+| `application.decide` | yes   | no     | write   |
+| `member.manage`      | yes   | no     | write   |
+| `member.show`        | yes   | yes    | write   |
+| `member.hide`        | yes   | yes    | privacy |
+| `invite.create`      | yes   | no     | write   |
+| `invite.suggest`     | yes   | yes    | write   |
+| `terms.propose`      | yes   | yes    | write   |
+| `terms.respond`      | yes   | yes    | write   |
+| `terms.withdraw`     | yes   | own    | write   |
+| `task.create`        | yes   | yes    | write   |
+| `task.update`        | yes   | own    | write   |
+| `task.delete`        | yes   | own    | write   |
+| `task.waive_review`  | yes   | no     | write   |
+| `task.propose`       | yes   | yes    | write   |
+| `note.add`           | yes   | yes    | write   |
+| `message.post`       | yes   | yes    | write   |
+| `message.edit`       | own   | own    | write   |
+| `message.delete`     | yes   | own    | write   |
+| `chat.mark_read`     | yes   | yes    | read    |
+| `asset.add`          | yes   | yes    | write   |
+| `asset.delete`       | yes   | own    | write   |
+| `brief.create`       | yes   | no     | write   |
 
 `decide` checks, in order:
 
@@ -1856,9 +1860,10 @@ sequenceDiagram
   files people deleted, and the cleanup deletes them once a bucket is back.
 - **Cleanup.** When an asset row with a stored object goes (deleted, expired, or with its project),
   the trigger `assets_discard_object` keeps its key in `discarded_objects`, in the same
-  transaction. `assets.clean-up` (§9) removes expired pending uploads, 100 at a time with `skip
-locked`, then deletes the kept keys from storage and forgets each once storage confirms; a
-  failed delete waits for the next run. So no object outlives its row for long, whichever way the
+  transaction. `assets.clean-up` (§9) removes expired pending uploads, and application files that
+  went in no application within a day (§38), 100 at a time with `skip locked`. Then it deletes
+  the kept keys from storage and forgets each once storage confirms; a failed delete waits for
+  the next run. So no object outlives its row for long, whichever way the
   row went, and storage is never called inside a unit. Download URLs given out before a delete
   work until they expire.
 - **Limits.** An upload URL works for its 15 minutes, so its uploader could replace a completed
@@ -1926,23 +1931,31 @@ flowchart LR
 | `mentioned`            | `message.posted` (its `mentions`), `message.edited` (its `newMentions`)                                                                 | The members mentioned                                   |
 | `task_assigned`        | `task.created` and `checklist.item_added` with an assignee; `task.updated` and `checklist.item_changed` when `fields` hold `assigneeId` | The new assignee                                        |
 | `terms_waiting`        | `terms.proposed`                                                                                                                        | The members yet to accept, while the proposal is open   |
+| `application_received` | `application.submitted` (§38)                                                                                                           | The owners, while the application is open               |
+| `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                  |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
   through their own Claude Code included.
 - **Who now, not who then.** The consumer decides who is told when it runs, a moment after the
   change, from the project as it is: members still in it, an invitation still waiting, a proposal
-  still open and who has accepted it. Someone who left in between, an invitation revoked or a
-  proposal superseded before delivery tells nobody, and a deleted account is never told.
+  still open and who has accepted it, an application still open or still declined. Someone who
+  left in between, an invitation revoked, a proposal superseded or an application withdrawn before
+  delivery tells nobody, and a deleted account is never told. An applicant, who is no member, is
+  found through their application.
 - **Once per person and event.** On top of the consumer's processed record (§10), a unique index
   on `(user_id, event_id)` makes a second insert do nothing, and a person who has the
   notification gets no second email.
 - **Ids, not words.** A notification keeps the ids the app links to (the invitation; the channel,
-  message and task; the task and checklist item; the proposal and its version), the actor, `via`
-  and when it happened. The actor's name and the project's title are read when listed, so they
-  are current. An assignment keeps the task's title and the item's text as they were, as the
-  activity feed does. A mention keeps none of the message's words: they stay in the channel,
-  where editing and deleting them works. A notification stays as it is when what it is about
-  changes; the app shows the thing as it is now.
+  message and task; the task and checklist item; the proposal and its version; the application and
+  its role, with the role's title then), the actor, `via` and when it happened. The actor's name
+  and the project's title are read when listed, so they are current. An assignment keeps the
+  task's title and the item's text as they were, as the activity feed does. A mention keeps none
+  of the message's words: they stay in the channel, where editing and deleting them works. A
+  notification stays as it is when what it is about changes; the app shows the thing as it is
+  now.
+- **No more of a person than may be seen.** An application's notifications show owners the
+  applicant by name only, as the application shows them in full only while it is open, and show
+  the applicant no actor: the project declined them, not one owner (§38).
 - **Preferences.** Each type shows in the app and is emailed, until its person turns either off;
   a type nobody changed has no row and reads as on, so a new type needs no backfill. Email goes
   only to a verified address. A type off in the app keeps no notification, but can still email.
@@ -1951,10 +1964,12 @@ flowchart LR
   so it reaches no project feed or stream, and its audience is the person alone. The web app
   refreshes the inbox and its count from it.
 - **Emails.** The templates are in `src/services/email/notifications.ts`: `mention`,
-  `assignment`, `terms-waiting` and `invitation-suggested`. Each names who did what and where,
+  `assignment`, `terms-waiting`, `invitation-suggested`, `application-received` and
+  `application-declined`. Each names who did what and where,
   links to `/notifications`, and says where to choose which arrive (`/settings/notifications`).
   An invitation to a creator with an account uses the invitation email (§17), linking to
-  `/invitations`. None carries a message's words or an address.
+  `/invitations`. None carries a message's words or an address, nor the owners' message to an
+  applicant, and the decline email names no owner.
 - **Reading.** Newest first, ties by id; `unreadOnly=true` shows the unread ones, on a partial
   index. Reading one keeps when it was first read. `read-all` marks every unread one, or with
   `notificationId` that one and older ones, so what arrived while the person was reading stays
@@ -2725,7 +2740,143 @@ day and a new salt each day; `src/services/visitors.test.ts` keys worked out wit
 contract runs both stores, two views at once included, and Postgres refuses rows that break the
 rules.
 
-## 38. Conventions
+## 38. Applications (#93)
+
+Anyone signed in who opens a project's page can apply for one of its open roles. They send a link
+to their own video (why they're interested, and what they could do), answers to the role's
+questions, links to their work and a few files. The owners read every application and decline the
+ones they don't take; accepting one, and the team it builds, is #94. An applicant sees their own
+applications and nothing else of the project.
+
+```mermaid
+sequenceDiagram
+  participant W as Web app
+  participant A as API
+  participant S as Storage (bucket)
+  W->>A: POST /api/v1/pages/{token}/uploads { filename, contentType, size }
+  A-->>W: { asset (pending, the applicant's), upload: { url, headers } }
+  W->>S: PUT the file, with the signed headers
+  W->>A: POST /api/v1/pages/{token}/uploads/{assetId}/complete
+  W->>A: POST /api/v1/pages/{token}/applications { roleId, videoUrl, answers, … }
+  A-->>W: the application, open (application.submitted)
+```
+
+| Field            | Rule                                                                                                                                                |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `roleId`         | One of the page's open roles; any other is 404 `role_not_found`                                                                                     |
+| `videoUrl`       | An https link, up to 2,048 characters, which Troupe never opens. Needed when the role's `videoRequired`                                             |
+| `answers`        | One per question of the role, in order, each 1 to 2,000 characters                                                                                  |
+| `sampleLinks`    | Up to 5 https links to their work, each up to 2,048 characters, none twice                                                                          |
+| `assetIds`       | Up to 5 of their own files, uploaded on this page, completed, and in no other application                                                           |
+| `adultConfirmed` | That they are 18 or older: needed for an adults-only role (§36), and kept as `adultConfirmedAt`                                                     |
+| `ref`            | The `?ref=` of the link that brought them (§37). A current member's code makes that member the referrer; any other is dropped, and they still apply |
+
+- **Through the page's link.** Applying, and uploading for it, go through `/api/v1/pages/{token}`,
+  signed in. A draft, closed or rotated page is the page's own 404 `page_not_found` (§37). The
+  project's members can't apply (409 `already_member`), and a done project takes no one (409
+  `project_done`).
+- **Every broken rule at once.** 422 `application_invalid` names each field with its code:
+  `video_required`, a link's `url_too_long`, `url_invalid` or `url_not_https`, `answers_mismatch`,
+  `answer_empty`, `answer_too_long`, `too_many_links`, `link_repeated`, `too_many_files`,
+  `file_repeated`, `adult_confirmation_required`, and a file's `file_not_found` or
+  `file_incomplete`.
+- **One at a time.** A person has at most one open application to a project (409
+  `application_exists`), and withdraws it to apply for another role. In Postgres, the partial
+  unique index `applications_open_key` on (project, applicant) where it is open holds this too.
+- **Ten a day.** Anyone applies at most 10 times in 24 hours, across projects, withdrawn
+  applications included: 429 `too_many_applications`, with `Retry-After` until the oldest leaves
+  the window. The window leaves out its start, so an application made exactly 24 hours ago no
+  longer counts.
+- **Statuses.** `open` until the owners decide or the applicant withdraws it; then `declined`,
+  `withdrawn`, or `accepted` (#94). Withdrawing one that's withdrawn, or declining one that's
+  declined, returns it as it is; anything else on a closed application is 409
+  `application_closed`. `decidedAt` and `decidedBy` say when, and who: Postgres requires both
+  exactly when it isn't open (`applications_decided_check`). Every change takes the project's
+  lock.
+- **What each side sees.** The applicant reads their own, with the project's and the role's
+  titles, and never who referred them or which owner decided; anyone else's is 404
+  `application_not_found`. Owners (`application.read`, §15) read every application, newest first,
+  by role and status, with the applicant, the referrer while they are still a member, and
+  `decidedBy`. Withdrawn and declined applications stay listed; #58 decides how long they are
+  kept.
+- **The applicant, while it is open.** An application shows the applicant's name always, and
+  their handle and picture only while it is open. That is also when the owners may open their
+  profile (§14): `ApplicationRepository.reviewing` says whether the viewer owns a project with an
+  open application from them.
+- **Untrusted.** Answers, links and file names are the applicant's words. The API returns them as
+  written, and the web app shows them as untrusted text and links.
+- **Web only.** Everything here is refused to Claude Code (403 `agent_not_allowed`): no agent
+  applies, withdraws, declines or accepts anyone. #96 lets the organizer's Claude Code read
+  applications, and still decide none.
+
+### Files
+
+An application's files are assets in the `application` scope (§26). They take a project file's
+three steps, checks and storage, on the page's link instead of the project's.
+
+- **The applicant's alone.** A file is theirs until it goes in an application, then that
+  application's. It never joins the project's files, attachments or storage total: the asset
+  store's reads for a project see the `project` scope alone, and only the methods named for
+  applications see the other.
+- **Room.** The applicant's files waiting to go in an application to the project hold 5 files and
+  50 MB in all (409 `application_files_full`). A video is shared as a link, never uploaded (422
+  `asset_invalid`, `video_not_allowed`).
+- **Unused ones go.** `assets.clean-up` (§9) deletes files that went in no application within a
+  day, as it does uploads nobody completed.
+- **Downloads.** The applicant and the project's owners download an application's files, each
+  through their own route, with URLs signed as for any file and answers marked
+  `private, no-store`.
+- **In Postgres.** `assets.scope` and `assets.application_id`, which cascades with its
+  application. `assets_scope_check` gives a project's file no application and keeps an
+  application's to files, and a partial index on unused application files serves the cleanup.
+
+### Notifications and events
+
+- **To the owners.** `application_received` (§27), if the application is still open when it is
+  delivered. A withdrawal tells nobody: the owners see it in the list.
+- **To the applicant.** `application_declined`, while it stays declined. They are no member, so
+  they are found through the application. Neither the notification nor its email names the owner
+  who declined, and the owners' message stays in the app.
+
+| Event                   | Payload                                               |
+| ----------------------- | ----------------------------------------------------- |
+| `application.submitted` | `applicationId`, `applicantId`, `roleId`, `roleTitle` |
+| `application.withdrawn` | The same                                              |
+| `application.declined`  | The same                                              |
+
+All go to the project's owners alone; in the feed, their object is the `application`. None
+carries what the applicant wrote, or the owners' message.
+
+Migration `0032_applications` adds `applications` and the assets' scope, and
+`0033_application_notifications` the two notification types. A role's applications go with it,
+and a referrer's membership going sets `referred_by` to null, each through an index leading with
+its column (§39).
+
+| Route                                                                                   | Who           | Does                                                  |
+| --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
+| `POST /api/v1/pages/{token}/uploads`                                                    | signed in     | Starts uploading a file for an application            |
+| `POST /api/v1/pages/{token}/uploads/{assetId}/complete`                                 | its uploader  | Completes it                                          |
+| `POST /api/v1/pages/{token}/applications`                                               | signed in     | Applies for an open role                              |
+| `GET /api/v1/me/applications`                                                           | the applicant | Theirs, newest first                                  |
+| `GET /api/v1/me/applications/{applicationId}`                                           | the applicant | One, with its files                                   |
+| `POST /api/v1/me/applications/{applicationId}/withdraw`                                 | the applicant | Withdraws it                                          |
+| `GET /api/v1/me/applications/{applicationId}/files/{fileId}/download`                   | the applicant | A URL for one of its files                            |
+| `GET /api/v1/projects/{projectId}/applications?roleId=&status=`                         | owners        | The project's, newest first                           |
+| `GET /api/v1/projects/{projectId}/applications/{applicationId}`                         | owners        | One, with its files                                   |
+| `POST /api/v1/projects/{projectId}/applications/{applicationId}/decline`                | owners        | Declines it, with a message of up to 1,000 characters |
+| `GET /api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download` | owners        | A URL for one of its files                            |
+
+The page's limit per address (§37) counts everything on a page's link, applying included, and
+the access log writes these paths with `:token`.
+
+Tests: `src/domain/applications.test.ts` the rules, files, the daily limit and what owners see of
+an applicant; `src/services/applications.test.ts` applying, withdrawing, declining, files,
+referrers, the limit, who sees what and agents; `src/services/notifications.test.ts` who is told;
+`src/http/routes/applications.test.ts` the routes, the limit and the log; and the route matrix
+every route. The persistence contract runs both stores, and Postgres refuses rows that break the
+rules.
+
+## 39. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2741,7 +2892,7 @@ rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 39. Decision records
+## 40. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |

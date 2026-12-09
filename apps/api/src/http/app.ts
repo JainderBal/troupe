@@ -38,6 +38,7 @@ import { registerPublicPageRoutes } from './routes/public-pages.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerRoleRoutes } from './routes/roles.js';
 import { registerActivityRoutes } from './routes/activity.js';
+import { registerApplicationRoutes } from './routes/applications.js';
 import { registerAgentTokenRoutes } from './routes/agent-tokens.js';
 import { registerAssetRoutes } from './routes/assets.js';
 import { registerClaudeCodeRoutes } from './routes/claude-code.js';
@@ -166,18 +167,16 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerTermsRoutes(app, deps.terms);
   registerLifecycleRoutes(app, deps.lifecycle);
   registerProjectPageRoutes(app, deps.pages);
-  registerPublicPageRoutes(
-    app,
-    deps.publicPages,
-    rateLimit(deps.rateLimitStore, deps.clock, {
-      name: 'page',
-      limit: settings.pageRateLimit.limit,
-      windowMs: settings.pageRateLimit.windowMs,
-      key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
-    }),
-    settings.trustedProxies,
-  );
+  // One count per address for everything on a page's link: viewing it, and applying through it.
+  const pageLimit = rateLimit(deps.rateLimitStore, deps.clock, {
+    name: 'page',
+    limit: settings.pageRateLimit.limit,
+    windowMs: settings.pageRateLimit.windowMs,
+    key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
+  });
+  registerPublicPageRoutes(app, deps.publicPages, pageLimit, settings.trustedProxies);
   registerRoleRoutes(app, deps.roles);
+  registerApplicationRoutes(app, deps.applications, pageLimit);
   registerAgreementRoutes(app, deps.agreements);
   registerActivityRoutes(app, deps.activity);
   registerTaskRoutes(app, deps.tasks);

@@ -50,6 +50,10 @@ export const POLICY = {
   'page.close': { owner: 'yes', member: 'no', kind: 'privacy' },
   // Open roles (#91): owners write them; members and agents read them with the project.
   'role.manage': { owner: 'yes', member: 'no', kind: 'write' },
+  // Applications (#93): owners read them and decide on them, in the web app. Applicants aren't
+  // members: they reach their own applications outside the project's rules.
+  'application.read': { owner: 'yes', member: 'no', kind: 'read' },
+  'application.decide': { owner: 'yes', member: 'no', kind: 'write' },
   'member.manage': { owner: 'yes', member: 'no', kind: 'write' },
   // Whether the project page (#92) shows someone is theirs to choose, and only for themselves.
   // Taking yourself off it only takes you out of reach, so that still works once it is done.

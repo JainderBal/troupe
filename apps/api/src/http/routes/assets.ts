@@ -80,7 +80,7 @@ const AssetPageSchema = z
 
 const AssetListSchema = z.object({ items: z.array(AssetSchema) }).openapi('AssetList');
 
-const UploadTicketSchema = z
+export const UploadTicketSchema = z
   .object({
     asset: AssetSchema,
     upload: z
@@ -100,7 +100,7 @@ const UploadTicketSchema = z
   })
   .openapi('UploadTicket');
 
-const UploadRequestSchema = z
+export const UploadRequestSchema = z
   .strictObject({
     filename: z.string().openapi({
       description:
@@ -146,7 +146,7 @@ const LinkRequestSchema = z
   })
   .openapi('LinkRequest');
 
-const DownloadSchema = z
+export const DownloadSchema = z
   .object({
     url: z.string().openapi({
       description:
@@ -427,7 +427,7 @@ export function toAsset(asset: Asset): z.infer<typeof AssetSchema> {
   };
 }
 
-function toTicket({ asset, upload }: UploadTicket): z.infer<typeof UploadTicketSchema> {
+export function toTicket({ asset, upload }: UploadTicket): z.infer<typeof UploadTicketSchema> {
   return {
     asset: toAsset(asset),
     upload: {

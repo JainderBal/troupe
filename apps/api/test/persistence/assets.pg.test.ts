@@ -81,6 +81,8 @@ describe('assets in Postgres', () => {
     const { db } = testDatabase.database;
     const { userId, projectId } = await setting();
     const file = {
+      scope: 'project',
+      application: null as string | null,
       kind: 'file',
       status: 'ready',
       name: 'cover.png' as string | null,
@@ -96,9 +98,11 @@ describe('assets in Postgres', () => {
       const v = { ...file, ...overrides };
       return outcome(
         db.execute(
-          sql`insert into assets (id, project_id, kind, status, title, file_name, media_type,
-                size, storage_key, url, added_by, via, created_at, expires_at, added_at)
-              values (${randomUUID()}, ${projectId}, ${v.kind}, ${v.status}, 'Title', ${v.name},
+          sql`insert into assets (id, project_id, scope, application_id, kind, status, title,
+                file_name, media_type, size, storage_key, url, added_by, via, created_at,
+                expires_at, added_at)
+              values (${randomUUID()}, ${projectId}, ${v.scope}, ${v.application}, ${v.kind},
+                ${v.status}, 'Title', ${v.name},
                 ${v.type}, ${v.size}, ${v.key === 'k' ? randomUUID() : v.key}, ${v.url},
                 ${userId}, ${v.via}, now(), ${v.expires}, ${v.added})`,
         ),
@@ -118,6 +122,11 @@ describe('assets in Postgres', () => {
     expect(await insert({ status: 'pending', expires: later, added: null })).toBe('ok');
     expect(await insert(link)).toBe('ok');
     expect(await insert({ ...link, via: 'claude_code' })).toBe('ok');
+    // A file uploaded for an application, finished or not, before it goes in one.
+    expect(await insert({ scope: 'application' })).toBe('ok');
+    expect(
+      await insert({ scope: 'application', status: 'pending', expires: later, added: null }),
+    ).toBe('ok');
     // 23514: check_violation.
     expect(await insert({ kind: 'folder' })).toBe('23514');
     expect(await insert({ via: 'system' })).toBe('23514');
@@ -134,6 +143,12 @@ describe('assets in Postgres', () => {
     expect(await insert({ expires: later })).toBe('23514');
     expect(await insert({ added: null })).toBe('23514');
     expect(await insert({ status: 'deleted' })).toBe('23514');
+    // An application's link, or a project's asset in an application, or another scope:
+    expect(await insert({ ...link, scope: 'application' })).toBe('23514');
+    expect(await insert({ application: randomUUID() })).toBe('23514');
+    expect(await insert({ scope: 'team' })).toBe('23514');
+    // 23503: foreign_key_violation, for an application that does not exist.
+    expect(await insert({ scope: 'application', application: randomUUID() })).toBe('23503');
     // 23505: unique_violation, for two files in one object.
     expect(await insert({ key: 'shared' })).toBe('ok');
     expect(await insert({ key: 'shared' })).toBe('23505');

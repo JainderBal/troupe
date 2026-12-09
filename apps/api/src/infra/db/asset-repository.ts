@@ -1,4 +1,5 @@
-import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
+import type { Application } from '../../domain/applications.js';
 import type { Asset } from '../../domain/assets.js';
 import {
   type AssetQuery,
@@ -15,6 +16,8 @@ function toAsset(row: AssetRow): Asset {
   return {
     id: row.id,
     projectId: row.projectId,
+    scope: row.scope,
+    applicationId: row.applicationId,
     kind: row.kind,
     status: row.status,
     title: row.title,
@@ -40,6 +43,8 @@ function toRow(asset: Asset): AssetRow {
   return {
     id: asset.id,
     projectId: asset.projectId,
+    scope: asset.scope,
+    applicationId: asset.applicationId,
     kind: asset.kind,
     status: asset.status,
     title: asset.title,
@@ -72,7 +77,7 @@ export class PostgresAssetRepository implements AssetRepository {
       .executor()
       .select()
       .from(assets)
-      .where(and(eq(assets.projectId, projectId), eq(assets.id, id)));
+      .where(and(eq(assets.projectId, projectId), eq(assets.scope, 'project'), eq(assets.id, id)));
     return row === undefined ? null : toAsset(row);
   }
 
@@ -85,6 +90,7 @@ export class PostgresAssetRepository implements AssetRepository {
       .where(
         and(
           eq(assets.projectId, projectId),
+          eq(assets.scope, 'project'),
           eq(assets.status, 'ready'),
           inArray(assets.id, [...ids]),
         ),
@@ -112,7 +118,11 @@ export class PostgresAssetRepository implements AssetRepository {
 
   async list(projectId: string, query: AssetQuery): Promise<Asset[]> {
     const { kind, before, limit } = query;
-    const conditions: SQL[] = [eq(assets.projectId, projectId), eq(assets.status, 'ready')];
+    const conditions: SQL[] = [
+      eq(assets.projectId, projectId),
+      eq(assets.scope, 'project'),
+      eq(assets.status, 'ready'),
+    ];
     if (kind !== null) conditions.push(eq(assets.kind, kind));
     if (before !== null) {
       conditions.push(
@@ -134,7 +144,7 @@ export class PostgresAssetRepository implements AssetRepository {
       .executor()
       .select({ bytes: sql<string>`coalesce(sum(${assets.size}), 0)` })
       .from(assets)
-      .where(eq(assets.projectId, projectId));
+      .where(and(eq(assets.projectId, projectId), eq(assets.scope, 'project')));
     return Number(row?.bytes ?? 0);
   }
 
@@ -209,5 +219,91 @@ export class PostgresAssetRepository implements AssetRepository {
       .executor()
       .delete(discardedObjects)
       .where(inArray(discardedObjects.key, [...keys]));
+  }
+
+  async getApplicationFile(projectId: string, id: string): Promise<Asset | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(assets)
+      .where(
+        and(eq(assets.projectId, projectId), eq(assets.scope, 'application'), eq(assets.id, id)),
+      );
+    return row === undefined ? null : toAsset(row);
+  }
+
+  async waitingApplicationFiles(projectId: string, userId: string): Promise<Asset[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(assets)
+      .where(
+        and(
+          eq(assets.projectId, projectId),
+          eq(assets.scope, 'application'),
+          eq(assets.addedBy, userId),
+          isNull(assets.applicationId),
+        ),
+      )
+      .orderBy(asc(assets.createdAt), asc(assets.id));
+    return rows.map(toAsset);
+  }
+
+  async applicationFiles(applicationId: string): Promise<Asset[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(assets)
+      .where(eq(assets.applicationId, applicationId))
+      .orderBy(asc(assets.createdAt), asc(assets.id));
+    return rows.map(toAsset);
+  }
+
+  async attachToApplication(
+    application: Pick<Application, 'id' | 'projectId' | 'applicantId'>,
+    ids: readonly string[],
+  ): Promise<number> {
+    if (ids.length === 0) return 0;
+    const attached = await this.#uow
+      .executor()
+      .update(assets)
+      .set({ applicationId: application.id })
+      .where(
+        and(
+          eq(assets.projectId, application.projectId),
+          eq(assets.scope, 'application'),
+          eq(assets.status, 'ready'),
+          eq(assets.addedBy, application.applicantId),
+          isNull(assets.applicationId),
+          inArray(assets.id, [...ids]),
+        ),
+      )
+      .returning({ id: assets.id });
+    return attached.length;
+  }
+
+  async deleteUnusedApplicationFiles(before: Date, limit: number): Promise<Asset[]> {
+    const executor = this.#uow.executor();
+    // Skips rows another cleanup holds, so two never wait on each other.
+    const unused = executor
+      .select({ id: assets.id })
+      .from(assets)
+      .where(
+        and(
+          eq(assets.scope, 'application'),
+          isNull(assets.applicationId),
+          sql`${assets.createdAt} <= ${before.toISOString()}::timestamptz`,
+        ),
+      )
+      .orderBy(asc(assets.createdAt), asc(assets.id))
+      .limit(limit)
+      .for('update', { skipLocked: true });
+    const rows = await executor.delete(assets).where(inArray(assets.id, unused)).returning();
+    return rows
+      .map(toAsset)
+      .sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+      );
   }
 }

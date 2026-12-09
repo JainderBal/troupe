@@ -10,6 +10,7 @@ import type { AgentActivityService } from '../services/agent-activity.js';
 import type { AgentCaller } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { ClaudeCodeService } from '../services/claude-code.js';
+import type { ApplicationService } from '../services/applications.js';
 import type { AssetService } from '../services/assets.js';
 import type { ChatService } from '../services/chat.js';
 import type { OpsService } from '../services/ops.js';
@@ -110,6 +111,8 @@ export interface HttpDeps {
   readonly publicPages: PublicPageService;
   /** Open roles (#91). */
   readonly roles: RoleService;
+  /** Applying for them through a page's link, and the owners' decisions (#93). */
+  readonly applications: ApplicationService;
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;

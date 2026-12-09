@@ -28,6 +28,7 @@ import type { Actor, User } from '../domain/users.js';
 import { assertVersion, nextVersion } from '../domain/versioning.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
+import type { ApplicationRepository } from '../repositories/applications.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { handleTaken, type SearchPosition, type UserRepository } from '../repositories/users.js';
@@ -37,6 +38,8 @@ export interface ProfileServiceDeps {
   readonly users: UserRepository;
   /** Who shares a project with whom, which decides who sees whose profile (#89). */
   readonly memberships: MembershipRepository;
+  /** Who is applying to whose project, which lets owners see their applicants' profiles (#93). */
+  readonly applications: ApplicationRepository;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -202,20 +205,25 @@ export class ProfileService {
   }
 
   /**
-   * A creator's public profile, when the actor may see it (#89): their own, or that of someone they
-   * share a current project with.
+   * A creator's public profile, when the actor may see it (#89): their own, that of someone they
+   * share a current project with, or that of someone with an open application to a project they
+   * own (#93).
    *
    * @throws NotFound `creator_not_found` for anyone else, exactly as for a handle nobody holds (or
    *   a deleted creator's), so a hidden profile never shows that it exists
    */
   async creator(actor: Actor, handleInput: string): Promise<CreatorProfile> {
-    const { users, memberships } = this.#deps;
+    const { users, memberships, applications } = this.#deps;
     const handle = normalizeHandle(handleInput);
     const person = handle === '' ? null : await users.getByHandle(handle);
     if (person === null || !isDiscoverable(person)) throw creatorNotFound();
-    const shareProject =
-      person.id !== actor.userId && (await memberships.shareProject(actor.userId, person.id));
-    if (!canSeeProfile({ viewerId: actor.userId, person, shareProject })) throw creatorNotFound();
+    const someoneElse = person.id !== actor.userId;
+    const shareProject = someoneElse && (await memberships.shareProject(actor.userId, person.id));
+    const reviewsApplication =
+      someoneElse && !shareProject && (await applications.reviewing(actor.userId, person.id));
+    if (!canSeeProfile({ viewerId: actor.userId, person, shareProject, reviewsApplication })) {
+      throw creatorNotFound();
+    }
     return creatorProfileOf(person, await users.socialLinks(person.id));
   }
 

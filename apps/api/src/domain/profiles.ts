@@ -398,16 +398,22 @@ export interface ProfileViewing {
   readonly person: User;
   /** Whether the two are current members of one project: neither has left it. */
   readonly shareProject: boolean;
+  /**
+   * Whether the viewer owns a project the person has an open application to (#93): the owners
+   * may see who is applying until they decide.
+   */
+  readonly reviewsApplication: boolean;
 }
 
 /**
- * Whether a viewer may see a person's profile (#89): their own, or that of someone they share a
- * current project with. Troupe has no open directory, so anyone else is refused exactly as a
- * handle nobody holds is. A deleted person, or one without a handle, is never seen.
+ * Whether a viewer may see a person's profile (#89): their own, that of someone they share a
+ * current project with, or that of someone with an open application to a project they own (#93).
+ * Troupe has no open directory, so anyone else is refused exactly as a handle nobody holds is. A
+ * deleted person, or one without a handle, is never seen.
  */
 export function canSeeProfile(viewing: ProfileViewing): boolean {
-  const { viewerId, person, shareProject } = viewing;
-  return isDiscoverable(person) && (person.id === viewerId || shareProject);
+  const { viewerId, person, shareProject, reviewsApplication } = viewing;
+  return isDiscoverable(person) && (person.id === viewerId || shareProject || reviewsApplication);
 }
 
 export function creatorProfileOf(

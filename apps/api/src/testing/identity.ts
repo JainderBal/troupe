@@ -10,6 +10,7 @@ import {
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import { MemoryOutboxRepository } from '../repositories/memory/outbox.js';
+import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
 import { MemoryMembershipRepository } from '../repositories/memory/projects.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
@@ -103,6 +104,7 @@ export function createMemoryIdentity(options: MemoryIdentityOptions) {
     unitOfWork,
     users,
     memberships: new MemoryMembershipRepository(store),
+    applications: new MemoryApplicationRepository(store),
     clock,
     logger,
   });

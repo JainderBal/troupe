@@ -37,6 +37,8 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'page.open': { owner: ALLOWED, member: ROLE },
   'page.close': { owner: ALLOWED, member: ROLE },
   'role.manage': { owner: ALLOWED, member: ROLE },
+  'application.read': { owner: ALLOWED, member: ROLE },
+  'application.decide': { owner: ALLOWED, member: ROLE },
   'member.manage': { owner: ALLOWED, member: ROLE },
   'member.show': { owner: ALLOWED, member: ALLOWED },
   'member.hide': { owner: ALLOWED, member: ALLOWED },
@@ -84,6 +86,8 @@ const PERSON_ONLY: readonly Action[] = [
   'page.open',
   'page.close',
   'role.manage',
+  'application.read',
+  'application.decide',
   'member.manage',
   'member.show',
   'member.hide',
@@ -98,13 +102,14 @@ const PERSON_ONLY: readonly Action[] = [
 ];
 
 /**
- * Actions that still work once a project is done: reading it, its page and its chat, taking the
- * page out of reach (#90), and taking yourself off it (#92).
+ * Actions that still work once a project is done: reading it, its page, its applications (#93)
+ * and its chat, taking the page out of reach (#90), and taking yourself off it (#92).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
   'page.read',
   'page.close',
+  'application.read',
   'member.hide',
   'chat.mark_read',
 ];
@@ -251,7 +256,14 @@ describe('permissionsOf', () => {
 
   it('leaves only reading, and taking things off the page, in a done project', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
-      actions: ['project.read', 'page.read', 'page.close', 'member.hide', 'chat.mark_read'],
+      actions: [
+        'project.read',
+        'page.read',
+        'page.close',
+        'application.read',
+        'member.hide',
+        'chat.mark_read',
+      ],
       ownActions: [],
     });
   });

@@ -155,6 +155,34 @@ describe('noticeOf', () => {
     });
   });
 
+  it('tells the owners of an application, and the applicant once it is declined', () => {
+    const application = {
+      applicationId: objectId,
+      applicantId: linus,
+      roleId: otherId,
+      roleTitle: 'Editor',
+    };
+    const data = { applicationId: objectId, roleId: otherId, roleTitle: 'Editor' };
+
+    expect(noticeOf(event('application.submitted', application, { actorId: linus }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'application_received', data },
+      recipients: { kind: 'reviewers', applicationId: objectId },
+    });
+    expect(noticeOf(event('application.declined', application))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'application_declined', data },
+      recipients: { kind: 'applicant', applicationId: objectId },
+    });
+    expect(
+      noticeOf(event('application.declined', { ...application, roleTitle: null })),
+    ).toMatchObject({ content: { data: { roleTitle: null } } });
+    // A withdrawal tells nobody: the owners see it among the applications.
+    expect(noticeOf(event('application.withdrawn', application))).toBeNull();
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });
@@ -189,6 +217,14 @@ describe('noticeOf', () => {
     expect(() =>
       noticeOf(event('invitation.sent', { invitationId: objectId }, { projectId: null })),
     ).toThrow('has no project');
+    expect(() =>
+      noticeOf(event('application.submitted', { applicationId: objectId, roleTitle: 'Editor' })),
+    ).toThrow('no valid "roleId"');
+    expect(() =>
+      noticeOf(
+        event('application.declined', { applicationId: objectId, roleId: otherId, roleTitle: 1 }),
+      ),
+    ).toThrow('no valid "roleTitle"');
   });
 });
 
