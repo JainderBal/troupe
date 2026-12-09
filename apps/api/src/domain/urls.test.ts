@@ -24,6 +24,15 @@ describe('checkWebUrl', () => {
   ])('refuses %j (%s)', (value, code) => {
     expect(checkWebUrl(value)).toMatchObject({ code });
   });
+
+  it('holds a link to the limit its caller sets', () => {
+    const value = `https://example.com/${'a'.repeat(MAX_URL_LENGTH)}`;
+    expect(checkWebUrl(value, value.length)).toEqual({ url: value });
+    expect(checkWebUrl(value, value.length - 1)).toEqual({
+      code: 'url_too_long',
+      message: `A link has at most ${value.length - 1} characters.`,
+    });
+  });
 });
 
 describe('hostOf', () => {

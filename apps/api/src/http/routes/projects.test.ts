@@ -49,16 +49,21 @@ describe('POST /api/v1/projects', () => {
 
     const response = await call('POST', '/api/v1/projects', 'ada', {
       title: 'Spring launch',
-      story: 'Two channels, one film.',
+      description: 'Two channels, one film.',
+      pitchVideoUrl: 'https://www.youtube.com/watch?v=abc123',
+      plan: 'Week one: scripts.',
       timezone: 'Europe/London',
     });
 
     expect(response.status).toBe(201);
     expect(response.headers.get('etag')).toBe('"1"');
+    // Exactly these fields: the page and its link are only for owners, at their own route.
     expect(await response.json()).toEqual({
       id: expect.any(String) as string,
       title: 'Spring launch',
-      story: 'Two channels, one film.',
+      description: 'Two channels, one film.',
+      pitchVideoUrl: 'https://www.youtube.com/watch?v=abc123',
+      plan: 'Week one: scripts.',
       timezone: 'Europe/London',
       status: 'forming',
       activatedAt: null,
@@ -75,14 +80,22 @@ describe('POST /api/v1/projects', () => {
     const { call } = setup();
     const invalid = await call('POST', '/api/v1/projects', 'ada', {
       title: ' ',
+      pitchVideoUrl: 'http://example.com/pitch',
       timezone: 'Nowhere',
     });
     expect(invalid.status).toBe(422);
     expect((await problemOf(invalid)).errors).toEqual([
       expect.objectContaining({ path: 'title', code: 'title_empty' }),
+      expect.objectContaining({ path: 'pitchVideoUrl', code: 'url_not_https' }),
       expect.objectContaining({ path: 'timezone', code: 'timezone_unknown' }),
     ]);
-    for (const body of [{}, { title: 'Launch', status: 'active' }, { title: 7 }]) {
+    for (const body of [
+      {},
+      { title: 'Launch', status: 'active' },
+      { title: 7 },
+      { title: 'Launch', story: 'The old name.' },
+      { title: 'Launch', pageToken: 'mine' },
+    ]) {
       const response = await call('POST', '/api/v1/projects', 'ada', body);
       expect(response.status, JSON.stringify(body)).toBe(400);
     }
@@ -143,13 +156,13 @@ describe('PATCH /api/v1/projects/{projectId}', () => {
     expect(response.headers.get('etag')).toBe('"2"');
     expect(await response.json()).toMatchObject({ title: 'Summer launch', version: 2 });
 
-    const stale = await call('PATCH', path, 'ada', { story: 'Late.' }, '"1"');
+    const stale = await call('PATCH', path, 'ada', { plan: 'Late.' }, '"1"');
     expect(stale.status).toBe(412);
     expect(await problemOf(stale)).toMatchObject({
       code: 'stale_version',
       details: { currentVersion: 2 },
     });
-    expect((await call('PATCH', path, 'ada', { story: 'No version.' })).status).toBe(400);
+    expect((await call('PATCH', path, 'ada', { plan: 'No version.' })).status).toBe(400);
     expect((await call('PATCH', path, 'ada', {}, '"2"')).status).toBe(400);
   });
 

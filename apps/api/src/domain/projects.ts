@@ -1,6 +1,7 @@
 import { type FieldError, Validation } from './errors.js';
 import { cleanLine, cleanText, textLength } from './text.js';
 import { canonicalTimezone } from './timezones.js';
+import { checkWebUrl } from './urls.js';
 
 /**
  * Projects (#13): where a collab lives. A project is `forming` while the creators agree on terms,
@@ -13,11 +14,26 @@ export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
 export const ROLES = ['owner', 'member'] as const;
 export type Role = (typeof ROLES)[number];
 
+/**
+ * The unlisted project page (#90): a `draft` until an owner first opens it, then `open` (its link
+ * works) or `closed` (it doesn't), as often as the owner likes.
+ */
+export const PAGE_STATUSES = ['draft', 'open', 'closed'] as const;
+export type PageStatus = (typeof PAGE_STATUSES)[number];
+
 export interface Project {
   readonly id: string;
   readonly title: string;
-  /** The shared narrative: what the collab is and why the creators are doing it together. */
-  readonly story: string | null;
+  /**
+   * The public description of the idea (#90): what anyone with the page's link reads, next to the
+   * pitch video. The organizer decides how much of the idea it gives away; the rest goes in the
+   * plan.
+   */
+  readonly description: string | null;
+  /** The organizer's pitch video (#90): an https link to it. Troupe never stores the video. */
+  readonly pitchVideoUrl: string | null;
+  /** The private plan (#90, once the `story`): the whole idea and how the team makes it. */
+  readonly plan: string | null;
   /** IANA time zone for the project's dates, such as a launch day. */
   readonly timezone: string;
   readonly status: ProjectStatus;
@@ -25,6 +41,17 @@ export interface Project {
   readonly activatedAt: Date | null;
   /** When an owner completed it (#17); null until it is done. */
   readonly completedAt: Date | null;
+  readonly pageStatus: PageStatus;
+  /**
+   * What the page's link carries (#90): 128 random bits in base64url, never the project's id,
+   * whose UUIDv7 gives away when it was made. It is meant to be shared, so it is kept as it is.
+   * Null until the page is first opened; rotating it replaces it.
+   */
+  readonly pageToken: string | null;
+  /** When the page was last opened; null while it is a draft. */
+  readonly pageOpenedAt: Date | null;
+  /** When the page was closed; null unless it is closed. */
+  readonly pageClosedAt: Date | null;
   /** The user who created it, and its first owner. */
   readonly createdBy: string;
   readonly createdAt: Date;
@@ -49,13 +76,19 @@ export interface Membership {
 }
 
 export const MAX_PROJECT_TITLE_LENGTH = 120;
-export const MAX_PROJECT_STORY_LENGTH = 10_000;
+export const MAX_PROJECT_DESCRIPTION_LENGTH = 5_000;
+export const MAX_PROJECT_PLAN_LENGTH = 10_000;
+export const MAX_PITCH_VIDEO_URL_LENGTH = 2_048;
 
 /** Project fields a creator writes; each one left out of a change stays as it is. */
 export interface ProjectFields {
   readonly title?: string;
-  /** `null` (or only whitespace) removes the story. */
-  readonly story?: string | null;
+  /** `null` (or only whitespace) removes the description. */
+  readonly description?: string | null;
+  /** `null` (or only whitespace) removes the link. */
+  readonly pitchVideoUrl?: string | null;
+  /** `null` (or only whitespace) removes the plan. */
+  readonly plan?: string | null;
   readonly timezone?: string;
 }
 
@@ -75,7 +108,8 @@ export function parseNewProject(
 
 /**
  * Checks a change to a project's fields, normalizing each one given: the title on one line, the
- * story cleaned with its line breaks kept, the time zone in its canonical spelling.
+ * description and plan cleaned with their line breaks kept, the video link as a whole https URL,
+ * the time zone in its canonical spelling.
  *
  * @throws Validation `project_invalid`, with a field error (and code) per problem
  */
@@ -98,16 +132,43 @@ export function parseProjectChanges(input: ProjectFields): ProjectFields {
     }
   }
 
-  if (input.story !== undefined) {
-    const story = input.story === null ? '' : cleanText(input.story);
-    if (textLength(story) > MAX_PROJECT_STORY_LENGTH) {
+  if (input.description !== undefined) {
+    const description = input.description === null ? '' : cleanText(input.description);
+    if (textLength(description) > MAX_PROJECT_DESCRIPTION_LENGTH) {
       errors.push({
-        path: 'story',
-        code: 'story_too_long',
-        message: `The story has at most ${MAX_PROJECT_STORY_LENGTH} characters.`,
+        path: 'description',
+        code: 'description_too_long',
+        message: `The description has at most ${MAX_PROJECT_DESCRIPTION_LENGTH} characters.`,
       });
     } else {
-      fields.story = story.length === 0 ? null : story;
+      fields.description = description.length === 0 ? null : description;
+    }
+  }
+
+  if (input.pitchVideoUrl !== undefined) {
+    const text = input.pitchVideoUrl === null ? '' : input.pitchVideoUrl.trim();
+    if (text.length === 0) {
+      fields.pitchVideoUrl = null;
+    } else {
+      const checked = checkWebUrl(text, MAX_PITCH_VIDEO_URL_LENGTH);
+      if ('url' in checked) {
+        fields.pitchVideoUrl = checked.url;
+      } else {
+        errors.push({ path: 'pitchVideoUrl', code: checked.code, message: checked.message });
+      }
+    }
+  }
+
+  if (input.plan !== undefined) {
+    const plan = input.plan === null ? '' : cleanText(input.plan);
+    if (textLength(plan) > MAX_PROJECT_PLAN_LENGTH) {
+      errors.push({
+        path: 'plan',
+        code: 'plan_too_long',
+        message: `The plan has at most ${MAX_PROJECT_PLAN_LENGTH} characters.`,
+      });
+    } else {
+      fields.plan = plan.length === 0 ? null : plan;
     }
   }
 
@@ -130,3 +191,19 @@ export function parseProjectChanges(input: ProjectFields): ProjectFields {
   }
   return fields;
 }
+
+// --- The pitch and its page (#90) -------------------------------------------------------------
+
+/** The page's state, as the project keeps it. */
+export type ProjectPage = Pick<
+  Project,
+  'pageStatus' | 'pageToken' | 'pageOpenedAt' | 'pageClosedAt'
+>;
+
+/** A new project's page: a draft, with no link yet. */
+export const DRAFT_PAGE: ProjectPage = {
+  pageStatus: 'draft',
+  pageToken: null,
+  pageOpenedAt: null,
+  pageClosedAt: null,
+};

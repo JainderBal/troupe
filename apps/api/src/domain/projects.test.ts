@@ -1,22 +1,37 @@
 import { describe, expect, it } from 'vitest';
-import { Validation } from './errors.js';
+import { DomainError, Validation } from './errors.js';
 import {
-  MAX_PROJECT_STORY_LENGTH,
+  MAX_PITCH_VIDEO_URL_LENGTH,
+  MAX_PROJECT_DESCRIPTION_LENGTH,
+  MAX_PROJECT_PLAN_LENGTH,
   MAX_PROJECT_TITLE_LENGTH,
   parseNewProject,
   parseProjectChanges,
 } from './projects.js';
 
-function fieldErrors(work: () => unknown) {
+/** The error it threw, or a failure if it did not throw. */
+function thrown(work: () => unknown): DomainError {
   try {
     work();
   } catch (error) {
-    expect(error).toBeInstanceOf(Validation);
-    const validation = error as Validation;
-    expect(validation.code).toBe('project_invalid');
-    return validation.fieldErrors.map(({ path, code }) => ({ path, code }));
+    expect(error).toBeInstanceOf(DomainError);
+    return error as DomainError;
   }
-  throw new Error('Expected a validation error.');
+  throw new Error('expected it to throw');
+}
+
+/** The field errors' paths and codes of a `project_invalid` error. */
+function fieldErrors(work: () => unknown) {
+  const error = thrown(work);
+  expect(error).toBeInstanceOf(Validation);
+  expect(error.code).toBe('project_invalid');
+  return (error as Validation).fieldErrors.map(({ path, code }) => ({ path, code }));
+}
+
+/** A link of exactly `length` characters. */
+function linkOf(length: number): string {
+  const start = 'https://example.com/';
+  return start + 'v'.repeat(length - start.length);
 }
 
 describe('parseNewProject', () => {
@@ -27,10 +42,18 @@ describe('parseNewProject', () => {
     expect(
       parseNewProject({
         title: 'Launch',
-        story: '  Line one\r\n\r\n\r\nLine two  ',
+        description: '  Two channels,\r\none film.  ',
+        pitchVideoUrl: ' https://www.youtube.com/watch?v=abc123 ',
+        plan: '  Line one\r\n\r\n\r\nLine two  ',
         timezone: 'europe/london',
       }),
-    ).toEqual({ title: 'Launch', story: 'Line one\n\n\nLine two', timezone: 'Europe/London' });
+    ).toEqual({
+      title: 'Launch',
+      description: 'Two channels,\none film.',
+      pitchVideoUrl: 'https://www.youtube.com/watch?v=abc123',
+      plan: 'Line one\n\n\nLine two',
+      timezone: 'Europe/London',
+    });
   });
 
   it('needs a title', () => {
@@ -41,14 +64,34 @@ describe('parseNewProject', () => {
 });
 
 describe('parseProjectChanges', () => {
-  it('removes the story when it is null or blank', () => {
-    expect(parseProjectChanges({ story: null })).toEqual({ story: null });
-    expect(parseProjectChanges({ story: '  \n ' })).toEqual({ story: null });
-  });
+  it.each(['description', 'pitchVideoUrl', 'plan'] as const)(
+    'removes the %s when it is null or blank',
+    (field) => {
+      expect(parseProjectChanges({ [field]: null })).toEqual({ [field]: null });
+      expect(parseProjectChanges({ [field]: '  \n ' })).toEqual({ [field]: null });
+    },
+  );
 
   it('counts characters, not UTF-16 units, against the limits', () => {
     const title = '🎬'.repeat(MAX_PROJECT_TITLE_LENGTH);
-    expect(parseProjectChanges({ title })).toEqual({ title });
+    const description = '🎬'.repeat(MAX_PROJECT_DESCRIPTION_LENGTH);
+    const plan = '🎬'.repeat(MAX_PROJECT_PLAN_LENGTH);
+    expect(parseProjectChanges({ title, description, plan })).toEqual({ title, description, plan });
+  });
+
+  it('takes a video link up to its own limit, longer than other links', () => {
+    const pitchVideoUrl = linkOf(MAX_PITCH_VIDEO_URL_LENGTH);
+    expect(parseProjectChanges({ pitchVideoUrl })).toEqual({ pitchVideoUrl });
+  });
+
+  it.each([
+    ['http://example.com/pitch', 'url_not_https'],
+    ['youtube.com/watch?v=abc123', 'url_invalid'],
+    ['https://localhost/pitch', 'url_invalid'],
+  ])('refuses the video link %j (%s)', (pitchVideoUrl, code) => {
+    expect(fieldErrors(() => parseProjectChanges({ pitchVideoUrl }))).toEqual([
+      { path: 'pitchVideoUrl', code },
+    ]);
   });
 
   it('reports every broken rule at once', () => {
@@ -56,13 +99,17 @@ describe('parseProjectChanges', () => {
       fieldErrors(() =>
         parseProjectChanges({
           title: 'x'.repeat(MAX_PROJECT_TITLE_LENGTH + 1),
-          story: 'x'.repeat(MAX_PROJECT_STORY_LENGTH + 1),
+          description: 'x'.repeat(MAX_PROJECT_DESCRIPTION_LENGTH + 1),
+          pitchVideoUrl: linkOf(MAX_PITCH_VIDEO_URL_LENGTH + 1),
+          plan: 'x'.repeat(MAX_PROJECT_PLAN_LENGTH + 1),
           timezone: 'Mars/Olympus_Mons',
         }),
       ),
     ).toEqual([
       { path: 'title', code: 'title_too_long' },
-      { path: 'story', code: 'story_too_long' },
+      { path: 'description', code: 'description_too_long' },
+      { path: 'pitchVideoUrl', code: 'url_too_long' },
+      { path: 'plan', code: 'plan_too_long' },
       { path: 'timezone', code: 'timezone_unknown' },
     ]);
   });

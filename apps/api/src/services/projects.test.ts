@@ -59,7 +59,9 @@ describe('ProjectService', () => {
 
       const view = await memory.projects.create(ada, {
         title: ' Spring launch ',
-        story: 'Two channels, one film.',
+        description: 'Two channels, one film.',
+        pitchVideoUrl: 'https://example.com/pitch',
+        plan: 'Week one: scripts.',
       });
 
       expect(view).toEqual({
@@ -67,11 +69,18 @@ describe('ProjectService', () => {
         project: {
           id: expect.any(String) as string,
           title: 'Spring launch',
-          story: 'Two channels, one film.',
+          description: 'Two channels, one film.',
+          pitchVideoUrl: 'https://example.com/pitch',
+          plan: 'Week one: scripts.',
           timezone: 'Europe/Paris',
           status: 'forming',
           activatedAt: null,
           completedAt: null,
+          // The page starts as a draft (#90): no link until an owner opens it.
+          pageStatus: 'draft',
+          pageToken: null,
+          pageOpenedAt: null,
+          pageClosedAt: null,
           createdBy: ada.userId,
           createdAt: clock.now(),
           updatedAt: clock.now(),
@@ -188,13 +197,13 @@ describe('ProjectService', () => {
 
       const view = await memory.projects.update(ada, created.id, 1, {
         title: 'Summer launch',
-        story: null,
+        plan: null,
       });
 
       expect(view.project).toEqual({
         ...created,
         title: 'Summer launch',
-        story: null,
+        plan: null,
         updatedAt: clock.now(),
         version: 2,
       });
@@ -203,7 +212,7 @@ describe('ProjectService', () => {
         type: 'project.updated',
         projectId: created.id,
         audience: { kind: 'members' },
-        payload: { fields: ['title', 'story'] },
+        payload: { fields: ['title', 'plan'] },
       });
       await expect(
         memory.projects.update(ada, created.id, 1, { title: 'Again' }),

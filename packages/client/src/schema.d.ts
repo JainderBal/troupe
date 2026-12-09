@@ -10232,8 +10232,15 @@ export interface components {
             id: string;
             /** @example Spring launch */
             title: string;
-            /** @description The shared narrative: what the collab is and why the creators do it together. */
-            story: string | null;
+            /** @description Public: anyone with the project page link reads it, next to the pitch video. As much of the idea as the organizer wants to share. */
+            description: string | null;
+            /**
+             * @description The organizer's pitch video: an https link. Troupe never stores the video.
+             * @example https://www.youtube.com/watch?v=abc123
+             */
+            pitchVideoUrl: string | null;
+            /** @description Private: the whole idea and how the team makes it, for members only. */
+            plan: string | null;
             /**
              * @description IANA time zone for the project's dates.
              * @example Europe/London
@@ -10279,10 +10286,20 @@ export interface components {
              */
             title: string;
             /**
-             * @description Up to 10000 characters; null removes it.
+             * @description Up to 5000 characters of Markdown, public on the project page; null removes it.
              * @example A short film about engines, shot on two channels at once.
              */
-            story?: string | null;
+            description?: string | null;
+            /**
+             * @description An https link of up to 2048 characters; null removes it.
+             * @example https://www.youtube.com/watch?v=abc123
+             */
+            pitchVideoUrl?: string | null;
+            /**
+             * @description Up to 10000 characters, for members only; null removes it.
+             * @example Week one: scripts. Week two: shoot on both channels.
+             */
+            plan?: string | null;
             /**
              * @description An IANA time zone name.
              * @example Europe/London
@@ -10301,10 +10318,20 @@ export interface components {
              */
             title?: string;
             /**
-             * @description Up to 10000 characters; null removes it.
+             * @description Up to 5000 characters of Markdown, public on the project page; null removes it.
              * @example A short film about engines, shot on two channels at once.
              */
-            story?: string | null;
+            description?: string | null;
+            /**
+             * @description An https link of up to 2048 characters; null removes it.
+             * @example https://www.youtube.com/watch?v=abc123
+             */
+            pitchVideoUrl?: string | null;
+            /**
+             * @description Up to 10000 characters, for members only; null removes it.
+             * @example Week one: scripts. Week two: shoot on both channels.
+             */
+            plan?: string | null;
             /**
              * @description An IANA time zone name.
              * @example Europe/London

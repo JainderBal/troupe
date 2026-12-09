@@ -9,6 +9,7 @@ import {
 } from '../domain/pagination.js';
 import { type Permissions, permissionsOf } from '../domain/policies.js';
 import {
+  DRAFT_PAGE,
   parseNewProject,
   parseProjectChanges,
   type Project,
@@ -99,11 +100,14 @@ export class ProjectService {
       const project: Project = {
         id: ids.next(),
         title: fields.title,
-        story: fields.story ?? null,
+        description: fields.description ?? null,
+        pitchVideoUrl: fields.pitchVideoUrl ?? null,
+        plan: fields.plan ?? null,
         timezone: fields.timezone ?? user.timezone,
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        ...DRAFT_PAGE,
         createdBy: user.id,
         createdAt: now,
         updatedAt: now,
@@ -165,7 +169,8 @@ export class ProjectService {
   }
 
   /**
-   * Changes the project's title, story or time zone, as of the version the actor last loaded.
+   * Changes the project's title, description, pitch video, plan or time zone, as of the version the
+   * actor last loaded.
    *
    * @throws Validation `project_invalid` with field errors, before anything is loaded
    * @throws NotFound, Forbidden or InvalidState from `Authz`

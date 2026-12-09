@@ -1,7 +1,9 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { ACTIONS } from '../../domain/policies.js';
 import {
-  MAX_PROJECT_STORY_LENGTH,
+  MAX_PITCH_VIDEO_URL_LENGTH,
+  MAX_PROJECT_DESCRIPTION_LENGTH,
+  MAX_PROJECT_PLAN_LENGTH,
   MAX_PROJECT_TITLE_LENGTH,
   PROJECT_STATUSES,
   ROLES,
@@ -22,8 +24,20 @@ const ProjectSchema = z
   .object({
     id: z.uuid(),
     title: z.string().openapi({ example: 'Spring launch' }),
-    story: z.string().nullable().openapi({
-      description: 'The shared narrative: what the collab is and why the creators do it together.',
+    description: z
+      .string()
+      .nullable()
+      .openapi({
+        description:
+          'Public: anyone with the project page link reads it, next to the pitch video. As much ' +
+          'of the idea as the organizer wants to share.',
+      }),
+    pitchVideoUrl: z.string().nullable().openapi({
+      description: "The organizer's pitch video: an https link. Troupe never stores the video.",
+      example: 'https://www.youtube.com/watch?v=abc123',
+    }),
+    plan: z.string().nullable().openapi({
+      description: 'Private: the whole idea and how the team makes it, for members only.',
     }),
     timezone: z.string().openapi({
       description: "IANA time zone for the project's dates.",
@@ -55,12 +69,28 @@ const title = z.string().openapi({
   description: `Up to ${MAX_PROJECT_TITLE_LENGTH} characters, on one line.`,
   example: 'Spring launch',
 });
-const story = z
+const description = z
   .string()
   .nullable()
   .openapi({
-    description: `Up to ${MAX_PROJECT_STORY_LENGTH} characters; null removes it.`,
+    description:
+      `Up to ${MAX_PROJECT_DESCRIPTION_LENGTH} characters of Markdown, public on the project ` +
+      'page; null removes it.',
     example: 'A short film about engines, shot on two channels at once.',
+  });
+const pitchVideoUrl = z
+  .string()
+  .nullable()
+  .openapi({
+    description: `An https link of up to ${MAX_PITCH_VIDEO_URL_LENGTH} characters; null removes it.`,
+    example: 'https://www.youtube.com/watch?v=abc123',
+  });
+const plan = z
+  .string()
+  .nullable()
+  .openapi({
+    description: `Up to ${MAX_PROJECT_PLAN_LENGTH} characters, for members only; null removes it.`,
+    example: 'Week one: scripts. Week two: shoot on both channels.',
   });
 const timezone = z.string().openapi({
   description: 'An IANA time zone name.',
@@ -68,7 +98,13 @@ const timezone = z.string().openapi({
 });
 
 const NewProjectSchema = z
-  .strictObject({ title, story: story.optional(), timezone: timezone.optional() })
+  .strictObject({
+    title,
+    description: description.optional(),
+    pitchVideoUrl: pitchVideoUrl.optional(),
+    plan: plan.optional(),
+    timezone: timezone.optional(),
+  })
   .openapi('NewProject', {
     description: "The time zone defaults to the creator's own.",
   });
@@ -76,7 +112,9 @@ const NewProjectSchema = z
 const ProjectChangesSchema = z
   .strictObject({
     title: title.optional(),
-    story: story.optional(),
+    description: description.optional(),
+    pitchVideoUrl: pitchVideoUrl.optional(),
+    plan: plan.optional(),
     timezone: timezone.optional(),
   })
   .refine((changes) => Object.keys(changes).length > 0, {
@@ -249,7 +287,9 @@ function toProject({ project, role }: ProjectView): z.infer<typeof ProjectSchema
   return {
     id: project.id,
     title: project.title,
-    story: project.story,
+    description: project.description,
+    pitchVideoUrl: project.pitchVideoUrl,
+    plan: project.plan,
     timezone: project.timezone,
     status: project.status,
     activatedAt: project.activatedAt?.toISOString() ?? null,

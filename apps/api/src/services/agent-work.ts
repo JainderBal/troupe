@@ -49,7 +49,7 @@ export interface TaskPointer {
 /** Everything an agent needs to work on a task, as its person may see it. */
 export interface TaskBrief {
   readonly task: Task;
-  readonly project: Pick<Project, 'id' | 'title' | 'story' | 'timezone' | 'status'>;
+  readonly project: Pick<Project, 'id' | 'title' | 'plan' | 'timezone' | 'status'>;
   /** The agreed deliverable it works towards, as the current agreement has it. */
   readonly deliverable: Deliverable | null;
   /** An ops task's details (null while nobody has set them) and checklist; null for other tasks. */
@@ -133,7 +133,7 @@ export class AgentWorkService {
     return task;
   }
 
-  /** The task, its project's story, its deliverable, its checklist and its thread's latest. */
+  /** The task, its project's plan, its deliverable, its checklist and its thread's latest. */
   async brief(actor: Actor, pointer: TaskPointer): Promise<TaskBrief> {
     const task = await this.resolve(actor, pointer);
     const { projects, agreements, chat } = this.#deps;
@@ -152,7 +152,7 @@ export class AgentWorkService {
       project: {
         id: project.id,
         title: project.title,
-        story: project.story,
+        plan: project.plan,
         timezone: project.timezone,
         status: project.status,
       },

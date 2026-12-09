@@ -61,4 +61,52 @@ describe('projects in Postgres', () => {
     expect(await set('active', true, false)).toBe('ok');
     expect(await set('done', true, true)).toBe('ok');
   });
+
+  it('keeps each page status with exactly its link and times, and no two pages one link', async () => {
+    const { db } = testDatabase.database;
+    const userId = randomUUID();
+    await db.execute(
+      sql`insert into users (id, clerk_user_id, display_name, timezone, created_at, updated_at)
+          values (${userId}, ${`user_${userId}`}, 'Creator', 'UTC', now(), now())`,
+    );
+    const [first, second] = [randomUUID(), randomUUID()];
+    for (const projectId of [first, second]) {
+      await db.execute(
+        sql`insert into projects (id, title, timezone, status, created_by, created_at, updated_at)
+            values (${projectId}, 'Page', 'UTC', 'forming', ${userId}, now(), now())`,
+      );
+    }
+    const set = (
+      projectId: string,
+      status: string,
+      token: string | null,
+      opened: boolean,
+      closed: boolean,
+    ) =>
+      db
+        .execute(
+          sql`update projects set page_status = ${status}, page_token = ${token},
+                page_opened_at = ${opened ? sql`now()` : null},
+                page_closed_at = ${closed ? sql`now()` : null}
+              where id = ${projectId}`,
+        )
+        .then(
+          () => 'ok',
+          (error: unknown) => sqlStateOf(error),
+        );
+
+    // 23514: check_violation.
+    expect(await set(first, 'draft', 'token-one', false, false)).toBe('23514');
+    expect(await set(first, 'draft', null, true, false)).toBe('23514');
+    expect(await set(first, 'open', null, true, false)).toBe('23514');
+    expect(await set(first, 'open', 'token-one', false, false)).toBe('23514');
+    expect(await set(first, 'open', 'token-one', true, true)).toBe('23514');
+    expect(await set(first, 'closed', 'token-one', true, false)).toBe('23514');
+    expect(await set(first, 'public', 'token-one', true, false)).toBe('23514');
+    expect(await set(first, 'open', 'token-one', true, false)).toBe('ok');
+    expect(await set(first, 'closed', 'token-one', true, true)).toBe('ok');
+    // 23505: unique_violation.
+    expect(await set(second, 'open', 'token-one', true, false)).toBe('23505');
+    expect(await set(second, 'open', 'token-two', true, false)).toBe('ok');
+  });
 });
