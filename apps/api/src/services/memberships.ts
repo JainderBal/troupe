@@ -191,6 +191,15 @@ export class MembershipService {
     return listing;
   }
 
+  /**
+   * The actor's own membership (#94): their tier, which says whether they are still joining, and
+   * the role they were picked for.
+   */
+  async me(actor: Actor, projectId: string): Promise<MemberListing> {
+    const { membership } = await this.#deps.authz.require(actor, projectId, 'project.read');
+    return this.#listing(projectId, membership.id);
+  }
+
   /** The actor's referral code in the project. */
   async referral(actor: Actor, projectId: string): Promise<Referral> {
     const { membership } = await this.#deps.authz.require(actor, projectId, 'project.read');

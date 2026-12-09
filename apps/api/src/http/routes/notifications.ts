@@ -137,6 +137,19 @@ const ApplicationDeclinedSchema = z
       'they left you, if any.',
   });
 
+const ApplicationAcceptedSchema = z
+  .object({
+    ...common,
+    type: z.literal('application_accepted'),
+    data: ApplicationNoticeDataSchema,
+  })
+  .openapi('ApplicationAcceptedNotification', {
+    description:
+      "The project's owners accepted your application (#94): you are joining the project. The " +
+      'actor is the owner who accepted you. Once the team agrees terms that include you, you ' +
+      'see the plan and the work.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -146,6 +159,7 @@ const NotificationSchema = z
     TermsWaitingSchema,
     ApplicationReceivedSchema,
     ApplicationDeclinedSchema,
+    ApplicationAcceptedSchema,
   ])
   .openapi('Notification');
 

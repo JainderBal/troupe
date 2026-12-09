@@ -8,6 +8,7 @@ interface MemberBody {
   id: string;
   userId: string;
   role: string;
+  roleId: string | null;
   displayName: string;
   showOnPage: boolean;
 }
@@ -27,9 +28,13 @@ async function setup() {
   const created = await call('POST', '/api/v1/projects', 'ada', { title: 'Spring launch' });
   const { id: projectId } = (await created.json()) as { id: string };
   /** Puts `name` in the project and returns their membership id. */
-  const join = async (name: string, role: 'owner' | 'member' = 'member') => {
+  const join = async (
+    name: string,
+    role: 'owner' | 'member' | 'joining' = 'member',
+    roleId: string | null = null,
+  ) => {
     const me = (await (await call('GET', '/api/v1/me', name)).json()) as { id: string };
-    return (await addMember(testApp.projects, projectId, me.id, role)).id;
+    return (await addMember(testApp.projects, projectId, me.id, role, roleId)).id;
   };
   const members = async (name = 'ada') => {
     const response = await call('GET', `/api/v1/projects/${projectId}/members`, name);
@@ -61,6 +66,7 @@ describe('GET /api/v1/projects/{projectId}/members', () => {
         id: expect.any(String) as string,
         userId: expect.any(String) as string,
         role: 'owner',
+        roleId: null,
         joinedAt: '2026-02-01T10:00:00.000Z',
         displayName: 'ada',
         handle: null,
@@ -92,6 +98,17 @@ describe('PATCH /api/v1/projects/{projectId}/members/{memberId}', () => {
     expect((await problemOf(response)).code).toBe('last_owner');
     const unknown = await call('PATCH', `${base}/members/${ada!.id}`, 'ada', { role: 'admin' });
     expect(unknown.status).toBe(400);
+  });
+
+  it('leaves someone still joining to the terms: 409, and 400 to making anyone joining (#94)', async () => {
+    const { call, join, base } = await setup();
+    const alanId = await join('alan', 'joining');
+
+    const promoted = await call('PATCH', `${base}/members/${alanId}`, 'ada', { role: 'member' });
+    expect(promoted.status).toBe(409);
+    expect((await problemOf(promoted)).code).toBe('member_joining');
+    const demoted = await call('PATCH', `${base}/members/${alanId}`, 'ada', { role: 'joining' });
+    expect(demoted.status).toBe(400);
   });
 });
 
@@ -134,6 +151,14 @@ describe('POST /api/v1/projects/{projectId}/transfer-ownership', () => {
       ['ada', 'member'],
       ['grace', 'owner'],
     ]);
+  });
+
+  it('answers 409 for handing it to someone still joining (#94)', async () => {
+    const { call, join, base } = await setup();
+    const alanId = await join('alan', 'joining');
+    const response = await call('POST', `${base}/transfer-ownership`, 'ada', { memberId: alanId });
+    expect(response.status).toBe(409);
+    expect((await problemOf(response)).code).toBe('member_joining');
   });
 
   it('answers 422 for handing it to yourself', async () => {
@@ -195,6 +220,34 @@ describe('PATCH /api/v1/projects/{projectId}/members/me', () => {
     expect((await problemOf(shown)).code).toBe('project_done');
     const hidden = await call('PATCH', `${base}/members/me`, 'grace', { showOnPage: false });
     expect(hidden.status).toBe(200);
+  });
+});
+
+describe('GET /api/v1/projects/{projectId}/members/me', () => {
+  it('says whether the caller is still joining, and the role they were picked for (#94)', async () => {
+    const { call, join, base } = await setup();
+    const opened = await call('POST', `${base}/roles`, 'ada', {
+      title: 'Editor',
+      pay: { kind: 'credit' },
+    });
+    const { id: roleId } = (await opened.json()) as { id: string };
+    const alanId = await join('alan', 'joining', roleId);
+
+    const alan = await call('GET', `${base}/members/me`, 'alan');
+    expect(alan.status).toBe(200);
+    expect(await alan.json()).toMatchObject({
+      id: alanId,
+      role: 'joining',
+      roleId,
+      displayName: 'alan',
+    });
+    expect(await (await call('GET', `${base}/members/me`, 'ada')).json()).toMatchObject({
+      role: 'owner',
+      roleId: null,
+    });
+    const stranger = await call('GET', `${base}/members/me`, 'linus');
+    expect(stranger.status).toBe(404);
+    expect((await problemOf(stranger)).code).toBe('project_not_found');
   });
 });
 

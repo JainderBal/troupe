@@ -154,7 +154,7 @@ const listProjectInvitations = createRoute({
       description: 'Newest first.',
       content: { 'application/json': { schema: InvitationPageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 

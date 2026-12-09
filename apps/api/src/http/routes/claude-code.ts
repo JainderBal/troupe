@@ -138,7 +138,7 @@ const listAgentActivity = createRoute({
       description: 'A page of sessions.',
       content: { 'application/json': { schema: AgentSessionPageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 
@@ -182,7 +182,7 @@ const getTaskCommand = createRoute({
       description: 'The prompt and the command.',
       content: { 'application/json': { schema: ClaudeCodeTaskCommandSchema } },
     },
-    ...problemResponses(400, 401, 404, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 429, 502),
   },
 });
 

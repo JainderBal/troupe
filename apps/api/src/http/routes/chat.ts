@@ -173,7 +173,7 @@ const listChannels = createRoute({
       description: 'The channels.',
       content: { 'application/json': { schema: ChannelListSchema } },
     },
-    ...problemResponses(400, 401, 404, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 429, 502),
   },
 });
 
@@ -189,7 +189,7 @@ const listMessages = createRoute({
       description: 'A page of messages.',
       content: { 'application/json': { schema: MessagePageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 

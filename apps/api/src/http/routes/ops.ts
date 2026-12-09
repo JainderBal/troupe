@@ -200,7 +200,7 @@ const getOps = createRoute({
   request: { params: TaskParamsSchema },
   responses: {
     200: opsResponse("The details, with the task's version as the ETag."),
-    ...problemResponses(400, 401, 404, 409, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 409, 429, 502),
   },
 });
 

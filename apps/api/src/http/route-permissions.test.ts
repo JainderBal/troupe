@@ -11,8 +11,14 @@ import type { Problem } from './problem.js';
  * and the server agrees. A new route fails here until it is added to `EXPECTATIONS`.
  */
 
-/** Anyone; any signed-in user; a project's members (owners too); its owners only. */
-type Access = 'public' | 'signed-in' | 'member' | 'owner';
+/**
+ * Anyone; any signed-in user; anyone in a project, those still joining it too (#94); its members,
+ * owners too; its owners only.
+ */
+type Access = 'public' | 'signed-in' | 'joining' | 'member' | 'owner';
+
+/** The levels that need a place in the project. */
+const IN_PROJECT: readonly Access[] = ['joining', 'member', 'owner'];
 
 /**
  * Ids for the path and body: a real project, member, invitation, task, checklist item, channel,
@@ -69,24 +75,25 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/creators': { access: 'signed-in' },
   'GET /api/v1/projects': { access: 'signed-in' },
   'POST /api/v1/projects': { access: 'signed-in' },
-  'GET /api/v1/projects/{projectId}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}': { access: 'joining' },
   'PATCH /api/v1/projects/{projectId}': { access: 'owner', body: () => ({ title: 'Renamed' }) },
   'DELETE /api/v1/projects/{projectId}': { access: 'owner' },
-  'GET /api/v1/projects/{projectId}/permissions': { access: 'member' },
-  'GET /api/v1/projects/{projectId}/members': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/permissions': { access: 'joining' },
+  'GET /api/v1/projects/{projectId}/members': { access: 'joining' },
   'PATCH /api/v1/projects/{projectId}/members/{memberId}': {
     access: 'owner',
     body: () => ({ role: 'member' }),
   },
   'DELETE /api/v1/projects/{projectId}/members/{memberId}': { access: 'owner' },
-  'GET /api/v1/projects/{projectId}/members/me/referral': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/members/me/referral': { access: 'joining' },
+  'GET /api/v1/projects/{projectId}/members/me': { access: 'joining' },
   // Taking yourself off the project page (#92) goes on in a done project; going on it doesn't.
   'PATCH /api/v1/projects/{projectId}/members/me': {
-    access: 'member',
+    access: 'joining',
     body: () => ({ showOnPage: false }),
     privacy: true,
   },
-  'POST /api/v1/projects/{projectId}/leave': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/leave': { access: 'joining' },
   'POST /api/v1/projects/{projectId}/transfer-ownership': {
     access: 'owner',
     body: ({ memberId }) => ({ memberId }),
@@ -105,17 +112,18 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/invitations/claim': { access: 'signed-in', body: () => ({ token: TOKEN }) },
   'POST /api/v1/public/invitations/preview': { access: 'public', body: () => ({ token: TOKEN }) },
   'GET /api/v1/public/pages/{token}': { access: 'public' },
-  'GET /api/v1/projects/{projectId}/terms/proposals': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/terms/proposals': { access: 'joining' },
   'POST /api/v1/projects/{projectId}/terms/proposals': {
-    access: 'member',
+    access: 'joining',
     body: () => ({ deliverables: [], split: [] }),
   },
-  'GET /api/v1/projects/{projectId}/terms/proposals/{version}': { access: 'member' },
-  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/accept': { access: 'member' },
-  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/decline': { access: 'member' },
-  // Members withdraw their own proposals (Grace proposed it); owners any.
+  'GET /api/v1/projects/{projectId}/terms/proposals/{version}': { access: 'joining' },
+  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/accept': { access: 'joining' },
+  'POST /api/v1/projects/{projectId}/terms/proposals/{version}/decline': { access: 'joining' },
+  // Members withdraw their own proposals (Grace proposed it); owners any. Someone still joining
+  // withdraws their own too (#94), but this one is Grace's.
   'POST /api/v1/projects/{projectId}/terms/proposals/{version}/withdraw': { access: 'member' },
-  'GET /api/v1/projects/{projectId}/terms/proposals/{version}/diff': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/terms/proposals/{version}/diff': { access: 'joining' },
   'POST /api/v1/projects/{projectId}/activate': { access: 'owner' },
   'POST /api/v1/projects/{projectId}/complete': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/page': { access: 'owner' },
@@ -123,7 +131,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/projects/{projectId}/page/close': { access: 'owner', privacy: true },
   'POST /api/v1/projects/{projectId}/page/rotate': { access: 'owner', privacy: true },
   'GET /api/v1/projects/{projectId}/page/visits': { access: 'owner' },
-  'GET /api/v1/projects/{projectId}/roles': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/roles': { access: 'joining' },
   'POST /api/v1/projects/{projectId}/roles': {
     access: 'owner',
     body: () => ({ title: 'Colourist', pay: { kind: 'credit' } }),
@@ -138,13 +146,13 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'owner',
     body: () => ({ afterId: null }),
   },
-  'GET /api/v1/projects/{projectId}/agreements': { access: 'member' },
-  'GET /api/v1/projects/{projectId}/agreements/current': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/agreements': { access: 'joining' },
+  'GET /api/v1/projects/{projectId}/agreements/current': { access: 'joining' },
   'GET /api/v1/projects/{projectId}/agreements/at': {
-    access: 'member',
+    access: 'joining',
     query: { time: '2100-01-01T00:00:00Z' },
   },
-  'GET /api/v1/projects/{projectId}/agreements/{version}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/agreements/{version}': { access: 'joining' },
   'GET /api/v1/projects/{projectId}/activity': { access: 'member' },
   'POST /api/v1/projects/{projectId}/tasks': {
     access: 'member',
@@ -258,6 +266,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/projects/{projectId}/applications': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/applications/{applicationId}': { access: 'owner' },
   'POST /api/v1/projects/{projectId}/applications/{applicationId}/decline': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/applications/{applicationId}/accept': { access: 'owner' },
   'GET /api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download': {
     access: 'owner',
   },
@@ -289,6 +298,8 @@ interface Operation {
   readonly path: string;
   /** The document says `security: []`. */
   readonly public: boolean;
+  /** The statuses the document lists. */
+  readonly statuses: readonly string[];
 }
 
 function operations(): Operation[] {
@@ -303,6 +314,7 @@ function operations(): Operation[] {
           method,
           path,
           public: Array.isArray(operation.security) && operation.security.length === 0,
+          statuses: Object.keys(operation.responses ?? {}),
         },
       ];
     }),
@@ -369,7 +381,7 @@ const all = operations();
 const signedIn = all.filter((operation) => !operation.public);
 const projectScoped = all.filter((operation) => {
   const { access } = EXPECTATIONS[label(operation)] ?? { access: 'public' };
-  return access === 'member' || access === 'owner';
+  return IN_PROJECT.includes(access);
 });
 
 describe('route permissions', () => {
@@ -389,7 +401,9 @@ describe('route permissions', () => {
       expect(operation.public).toBe(open);
       // Project routes live under the project, and only they need a role in one.
       const underProject = operation.path.startsWith('/api/v1/projects/{projectId}');
-      expect(underProject).toBe(access === 'member' || access === 'owner');
+      expect(underProject).toBe(IN_PROJECT.includes(access));
+      // A route that refuses anyone in the project below its role says so.
+      if (access === 'member' || access === 'owner') expect(operation.statuses).toContain('403');
     },
   );
 
@@ -408,7 +422,7 @@ describe('route permissions', () => {
   );
 
   it.each(projectScoped.map((operation) => [label(operation), operation] as const))(
-    '%s is a 404 to a stranger, a 403 to a member below its role, and open to its role',
+    '%s is a 404 to a stranger, a 403 to anyone in the project below its role, and open to its role',
     async (_label, operation) => {
       const { access } = expectationOf(operation);
       const { send } = await matrixProject(operation);
@@ -416,6 +430,16 @@ describe('route permissions', () => {
       const asStranger = await send('linus');
       expect(asStranger.status).toBe(404);
       expect(((await asStranger.json()) as Problem).code).toBe('project_not_found');
+
+      // Someone still joining reads the project, its roles, members and terms, and answers the
+      // terms; the plan and the work wait for an agreement that names them (#94).
+      const asJoining = await send('alan');
+      if (access === 'joining') {
+        expect([400, 401, 403, 404]).not.toContain(asJoining.status);
+      } else {
+        expect(asJoining.status).toBe(403);
+        expect(((await asJoining.json()) as Problem).code).toBe('not_allowed');
+      }
 
       const asMember = await send('grace');
       if (access === 'owner') {
@@ -454,7 +478,8 @@ describe('route permissions', () => {
 });
 
 /**
- * Ada owns a forming project. Grace is in it as a member (and the member in member routes), has
+ * Ada owns a forming project. Alan was accepted after the agreement, so he is still joining, and
+ * uses the ids Linus does. Grace is in it as a member (and the member in member routes), has
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
  * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
  * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's),
@@ -484,7 +509,7 @@ async function matrixProject(operation: Operation) {
         id: string;
       }
     ).id;
-  const [ada, grace] = [await idOf('ada'), await idOf('grace')];
+  const [ada, grace, alan] = [await idOf('ada'), await idOf('grace'), await idOf('alan')];
   const { id: memberId } = await addMember(projects, projectId, grace);
   const suggested = await call('grace', 'POST', 'invitations', { email: 'invitee@example.com' });
   expect(suggested.status).toBe(201);
@@ -498,6 +523,7 @@ async function matrixProject(operation: Operation) {
   });
   expect(proposed.status).toBe(201);
   expect((await call('ada', 'POST', 'terms/proposals/1/accept')).status).toBe(200);
+  await addMember(projects, projectId, alan, 'joining');
   const taskIds = new Map<string, { taskId: string; itemId: string }>();
   for (const name of ['linus', 'grace', 'ada']) {
     const task = await call('grace', 'POST', 'tasks', { title: `For ${name}`, kind: 'ops' });
@@ -559,22 +585,24 @@ async function matrixProject(operation: Operation) {
   const { applicationId, fileId } = await applyTo(app, await call('ada', 'POST', 'page/open'), {
     roleId,
   });
-  const send = (name: string) =>
-    app.request(
+  const send = (name: string) => {
+    const owner = name === 'alan' ? 'linus' : name;
+    return app.request(
       request(operation, signedInAs(name), {
         projectId,
         memberId,
         invitationId,
-        ...taskIds.get(name)!,
+        ...taskIds.get(owner)!,
         channelId: general!.id,
-        messageId: messageIds.get(name)!,
-        assetId: assetIds.get(name)!,
-        proposalId: proposalIds.get(name)!,
+        messageId: messageIds.get(owner)!,
+        assetId: assetIds.get(owner)!,
+        proposalId: proposalIds.get(owner)!,
         roleId,
         applicationId,
         fileId,
       }),
     );
+  };
   return { send, call };
 }
 

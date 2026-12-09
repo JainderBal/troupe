@@ -264,7 +264,7 @@ const listAssets = createRoute({
       description: 'A page of files and links.',
       content: { 'application/json': { schema: AssetPageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 
@@ -277,7 +277,7 @@ const getAsset = createRoute({
   request: { params: AssetParamsSchema },
   responses: {
     200: assetResponse('The file or link.'),
-    ...problemResponses(400, 401, 404, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 429, 502),
   },
 });
 
@@ -296,7 +296,7 @@ const downloadAsset = createRoute({
       description: 'Where to download the file from.',
       content: { 'application/json': { schema: DownloadSchema } },
     },
-    ...problemResponses(400, 401, 404, 409, 429, 502, 503),
+    ...problemResponses(400, 401, 403, 404, 409, 429, 502, 503),
   },
 });
 
@@ -328,7 +328,7 @@ const listAttachments = createRoute({
       description: 'What is attached to the task.',
       content: { 'application/json': { schema: AssetListSchema } },
     },
-    ...problemResponses(400, 401, 404, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 429, 502),
   },
 });
 
