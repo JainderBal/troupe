@@ -51,6 +51,14 @@ describe('activityFrom', () => {
     expect(activityFrom({ ...moved, type: 'checklist.item_checked' })).not.toBeNull();
   });
 
+  it('makes no entry of a role put elsewhere in the list', () => {
+    const reordered = event({ type: 'role.reordered', payload: { roleId: OBJECT } });
+    expect(activityFrom(reordered)).toBeNull();
+    for (const type of ['role.opened', 'role.updated', 'role.closed']) {
+      expect(activityFrom({ ...reordered, type })).not.toBeNull();
+    }
+  });
+
   it.each(['message.posted', 'message.edited', 'message.deleted'])(
     'makes no entry of chat: %s is read in its channel',
     (type) => {
@@ -76,6 +84,7 @@ describe('objectOf', () => {
       { kind: 'task_proposal', id: OBJECT },
     ],
     ['note.added', { noteId: PROJECT, taskId: OBJECT }, { kind: 'task', id: OBJECT }],
+    ['role.closed', { roleId: OBJECT, title: 'Editor' }, { kind: 'role', id: OBJECT }],
   ])('finds what %s is about', (type, payload, object) => {
     expect(objectOf({ type, projectId: PROJECT, payload })).toEqual(object);
   });

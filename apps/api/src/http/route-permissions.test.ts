@@ -30,6 +30,7 @@ interface Ids {
   readonly messageId: string;
   readonly assetId: string;
   readonly proposalId: string;
+  readonly roleId: string;
 }
 
 interface Expectation {
@@ -112,6 +113,21 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/projects/{projectId}/page/open': { access: 'owner' },
   'POST /api/v1/projects/{projectId}/page/close': { access: 'owner', privacy: true },
   'POST /api/v1/projects/{projectId}/page/rotate': { access: 'owner', privacy: true },
+  'GET /api/v1/projects/{projectId}/roles': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/roles': {
+    access: 'owner',
+    body: () => ({ title: 'Colourist', pay: { kind: 'credit' } }),
+  },
+  'PATCH /api/v1/projects/{projectId}/roles/{roleId}': {
+    access: 'owner',
+    body: () => ({ title: 'Lead editor' }),
+  },
+  'POST /api/v1/projects/{projectId}/roles/{roleId}/close': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/roles/{roleId}/reopen': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/roles/{roleId}/move': {
+    access: 'owner',
+    body: () => ({ afterId: null }),
+  },
   'GET /api/v1/projects/{projectId}/agreements': { access: 'member' },
   'GET /api/v1/projects/{projectId}/agreements/current': { access: 'member' },
   'GET /api/v1/projects/{projectId}/agreements/at': {
@@ -284,6 +300,7 @@ function request(
     messageId: PARAMETER,
     assetId: PARAMETER,
     proposalId: PARAMETER,
+    roleId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -296,6 +313,7 @@ function request(
     .replace('{messageId}', ids.messageId)
     .replace('{assetId}', ids.assetId)
     .replace('{proposalId}', ids.proposalId)
+    .replace('{roleId}', ids.roleId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -406,7 +424,7 @@ describe('route permissions', () => {
  * suggested inviting someone by email, proposed terms (version 1) that Ada accepted, so they have
  * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
  * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's),
- * and Grace's Claude Code proposed a task for each caller. Linus is not in it.
+ * Grace's Claude Code proposed a task for each caller, and Ada opened a role. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -500,6 +518,9 @@ async function matrixProject(operation: Operation) {
     names.map((name) => ({ title: `Proposed for ${name}` })),
   );
   const proposalIds = new Map(names.map((name, index) => [name, fromChat[index]!.proposal.id]));
+  const opened = await call('ada', 'POST', 'roles', { title: 'Editor', pay: { kind: 'credit' } });
+  expect(opened.status).toBe(201);
+  const { id: roleId } = (await opened.json()) as { id: string };
   const send = (name: string) =>
     app.request(
       request(operation, signedInAs(name), {
@@ -511,6 +532,7 @@ async function matrixProject(operation: Operation) {
         messageId: messageIds.get(name)!,
         assetId: assetIds.get(name)!,
         proposalId: proposalIds.get(name)!,
+        roleId,
       }),
     );
   return { send, call };

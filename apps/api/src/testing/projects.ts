@@ -16,6 +16,7 @@ import { MemoryAgentSessionRepository } from '../repositories/memory/agent-sessi
 import { MemoryAgreementRepository } from '../repositories/memory/agreements.js';
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
+import { MemoryRoleRepository } from '../repositories/memory/roles.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryReadRepository } from '../repositories/memory/reads.js';
@@ -45,6 +46,7 @@ import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
 import { ProjectPageService } from '../services/project-pages.js';
+import { RoleService } from '../services/roles.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
 import { ProjectService } from '../services/projects.js';
@@ -159,6 +161,14 @@ export function createMemoryProjects(
     authz,
     events,
     webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
+  const roleRepository = new MemoryRoleRepository(store);
+  const roles = new RoleService({
+    unitOfWork,
+    roles: roleRepository,
+    authz,
+    events,
     ...deps,
   });
   const taskRepository = new MemoryTaskRepository(store);
@@ -381,6 +391,7 @@ export function createMemoryProjects(
     agreements,
     lifecycle,
     pages,
+    roles,
     activity,
     tasks,
     ops,
@@ -421,6 +432,7 @@ export function createMemoryProjects(
     taskProposalRepository,
     noteRepository,
     briefRepository,
+    roleRepository,
     storage,
     streamTickets,
     hub,

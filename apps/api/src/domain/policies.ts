@@ -48,6 +48,8 @@ export const POLICY = {
   'page.read': { owner: 'yes', member: 'no', kind: 'read' },
   'page.open': { owner: 'yes', member: 'no', kind: 'write' },
   'page.close': { owner: 'yes', member: 'no', kind: 'privacy' },
+  // Open roles (#91): owners write them; members and agents read them with the project.
+  'role.manage': { owner: 'yes', member: 'no', kind: 'write' },
   'member.manage': { owner: 'yes', member: 'no', kind: 'write' },
   'invite.create': { owner: 'yes', member: 'no', kind: 'write' },
   'invite.suggest': { owner: 'yes', member: 'yes', kind: 'write' },

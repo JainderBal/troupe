@@ -9,6 +9,7 @@ import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectContextService } from '../services/project-context.js';
 import type { ProjectService } from '../services/projects.js';
+import type { RoleService } from '../services/roles.js';
 import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
 
@@ -23,6 +24,7 @@ export interface McpServices {
   readonly profiles: ProfileService;
   readonly projectContext: ProjectContextService;
   readonly projects: ProjectService;
+  readonly roles: RoleService;
   readonly taskProposals: TaskProposalService;
   readonly tasks: TaskService;
 }

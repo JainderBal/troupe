@@ -36,6 +36,7 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
   'page.read': { owner: ALLOWED, member: ROLE },
   'page.open': { owner: ALLOWED, member: ROLE },
   'page.close': { owner: ALLOWED, member: ROLE },
+  'role.manage': { owner: ALLOWED, member: ROLE },
   'member.manage': { owner: ALLOWED, member: ROLE },
   'invite.create': { owner: ALLOWED, member: ROLE },
   'invite.suggest': { owner: ALLOWED, member: ALLOWED },
@@ -65,8 +66,8 @@ const EXPECTED: Record<Action, { owner: Decision; member: Decision }> = {
 
 /**
  * What a creator's own Claude Code may never do (#26), however far the agents' allowlist grows:
- * change or end the project, see or change who can reach its page, manage members or invitations,
- * negotiate terms, or lift a review.
+ * change or end the project, see or change who can reach its page, write its roles, manage
+ * members or invitations, negotiate terms, or lift a review.
  * Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
  * service refuses agents itself.
  */
@@ -79,6 +80,7 @@ const PERSON_ONLY: readonly Action[] = [
   'page.read',
   'page.open',
   'page.close',
+  'role.manage',
   'member.manage',
   'invite.create',
   'invite.suggest',

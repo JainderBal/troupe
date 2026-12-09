@@ -1033,6 +1033,7 @@ kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (�
 | `page.read`         | yes   | no     | read    |
 | `page.open`         | yes   | no     | write   |
 | `page.close`        | yes   | no     | privacy |
+| `role.manage`       | yes   | no     | write   |
 | `member.manage`     | yes   | no     | write   |
 | `invite.create`     | yes   | no     | write   |
 | `invite.suggest`    | yes   | yes    | write   |
@@ -1374,9 +1375,9 @@ Every project has a feed of what happened in it, built from its domain events (�
   entry's id is the event's, so a redelivered event adds nothing, even after its processed record
   is purged. An event outside any project (`user.deleted`), or of a project deleted since, has no
   feed and is skipped. So are unlisted types (`UNLISTED_TYPES`): `task.reordered` (a task put
-  elsewhere in its own column) and `checklist.item_moved` (an item elsewhere in its checklist)
-  still reach the outbox for anything that keeps a board live, but are not worth reading about
-  later. Chat messages (`message.*`, §23) are read in their channel, so the feed does not repeat
+  elsewhere in its own column), `checklist.item_moved` (an item elsewhere in its checklist) and
+  `role.reordered` (a role elsewhere in the project's list, §36) still reach the outbox for
+  anything that keeps a board live, but are not worth reading about later. Chat messages (`message.*`, §23) are read in their channel, so the feed does not repeat
   them. Entries go with their project.
 - **What it is about.** `object` is what the app links to: the project for `project.*` events;
   otherwise the object of the event's subject whose id the payload holds. That is `membership`
@@ -2550,7 +2551,99 @@ and a done project; `src/services/pitch.test.ts` the token's shape and fingerpri
 with other tools; `test/persistence/pitch-page-migration.pg.test.ts` keeps every story as the
 plan; and `test/persistence/projects.pg.test.ts` the page check and the unique link.
 
-## 36. Conventions
+## 36. Roles (#91)
+
+A pitch asks for people by what they do, not by their following: an editor, an illustrator,
+someone in the right city. Each role says up front what it pays, so nobody applies on a guess.
+Owners write roles in the web app; members read them, and so does their Claude Code. The project
+page (#92) shows the open ones, and applications (#93) come in against them.
+
+| Field           | Rule                                                                           |
+| --------------- | ------------------------------------------------------------------------------ |
+| `title`         | 1 to 80 characters on one line                                                 |
+| `description`   | Up to 2,000 characters, line breaks kept; optional                             |
+| `pay`           | What it offers each person in it (below)                                       |
+| `slots`         | How many people it takes: 1 to 20; 1 when left out                             |
+| `adultsOnly`    | Only adults may apply. Always true for a paid or in-person role                |
+| `inPerson`      | Whether the work is in one place; false when left out                          |
+| `location`      | Where, up to 120 characters on one line. Needed for an in-person role          |
+| `questions`     | Up to 5 that applicants answer (#93), each up to 300 characters on one line    |
+| `videoRequired` | Whether an application needs a video link; true when left out                  |
+| `status`        | `open` takes applications and shows on the project page; `closed` does neither |
+| `position`      | Its place in the project's list: a fractional rank, like a task's (ADR 0014)   |
+
+### What a role pays
+
+| Kind     | Fields              | Offers each person in the role                                             |
+| -------- | ------------------- | -------------------------------------------------------------------------- |
+| `share`  | `bps`               | 1 to 10,000 basis points (100 is 1%) of what the project makes             |
+| `fixed`  | `cents`, `currency` | 1 cent up to 10 billion, in `usd`, `cad`, `eur`, `gbp` or `aud` (ADR 0002) |
+| `credit` | none                | A credit on the project, and no money                                      |
+
+Everything is paid at the end, from what the project brings in. An offer is not anyone's pay:
+each member's pay is agreed in the terms (#95).
+
+- **Shares fit in the whole.** The open roles' shares, each counted once a slot, add up to at
+  most 10,000 basis points: 422 `shares_over_total`, whose message says how much is left. A
+  closed role offers nothing, so reopening one is checked again. Every change takes the
+  project's row lock, so two owners can't both take the last of it.
+- **18+.** A paid or in-person role is for adults only. It becomes so by itself, and
+  `adultsOnly: false` on one is 422 `adults_only_required`. A role that stops paying stays
+  adults-only until an owner turns that off.
+- **In person somewhere.** An in-person role needs a location: 422 `location_required`.
+- **Every broken rule at once.** 422 `role_invalid` names each field with its code:
+  `title_empty`, `title_too_long`, `description_too_long`, `share_invalid`, `amount_invalid`,
+  `unsupported_currency`, `slots_invalid`, `location_too_long`, `question_empty`,
+  `question_too_long` and `too_many_questions`. A project keeps at most 50 roles, open or closed:
+  409 `too_many_roles`.
+
+### Changing roles
+
+- **Owners only, and never through Claude Code.** Every change is `role.manage` (§15). Reading
+  is `project.read`, so members and their Claude Code read roles, and a done project's roles
+  stay readable but no longer change (409 `project_done`).
+- **Versions.** Changes need `If-Match` (§8). A change that changes nothing keeps the version
+  and records nothing. `role.updated` lists the fields that now differ, `adultsOnly` included
+  when it turned on by itself.
+- **Closing.** Closing a closed role, or reopening an open one, changes nothing. A role also
+  closes by itself once its slots are filled (#94).
+- **Order.** Like tasks and checklist items, `move` takes `afterId`: the role it goes after, or
+  `null` for first. A role already there stays as it is.
+- **In Postgres.** `roles` keeps the pay in the columns of its kind (`pay_kind`, `pay_bps`,
+  `pay_cents`, `pay_currency`) and leaves the others null. `roles_pay_check` ties each kind to
+  exactly its columns, testing each for null before its range, because a check whose expression
+  is null passes. Other checks hold the 18+ rule, the location and the limits, and
+  `roles_project_idx` (project, position, id) lists them in order and serves the cascade.
+
+| Route                                                     | Does                                 |
+| --------------------------------------------------------- | ------------------------------------ |
+| `GET /api/v1/projects/{projectId}/roles`                  | The roles, open and closed, in order |
+| `POST /api/v1/projects/{projectId}/roles`                 | Opens a role, last in the list       |
+| `PATCH /api/v1/projects/{projectId}/roles/{roleId}`       | Changes it, as of `If-Match`         |
+| `POST /api/v1/projects/{projectId}/roles/{roleId}/close`  | Closes it                            |
+| `POST /api/v1/projects/{projectId}/roles/{roleId}/reopen` | Opens it again                       |
+| `POST /api/v1/projects/{projectId}/roles/{roleId}/move`   | Puts it after another role, or first |
+
+| Tool         | Reads only | What it does                                                |
+| ------------ | ---------- | ----------------------------------------------------------- |
+| `list_roles` | yes        | The project's roles in order: what each asks for and offers |
+
+| Event            | Payload                                        |
+| ---------------- | ---------------------------------------------- |
+| `role.opened`    | `roleId`, `title`: made, or opened again       |
+| `role.updated`   | `roleId`, `title`, `fields` (in a fixed order) |
+| `role.closed`    | `roleId`, `title`                              |
+| `role.reordered` | `roleId` (not in the activity feed)            |
+
+All go to the project's members; in the feed, their object is the `role`.
+
+Tests: `src/domain/roles.test.ts` runs the pay table, the limits, the 18+ rule, changes and the
+share total; `src/services/roles.test.ts` the order, shares across roles, the 50-role cap,
+versions, who may act and a done project; `src/http/routes/roles.test.ts` the status codes; and
+`src/mcp/tools/roles.test.ts` the tool, with what owners wrote marked. The persistence contract
+runs both stores, and Postgres refuses rows that break the rules.
+
+## 37. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2566,7 +2659,7 @@ plan; and `test/persistence/projects.pg.test.ts` the page check and the unique l
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 37. Decision records
+## 38. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |

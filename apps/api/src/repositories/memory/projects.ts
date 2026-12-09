@@ -22,6 +22,7 @@ import { BRIEFS } from './briefs.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 import { NOTES } from './notes.js';
+import { ROLES } from './roles.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 import { TASK_COUNTERS, type TaskCounter } from './tasks.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
@@ -67,6 +68,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #agentSessions: MemoryTable<ProjectRow>;
   readonly #agentToolCalls: MemoryTable<AgentToolCall>;
   readonly #briefs: MemoryTable<ProjectRow>;
+  readonly #roles: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -91,6 +93,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#agentSessions = new MemoryTable(store, AGENT_SESSIONS);
     this.#agentToolCalls = new MemoryTable(store, AGENT_TOOL_CALLS);
     this.#briefs = new MemoryTable(store, BRIEFS);
+    this.#roles = new MemoryTable(store, ROLES);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -129,7 +132,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     // activity, tasks (and its task counter) with their ops details, checklists, notes, agent
     // sessions and the proposals they came from, its chat and read markers, its files and links
     // (their stored objects discarded), the notifications about it, the agent tokens limited to
-    // it and its briefs.
+    // it, its briefs and its roles.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -150,6 +153,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#notes,
       this.#agentSessions,
       this.#briefs,
+      this.#roles,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;
