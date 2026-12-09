@@ -1,17 +1,21 @@
 # Troupe
 
-Troupe is a workspace for creators who already know who they want to work with. A group of
-creators can run a shared project from start to finish in one place:
+Troupe helps small creators make one ambitious project together, instead of another "top 5"
+video. An organizer pitches the project on their own channels, anyone can apply for a role, the
+team agrees the terms, fans back it, and whatever money it makes is split by rules. The direction
+is in [docs/direction.md](docs/direction.md). A team can:
 
-- agree on terms (deliverables, dates, revenue split) before anyone commits
-- plan and do the work: board, group chat, task threads, a private lane for each creator
-- bring their own Claude Code: each creator connects their own agent from the terminal, and it
-  works on their tasks through Troupe's MCP tools while their footage stays on their computer
-- submit work for review, checked by rules and teammates' agents first, then approved by owners
-- get paid automatically: Stripe Connect splits every sale between the creators (test mode)
+- pitch with a video and an unlisted project page, where anyone applies for a role that says
+  what it pays
+- agree on terms (each member's pay, deliverables, dates, revenue sources) before anyone commits
+- plan and do the work: board, group chat, task threads, a private lane for each member
+- bring their own Claude Code: each member connects their own agent from the terminal, and it
+  works through Troupe's MCP tools while their footage stays on their computer
+- submit work for review, checked by rules and teammates' agents first, then approved by people
+- get paid by rules: fans back the project all-or-nothing, and Stripe Connect pays each member's
+  cut once every member approves (test mode)
 - share costs safely: everyone approves first, then rules release or refund the money
-- run events, plan one story across every creator's content, and share lead magnets where
-  every signup is credited to the creator who brought it
+- earn a credit on their profile for every project they ship
 
 ## Status
 
