@@ -1,3 +1,4 @@
+import type { Application } from '../../domain/applications.js';
 import type { Asset } from '../../domain/assets.js';
 import {
   type AssetQuery,
@@ -84,7 +85,9 @@ export class MemoryAssetRepository implements AssetRepository {
 
   get(projectId: string, id: string): Promise<Asset | null> {
     const asset = this.#tables.assets.get(id);
-    return Promise.resolve(asset?.projectId === projectId ? asset : null);
+    return Promise.resolve(
+      asset?.projectId === projectId && asset.scope === 'project' ? asset : null,
+    );
   }
 
   getReady(projectId: string, ids: readonly string[]): Promise<Asset[]> {
@@ -94,7 +97,10 @@ export class MemoryAssetRepository implements AssetRepository {
         .all()
         .filter(
           (asset) =>
-            asset.projectId === projectId && asset.status === 'ready' && wanted.has(asset.id),
+            asset.projectId === projectId &&
+            asset.scope === 'project' &&
+            asset.status === 'ready' &&
+            wanted.has(asset.id),
         ),
     );
   }
@@ -121,6 +127,7 @@ export class MemoryAssetRepository implements AssetRepository {
         .filter(
           (asset) =>
             asset.projectId === projectId &&
+            asset.scope === 'project' &&
             asset.status === 'ready' &&
             (kind === null || asset.kind === kind) &&
             (before === null ||
@@ -135,7 +142,7 @@ export class MemoryAssetRepository implements AssetRepository {
     return Promise.resolve(
       this.#tables.assets
         .all()
-        .filter((asset) => asset.projectId === projectId)
+        .filter((asset) => asset.projectId === projectId && asset.scope === 'project')
         .reduce((sum, asset) => sum + (asset.file?.size ?? 0), 0),
     );
   }
@@ -191,5 +198,65 @@ export class MemoryAssetRepository implements AssetRepository {
   forgetDiscarded(keys: readonly string[]): Promise<void> {
     for (const key of keys) this.#tables.discarded.delete(key);
     return Promise.resolve();
+  }
+
+  getApplicationFile(projectId: string, id: string): Promise<Asset | null> {
+    const asset = this.#tables.assets.get(id);
+    return Promise.resolve(
+      asset?.projectId === projectId && asset.scope === 'application' ? asset : null,
+    );
+  }
+
+  waitingApplicationFiles(projectId: string, userId: string): Promise<Asset[]> {
+    return Promise.resolve(
+      this.#applicationFiles(
+        (asset) =>
+          asset.projectId === projectId && asset.addedBy === userId && asset.applicationId === null,
+      ),
+    );
+  }
+
+  applicationFiles(applicationId: string): Promise<Asset[]> {
+    return Promise.resolve(
+      this.#applicationFiles((asset) => asset.applicationId === applicationId),
+    );
+  }
+
+  attachToApplication(
+    application: Pick<Application, 'id' | 'projectId' | 'applicantId'>,
+    ids: readonly string[],
+  ): Promise<number> {
+    let attached = 0;
+    for (const id of new Set(ids)) {
+      const asset = this.#tables.assets.get(id);
+      if (
+        asset?.projectId !== application.projectId ||
+        asset.scope !== 'application' ||
+        asset.status !== 'ready' ||
+        asset.addedBy !== application.applicantId ||
+        asset.applicationId !== null
+      ) {
+        continue;
+      }
+      this.#tables.assets.update({ ...asset, applicationId: application.id });
+      attached += 1;
+    }
+    return Promise.resolve(attached);
+  }
+
+  deleteUnusedApplicationFiles(before: Date, limit: number): Promise<Asset[]> {
+    const unused = this.#applicationFiles(
+      (asset) => asset.applicationId === null && asset.createdAt.getTime() <= before.getTime(),
+    ).slice(0, limit);
+    for (const asset of unused) this.#tables.remove(asset);
+    return Promise.resolve(unused);
+  }
+
+  /** Application files that pass `keep`, the oldest first (ties by id). */
+  #applicationFiles(keep: (asset: Asset) => boolean): Asset[] {
+    return this.#tables.assets
+      .all()
+      .filter((asset) => asset.scope === 'application' && keep(asset))
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || compare(a.id, b.id));
   }
 }

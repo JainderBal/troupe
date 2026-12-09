@@ -305,6 +305,8 @@ describe('uploads', () => {
     expect(pending).toEqual({
       id: ASSET,
       projectId: PROJECT,
+      scope: 'project',
+      applicationId: null,
       kind: 'file',
       status: 'pending',
       title: 'cover.png',
@@ -454,6 +456,8 @@ describe('links', () => {
     expect(link).toEqual({
       id: ASSET,
       projectId: PROJECT,
+      scope: 'project',
+      applicationId: null,
       kind: 'link',
       status: 'ready',
       title: 'youtu.be/abc',

@@ -122,6 +122,8 @@ export function assetContract(name: string, create: () => Promise<AssetHarness>)
       return {
         id,
         projectId: inProject,
+        scope: 'project',
+        applicationId: null,
         kind: 'file',
         status: 'ready',
         title: 'Cover',
@@ -150,6 +152,8 @@ export function assetContract(name: string, create: () => Promise<AssetHarness>)
       return {
         id: nextId(),
         projectId,
+        scope: 'project',
+        applicationId: null,
         kind: 'link',
         status: 'ready',
         title: 'The finished cut',
@@ -243,6 +247,31 @@ export function assetContract(name: string, create: () => Promise<AssetHarness>)
       );
       await inserted(file({ projectId: await project(ada) }));
       expect(await assets.storageUsed(projectId)).toBe(2_048 + big);
+    });
+
+    it('keeps the files sent with applications out of the project’s files and links', async () => {
+      const [cover, brief] = await inserted(file({ addedMinute: 1 }), link({ addedMinute: 2 }));
+      const [reel, upload] = await inserted(
+        file({ scope: 'application', addedMinute: 3 }),
+        pending({ scope: 'application' }),
+      );
+      const other = await project(ada);
+      const [elsewhere] = await inserted(file({ projectId: other, scope: 'application' }));
+
+      expect(await assets.get(projectId, reel!.id)).toBeNull();
+      expect(await assets.get(projectId, upload!.id)).toBeNull();
+      expect(await assets.getReady(projectId, [cover!.id, reel!.id])).toEqual([cover]);
+      expect(await assets.list(projectId, { kind: null, before: null, limit: 10 })).toEqual([
+        brief,
+        cover,
+      ]);
+      expect(await assets.storageUsed(projectId)).toBe(cover!.file!.size);
+
+      expect(await assets.getApplicationFile(projectId, reel!.id)).toEqual(reel);
+      expect(await assets.getApplicationFile(projectId, upload!.id)).toEqual(upload);
+      expect(await assets.getApplicationFile(projectId, cover!.id)).toBeNull();
+      expect(await assets.getApplicationFile(projectId, elsewhere!.id)).toBeNull();
+      expect(await assets.getApplicationFile(other, elsewhere!.id)).toEqual(elsewhere);
     });
 
     it('attaches assets to tasks, each once, in the order attached', async () => {

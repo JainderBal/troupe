@@ -20,6 +20,14 @@ export type AssetKind = (typeof ASSET_KINDS)[number];
 export const ASSET_STATUSES = ['pending', 'ready'] as const;
 export type AssetStatus = (typeof ASSET_STATUSES)[number];
 
+/**
+ * Whose a file is. A `project` asset is the whole project's. An `application` file (#93) is an
+ * applicant's, sent with their application: only they and the project's owners see it, and it
+ * never joins the project's files and links.
+ */
+export const ASSET_SCOPES = ['project', 'application'] as const;
+export type AssetScope = (typeof ASSET_SCOPES)[number];
+
 const MIB = 1024 * 1024;
 const GIB = 1024 * MIB;
 
@@ -72,6 +80,9 @@ export interface StoredFile {
 export interface Asset {
   readonly id: string;
   readonly projectId: string;
+  readonly scope: AssetScope;
+  /** The application an `application` file went in with; null until it does, and for the rest. */
+  readonly applicationId: string | null;
   readonly kind: AssetKind;
   /** Links are ready as soon as they are added. */
   readonly status: AssetStatus;
@@ -466,6 +477,8 @@ export function pendingFile(
   return {
     id: at.id,
     projectId: at.projectId,
+    scope: 'project',
+    applicationId: null,
     kind: 'file',
     status: 'pending',
     title: upload.title,
@@ -602,6 +615,8 @@ export function newLink(
   return {
     id: at.id,
     projectId: at.projectId,
+    scope: 'project',
+    applicationId: null,
     kind: 'link',
     status: 'ready',
     title: assetTitle(input.title, linkTitle(url)),

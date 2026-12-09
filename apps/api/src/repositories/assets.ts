@@ -1,3 +1,4 @@
+import type { Application } from '../domain/applications.js';
 import type { Asset, AssetKind } from '../domain/assets.js';
 import { NotFound } from '../domain/errors.js';
 
@@ -30,6 +31,10 @@ export interface TaskAttachment {
 /**
  * Files and links (#24), and what they are attached to. They go with their project; an attachment
  * goes with its task or its asset. Messages carry their assets' ids themselves (`Message`).
+ *
+ * Files sent with an application (#93) are kept here too, in the `application` scope. Only the
+ * methods named for them see them: `get`, `getReady`, `list`, `storageUsed` and the rest see the
+ * project's own assets alone, so an applicant's file never joins the project's.
  *
  * A file's stored object is never left behind: whenever a file goes, by `delete`,
  * `deleteExpired` or with its project, its key is kept for `discardedKeys` until
@@ -70,4 +75,31 @@ export interface AssetRepository {
   discardedKeys(limit: number): Promise<string[]>;
   /** Forgets keys whose objects storage no longer holds. */
   forgetDiscarded(keys: readonly string[]): Promise<void>;
+
+  // --- Application files (#93) ------------------------------------------------------------------
+
+  /** A file of the project's `application` scope, pending or ready, in an application or not. */
+  getApplicationFile(projectId: string, id: string): Promise<Asset | null>;
+  /**
+   * The files `userId` uploaded for an application to the project that are in none yet, pending
+   * or ready, the oldest first (ties by id).
+   */
+  waitingApplicationFiles(projectId: string, userId: string): Promise<Asset[]>;
+  /** The files that went in with an application, the oldest first (ties by id). */
+  applicationFiles(applicationId: string): Promise<Asset[]>;
+  /**
+   * Puts into the application the ready files among `ids` that its applicant uploaded to its
+   * project and that are in no application yet.
+   *
+   * @returns how many it put in: any other id is left alone
+   */
+  attachToApplication(
+    application: Pick<Application, 'id' | 'projectId' | 'applicantId'>,
+    ids: readonly string[],
+  ): Promise<number>;
+  /**
+   * Removes up to `limit` application files that went in no application and were uploaded by
+   * `before`, the oldest first, discarding their stored objects as `delete` does.
+   */
+  deleteUnusedApplicationFiles(before: Date, limit: number): Promise<Asset[]>;
 }

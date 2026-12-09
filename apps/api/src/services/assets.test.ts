@@ -117,6 +117,8 @@ describe('AssetService', () => {
     return {
       id,
       projectId: project.id,
+      scope: 'project',
+      applicationId: null,
       kind: 'file',
       status: 'ready',
       title: 'Archive.zip',
@@ -147,6 +149,8 @@ describe('AssetService', () => {
       expect(ticket.asset).toEqual({
         id: ticket.asset.id,
         projectId: project.id,
+        scope: 'project',
+        applicationId: null,
         kind: 'file',
         status: 'pending',
         title: 'Cover art.PNG',
