@@ -81,6 +81,8 @@ describe('task routes', () => {
     expect(task).toEqual({
       id: task.id,
       projectId,
+      number: 1,
+      ref: 'T-1',
       title: 'Cut the trailer',
       description: 'First pass.',
       kind: 'work',

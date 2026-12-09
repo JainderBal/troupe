@@ -63,6 +63,7 @@ async function setting() {
   await tasks.insert({
     id: taskId,
     projectId,
+    number: 1,
     title: 'Book the venue',
     description: null,
     kind: 'ops',

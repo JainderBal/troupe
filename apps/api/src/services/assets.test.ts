@@ -209,9 +209,10 @@ describe('AssetService', () => {
       ).resolves.toMatchObject({ asset: { status: 'pending' } });
     });
 
-    it('is for members in the web app, while the project is open', async () => {
+    it('is for members and their agents (#28), while the project is open', async () => {
       await expect(requestPng(linus)).rejects.toMatchObject({ code: 'project_not_found' });
-      await expect(requestPng(agent(grace))).rejects.toMatchObject({ code: 'agent_not_allowed' });
+      const byAgent = await uploaded(agent(grace));
+      expect(byAgent).toMatchObject({ status: 'ready', addedBy: grace.userId, via: 'claude_code' });
       await setStatus('done');
       await expect(requestPng(grace)).rejects.toMatchObject({ code: 'project_done' });
     });
@@ -320,13 +321,10 @@ describe('AssetService', () => {
       expect(memory.storage.objects.has(key)).toBe(false);
     });
 
-    it('refuses an upload left too long, and an agent', async () => {
+    it('refuses an upload left too long', async () => {
       const ticket = await requestPng(grace);
       await memory.storage.upload(ticket.upload, png());
 
-      await expect(
-        memory.assets.complete(agent(grace), project.id, ticket.asset.id),
-      ).rejects.toMatchObject({ code: 'agent_not_allowed' });
       clock.advance({ ms: PENDING_UPLOAD_TTL_MS });
       await expect(
         memory.assets.complete(grace, project.id, ticket.asset.id),
@@ -365,7 +363,8 @@ describe('AssetService', () => {
         code: 'asset_invalid',
         fieldErrors: [{ code: 'url_scheme_not_allowed' }],
       });
-      await expect(link(agent(grace))).rejects.toMatchObject({ code: 'agent_not_allowed' });
+      // An agent keeps links as its person (#28).
+      expect(await link(agent(grace))).toMatchObject({ kind: 'link', via: 'claude_code' });
     });
   });
 
@@ -497,9 +496,10 @@ describe('AssetService', () => {
       await expect(
         memory.assets.attach(alan, project.id, trailer.id, cover.id),
       ).rejects.toMatchObject({ code: 'not_allowed' });
+      // An agent changes only the tasks its person may (#28).
       await expect(
-        memory.assets.attach(agent(grace), project.id, trailer.id, cover.id),
-      ).rejects.toMatchObject({ code: 'agent_not_allowed' });
+        memory.assets.attach(agent(alan), project.id, trailer.id, cover.id),
+      ).rejects.toMatchObject({ code: 'not_allowed' });
 
       expect(events('task.asset_')).toEqual([
         {

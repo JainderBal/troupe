@@ -1,15 +1,19 @@
 import type { z } from 'zod';
 import type { AgentCaller, AgentCallService } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
+import type { AgentWorkService } from '../services/agent-work.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectService } from '../services/projects.js';
+import type { TaskService } from '../services/tasks.js';
 
 /** The services tools call: all of Troupe an agent can reach. */
 export interface McpServices {
   readonly agentCalls: AgentCallService;
   readonly agentTokens: AgentTokenService;
+  readonly agentWork: AgentWorkService;
   readonly profiles: ProfileService;
   readonly projects: ProjectService;
+  readonly tasks: TaskService;
 }
 
 /**
@@ -17,7 +21,10 @@ export interface McpServices {
  * its input with zod and calls services, which decide what may be done and by whom; it holds no
  * rules of its own. The registry records every call, refused or failed ones included.
  */
-export interface AgentTool<Input extends z.ZodObject = z.ZodObject> {
+export interface AgentTool<
+  Input extends z.ZodObject = z.ZodObject,
+  Output extends object = object,
+> {
   /** snake_case and stable: agents, and people's Claude Code settings, refer to it. */
   readonly name: string;
   readonly title: string;
@@ -28,10 +35,17 @@ export interface AgentTool<Input extends z.ZodObject = z.ZodObject> {
   /** The tool changes nothing in Troupe. */
   readonly readOnly: boolean;
   /** Runs the call for its person; its output is plain JSON, people's text wrapped. */
-  run(caller: AgentCaller, input: z.output<Input>): Promise<object>;
+  run(caller: AgentCaller, input: z.output<Input>): Promise<Output>;
+  /**
+   * The project a call that worked acted in, for its record, when its arguments need not name
+   * it: a task found by its reference.
+   */
+  projectOf?(output: Output): string | null;
 }
 
-/** Declares a tool, typing `run`'s input from its schema. */
-export function defineTool<Input extends z.ZodObject>(tool: AgentTool<Input>): AgentTool<Input> {
+/** Declares a tool, typing `run`'s input from its schema and `projectOf` from its output. */
+export function defineTool<Input extends z.ZodObject, Output extends object>(
+  tool: AgentTool<Input, Output>,
+): AgentTool<Input, Output> {
   return tool;
 }

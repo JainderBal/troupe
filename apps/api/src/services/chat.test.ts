@@ -360,12 +360,11 @@ describe('ChatService', () => {
       expect(await bodies(ada, general)).toEqual([]);
     });
 
-    it("refuses agents, people outside the project, and a done project's chat", async () => {
+    it("posts for an agent as its person, and refuses outsiders and a done project's chat", async () => {
       const { general } = await opened(ada);
       const body = { body: 'Hello' };
-      await expect(
-        memory.chat.post(agent(ada), project.id, general.id, body),
-      ).rejects.toMatchObject({ code: 'agent_not_allowed' });
+      const posted = await memory.chat.post(agent(ada), project.id, general.id, body);
+      expect(posted.message).toMatchObject({ authorId: ada.userId, via: 'claude_code' });
       await expect(memory.chat.post(linus, project.id, general.id, body)).rejects.toMatchObject({
         code: 'project_not_found',
       });
@@ -373,7 +372,7 @@ describe('ChatService', () => {
       await expect(memory.chat.post(ada, project.id, general.id, body)).rejects.toMatchObject({
         code: 'project_done',
       });
-      expect(await bodies(ada, general)).toEqual([]);
+      expect(await bodies(ada, general)).toEqual(['Hello']);
     });
   });
 

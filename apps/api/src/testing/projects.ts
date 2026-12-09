@@ -25,6 +25,7 @@ import {
 import { ActivityService } from '../services/activity.js';
 import { AgentTokenSecrets } from '../services/agent-token-secrets.js';
 import { AgentCallService } from '../services/agent-calls.js';
+import { AgentWorkService } from '../services/agent-work.js';
 import { AgentTokenService } from '../services/agent-tokens.js';
 import { AgreementRecorder, AgreementService } from '../services/agreements.js';
 import { AssetService } from '../services/assets.js';
@@ -166,6 +167,17 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const agentWork = new AgentWorkService({
+    unitOfWork,
+    authz,
+    tasks: taskRepository,
+    projects: projectRepository,
+    agreements: agreementRepository,
+    board: tasks,
+    chat,
+    assets,
+    ops,
+  });
   const readRepository = new MemoryReadRepository(store);
   const reads = new ReadService({
     unitOfWork,
@@ -270,6 +282,7 @@ export function createMemoryProjects(
     notifications,
     agentTokens,
     agentCalls,
+    agentWork,
     relayActivity,
     relayEvents,
     projectRepository,

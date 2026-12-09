@@ -12,7 +12,9 @@ import {
   moved,
   OPEN_STATUSES,
   parseTaskFields,
+  parseTaskRef,
   type Task,
+  taskRef,
   type TaskStatus,
 } from './tasks.js';
 
@@ -23,6 +25,7 @@ function task(overrides: Partial<Task> = {}): Task {
   return {
     id: '00000000-0000-7000-8000-000000000001',
     projectId: '00000000-0000-7000-8000-0000000000aa',
+    number: 1,
     title: 'Cut the trailer',
     description: null,
     kind: 'work',
@@ -65,6 +68,20 @@ function problems(work: () => unknown): [string, string | undefined][] {
 describe('task statuses', () => {
   it('counts every status but done as open', () => {
     expect(OPEN_STATUSES).toEqual(['todo', 'in_progress', 'blocked', 'in_review']);
+  });
+});
+
+describe('task references', () => {
+  it('names a task by its number in its project', () => {
+    expect(taskRef(task({ number: 12 }))).toBe('T-12');
+  });
+
+  it('reads the forms people type, and nothing else', () => {
+    for (const text of ['T-12', 't-12', 'T12', ' T-12 ']) expect(parseTaskRef(text)).toBe(12);
+    for (const text of ['', '12', 'T-', 'T-0', 'T-012x', 'T--12', 'task 12', 'T-1234567890']) {
+      expect(parseTaskRef(text)).toBeNull();
+    }
+    expect(parseTaskRef('T-007')).toBe(7);
   });
 });
 

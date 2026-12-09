@@ -11,6 +11,9 @@ import {
 } from '../../src/repositories/tasks.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
+/** Task numbers (#28), unique in each project as Postgres requires. */
+let taskNumbers = 0;
+
 export interface TaskHarness {
   readonly tasks: TaskRepository;
   /** For the projects, memberships and people that tasks point at. */
@@ -96,6 +99,7 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
       return {
         id: nextId(),
         projectId,
+        number: (taskNumbers += 1),
         title: 'Cut the trailer',
         description: null,
         kind: 'work',
@@ -364,11 +368,51 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
       expect(await tasks.unassign(spring, grace, later)).toEqual([]);
     });
 
+    it('gives each project its task numbers in turn, and never one twice', async () => {
+      const ada = await user();
+      const spring = await project(ada);
+      const summer = await project(ada);
+      expect([await tasks.nextNumber(spring), await tasks.nextNumber(spring)]).toEqual([1, 2]);
+      expect(await tasks.nextNumber(summer)).toBe(1);
+
+      const third = task(spring, ada, { number: await tasks.nextNumber(spring) });
+      await tasks.insert(third);
+      await tasks.delete(spring, third.id);
+      expect(await tasks.nextNumber(spring)).toBe(4);
+    });
+
+    it('finds a task by its number, in a project or across a person’s current projects', async () => {
+      const [ada, grace] = [await user(), await user()];
+      const [spring, summer, winter, other] = [
+        await project(ada),
+        await project(ada),
+        await project(ada),
+        await project(ada),
+      ];
+      await join(spring, grace);
+      await join(summer, grace);
+      await join(winter, grace, later);
+      const inSpring = task(spring, ada, { number: 7 });
+      const inSummer = task(summer, ada, { number: 7 });
+      const inWinter = task(winter, ada, { number: 7 });
+      const inOther = task(other, ada, { number: 7 });
+      const eighth = task(spring, ada, { number: 8 });
+      await insert(inSummer, inSpring, inWinter, inOther, eighth);
+
+      expect(await tasks.getByNumber(spring, 7)).toEqual(inSpring);
+      expect(await tasks.getByNumber(spring, 9)).toBeNull();
+      // Ended memberships and projects the person is not in count for nothing.
+      expect(ids(await tasks.listByNumber(grace, 7))).toEqual([inSpring.id, inSummer.id]);
+      expect(ids(await tasks.listByNumber(grace, 8))).toEqual([eighth.id]);
+      expect(await tasks.listByNumber(grace, 9)).toEqual([]);
+    });
+
     it('deletes a project’s tasks with the project', async () => {
       const ada = await user();
       const projectId = await project(ada, { status: 'forming', activatedAt: null });
       const saved = task(projectId, ada);
       await tasks.insert(saved);
+      await tasks.nextNumber(projectId);
 
       await projects.delete(projectId);
       expect(await tasks.get(projectId, saved.id)).toBeNull();

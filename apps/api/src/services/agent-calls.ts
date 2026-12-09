@@ -21,10 +21,13 @@ export interface AgentCaller {
   readonly tokenId: string;
 }
 
-/** What a call is: the tool, and the project it named, if any. */
-export interface ToolCallRef {
+/** What a call is: the tool, and the project it is in, if any. */
+export interface ToolCallRef<T = unknown> {
   readonly tool: string;
+  /** The project the call named, or the one its token is limited to. */
   readonly projectId: string | null;
+  /** The project a call that worked acted in, as its result shows: kept instead, when known. */
+  readonly projectOf?: (result: T) => string | null;
 }
 
 /**
@@ -43,7 +46,7 @@ export class AgentCallService {
    * failure to record is logged, and never changes the call's outcome. A failure that is not a
    * domain error is logged too, as it is not the agent's to fix.
    */
-  async track<T>(caller: AgentCaller, call: ToolCallRef, run: () => Promise<T>): Promise<T> {
+  async track<T>(caller: AgentCaller, call: ToolCallRef<T>, run: () => Promise<T>): Promise<T> {
     const started = this.#deps.clock.now();
     let result: T;
     try {
@@ -62,16 +65,19 @@ export class AgentCallService {
           'agent tool failed',
         );
       }
-      await this.#record(caller, call, started, isDomainError(error) ? error.code : INTERNAL_ERROR);
+      const errorCode = isDomainError(error) ? error.code : INTERNAL_ERROR;
+      await this.#record(caller, call.tool, call.projectId, started, errorCode);
       throw error;
     }
-    await this.#record(caller, call, started, null);
+    const projectId = call.projectOf?.(result) ?? call.projectId;
+    await this.#record(caller, call.tool, projectId, started, null);
     return result;
   }
 
   async #record(
     caller: AgentCaller,
-    call: ToolCallRef,
+    tool: string,
+    projectId: string | null,
     started: Date,
     errorCode: string | null,
   ): Promise<void> {
@@ -80,8 +86,8 @@ export class AgentCallService {
       id: ids.next(),
       tokenId: caller.tokenId,
       userId: caller.actor.userId,
-      tool: call.tool,
-      projectId: call.projectId,
+      tool,
+      projectId,
       outcome: errorCode === null ? 'ok' : 'error',
       errorCode,
       durationMs: Math.max(0, clock.now().getTime() - started.getTime()),
@@ -92,7 +98,7 @@ export class AgentCallService {
     } catch (error) {
       logger.error(
         {
-          tool: call.tool,
+          tool,
           tokenId: caller.tokenId,
           err: error instanceof Error ? error.message : String(error),
         },

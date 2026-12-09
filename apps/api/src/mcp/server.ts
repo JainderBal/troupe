@@ -84,7 +84,11 @@ async function call(
   try {
     const output = await agentCalls.track(
       caller,
-      { tool: tool.name, projectId: namedProject(args) },
+      {
+        tool: tool.name,
+        projectId: namedProject(args) ?? caller.actor.projectId ?? null,
+        projectOf: (result) => tool.projectOf?.(result) ?? null,
+      },
       async () => {
         const input = tool.input.safeParse(args ?? {});
         if (!input.success) throw invalidInput(input.error);

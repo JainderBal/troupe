@@ -9542,6 +9542,16 @@ export interface components {
             id: string;
             /** Format: uuid */
             projectId: string;
+            /**
+             * @description Its number in its project, from 1 and never reused.
+             * @example 12
+             */
+            number: number;
+            /**
+             * @description How people and their Claude Code name it, as in `claude "Work on Troupe task T-12"`.
+             * @example T-12
+             */
+            ref: string;
             /** @example Cut the trailer */
             title: string;
             /** @description Markdown. */

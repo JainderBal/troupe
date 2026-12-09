@@ -8,6 +8,9 @@ import type { ProjectRepository } from '../../src/repositories/projects.js';
 import type { TaskRepository } from '../../src/repositories/tasks.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
+/** Task numbers (#28), unique in each project as Postgres requires. */
+let taskNumbers = 0;
+
 export interface OpsHarness {
   readonly ops: OpsRepository;
   /** For the projects, tasks and people that ops details and checklists point at. */
@@ -82,6 +85,7 @@ export function opsContract(name: string, create: () => Promise<OpsHarness>): vo
       const created: Task = {
         id: nextId(),
         projectId: inProject,
+        number: (taskNumbers += 1),
         title: 'Book the venue',
         description: null,
         kind: 'ops',

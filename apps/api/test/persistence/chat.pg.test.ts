@@ -64,6 +64,7 @@ async function setting() {
   await tasks.insert({
     id: taskId,
     projectId,
+    number: 1,
     title: 'Edit the trailer',
     description: null,
     kind: 'work',

@@ -76,11 +76,17 @@ export const ACTIONS = Object.keys(POLICY) as readonly Action[];
 export type Policy = Readonly<Record<Action, ActionRule>>;
 
 /**
- * What a creator's own Claude Code may do through an agent token (#26). Anything else, such as
- * accepting terms, approving work, managing members or touching money, needs the creator in the
- * web app.
+ * What a creator's own Claude Code may do through an agent token (#26), still within its person's
+ * role: read the project, and work on tasks (#28): change and move them, post in their threads
+ * and keep output links. Anything else, such as accepting terms, approving work, managing members
+ * or touching money, needs the creator in the web app.
  */
-export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>(['project.read']);
+export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
+  'project.read',
+  'task.update',
+  'message.post',
+  'asset.add',
+]);
 
 /** A resource some actions are granted on only to the people it belongs to. */
 export interface OwnedResource {

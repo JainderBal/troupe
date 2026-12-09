@@ -36,6 +36,8 @@ export const MAX_DELIVERABLE_KEY_LENGTH = 64;
 export interface Task {
   readonly id: string;
   readonly projectId: string;
+  /** Its number in its project, from 1 and never reused: people call it `T-<number>` (#28). */
+  readonly number: number;
   readonly title: string;
   /** Markdown. */
   readonly description: string | null;
@@ -60,6 +62,23 @@ export interface Task {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly version: number;
+}
+
+/**
+ * How people and their agents name a task (#28): `T-` and its number in its project, short enough
+ * to type in a prompt (`claude "Work on Troupe task T-12"`).
+ */
+export function taskRef(task: Pick<Task, 'number'>): string {
+  return `T-${String(task.number)}`;
+}
+
+const TASK_REF = /^T-?(\d{1,9})$/i;
+
+/** The number a reference names: `T-12`, `t-12` or `T12`; null for anything else. */
+export function parseTaskRef(text: string): number | null {
+  const match = TASK_REF.exec(text.trim());
+  const number = match === null ? 0 : Number(match[1]);
+  return number >= 1 ? number : null;
 }
 
 /**

@@ -186,6 +186,7 @@ export class TaskService {
       const created: Task = {
         id: ids.next(),
         projectId,
+        number: await tasks.nextNumber(projectId),
         title: fields.title!,
         description: fields.description ?? null,
         kind: fields.kind ?? 'work',

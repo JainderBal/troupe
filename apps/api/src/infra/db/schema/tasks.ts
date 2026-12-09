@@ -4,10 +4,12 @@ import {
   check,
   date,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { TaskKind, TaskPriority, TaskStatus } from '../../../domain/tasks.js';
@@ -26,6 +28,8 @@ export const tasks = pgTable(
     projectId: uuid()
       .notNull()
       .references(() => projects.id, { onDelete: 'cascade' }),
+    // `T-<number>` (#28): unique in its project, given by `task_counters`.
+    number: integer().notNull(),
     title: text().notNull(),
     description: text(),
     kind: text().$type<TaskKind>().notNull(),
@@ -52,6 +56,8 @@ export const tasks = pgTable(
     index('tasks_assignee_idx').on(table.assigneeId),
     // What ops details and checklist items reference, so they stay in their task's project.
     unique('tasks_scope_key').on(table.projectId, table.id),
+    // A task by its reference, in a project or across a person's projects (#28).
+    uniqueIndex('tasks_number_idx').on(table.projectId, table.number),
     check('tasks_kind_check', sql`${table.kind} in ('work', 'ops')`),
     check(
       'tasks_status_check',
@@ -64,5 +70,21 @@ export const tasks = pgTable(
     ),
     check('tasks_rank_check', sql`${table.rank} ~ '^[0-9a-z]*[1-9a-z]$'`),
     check('tasks_version_check', sql`${table.version} >= 1`),
+    check('tasks_number_check', sql`${table.number} >= 1`),
   ],
+);
+
+/**
+ * Each project's last task number (#28), so a number is never given twice, not even after its
+ * task is deleted: `T-12` keeps meaning the task people called that.
+ */
+export const taskCounters = pgTable(
+  'task_counters',
+  {
+    projectId: uuid()
+      .primaryKey()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    lastNumber: integer().notNull(),
+  },
+  (table) => [check('task_counters_last_number_check', sql`${table.lastNumber} >= 1`)],
 );

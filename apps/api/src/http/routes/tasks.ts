@@ -10,6 +10,7 @@ import {
   TASK_KINDS,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  taskRef,
   UNASSIGNED,
 } from '../../domain/tasks.js';
 import type { Lane, TaskService } from '../../services/tasks.js';
@@ -34,6 +35,15 @@ const TaskSchema = z
   .object({
     id: z.uuid(),
     projectId: z.uuid(),
+    number: z.number().int().min(1).openapi({
+      description: 'Its number in its project, from 1 and never reused.',
+      example: 12,
+    }),
+    ref: z.string().openapi({
+      description:
+        'How people and their Claude Code name it, as in `claude "Work on Troupe task T-12"`.',
+      example: 'T-12',
+    }),
     title: z.string().openapi({ example: 'Cut the trailer' }),
     description: z.string().nullable().openapi({ description: 'Markdown.' }),
     kind: z.enum(TASK_KINDS).openapi({
@@ -379,6 +389,7 @@ const getMyLane = createRoute({
 function toTask(task: Task): z.infer<typeof TaskSchema> {
   return {
     ...task,
+    ref: taskRef(task),
     labels: [...task.labels],
     createdAt: task.createdAt.toISOString(),
     updatedAt: task.updatedAt.toISOString(),

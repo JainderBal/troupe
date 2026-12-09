@@ -14,6 +14,15 @@ import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 
+/** The memory table of each project's last task number (#28), keyed by project id. */
+export const TASK_COUNTERS = 'task_counters';
+
+export interface TaskCounter {
+  /** The project's id. */
+  readonly id: string;
+  readonly lastNumber: number;
+}
+
 function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
@@ -24,6 +33,7 @@ function dueKey(task: Task): string {
 
 export class MemoryTaskRepository implements TaskRepository {
   readonly #rows: MemoryTable<Task>;
+  readonly #counters: MemoryTable<TaskCounter>;
   readonly #projects: MemoryTable<Project>;
   readonly #memberships: MemoryTable<Membership>;
   /** What goes with a task (#20): its ops details, keyed by its id, and its checklist. */
@@ -38,6 +48,7 @@ export class MemoryTaskRepository implements TaskRepository {
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
+    this.#counters = new MemoryTable(store, TASK_COUNTERS);
     this.#projects = new MemoryTable(store, 'projects');
     this.#memberships = new MemoryTable(store, 'project_members');
     this.#opsDetails = new MemoryTable(store, 'ops_details');
@@ -48,7 +59,21 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#assets = new MemoryAssetTables(store);
   }
 
+  nextNumber(projectId: string): Promise<number> {
+    const counter = this.#counters.get(projectId);
+    const next: TaskCounter = { id: projectId, lastNumber: (counter?.lastNumber ?? 0) + 1 };
+    if (counter === null) this.#counters.insert(next);
+    else this.#counters.update(next);
+    return Promise.resolve(next.lastNumber);
+  }
+
   insert(task: Task): Promise<void> {
+    const taken = this.#project(task.projectId).some((other) => other.number === task.number);
+    if (taken) {
+      return Promise.reject(
+        new Error(`Task number ${String(task.number)} is taken in its project.`),
+      );
+    }
     this.#rows.insert(task);
     return Promise.resolve();
   }
@@ -56,6 +81,25 @@ export class MemoryTaskRepository implements TaskRepository {
   get(projectId: string, id: string): Promise<Task | null> {
     const task = this.#rows.get(id);
     return Promise.resolve(task?.projectId === projectId ? task : null);
+  }
+
+  getByNumber(projectId: string, number: number): Promise<Task | null> {
+    return Promise.resolve(this.#project(projectId).find((task) => task.number === number) ?? null);
+  }
+
+  listByNumber(userId: string, number: number): Promise<Task[]> {
+    const projectIds = new Set(
+      this.#memberships
+        .all()
+        .filter((membership) => membership.userId === userId && membership.leftAt === null)
+        .map((membership) => membership.projectId),
+    );
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((task) => task.number === number && projectIds.has(task.projectId))
+        .sort((a, b) => compare(a.projectId, b.projectId)),
+    );
   }
 
   update(task: Task): Promise<void> {
