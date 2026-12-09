@@ -17,6 +17,7 @@ import { MemoryAgreementRepository } from '../repositories/memory/agreements.js'
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
 import { MemoryRoleRepository } from '../repositories/memory/roles.js';
+import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
 import { MemoryOpsRepository } from '../repositories/memory/ops.js';
 import { MemoryReadRepository } from '../repositories/memory/reads.js';
@@ -46,6 +47,7 @@ import { EventRecorder } from '../services/events.js';
 import { InvitationService } from '../services/invitations.js';
 import { LifecycleService } from '../services/lifecycle.js';
 import { ProjectPageService } from '../services/project-pages.js';
+import { PublicPageService } from '../services/public-pages.js';
 import { RoleService } from '../services/roles.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
@@ -155,9 +157,11 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const pageVisitRepository = new MemoryPageVisitRepository(store, unitOfWork);
   const pages = new ProjectPageService({
     unitOfWork,
     projects: projectRepository,
+    visits: pageVisitRepository,
     authz,
     events,
     webUrl: TEST_WEB_ORIGIN,
@@ -170,6 +174,13 @@ export function createMemoryProjects(
     authz,
     events,
     ...deps,
+  });
+  const publicPages = new PublicPageService({
+    unitOfWork,
+    ...repositories,
+    roles: roleRepository,
+    visits: pageVisitRepository,
+    clock: deps.clock,
   });
   const taskRepository = new MemoryTaskRepository(store);
   const tasks = new TaskService({
@@ -391,6 +402,7 @@ export function createMemoryProjects(
     agreements,
     lifecycle,
     pages,
+    publicPages,
     roles,
     activity,
     tasks,
@@ -433,6 +445,7 @@ export function createMemoryProjects(
     noteRepository,
     briefRepository,
     roleRepository,
+    pageVisitRepository,
     storage,
     streamTickets,
     hub,

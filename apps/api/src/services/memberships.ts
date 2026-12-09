@@ -149,6 +149,42 @@ export class MembershipService {
     return members;
   }
 
+  /**
+   * Puts the actor on the project page (#92), or takes them off it. Owners are on the page
+   * whatever they choose; the choice counts if they become a member. Taking yourself off still
+   * works once the project is done. Choosing what you chose already changes nothing.
+   */
+  async showOnPage(actor: Actor, projectId: string, show: boolean): Promise<MemberListing> {
+    const { unitOfWork, authz, memberships, events, logger } = this.#deps;
+    const { listing, changed } = await unitOfWork.run(async () => {
+      const { membership } = await authz.require(
+        actor,
+        projectId,
+        show ? 'member.show' : 'member.hide',
+        { forUpdate: true },
+      );
+      const change = membership.showOnPage !== show;
+      if (change) {
+        await memberships.update({ ...membership, showOnPage: show });
+        await events.record({
+          type: show ? 'member.page_shown' : 'member.page_hidden',
+          projectId,
+          actor,
+          audience: { kind: 'members' },
+          payload: { membershipId: membership.id, userId: membership.userId },
+        });
+      }
+      return { listing: await this.#listing(projectId, membership.id), changed: change };
+    });
+    if (changed) {
+      logger.info(
+        { projectId, membershipId: listing.membership.id, showOnPage: show },
+        'member page choice changed',
+      );
+    }
+    return listing;
+  }
+
   /** The actor's referral code in the project. */
   async referral(actor: Actor, projectId: string): Promise<Referral> {
     const { membership } = await this.#deps.authz.require(actor, projectId, 'project.read');

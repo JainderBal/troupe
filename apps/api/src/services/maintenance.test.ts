@@ -9,6 +9,7 @@ import {
 import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
 import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
 import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
+import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
@@ -16,6 +17,7 @@ import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhook
 import { AGENT_CALL_RETENTION_MS, type AgentToolCall } from '../domain/agent-calls.js';
 import { type AgentToken, ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS, type Notification } from '../domain/notifications.js';
+import { VISIT_WINDOW_MS } from '../domain/public-pages.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
@@ -45,6 +47,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger,
     });
 
@@ -75,6 +78,8 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: 0,
       agentTokens: 0,
       agentToolCalls: 0,
+      pageVisitors: 0,
+      pageVisitSalts: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -104,6 +109,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -148,6 +154,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
@@ -175,6 +182,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();
@@ -216,6 +224,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ticket = (hash: string, expiresAt: string) =>
@@ -250,6 +259,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications,
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -298,6 +308,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens,
       agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -348,6 +359,7 @@ describe('MaintenanceService.purgeExpired', () => {
       notifications: new MemoryNotificationRepository(store),
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls,
+      pageVisits: new MemoryPageVisitRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -370,5 +382,46 @@ describe('MaintenanceService.purgeExpired', () => {
     clock.advance({ ms: 1 });
     expect(await service.purgeExpired()).toMatchObject({ agentToolCalls: 1 });
     expect(await agentToolCalls.listForToken('token-1', 10)).toHaveLength(1);
+  });
+
+  it('forgets page visitors after their hour, and visitor salts after their day (#92)', async () => {
+    const clock = new FixedClock('2026-02-01T23:30:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const pageVisits = new MemoryPageVisitRepository(store, uow);
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
+      streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
+      agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits,
+      logger: new MemoryLogger(),
+    });
+    const visit = (visitorKey: string) =>
+      uow.run(() =>
+        pageVisits.count(
+          { projectId: 'p1', memberId: null, visitorKey, day: '2026-02-01', at: clock.now() },
+          new Date(clock.now().getTime() - VISIT_WINDOW_MS),
+        ),
+      );
+    await visit('first');
+    await pageVisits.salt('2026-02-01', 'a'.repeat(43));
+    clock.advance({ ms: 10 * 60_000 });
+    await visit('second');
+
+    clock.advance({ ms: VISIT_WINDOW_MS - 10 * 60_000 });
+    expect(await service.purgeExpired()).toMatchObject({ pageVisitors: 0, pageVisitSalts: 1 });
+    clock.advance({ ms: 1 });
+    expect(await service.purgeExpired()).toMatchObject({ pageVisitors: 1, pageVisitSalts: 0 });
+    // The visitor still within their hour is still counted once.
+    expect(await visit('second')).toBe(false);
+    expect(await visit('first')).toBe(true);
   });
 });
