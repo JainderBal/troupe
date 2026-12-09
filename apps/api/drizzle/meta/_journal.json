@@ -246,6 +246,13 @@
       "when": 1796857206152,
       "tag": "0034_joining_members",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796858206879,
+      "tag": "0035_application_accepted_notices",
+      "breakpoints": true
     }
   ]
 }

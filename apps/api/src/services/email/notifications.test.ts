@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applicationAcceptedEmail,
   applicationDeclinedEmail,
   applicationReceivedEmail,
   assignmentEmail,
@@ -114,11 +115,27 @@ describe('notification emails', () => {
     expect(plain.text).toContain(`"Spring & Summer" didn't pick you this time.\n`);
   });
 
+  it('tells an applicant who picked them, and that the plan opens once terms are agreed', () => {
+    const rendered = renderEmail(applicationAcceptedEmail, { ...common, roleTitle: 'Editor <2>' });
+    expect(rendered.subject).toBe('Your application to Spring & Summer was accepted');
+    expect(rendered.text).toContain(
+      `Ada <Lovelace> picked you for Editor <2> in "Spring & Summer" on Troupe. Once the team ` +
+        `agrees terms that include you, you'll see the plan and the work.`,
+    );
+    expect(rendered.html).toContain(
+      'Ada &lt;Lovelace&gt; picked you for Editor &lt;2&gt; in <strong>Spring &amp; Summer</strong>',
+    );
+    expect(renderEmail(applicationAcceptedEmail, { ...common, roleTitle: null }).text).toContain(
+      'Ada <Lovelace> picked you in "Spring & Summer"',
+    );
+  });
+
   it('says why it was sent, and where to choose which arrive', () => {
     for (const rendered of [
       renderEmail(mentionEmail, { ...common, place: 'project' }),
       renderEmail(termsWaitingEmail, { ...common, version: 1 }),
       renderEmail(applicationReceivedEmail, { ...common, roleTitle: 'Editor' }),
+      renderEmail(applicationAcceptedEmail, { ...common, roleTitle: 'Editor' }),
       renderEmail(applicationDeclinedEmail, {
         projectTitle: 'Spring & Summer',
         roleTitle: 'Editor',

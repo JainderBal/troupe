@@ -295,6 +295,11 @@ export function notificationContract(
           roleId: randomUUID(),
           roleTitle: null,
         },
+        application_accepted: {
+          applicationId: randomUUID(),
+          roleId: randomUUID(),
+          roleTitle: 'Runner',
+        },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };

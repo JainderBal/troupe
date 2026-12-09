@@ -44,6 +44,7 @@ import { assertWebActor } from './authz.js';
 import type { EmailService } from './email/email-service.js';
 import { invitationEmail } from './email/invitation.js';
 import {
+  applicationAcceptedEmail,
   applicationDeclinedEmail,
   applicationReceivedEmail,
   assignmentEmail,
@@ -291,7 +292,8 @@ export class NotificationService {
   /**
    * Who the recipients are now: members still in the project, the invitee of an invitation still
    * waiting for them, the members yet to accept a proposal still open, the owners while an
-   * application waits for them, and an applicant while their application stays declined.
+   * application waits for them, and an applicant while their application stays declined, or
+   * stays accepted with them in the project (#94).
    */
   async #resolve(
     projectId: string,
@@ -328,7 +330,11 @@ export class NotificationService {
       }
       case 'applicant': {
         const application = await this.#deps.applications.get(recipients.applicationId);
-        if (application?.projectId !== projectId || application.status !== 'declined') {
+        if (application?.projectId !== projectId || application.status !== recipients.status) {
+          return NOBODY;
+        }
+        // Someone accepted who has left since is no longer told about the project.
+        if (recipients.status === 'accepted' && !memberIds.includes(application.applicantId)) {
           return NOBODY;
         }
         return { ...NOBODY, userIds: [application.applicantId], application };
@@ -436,6 +442,10 @@ export class NotificationService {
         };
         return (await email.queue({ to, template: applicationDeclinedEmail, data })).queued;
       }
+      case 'application_accepted': {
+        const data = { ...common, roleTitle: content.data.roleTitle };
+        return (await email.queue({ to, template: applicationAcceptedEmail, data })).queued;
+      }
     }
   }
 
@@ -478,6 +488,8 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
       return { ...actor, handle: null, avatarUrl: null };
     case 'application_declined':
       return null;
+    // They are in the project now, where they see who is.
+    case 'application_accepted':
     case 'invitation_received':
     case 'invitation_suggested':
     case 'mentioned':

@@ -155,7 +155,7 @@ describe('noticeOf', () => {
     });
   });
 
-  it('tells the owners of an application, and the applicant once it is declined', () => {
+  it('tells the owners of an application, and the applicant once it is decided', () => {
     const application = {
       applicationId: objectId,
       applicantId: linus,
@@ -174,7 +174,14 @@ describe('noticeOf', () => {
       kind: 'notify',
       projectId,
       content: { type: 'application_declined', data },
-      recipients: { kind: 'applicant', applicationId: objectId },
+      recipients: { kind: 'applicant', applicationId: objectId, status: 'declined' },
+    });
+    // Accepted, they are joining the project (#94).
+    expect(noticeOf(event('application.accepted', application))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'application_accepted', data },
+      recipients: { kind: 'applicant', applicationId: objectId, status: 'accepted' },
     });
     expect(
       noticeOf(event('application.declined', { ...application, roleTitle: null })),

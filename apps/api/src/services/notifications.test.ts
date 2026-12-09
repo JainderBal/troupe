@@ -444,6 +444,45 @@ describe('NotificationService', () => {
         expect(await inbox(ada)).toEqual([]);
         expect(await mails()).toEqual([]);
       });
+
+      it('tells the applicant they were accepted, and by whom, while they are in it (#94)', async () => {
+        const { application } = await memory.applications.apply(margaret, token, {
+          roleId: editorId,
+        });
+        await memory.relayEvents();
+        await memory.mail.email.clearMailbox();
+
+        await memory.applications.accept(ada, project.id, application.id);
+        await memory.relayEvents();
+
+        const data = { applicationId: application.id, roleId: editorId, roleTitle: 'Editor' };
+        expect(await inbox(margaret)).toEqual([{ type: 'application_accepted', data }]);
+        // They are in the project now, where they see who is.
+        const [toApplicant] = (await memory.notifications.list(margaret, { limit: 1 })).items;
+        expect(toApplicant?.actor).toMatchObject({ id: ada.userId, displayName: 'ada' });
+        const [accepted] = await mails();
+        expect(accepted).toMatchObject({
+          template: 'application-accepted',
+          to: devEmail('margaret'),
+          subject: 'Your application to Spring launch was accepted',
+        });
+        expect(accepted?.text).toContain('ada picked you for Editor in "Spring launch" on Troupe.');
+      });
+
+      it('tells nobody accepted who left before it was delivered', async () => {
+        const { application } = await memory.applications.apply(margaret, token, {
+          roleId: editorId,
+        });
+        await memory.relayEvents();
+        await memory.mail.email.clearMailbox();
+
+        await memory.applications.accept(ada, project.id, application.id);
+        await memory.members.leave(margaret, project.id);
+        await memory.relayEvents();
+
+        expect(await inbox(margaret)).toEqual([]);
+        expect(await mails()).toEqual([]);
+      });
     });
 
     it('leaves out members who left before it was delivered, and people outside the project', async () => {
