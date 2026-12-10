@@ -271,3 +271,34 @@ describe('StripePayments against stripe-mock: transfers (#44)', () => {
     for (const transfer of listed) expect(transfer.balanceTransactionId).toMatch(/^txn_/);
   });
 });
+
+describe('StripePayments against stripe-mock: payout transfers (#40)', () => {
+  it("sends a member's cut from Troupe's own balance, reads it back, and takes part of it back", async () => {
+    const made = await payments.createTransfer({
+      destination: 'acct_1Grace',
+      amountCents: 5_000,
+      currency: 'usd',
+      group: 'payout_00000000-0000-7000-8000-000000000002',
+      metadata: { troupe_transfer_id: '00000000-0000-7000-8000-000000000003' },
+      idempotencyKey: 'transfer:stripe-mock:5000',
+    });
+    expect(made.id).toMatch(/^tr_/);
+    expect(Number.isSafeInteger(made.amountReversedCents)).toBe(true);
+    expect(Array.isArray(made.reversals)).toBe(true);
+
+    const read = await payments.retrieveTransfer(made.id);
+    expect(read?.id).toMatch(/^tr_/);
+    expect(read?.balanceTransactionId).toMatch(/^txn_/);
+    for (const reversal of read?.reversals ?? []) expect(reversal.id).toMatch(/^trr_/);
+
+    const back = await payments.reverseTransfer({
+      transferId: made.id,
+      amountCents: 2_500,
+      metadata: { troupe_reversal_id: '00000000-0000-7000-8000-000000000009' },
+      idempotencyKey: 'reversal:stripe-mock',
+    });
+    expect(back?.id).toMatch(/^trr_/);
+    expect(Number.isSafeInteger(back?.amountCents)).toBe(true);
+    expect(back?.createdAt).toBeInstanceOf(Date);
+  });
+});

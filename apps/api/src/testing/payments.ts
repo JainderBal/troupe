@@ -11,6 +11,7 @@ import type {
   NewRefund,
   NewSetupCheckout,
   NewTransfer,
+  NewTransferReversal,
   OnboardingUrls,
   PaymentCheckout,
   PaymentCheckoutState,
@@ -23,7 +24,14 @@ import type {
   SetupCheckout,
   SetupCheckoutState,
   TransferRecord,
+  TransferReversalRecord,
 } from '../ports/payments.js';
+
+/** A transfer as the fake keeps it: as made, with its reversals, newest first. */
+export type FakeTransfer = NewTransfer &
+  Omit<TransferRecord, 'amountReversedCents' | 'reversals'> & {
+    reversals: TransferReversalRecord[];
+  };
 
 /** A payment as a test makes it, with what the test leaves out filled in. */
 export interface FakePaymentInput {
@@ -175,8 +183,15 @@ export class FakePayments implements Payments {
   readonly offSessionPayments = new Map<string, FakeOffSessionPayment>();
   /** Payment-mode Checkouts, by id. */
   readonly paymentCheckouts = new Map<string, FakePaymentCheckout>();
-  /** Transfers to members' payout accounts (#44), by id, as made. */
-  readonly transfers = new Map<string, NewTransfer & TransferRecord>();
+  /** Transfers to members' payout accounts (#44, #40), by id, as made. */
+  readonly transfers = new Map<string, FakeTransfer>();
+  /**
+   * When set, a transfer from the available balance (#40) fails, as Stripe's does while the
+   * money it pays out isn't available yet.
+   */
+  balanceShort = false;
+  /** Connected accounts that hold too little to give money back from a transfer (#40). */
+  readonly cantGiveBack = new Set<string>();
   /** What confirming each payment answered, by idempotency key. */
   readonly #confirmed = new Map<string, ChargeOutcome>();
   /** The customer, or the Checkout, each idempotency key made. */
@@ -796,15 +811,30 @@ export class FakePayments implements Payments {
    */
   createTransfer(input: NewTransfer): Promise<TransferRecord> {
     return Promise.resolve().then(() => {
-      this.#call(`createTransfer ${input.sourceChargeId}`);
+      this.#call(`createTransfer ${input.sourceChargeId ?? input.group}`);
       const made = this.#objectKeys.get(input.idempotencyKey);
       const existing = made === undefined ? undefined : this.transfers.get(made);
       if (existing !== undefined) return transferRecord(existing);
-      const charge = this.#charge(input.sourceChargeId);
       const account = this.#accounts.get(input.destination);
       if (account?.transfers !== 'active') {
         throw new Error(`The fake's account ${input.destination} can't receive transfers.`);
       }
+      if (input.sourceChargeId === undefined) {
+        if (this.balanceShort)
+          throw new Error('Stripe failed: invalid_request_error (balance_insufficient).');
+        if (input.amountCents <= 0) throw new Error(`Sending ${input.amountCents} is nothing.`);
+        const transfer: FakeTransfer = {
+          ...input,
+          id: this.#next('tr'),
+          balanceTransactionId: this.#next('txn'),
+          createdAt: this.linksExpireAt,
+          reversals: [],
+        };
+        this.transfers.set(transfer.id, transfer);
+        this.#objectKeys.set(input.idempotencyKey, transfer.id);
+        return transferRecord(transfer);
+      }
+      const charge = this.#charge(input.sourceChargeId);
       const sent = [...this.transfers.values()]
         .filter(({ sourceChargeId }) => sourceChargeId === charge.id)
         .reduce((total, { amountCents }) => total + amountCents, 0);
@@ -820,11 +850,12 @@ export class FakePayments implements Payments {
       ) {
         throw new Error(`Sending ${input.amountCents} is more than is left of ${charge.id}.`);
       }
-      const transfer = {
+      const transfer: FakeTransfer = {
         ...input,
         id: this.#next('tr'),
         balanceTransactionId: this.#next('txn'),
         createdAt: charge.createdAt,
+        reversals: [],
       };
       this.transfers.set(transfer.id, transfer);
       this.#objectKeys.set(input.idempotencyKey, transfer.id);
@@ -842,6 +873,60 @@ export class FakePayments implements Payments {
     });
   }
 
+  retrieveTransfer(transferId: string): Promise<TransferRecord | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`retrieveTransfer ${transferId}`);
+      const transfer = this.transfers.get(transferId);
+      return transfer === undefined ? null : transferRecord(transfer);
+    });
+  }
+
+  /**
+   * Takes money back from a transfer, as Stripe does: never more than is left of it, and nothing
+   * from an account that holds too little.
+   */
+  reverseTransfer(input: NewTransferReversal): Promise<TransferReversalRecord | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`reverseTransfer ${input.transferId}`);
+      const transfer = this.transfers.get(input.transferId);
+      if (transfer === undefined) throw new Error(`The fake has no transfer ${input.transferId}.`);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      const existing = transfer.reversals.find(({ id }) => id === made);
+      if (existing !== undefined) return existing;
+      if (this.cantGiveBack.has(transfer.destination)) return null;
+      const left = transfer.amountCents - reversedOf(transfer);
+      if (input.amountCents <= 0 || input.amountCents > left) {
+        throw new Error(`Taking back ${input.amountCents} is more than is left of ${transfer.id}.`);
+      }
+      return this.#reverse(transfer, input.amountCents, input.metadata, input.idempotencyKey);
+    });
+  }
+
+  /** Someone takes money back from a transfer at Stripe, as from its dashboard. */
+  reverseByHand(transferId: string, amountCents: number): TransferReversalRecord {
+    const transfer = this.transfers.get(transferId);
+    if (transfer === undefined) throw new Error(`The fake has no transfer ${transferId}.`);
+    return this.#reverse(transfer, amountCents, {}, null);
+  }
+
+  #reverse(
+    transfer: FakeTransfer,
+    amountCents: number,
+    metadata: Readonly<Record<string, string>>,
+    key: string | null,
+  ): TransferReversalRecord {
+    const reversal: TransferReversalRecord = {
+      id: this.#next('trr'),
+      amountCents,
+      balanceTransactionId: this.#next('txn'),
+      metadata: { ...metadata },
+      createdAt: this.linksExpireAt,
+    };
+    transfer.reversals.unshift(reversal);
+    if (key !== null) this.#objectKeys.set(key, reversal.id);
+    return reversal;
+  }
+
   /**
    * Forgets every idempotency key, as Stripe does a day after a key is used: a request made again
    * then is made anew.
@@ -851,9 +936,22 @@ export class FakePayments implements Payments {
   }
 }
 
-function transferRecord(transfer: NewTransfer & TransferRecord): TransferRecord {
+function reversedOf(transfer: FakeTransfer): number {
+  return transfer.reversals.reduce((total, { amountCents }) => total + amountCents, 0);
+}
+
+function transferRecord(transfer: FakeTransfer): TransferRecord {
   const { id, amountCents, currency, balanceTransactionId, metadata, createdAt } = transfer;
-  return { id, amountCents, currency, balanceTransactionId, metadata, createdAt };
+  return {
+    id,
+    amountCents,
+    currency,
+    balanceTransactionId,
+    metadata,
+    createdAt,
+    amountReversedCents: reversedOf(transfer),
+    reversals: transfer.reversals.map((reversal) => ({ ...reversal })),
+  };
 }
 
 function outcomeOf(payment: FakeOffSessionPayment): ChargeOutcome {

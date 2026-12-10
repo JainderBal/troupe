@@ -429,6 +429,54 @@ describe('noticeOf', () => {
     );
   });
 
+  it("asks everyone who works in the project to approve a payout's statement, each version (#40)", () => {
+    const facts = {
+      payoutId: objectId,
+      number: 2,
+      statementVersion: 3,
+      heldCents: 0,
+      currency: 'usd',
+    };
+    for (const type of ['payout.proposed', 'payout.restated']) {
+      expect(noticeOf(event(type, facts, { via: 'system' }))).toEqual({
+        kind: 'notify',
+        projectId,
+        content: { type: 'payout_proposed', data: facts },
+        recipients: { kind: 'project_members' },
+      });
+    }
+    expect(() => noticeOf(event('payout.proposed', { ...facts, statementVersion: -1 }))).toThrow(
+      'no valid "statementVersion"',
+    );
+    expect(() => noticeOf(event('payout.restated', { ...facts, currency: 'jpy' }))).toThrow(
+      'no valid "currency"',
+    );
+  });
+
+  it('tells only its member that a transfer waits for their payout account, and again later (#40)', () => {
+    const held = {
+      payoutId: objectId,
+      transferId: otherId,
+      userId: grace,
+      amountCents: 40_000,
+      currency: 'cad',
+    };
+    for (const type of ['transfer.held', 'transfer.still_held']) {
+      expect(noticeOf(event(type, held, { via: 'system' }))).toEqual({
+        kind: 'notify',
+        projectId,
+        content: {
+          type: 'payout_held',
+          data: { payoutId: objectId, transferId: otherId, amountCents: 40_000, currency: 'cad' },
+        },
+        recipients: { kind: 'users', userIds: [grace] },
+      });
+    }
+    expect(() => noticeOf(event('transfer.held', { ...held, userId: 'grace' }))).toThrow(
+      'no valid "userId"',
+    );
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

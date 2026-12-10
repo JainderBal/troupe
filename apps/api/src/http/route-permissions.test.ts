@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paymentMetadata } from '../domain/ledger.js';
+import { newPayout } from '../domain/payouts.js';
 import { openCancelRequest } from '../testing/cancel-requests.js';
 import { openCost } from '../testing/costs.js';
 import { createTestApp } from '../testing/http.js';
@@ -54,6 +55,8 @@ interface Ids {
   readonly ownTaskId: string;
   /** Ada's open cost, which she and Grace share (#42). */
   readonly costId: string;
+  /** The project's first payout, waiting for everyone's approval (#40). */
+  readonly payoutId: string;
 }
 
 interface Expectation {
@@ -433,6 +436,29 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: (ids) => ({ assetId: ids.assetId, spentCents: 5_000, note: 'Paid at the door.' }),
   },
   'GET /api/v1/projects/{projectId}/costs/{costId}/history': { access: 'member' },
+  // Troupe proposed a payout, which waits for everyone's approval (#40). Before the project is
+  // done each answers 409 `project_not_done`. Once it is, an owner can't propose another while this
+  // one waits, and its statement, worked out before the backer paid, is restated as it's approved.
+  'GET /api/v1/projects/{projectId}/payouts': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/payouts/{payoutId}': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/payouts': {
+    access: 'owner',
+    ledger: true,
+    refusable: true,
+    body: () => ({}),
+  },
+  'POST /api/v1/projects/{projectId}/payouts/{payoutId}/approve': {
+    access: 'member',
+    ledger: true,
+    refusable: true,
+    body: () => ({ statementVersion: 1 }),
+  },
+  'POST /api/v1/projects/{projectId}/payouts/{payoutId}/decline': {
+    access: 'member',
+    ledger: true,
+    body: () => ({ statementVersion: 1, comment: 'The poster sale is missing.' }),
+  },
+  'GET /api/v1/me/transfers': { access: 'signed-in' },
   'GET /api/v1/me/contributions': { access: 'signed-in' },
   'POST /api/v1/me/contributions/{contributionId}/checkout': { access: 'signed-in' },
   'POST /api/v1/public/pages/{token}/pledges': {
@@ -512,6 +538,7 @@ function request(
     cancelRequestId: PARAMETER,
     ownTaskId: PARAMETER,
     costId: PARAMETER,
+    payoutId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -530,6 +557,7 @@ function request(
     .replace('{submissionId}', ids.submissionId)
     .replace('{incomeId}', ids.incomeId)
     .replace('{costId}', ids.costId)
+    .replace('{payoutId}', ids.payoutId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -663,10 +691,11 @@ describe('route permissions', () => {
  * hand in, and handed in the work of another (Grace's also stand for Linus's). A backer paid into
  * the project through Stripe, Ada drafted its campaign, and asked to cancel the project (#99),
  * which completing it lapses. Ada proposed a cost, for a task of hers, that she and Grace share
- * (#42), which completing it lapses too. Linus is not in it.
+ * (#42), which completing it lapses too. Troupe proposed the project's first payout (#40), which
+ * waits for everyone's approval. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
-  const { app, projects } = createTestApp();
+  const { app, projects, clock } = createTestApp();
   const created = await app.request('/api/v1/projects', {
     method: 'POST',
     headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
@@ -814,6 +843,19 @@ async function matrixProject(operation: Operation) {
     taskId: ownTaskIds.get('ada')!,
     memberIds: [ada, grace],
   });
+  const payoutId = '00000000-0000-7000-8000-00000000a0a0';
+  await projects.unitOfWork.run(() =>
+    projects.payoutRepository.insert(
+      newPayout({
+        id: payoutId,
+        projectId,
+        number: 1,
+        statement: { currency: 'usd', heldCents: 0, income: [], lines: [], payees: [] },
+        proposedBy: null,
+        now: clock.now(),
+      }),
+    ),
+  );
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -834,6 +876,7 @@ async function matrixProject(operation: Operation) {
         cancelRequestId,
         ownTaskId: ownTaskIds.get(owner)!,
         costId,
+        payoutId,
       }),
     );
   };
