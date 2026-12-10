@@ -456,6 +456,21 @@ const MemberMoneySchema = z
   })
   .openapi('MemberMoney', { description: "One person's money in the project, in one currency." });
 
+const SettleUpMonthSchema = z
+  .object({
+    sourceKey: z.string(),
+    month: z.string().openapi({ description: '`YYYY-MM`.', example: '2027-03' }),
+    userId: z.uuid().openapi({ description: "Who declared: the source's receiver then." }),
+    declarations: z.int().openapi({ description: 'Declarations not cancelled.' }),
+    declaredCents: z.int().openapi({ description: 'What they add up to.' }),
+    paidCents: z.int().openapi({ description: 'Of it, what was paid in by the end of the range.' }),
+  })
+  .openapi('SettleUpMonth', {
+    description:
+      'What the receiver of a settled-up source declared for one month, and what of it they ' +
+      'paid in (#100): their declarations made in the range.',
+  });
+
 const CurrencyMoneySchema = z
   .object({
     currency: z.enum(SUPPORTED_CURRENCIES),
@@ -519,6 +534,11 @@ const CurrencyMoneySchema = z
       description:
         'Everyone who works in the project, in the order they joined, then anyone else money ' +
         'moved for, such as someone who left.',
+    }),
+    settleUps: z.array(SettleUpMonthSchema).openapi({
+      description:
+        "Each settled-up source's months, in the order of `sources`, each oldest first: what " +
+        'was declared and paid in. Cancelled declarations count nowhere.',
     }),
   })
   .openapi('CurrencyMoney');
@@ -713,6 +733,7 @@ function toCurrencyMoney(money: CurrencyMoney): z.infer<typeof CurrencyMoneySche
       buyers: member.buyers,
       boughtCents: member.boughtCents,
     })),
+    settleUps: money.settleUps.map((settled) => ({ ...settled })),
   };
 }
 
