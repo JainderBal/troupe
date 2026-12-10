@@ -20,6 +20,7 @@ import type { ReadService } from '../services/reads.js';
 import type { RealtimeService } from '../services/realtime.js';
 import type { BriefService } from '../services/briefs.js';
 import type { NoteService } from '../services/notes.js';
+import type { ReviewService } from '../services/reviews.js';
 import type { SubmissionService } from '../services/submissions.js';
 import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
@@ -122,6 +123,8 @@ export interface HttpDeps {
   readonly kits: KitService;
   /** Members' deliveries, and how they are approved (#33). */
   readonly submissions: SubmissionService;
+  /** Owners' reviews of deliveries, and what they deliver (#34). */
+  readonly reviews: ReviewService;
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;

@@ -167,6 +167,38 @@ const ReleaseDaySchema = z
       "actor is null: Troupe reminds you, once, from 9:00 in the project's time zone.",
   });
 
+const SubmissionNoticeDataSchema = z.object({
+  submissionId: z.uuid(),
+  taskId: z.uuid(),
+  title: z.string().openapi({ description: "The task's title when it was reviewed." }),
+  revision: z.number().int().openapi({ description: 'The revision reviewed.' }),
+});
+
+const SubmissionApprovedSchema = z
+  .object({
+    ...common,
+    type: z.literal('submission_approved'),
+    data: SubmissionNoticeDataSchema,
+  })
+  .openapi('SubmissionApprovedNotification', {
+    description:
+      'The owners approved the work you handed in (#34): its task is done. The actor is the ' +
+      'owner whose approval completed it; Troupe (`via: system`) when the approvals given met ' +
+      'the rule once the owners or the review policy changed.',
+  });
+
+const ChangesRequestedSchema = z
+  .object({
+    ...common,
+    type: z.literal('changes_requested'),
+    data: SubmissionNoticeDataSchema,
+  })
+  .openapi('ChangesRequestedNotification', {
+    description:
+      'An owner asked for changes to the work you handed in (#34): its review says which. Hand ' +
+      'in a new revision once you have made them.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -178,6 +210,8 @@ const NotificationSchema = z
     ApplicationDeclinedSchema,
     ApplicationAcceptedSchema,
     ReleaseDaySchema,
+    SubmissionApprovedSchema,
+    ChangesRequestedSchema,
   ])
   .openapi('Notification');
 

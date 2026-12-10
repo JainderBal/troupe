@@ -143,7 +143,7 @@ const submissionFields = {
   version: z.number().int(),
 };
 
-const SubmissionSummarySchema = z
+export const SubmissionSummarySchema = z
   .object(submissionFields)
   .openapi('SubmissionSummary', { description: "A member's work, handed in for review." });
 
@@ -411,7 +411,7 @@ function toPolicy(policy: ReviewPolicy): z.infer<typeof ReviewPolicySchema> {
   };
 }
 
-function toSummary({
+export function toSummary({
   submission,
   task,
   submitter,
