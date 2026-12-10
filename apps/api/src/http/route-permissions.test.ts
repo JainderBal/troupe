@@ -360,6 +360,16 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/me/payout-account/onboarding-link': { access: 'signed-in' },
   'POST /api/v1/me/payout-account/dashboard-link': { access: 'signed-in' },
   'POST /api/v1/me/payout-account/refresh': { access: 'signed-in' },
+  'GET /api/v1/projects/{projectId}/campaign': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
+  'PUT /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
+  'POST /api/v1/projects/{projectId}/campaign/launch': { access: 'owner' },
+  'POST /api/v1/public/pages/{token}/pledges': {
+    access: 'public',
+    body: () => ({ email: 'backer@example.com', amountCents: 2_500 }),
+  },
+  'POST /api/v1/public/pledges/preview': { access: 'public', body: () => ({ token: TOKEN }) },
+  'POST /api/v1/public/pledges/cancel': { access: 'public', body: () => ({ token: TOKEN }) },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -369,6 +379,8 @@ const PARAMETER = '00000000-0000-7000-8000-00000000abcd';
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 /** A well-formed invitation token that matches no invitation. */
 const TOKEN = 'matrix-token-that-matches-nothing-0000000000';
+/** The campaign Ada drafts (#97), at version 1: sending it again changes nothing. */
+const CAMPAIGN = { goalCents: 100_000, deadline: '2026-03-01T18:00:00.000Z', rewards: [] };
 
 interface Operation {
   readonly method: (typeof METHODS)[number];
@@ -569,7 +581,7 @@ describe('route permissions', () => {
  * Grace's Claude Code proposed a task for each caller, and Ada opened a role and the project's
  * page, through which Margaret applied for the role with a file. Ada and Grace each have a task to
  * hand in, and handed in the work of another (Grace's also stand for Linus's). A backer paid into
- * the project through Stripe. Linus is not in it.
+ * the project through Stripe, and Ada drafted its campaign. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -706,6 +718,7 @@ async function matrixProject(operation: Operation) {
   const recorded = await projects.ledger.recordPayment(paid.id);
   if (recorded.kind === 'skipped') throw new Error(`The payment was skipped: ${recorded.reason}`);
   const incomeId = recorded.income.id;
+  expect((await call('ada', 'POST', 'campaign', CAMPAIGN)).status).toBe(201);
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(

@@ -24,6 +24,7 @@ describe('worker with Postgres', () => {
         'stripe.event',
         'ledger.fee',
         'ledger.reconcile',
+        'pledge.release-card',
         'events.memberships',
         'events.activity',
         'events.notifications',

@@ -369,10 +369,11 @@ describe('ProjectService', () => {
           'chat.mark_read',
           'asset.add',
           'money.read',
+          'campaign.read',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
-      // person's kit (#52), and reviews teammates' work as advice (#35).
+      // person's kit (#52), reviews teammates' work as advice (#35), and reads the campaign (#97).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -386,6 +387,7 @@ describe('ProjectService', () => {
           'note.add',
           'message.post',
           'asset.add',
+          'campaign.read',
         ],
       });
       // Someone still joining (#94): the project, its roles, members and terms, their kit (#52),
@@ -405,8 +407,8 @@ describe('ProjectService', () => {
         ownActions: ['terms.withdraw'],
       });
       await setStatus(created.id, 'done');
-      // Reading, taking the page (#90) or yourself off it (#92) out of reach, and the money, which
-      // still comes and goes once the work is over (#39).
+      // Reading, the campaign too (#97), taking the page (#90) or yourself off it (#92) out of
+      // reach, and the money, which still comes and goes once the work is over (#39).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -418,6 +420,7 @@ describe('ProjectService', () => {
           'chat.mark_read',
           'money.read',
           'money.reconcile',
+          'campaign.read',
         ],
       });
     });

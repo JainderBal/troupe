@@ -775,3 +775,201 @@ describe("StripePayments' connected accounts", () => {
     });
   });
 });
+
+describe("StripePayments' backers (#97)", () => {
+  const metadata = {
+    troupe_project_id: '00000000-0000-7000-8000-000000000001',
+    troupe_pledge_id: '00000000-0000-7000-8000-000000000002',
+  };
+  const session = {
+    id: 'cs_test_1',
+    object: 'checkout.session',
+    mode: 'setup',
+    status: 'open',
+    url: 'https://checkout.stripe.com/c/pay/cs_test_1',
+    expires_at: AT.getTime() / 1_000 + 3_600,
+    customer: 'cus_1Backer',
+    metadata,
+    setup_intent: 'seti_1',
+  };
+  const refused = {
+    status: 400,
+    body: { error: { type: 'invalid_request_error', message: 'cus_1Backer cannot do that' } },
+  };
+
+  function openCheckout(payments: StripePayments) {
+    return payments.createSetupCheckout({
+      customerId: 'cus_1Backer',
+      currency: 'usd',
+      successUrl: 'https://app.example.com/p/page?pledged=1',
+      cancelUrl: 'https://app.example.com/p/page',
+      expiresAt: seconds(3_600),
+      metadata,
+      idempotencyKey: 'pledge:1:checkout',
+    });
+  }
+
+  it("makes a backer's customer, once per key", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/customers': { body: { id: 'cus_1Backer', object: 'customer' } },
+    });
+
+    const customer = await payments.createCustomer({
+      email: 'backer@example.com',
+      metadata,
+      idempotencyKey: 'pledge:1:customer',
+    });
+
+    expect(customer).toEqual({ id: 'cus_1Backer' });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:1:customer');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      email: 'backer@example.com',
+      'metadata[troupe_project_id]': metadata.troupe_project_id,
+      'metadata[troupe_pledge_id]': metadata.troupe_pledge_id,
+    });
+  });
+
+  it('opens a Checkout that saves a card and charges nothing, until the time Troupe sets', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/checkout/sessions': { body: session },
+    });
+
+    expect(await openCheckout(payments)).toEqual({
+      id: 'cs_test_1',
+      url: 'https://checkout.stripe.com/c/pay/cs_test_1',
+      expiresAt: seconds(3_600),
+    });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:1:checkout');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      mode: 'setup',
+      customer: 'cus_1Backer',
+      currency: 'usd',
+      'allowed_payment_method_types[0]': 'card',
+      success_url: 'https://app.example.com/p/page?pledged=1',
+      cancel_url: 'https://app.example.com/p/page',
+      expires_at: String(AT.getTime() / 1_000 + 3_600),
+      'metadata[troupe_project_id]': metadata.troupe_project_id,
+      'metadata[troupe_pledge_id]': metadata.troupe_pledge_id,
+      'setup_intent_data[metadata][troupe_project_id]': metadata.troupe_project_id,
+      'setup_intent_data[metadata][troupe_pledge_id]': metadata.troupe_pledge_id,
+    });
+  });
+
+  it('refuses a Checkout Stripe answered without its page', async () => {
+    const { payments } = stripeRecording({
+      'POST /v1/checkout/sessions': { body: { ...session, url: null } },
+    });
+
+    await expect(openCheckout(payments)).rejects.toThrow('without its page');
+  });
+
+  it('reads a Checkout with the card its SetupIntent saved', async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/checkout/sessions/cs_test_1': {
+        body: {
+          ...session,
+          status: 'complete',
+          setup_intent: {
+            id: 'seti_1',
+            object: 'setup_intent',
+            status: 'succeeded',
+            payment_method: 'pm_1Card',
+          },
+        },
+      },
+    });
+
+    expect(await payments.retrieveSetupCheckout('cs_test_1')).toEqual({
+      id: 'cs_test_1',
+      status: 'complete',
+      customerId: 'cus_1Backer',
+      metadata,
+      setupIntentId: 'seti_1',
+      paymentMethodId: 'pm_1Card',
+    });
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/checkout/sessions/cs_test_1',
+    ]);
+  });
+
+  it("reads no card before its SetupIntent succeeded, and null for a Checkout Stripe doesn't have", async () => {
+    const pending = {
+      id: 'seti_1',
+      object: 'setup_intent',
+      status: 'requires_payment_method',
+      payment_method: 'pm_1Card',
+    };
+    const { payments } = stripeRecording({
+      'GET /v1/checkout/sessions/cs_test_1': { body: { ...session, setup_intent: pending } },
+      'GET /v1/checkout/sessions/cs_test_2': {
+        body: { ...session, id: 'cs_test_2', status: 'expired', setup_intent: null },
+      },
+    });
+
+    expect(await payments.retrieveSetupCheckout('cs_test_1')).toMatchObject({
+      status: 'open',
+      setupIntentId: 'seti_1',
+      paymentMethodId: null,
+    });
+    expect(await payments.retrieveSetupCheckout('cs_test_2')).toMatchObject({
+      status: 'expired',
+      setupIntentId: null,
+      paymentMethodId: null,
+    });
+    expect(await payments.retrieveSetupCheckout('cs_test_gone')).toBeNull();
+  });
+
+  it('takes a card off its customer, and leaves one already off or gone', async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/payment_methods/pm_1Card': {
+        body: { id: 'pm_1Card', object: 'payment_method', customer: 'cus_1Backer' },
+      },
+      'POST /v1/payment_methods/pm_1Card/detach': {
+        body: { id: 'pm_1Card', object: 'payment_method', customer: null },
+      },
+      'GET /v1/payment_methods/pm_1Off': {
+        body: { id: 'pm_1Off', object: 'payment_method', customer: null },
+      },
+    });
+
+    await payments.detachPaymentMethod('pm_1Card');
+    await payments.detachPaymentMethod('pm_1Off');
+    await payments.detachPaymentMethod('pm_1Gone');
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/payment_methods/pm_1Card',
+      'POST /v1/payment_methods/pm_1Card/detach',
+      'GET /v1/payment_methods/pm_1Off',
+      'GET /v1/payment_methods/pm_1Gone',
+    ]);
+  });
+
+  it.each([
+    ['making a customer', 'POST /v1/customers'],
+    ['opening a Checkout', 'POST /v1/checkout/sessions'],
+    ['reading a Checkout', 'GET /v1/checkout/sessions/cs_test_1'],
+    ['taking a card off', 'POST /v1/payment_methods/pm_1Card/detach'],
+  ])("reports a refusal %s as Stripe's failure, without Stripe's words", async (_case, route) => {
+    const { payments } = stripeRecording({
+      'GET /v1/payment_methods/pm_1Card': {
+        body: { id: 'pm_1Card', object: 'payment_method', customer: 'cus_1Backer' },
+      },
+      [route]: refused,
+    });
+    const calls = {
+      'POST /v1/customers': () =>
+        payments.createCustomer({ email: 'backer@example.com', metadata, idempotencyKey: 'k' }),
+      'POST /v1/checkout/sessions': () => openCheckout(payments),
+      'GET /v1/checkout/sessions/cs_test_1': () => payments.retrieveSetupCheckout('cs_test_1'),
+      'POST /v1/payment_methods/pm_1Card/detach': () => payments.detachPaymentMethod('pm_1Card'),
+    } as Record<string, () => Promise<unknown>>;
+
+    const failure = await calls[route]?.().catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(ExternalService);
+    expect(failure).toMatchObject({
+      code: 'stripe_failed',
+      message: 'Stripe failed: StripeInvalidRequestError.',
+    });
+  });
+});

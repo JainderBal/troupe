@@ -99,7 +99,7 @@ describe('kit routes', () => {
         via: null,
         updatedAt: null,
       },
-      counts: { visits: 0, applications: 0 },
+      counts: { visits: 0, applications: 0, backers: 0 },
       releaseDate: null,
     });
     expect((await json(await call('GET', kit, 'linus'), 200)).kit).toMatchObject({
@@ -134,10 +134,12 @@ describe('kit routes', () => {
     expect((await json(await call('GET', kit, 'grace'), 200)).counts).toEqual({
       visits: 2,
       applications: 1,
+      backers: 0,
     });
     expect((await json(await call('GET', kit, 'ada'), 200)).counts).toEqual({
       visits: 0,
       applications: 0,
+      backers: 0,
     });
   });
 
