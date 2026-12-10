@@ -138,13 +138,15 @@ For Troupe this means:
   Without it, briefs use templates.
 - **Payments (Stripe, test mode only)**: set `STRIPE_SECRET_KEY` to the account's test-mode secret
   key, `sk_test_…`; live and restricted keys are refused. In Stripe's Dashboard, in test mode, add
-  two webhook endpoints: one for events on your account, at
-  `https://troupe-api.onrender.com/api/webhooks/stripe`, and one for events on connected
-  accounts, at `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, each listening to
-  the event types the payment features handle
-  ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)). Set `STRIPE_WEBHOOK_SECRET` and
-  `STRIPE_CONNECT_WEBHOOK_SECRET` to their signing secrets. A sleeping service takes longer to
-  wake than Stripe waits, so an event sent while it sleeps arrives on Stripe's retry.
+  a webhook endpoint for events on your account, at
+  `https://troupe-api.onrender.com/api/webhooks/stripe`, listening to `payment_intent.succeeded`,
+  `charge.refunded`, `charge.refund.updated` and the five `charge.dispute.*` events
+  ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)), and set `STRIPE_WEBHOOK_SECRET` to its
+  signing secret. Payout accounts (#37) add a second endpoint, for events on connected accounts,
+  at `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, with
+  `STRIPE_CONNECT_WEBHOOK_SECRET`; until then the API warns at start that it is missing. A
+  sleeping service takes longer to wake than Stripe waits, so an event sent while it sleeps
+  arrives on Stripe's retry.
 
 `.env.example` documents every variable.
 

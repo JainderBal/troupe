@@ -50,6 +50,7 @@ import { registerClaudeCodeRoutes } from './routes/claude-code.js';
 import { registerMcpRoute } from './routes/mcp.js';
 import { registerNoteRoutes } from './routes/notes.js';
 import { registerBriefRoutes } from './routes/briefs.js';
+import { registerMoneyRoutes } from './routes/money.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerOpsRoutes } from './routes/ops.js';
@@ -193,6 +194,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerTaskProposalRoutes(app, deps.taskProposals);
   registerNoteRoutes(app, deps.notes);
   registerBriefRoutes(app, deps.briefs);
+  registerMoneyRoutes(app, deps.ledger, deps.reconciliations);
   registerOpsRoutes(app, deps.ops);
   registerChatRoutes(app, deps.chat);
   registerReadRoutes(app, deps.reads);

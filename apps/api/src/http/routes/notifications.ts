@@ -199,6 +199,25 @@ const ChangesRequestedSchema = z
       'in a new revision once you have made them.',
   });
 
+const ReconciliationMismatchSchema = z
+  .object({
+    ...common,
+    type: z.literal('reconciliation_mismatch'),
+    data: z.object({
+      reconciliationId: z.uuid(),
+      mismatches: z
+        .number()
+        .int()
+        .openapi({ description: "How many differences it couldn't fix." }),
+    }),
+  })
+  .openapi('ReconciliationMismatchNotification', {
+    description:
+      "To owners: comparing the project's ledger with Stripe found differences it couldn't fix " +
+      '(#39). Its reconciliation lists them. No actor: Troupe compared them, daily or because an ' +
+      'owner asked.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -212,6 +231,7 @@ const NotificationSchema = z
     ReleaseDaySchema,
     SubmissionApprovedSchema,
     ChangesRequestedSchema,
+    ReconciliationMismatchSchema,
   ])
   .openapi('Notification');
 

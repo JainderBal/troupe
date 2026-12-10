@@ -50,4 +50,33 @@ describe('StripePayments against stripe-mock', () => {
 
     expect(event?.id).toMatch(/^evt_/);
   });
+
+  it('reads a payment, expanding its latest charge', async () => {
+    const payment = await payments.retrievePayment('pi_1Q2w3E4r5T6y7U8i');
+
+    expect(payment?.id).toMatch(/^pi_/);
+    expect(typeof payment?.status).toBe('string');
+    expect(Number.isSafeInteger(payment?.amountCents)).toBe(true);
+    expect(payment?.createdAt).toBeInstanceOf(Date);
+    expect(payment?.metadata).toBeTypeOf('object');
+  });
+
+  it('reads a charge with its balance transaction, refunds and disputes', async () => {
+    const charge = await payments.retrieveCharge('ch_1Q2w3E4r5T6y7U8i');
+
+    expect(charge?.id).toMatch(/^ch_/);
+    expect(charge?.createdAt).toBeInstanceOf(Date);
+    expect(charge?.balance?.id ?? null).toSatisfy(
+      (id: string | null) => id === null || id.startsWith('txn_'),
+    );
+    for (const refund of charge?.refunds ?? []) expect(refund.id).toMatch(/^re_/);
+    for (const dispute of charge?.disputes ?? []) expect(typeof dispute.status).toBe('string');
+  });
+
+  it('lists payments created since a time, with their latest charges', async () => {
+    const list = await payments.listPayments(new Date('2026-12-06T10:00:00.000Z'), 10);
+
+    expect(list.payments.length).toBeGreaterThan(0);
+    expect(list.payments.every(({ id }) => id.startsWith('pi_'))).toBe(true);
+  });
 });

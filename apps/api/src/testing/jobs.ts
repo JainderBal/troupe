@@ -19,6 +19,8 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     briefs: unused,
     kits: unused,
     stripeEvents: unused,
+    ledger: unused,
+    reconciliations: unused,
     ...services,
   };
 }

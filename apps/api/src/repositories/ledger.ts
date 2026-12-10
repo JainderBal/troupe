@@ -1,0 +1,74 @@
+import type { Holding, Income, IncomeKind, LedgerEntry, Reconciliation } from '../domain/ledger.js';
+import type { TimePosition } from '../domain/pagination.js';
+
+/** A page of a project's income, newest payment first. */
+export interface IncomeQuery {
+  /** Paid at or after. */
+  readonly from: Date | null;
+  /** Paid before. */
+  readonly to: Date | null;
+  readonly kind: IncomeKind | null;
+  readonly sourceKey: string | null;
+  readonly refCode: string | null;
+  /** Where the previous page ended: its last income's `paidAt` and id. */
+  readonly before: TimePosition | null;
+  readonly limit: number;
+}
+
+/** A page of a project's ledger, newest entry first. */
+export interface LedgerQuery {
+  /** Moved at or after. */
+  readonly from: Date | null;
+  /** Moved before. */
+  readonly to: Date | null;
+  /** Where the previous page ended: its last entry's `occurredAt` and id. */
+  readonly before: TimePosition | null;
+  readonly limit: number;
+}
+
+/** A page of a project's reconciliations, newest first. */
+export interface ReconciliationQuery {
+  readonly before: TimePosition | null;
+  readonly limit: number;
+}
+
+/** Income: one row per payment and charge (#39). */
+export interface IncomeRepository {
+  /**
+   * Records a payment once: false, changing nothing, when its PaymentIntent or charge is recorded
+   * already. Only in a unit of work.
+   */
+  insert(income: Income): Promise<boolean>;
+  get(projectId: string, incomeId: string): Promise<Income | null>;
+  /** With `forUpdate`, locks it until the unit ends, so syncs of one charge take turns. */
+  byCharge(chargeId: string, options?: { readonly forUpdate?: boolean }): Promise<Income | null>;
+  byPaymentIntent(paymentIntentId: string): Promise<Income | null>;
+  /** Saves what a sync changed: the settlement, the refunds, the dispute and the status. */
+  update(income: Income): Promise<void>;
+  list(projectId: string, query: IncomeQuery): Promise<Income[]>;
+  /** Whether any income was recorded for the project, which then can't be deleted. */
+  exists(projectId: string): Promise<boolean>;
+}
+
+/**
+ * The ledger (#39): append-only. An entry that mirrors a balance transaction is added once per
+ * balance transaction and kind, however often it is synced.
+ */
+export interface LedgerRepository {
+  /**
+   * Adds the entries the ledger doesn't hold yet, and returns those it added. Only in a unit of
+   * work.
+   */
+  append(entries: readonly LedgerEntry[]): Promise<LedgerEntry[]>;
+  list(projectId: string, query: LedgerQuery): Promise<LedgerEntry[]>;
+  /** An income's entries, in the order the money moved. */
+  ofIncome(incomeId: string): Promise<LedgerEntry[]>;
+  /** What the project holds: the sum of its entries in each currency, by currency. */
+  holdings(projectId: string): Promise<Holding[]>;
+}
+
+/** Reconciliations, kept as the record of each comparison with Stripe (#39). */
+export interface ReconciliationRepository {
+  insert(reconciliation: Reconciliation): Promise<void>;
+  list(projectId: string, query: ReconciliationQuery): Promise<Reconciliation[]>;
+}

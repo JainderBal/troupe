@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { paymentMetadata } from '../domain/ledger.js';
 import { createTestApp } from '../testing/http.js';
 import { signedInAs } from '../testing/identity.js';
 import { addMember } from '../testing/projects.js';
@@ -43,6 +44,8 @@ interface Ids {
   readonly reviewTaskId: string;
   /** Work the caller handed in on another task, under review. */
   readonly submissionId: string;
+  /** A payment into the project, recorded from Stripe (#39). */
+  readonly incomeId: string;
 }
 
 interface Expectation {
@@ -61,6 +64,11 @@ interface Expectation {
    * done project, though it can still be refused for reasons of its own.
    */
   readonly privacy?: boolean;
+  /**
+   * A write of the `ledger` kind (#39): money still comes and goes once the work is over, so it
+   * goes on in a done project, as reads do.
+   */
+  readonly ledger?: boolean;
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -210,6 +218,11 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/projects/{projectId}/agent-activity': { access: 'member' },
   'GET /api/v1/projects/{projectId}/briefs': { access: 'member' },
   'POST /api/v1/projects/{projectId}/briefs': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/income': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/income/{incomeId}': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/ledger': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/reconciliations': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/reconciliations': { access: 'owner', ledger: true },
   'GET /api/v1/projects/{projectId}/channels': { access: 'member' },
   'GET /api/v1/projects/{projectId}/channels/{channelId}/messages': { access: 'member' },
   'POST /api/v1/projects/{projectId}/channels/{channelId}/messages': {
@@ -406,6 +419,7 @@ function request(
     fileId: PARAMETER,
     reviewTaskId: PARAMETER,
     submissionId: PARAMETER,
+    incomeId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -422,6 +436,7 @@ function request(
     .replace('{applicationId}', ids.applicationId)
     .replace('{fileId}', ids.fileId)
     .replace('{submissionId}', ids.submissionId)
+    .replace('{incomeId}', ids.incomeId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -526,7 +541,8 @@ describe('route permissions', () => {
 
       // The owner may do everything in a project that is not done.
       const response = await send('ada');
-      if (operation.method === 'get' || expectationOf(operation).readsWhenDone === true) {
+      const { readsWhenDone, ledger } = expectationOf(operation);
+      if (operation.method === 'get' || readsWhenDone === true || ledger === true) {
         expect([400, 401, 403, 404, 409]).not.toContain(response.status);
       } else if (expectationOf(operation).privacy === true) {
         expect([400, 401, 403, 404]).not.toContain(response.status);
@@ -547,7 +563,8 @@ describe('route permissions', () => {
  * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's),
  * Grace's Claude Code proposed a task for each caller, and Ada opened a role and the project's
  * page, through which Margaret applied for the role with a file. Ada and Grace each have a task to
- * hand in, and handed in the work of another (Grace's also stand for Linus's). Linus is not in it.
+ * hand in, and handed in the work of another (Grace's also stand for Linus's). A backer paid into
+ * the project through Stripe. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -670,6 +687,20 @@ async function matrixProject(operation: Operation) {
     );
     reviewIds.set(name, { reviewTaskId, submissionId: submission.id });
   }
+  // A backer's payment into the project, recorded from Stripe (#39).
+  const paid = projects.payments!.pay({
+    amountCents: 2_500,
+    metadata: paymentMetadata({
+      projectId,
+      kind: 'sale',
+      sourceKey: 'own_channels',
+      originId: null,
+      refCode: null,
+    }),
+  });
+  const recorded = await projects.ledger.recordPayment(paid.id);
+  if (recorded.kind === 'skipped') throw new Error(`The payment was skipped: ${recorded.reason}`);
+  const incomeId = recorded.income.id;
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -686,6 +717,7 @@ async function matrixProject(operation: Operation) {
         applicationId,
         fileId,
         ...reviewIds.get(owner)!,
+        incomeId,
       }),
     );
   };

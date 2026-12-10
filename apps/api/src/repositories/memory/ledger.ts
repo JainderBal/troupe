@@ -1,0 +1,200 @@
+import {
+  holdingsOf,
+  type Holding,
+  type Income,
+  type LedgerEntry,
+  type Reconciliation,
+} from '../../domain/ledger.js';
+import type { TimePosition } from '../../domain/pagination.js';
+import type {
+  IncomeQuery,
+  IncomeRepository,
+  LedgerQuery,
+  LedgerRepository,
+  ReconciliationQuery,
+  ReconciliationRepository,
+} from '../ledger.js';
+import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
+import type { MemoryStore } from './store.js';
+import { MemoryTable } from './table.js';
+
+/** Whether a row comes after `position`, newest first: older, or as old with a lower id. */
+function after(time: Date, id: string, position: TimePosition): boolean {
+  const difference = time.getTime() - position.createdAt.getTime();
+  return difference < 0 || (difference === 0 && id < position.id);
+}
+
+/** Newest first, then the higher id first. */
+function newestFirst(a: { time: Date; id: string }, b: { time: Date; id: string }): number {
+  return b.time.getTime() - a.time.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
+}
+
+function within(time: Date, from: Date | null, to: Date | null): boolean {
+  return (from === null || time >= from) && (to === null || time < to);
+}
+
+/** Income in the memory store. */
+export class MemoryIncomeRepository implements IncomeRepository {
+  readonly #rows: MemoryTable<Income>;
+  readonly #uow: UnitOfWork;
+
+  constructor(store: MemoryStore, uow: UnitOfWork) {
+    this.#rows = new MemoryTable(store, 'income');
+    this.#uow = uow;
+  }
+
+  insert(income: Income): Promise<boolean> {
+    if (!this.#uow.isActive()) {
+      return Promise.reject(new UnitOfWorkRequiredError('IncomeRepository.insert'));
+    }
+    const taken = this.#rows
+      .all()
+      .some(
+        (row) => row.paymentIntentId === income.paymentIntentId || row.chargeId === income.chargeId,
+      );
+    if (taken) return Promise.resolve(false);
+    this.#rows.insert(income);
+    return Promise.resolve(true);
+  }
+
+  get(projectId: string, incomeId: string): Promise<Income | null> {
+    const row = this.#rows.get(incomeId);
+    return Promise.resolve(row?.projectId === projectId ? row : null);
+  }
+
+  byCharge(chargeId: string): Promise<Income | null> {
+    return Promise.resolve(this.#rows.all().find((row) => row.chargeId === chargeId) ?? null);
+  }
+
+  byPaymentIntent(paymentIntentId: string): Promise<Income | null> {
+    return Promise.resolve(
+      this.#rows.all().find((row) => row.paymentIntentId === paymentIntentId) ?? null,
+    );
+  }
+
+  update(income: Income): Promise<void> {
+    this.#rows.update(income);
+    return Promise.resolve();
+  }
+
+  list(projectId: string, query: IncomeQuery): Promise<Income[]> {
+    const { from, to, kind, sourceKey, refCode, before, limit } = query;
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (row) =>
+            row.projectId === projectId &&
+            within(row.paidAt, from, to) &&
+            (kind === null || row.kind === kind) &&
+            (sourceKey === null || row.sourceKey === sourceKey) &&
+            (refCode === null || row.refCode === refCode) &&
+            (before === null || after(row.paidAt, row.id, before)),
+        )
+        .sort((a, b) => newestFirst({ time: a.paidAt, id: a.id }, { time: b.paidAt, id: b.id }))
+        .slice(0, limit + 1),
+    );
+  }
+
+  exists(projectId: string): Promise<boolean> {
+    return Promise.resolve(this.#rows.all().some((row) => row.projectId === projectId));
+  }
+}
+
+/** The ledger in the memory store. */
+export class MemoryLedgerRepository implements LedgerRepository {
+  readonly #rows: MemoryTable<LedgerEntry>;
+  readonly #uow: UnitOfWork;
+
+  constructor(store: MemoryStore, uow: UnitOfWork) {
+    this.#rows = new MemoryTable(store, 'ledger_entries');
+    this.#uow = uow;
+  }
+
+  append(entries: readonly LedgerEntry[]): Promise<LedgerEntry[]> {
+    if (!this.#uow.isActive()) {
+      return Promise.reject(new UnitOfWorkRequiredError('LedgerRepository.append'));
+    }
+    const added: LedgerEntry[] = [];
+    for (const entry of entries) {
+      const held =
+        entry.balanceTransactionId !== null &&
+        this.#rows
+          .all()
+          .some(
+            (row) =>
+              row.balanceTransactionId === entry.balanceTransactionId && row.kind === entry.kind,
+          );
+      if (held) continue;
+      this.#rows.insert(entry);
+      added.push(entry);
+    }
+    return Promise.resolve(added);
+  }
+
+  list(projectId: string, query: LedgerQuery): Promise<LedgerEntry[]> {
+    const { from, to, before, limit } = query;
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (row) =>
+            row.projectId === projectId &&
+            within(row.occurredAt, from, to) &&
+            (before === null || after(row.occurredAt, row.id, before)),
+        )
+        .sort((a, b) =>
+          newestFirst({ time: a.occurredAt, id: a.id }, { time: b.occurredAt, id: b.id }),
+        )
+        .slice(0, limit + 1),
+    );
+  }
+
+  ofIncome(incomeId: string): Promise<LedgerEntry[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.incomeId === incomeId)
+        .sort((a, b) =>
+          newestFirst({ time: b.occurredAt, id: b.id }, { time: a.occurredAt, id: a.id }),
+        ),
+    );
+  }
+
+  holdings(projectId: string): Promise<Holding[]> {
+    return Promise.resolve([
+      ...holdingsOf(this.#rows.all().filter((row) => row.projectId === projectId)),
+    ]);
+  }
+}
+
+/** Reconciliations in the memory store. */
+export class MemoryReconciliationRepository implements ReconciliationRepository {
+  readonly #rows: MemoryTable<Reconciliation>;
+
+  constructor(store: MemoryStore) {
+    this.#rows = new MemoryTable(store, 'reconciliations');
+  }
+
+  insert(reconciliation: Reconciliation): Promise<void> {
+    this.#rows.insert(reconciliation);
+    return Promise.resolve();
+  }
+
+  list(projectId: string, query: ReconciliationQuery): Promise<Reconciliation[]> {
+    const { before, limit } = query;
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (row) =>
+            row.projectId === projectId &&
+            (before === null || after(row.createdAt, row.id, before)),
+        )
+        .sort((a, b) =>
+          newestFirst({ time: a.createdAt, id: a.id }, { time: b.createdAt, id: b.id }),
+        )
+        .slice(0, limit + 1),
+    );
+  }
+}

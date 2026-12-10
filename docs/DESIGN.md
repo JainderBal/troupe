@@ -2910,7 +2910,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§47).
+its column (§48).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3167,7 +3167,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§47);
+application and with its project, each through an index leading with its column (§48);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3254,7 +3254,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§47). `release_day` joins both notification type checks.
+leading with those columns (§48). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38), and
 `PageVisitRepository.memberTotal` sums a member's days.
 
@@ -3355,7 +3355,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§47). Lists read the
+revision with its submission, through indexes leading with those columns (§48). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3454,10 +3454,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§47). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§48). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§47).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§48).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3594,7 +3594,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§47). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§48). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3656,7 +3656,7 @@ flowchart TD
   and its job, keyed by the event's id, are written in one unit (§9), so a repeat delivery finds
   the row and adds nothing. Live events never get in, so there is no livemode column.
 - **The dispatcher.** The `stripe.event` job runs, outside any unit, the handlers registered for
-  the event's type, in order (`STRIPE_EVENT_HANDLERS` in `container.ts`). With none, the event is
+  the event's type, in order (`stripeEventHandlers` in `container.ts`). With none, the event is
   ignored; when they all succeed, it is processed. When one throws, the attempt is counted, its
   error kept as `<handler>: <message>` (one line, at most 1,000 characters), and the job retries
   30 seconds later, doubling: ten attempts over about four hours. Stripe never delivers an event
@@ -3664,7 +3664,13 @@ flowchart TD
   failed.
 - **What handlers promise.** A handler can run twice and in any order: it reads the current state
   of what the event is about, from the payload or from Stripe, before acting, and never calls
-  Stripe inside a unit. None handles anything yet; #37 adds the first.
+  Stripe inside a unit. The ledger's are the first (§47).
+- **The events to send.** In Stripe's Dashboard, Troupe's own endpoint listens to
+  `payment_intent.succeeded`, `charge.refunded`, `charge.refund.updated`,
+  `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`,
+  `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger. The
+  Connect endpoint is needed once members have payout accounts (#37), which add its types. An
+  event of any other type is stored and ignored.
 - **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
   again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
   on a host. An event Troupe doesn't have is read back from Stripe, from the platform or the
@@ -3678,8 +3684,10 @@ flowchart TD
 - **The ports.** `PaymentWebhooks` checks deliveries with the secrets alone; `Payments` calls
   Stripe with the key, and is null without one. The adapter (`infra/stripe.ts`) pins API version
   `2026-11-18.endive`, retries a call twice, gives up after 20 seconds and sends Stripe no
-  telemetry. So far it only reads events back (`retrieveEvent`); each feature adds the calls it
-  needs, with a contract test against stripe-mock.
+  telemetry. It reads events back, and for the ledger payments, charges with their refunds and
+  disputes, and the payments of the last few days (§47); each feature adds the calls it needs,
+  with a contract test against stripe-mock. A failed call is 502 `stripe_failed`, naming only
+  Stripe's error type and code: Stripe's message can quote part of the key.
 
 Locally, the Stripe CLI forwards test-mode events from both kinds of endpoint to the API:
 
@@ -3703,7 +3711,111 @@ found, without a key, live mode); `src/http/routes/webhooks.test.ts` both routes
 the worker, once; `src/stripe-replay.pg.test.ts` the command, run as an operator would. The
 persistence contracts run both stores, and Postgres refuses rows that break the rules.
 
-## 47. Conventions
+## 47. The ledger (#39)
+
+Every payment into a project is recorded once, as income, and the project's ledger mirrors what
+Stripe did with it, balance transaction by balance transaction, to the cent
+([ADR 0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)). Nothing is split here: a
+payout (#40) splits income by the agreement in force when it was paid.
+
+```mermaid
+flowchart TD
+  paid["Someone pays: a PaymentIntent that Troupe tagged"] --> stripe["Stripe, in test mode"]
+  stripe -->|payment_intent.succeeded| payments["ledger.payments"]
+  stripe -->|a refund or a dispute| charges["ledger.charges"]
+  daily["ledger.reconcile, daily, or an owner now"] -->|payments of the last three days| compare["Compare with the ledger"]
+  payments --> record["Record the payment: read it and its charge from Stripe"]
+  charges --> sync["Sync the charge: read it from Stripe"]
+  compare -->|missing| record
+  compare -->|behind Stripe| sync
+  record --> unit["One unit: the income, the entries it lacks, its event"]
+  sync --> unit
+  unit -->|not settled yet| fee["ledger.fee looks again, doubling"]
+  fee --> sync
+  compare -->|still differs| mismatch["A mismatch: the owners are told"]
+```
+
+- **Whose income.** Every PaymentIntent Troupe creates, for a sale (#38), a pledge (#98) or a
+  settle-up (#100), carries its tag in metadata: `troupe_project_id`, `troupe_income_kind`
+  (`pledge`, `sale` or `settle_up`), `troupe_source_key` (the revenue source it counts under,
+  §40), and, when there are, `troupe_origin_id` (the pledge, sale or settle-up) and
+  `troupe_ref_code` (the member whose link brought the payer, §42). A payment without the tag
+  isn't Troupe's, such as one made in Stripe's Dashboard, and is passed over. One whose tag is
+  malformed is logged and not recorded; when the tag still names a project, the next
+  reconciliation reports it to that project's owners.
+- **Recorded when paid.** Income is recorded once Stripe says its payment succeeded: once per
+  PaymentIntent and once per charge, both unique. It keeps the tag, what the payer paid and in
+  which currency, who paid (their email and country, which only owners see), when, and the
+  version of the agreement in force at that moment (§19), not when Troupe heard of it. Recording
+  reads Stripe first and then writes in one unit, so a webhook twice, a retry and a
+  reconciliation end in one income.
+- **Mirrors Stripe.** Each balance transaction of a charge gives an entry for its amount and one
+  for its fee, unless zero, keyed by the balance transaction and kind, so syncing again adds only
+  what moved since. An income's entries add up to what Stripe holds of it. A payment Stripe
+  converted is kept as paid and as settled (`settlement`: gross, fee, net and currency), and its
+  entries are in the currency Stripe settled it in; a project holds each currency apart.
+
+| Entries                           | From                                                                           |
+| --------------------------------- | ------------------------------------------------------------------------------ |
+| `income`, `fee`                   | The payment's balance transaction                                              |
+| `refund`, `refund_fee`            | A refund's: the money back to the payer, and a fee returned or charged with it |
+| `refund_reversal`, `refund_fee`   | A refund that failed: its money coming back                                    |
+| `dispute`, `dispute_fee`          | A dispute's withdrawal, and its fee                                            |
+| `dispute_reversal`, `dispute_fee` | The money reinstated when a dispute is won                                     |
+
+- **Troupe's own movements.** A share of a cost paid in (#43) or released (#44), a cost repaid
+  (#40), and transfers to members and their reversals (#40) will be entries too:
+  `cost_contribution`, `cost_release`, `cost_repaid`, `transfer` and `transfer_reversal`.
+- **Append-only.** A trigger refuses any update or delete of `ledger_entries`; a correction is a
+  new entry. What a project holds is the sum of its entries, in each currency. A project that has
+  taken money can't be deleted (409 `project_has_income`).
+- **Statuses.** Income is `pending_fee` until Troupe has read what Stripe kept of it, then
+  `recorded`, and `partially_refunded` or `refunded` as money goes back to the payer. It is
+  `disputed` while a dispute is open and once one is lost, but not once one is won, an inquiry
+  is closed, or Stripe prevents one with a refund. New income records `income.recorded` for the
+  members, and a change of status `income.updated`.
+- **The fee.** Stripe can create a payment's balance transaction, which holds its fee, after the
+  payment succeeds. Until then the income has no settlement and no entries, and the `ledger.fee`
+  job looks again 30 seconds later, then a minute after that, doubling: ten attempts over about
+  eight and a half hours. A fee still unread a day after the payment is a mismatch.
+- **Stripe's events.** `ledger.payments` takes `payment_intent.succeeded`, and `ledger.charges`
+  the refund and dispute events §46 lists, finding the charge in the payload. Both act on
+  Troupe's own account only, and read Stripe afresh, so the order events come in doesn't matter.
+  A charge refunded or disputed before its payment's event came is recorded through its payment.
+- **Reconciliation.** Every day at 04:23 UTC, `ledger.reconcile` reads the latest 1,000 of
+  Stripe's payments of the last three days, and compares them with the ledger, project by
+  project; an owner can ask for the same for their project now. A payment the ledger lacks is
+  recorded as its webhook would have, and income behind Stripe is synced. What still differs is
+  kept as a mismatch, up to 100: `not_recorded`, `amount_differs`, `fee_pending`,
+  `refunds_differ` or `dispute_differs`. Each reconciliation is kept, and records
+  `reconciliation.completed` for the owners. When one has mismatches, the owners get a
+  `reconciliation_mismatch` notification (§27), except the owner who asked for it.
+
+| Endpoint                                      | Who     | What                                                                     |
+| --------------------------------------------- | ------- | ------------------------------------------------------------------------ |
+| `GET /api/v1/projects/{id}/income`            | Members | Income, newest first, by `from`, `to`, `kind`, `sourceKey` and `refCode` |
+| `GET /api/v1/projects/{id}/income/{incomeId}` | Members | One payment, and its entries in the order the money moved                |
+| `GET /api/v1/projects/{id}/ledger`            | Members | What the project holds in each currency, and its entries, newest first   |
+| `POST /api/v1/projects/{id}/reconciliations`  | Owners  | 201; 409 `stripe_off` without a key; 502 `stripe_failed`                 |
+| `GET /api/v1/projects/{id}/reconciliations`   | Members | Past reconciliations, newest first                                       |
+
+- **Who sees what.** `money.read` is for owners and members, not someone still joining; only
+  owners see who paid. `money.reconcile` is for owners. No agent has a money tool until the money
+  page (#41), and then only to read. Both are of the `ledger` kind, so they still work in a done
+  project: money comes and goes after the work is over.
+
+Tests: `src/domain/ledger.test.ts` the tag, the entries and the statuses, with property tests
+that a balance transaction's entries add up to its net and that the ledger holds what Stripe
+holds; `src/infra/stripe.test.ts` and `src/infra/stripe.docker.test.ts` the new reads, against a
+fake and against stripe-mock; `test/persistence/ledger.*` the stores, and in Postgres the
+append-only trigger, the project kept and every check; `src/services/ledger.test.ts` recording
+once, the agreement in force when paid, conversions, fees, refunds, failed refunds and disputes to
+the cent, who sees the payer, and the handlers; `src/services/reconciliations.test.ts` a dropped
+webhook recorded once, each mismatch, and the owners told; `src/jobs/ledger.test.ts` the jobs;
+`src/container.test.ts` a signed webhook followed to the API; `src/http/routes/money.test.ts` the
+routes.
+
+## 48. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3719,7 +3831,7 @@ persistence contracts run both stores, and Postgres refuses rows that break the 
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 48. Decision records
+## 49. Decision records
 
 | ADR                                                                 | Decision                                          |
 | ------------------------------------------------------------------- | ------------------------------------------------- |
@@ -3750,3 +3862,4 @@ persistence contracts run both stores, and Postgres refuses rows that break the 
 | [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)            | Page tokens in the link's path, stored as is      |
 | [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md) | Delivery checks read fresh, held until escalated  |
 | [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)      | Stripe events stored first, then handled by a job |
+| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)      | The ledger mirrors Stripe's balance transactions  |

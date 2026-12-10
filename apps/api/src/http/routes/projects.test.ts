@@ -249,6 +249,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'message.post',
         'chat.mark_read',
         'asset.add',
+        'money.read',
       ],
       ownActions: [
         'terms.withdraw',

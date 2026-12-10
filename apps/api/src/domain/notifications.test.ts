@@ -230,6 +230,25 @@ describe('noticeOf', () => {
     );
   });
 
+  it("tells a project's owners what a reconciliation couldn't fix, and nothing when it fixed all", () => {
+    const completed = { reconciliationId: objectId, checked: 4, recorded: 1, mismatches: 2 };
+    const daily = { via: 'system', audience: { kind: 'owners' } } as const;
+
+    expect(noticeOf(event('reconciliation.completed', completed, daily))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: {
+        type: 'reconciliation_mismatch',
+        data: { reconciliationId: objectId, mismatches: 2 },
+      },
+      recipients: { kind: 'project_owners' },
+    });
+    expect(noticeOf(event('reconciliation.completed', { ...completed, mismatches: 0 }))).toBeNull();
+    expect(() =>
+      noticeOf(event('reconciliation.completed', { ...completed, mismatches: -1 })),
+    ).toThrow('no valid "mismatches"');
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

@@ -86,6 +86,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   // `own`: files and links the member added.
   'asset.delete': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'brief.create': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // Money (#39): what came in is for everyone who works in the project; reconciling, for owners.
+  'money.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'money.reconcile': { owner: ALLOWED, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -94,8 +97,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * (#52) or its roles, decide on an application (#96), put its person on the page or take them off
  * it, manage members or invitations, negotiate terms, lift a review, withdraw a delivery or say
  * how deliveries are approved (#33), approve a delivery or ask for changes to it (#34), or ask
- * for reviews of one or escalate it (#35). Money adds its own as it arrives. Making agent tokens is no project action: the token service refuses
- * agents itself.
+ * for reviews of one or escalate it (#35), or reconcile the ledger with Stripe (#39), which can
+ * record income. Making agent tokens is no project action: the token service refuses agents
+ * itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -125,12 +129,13 @@ const PERSON_ONLY: readonly Action[] = [
   'submission.request_agent_review',
   'submission.escalate',
   'review_policy.update',
+  'money.reconcile',
 ];
 
 /**
  * Actions that still work once a project is done: reading it, its work, its page, its
- * applications (#93) and its chat, taking the page out of reach (#90), and taking yourself off it
- * (#92).
+ * applications (#93) and its chat, taking the page out of reach (#90), taking yourself off it
+ * (#92), and its money, which can still come in (#39).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
@@ -140,6 +145,8 @@ const OPEN_WHEN_DONE: readonly Action[] = [
   'application.read',
   'member.hide',
   'chat.mark_read',
+  'money.read',
+  'money.reconcile',
 ];
 
 describe('the permission policy', () => {
@@ -276,6 +283,7 @@ describe('permissionsOf', () => {
         'message.post',
         'chat.mark_read',
         'asset.add',
+        'money.read',
       ],
       ownActions: [
         'terms.withdraw',
@@ -342,7 +350,7 @@ describe('permissionsOf', () => {
     });
   });
 
-  it('leaves only reading, and taking things off the page, in a done project', () => {
+  it('leaves only reading, taking things off the page, and money in a done project', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
       actions: [
         'project.read',
@@ -352,6 +360,8 @@ describe('permissionsOf', () => {
         'application.read',
         'member.hide',
         'chat.mark_read',
+        'money.read',
+        'money.reconcile',
       ],
       ownActions: [],
     });

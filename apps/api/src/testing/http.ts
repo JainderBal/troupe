@@ -132,6 +132,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     taskProposals: memoryProjects.taskProposals,
     notes: memoryProjects.notes,
     briefs: memoryProjects.briefs,
+    ledger: memoryProjects.ledger,
+    reconciliations: memoryProjects.reconciliations,
     ops: memoryProjects.ops,
     chat: memoryProjects.chat,
     reads: memoryProjects.reads,

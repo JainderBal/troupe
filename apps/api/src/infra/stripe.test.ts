@@ -1,5 +1,6 @@
 import Stripe from 'stripe';
 import { describe, expect, it } from 'vitest';
+import { ExternalService } from '../domain/errors.js';
 import { paymentEvent } from '../testing/payments.js';
 import {
   stripeEventBody,
@@ -233,17 +234,279 @@ describe('StripePayments', () => {
     expect(await payments.retrieveEvent('evt_missing', null)).toBeNull();
   });
 
-  it('throws on any other refusal, and on an answer it cannot read', async () => {
+  it("reports any other refusal as Stripe's failure, without Stripe's words", async () => {
     const refused = stripeAnswering(401, {
-      error: { type: 'invalid_request_error', message: 'Invalid API Key provided' },
+      error: {
+        type: 'invalid_request_error',
+        message: `Invalid API Key provided: sk_test_****${'a'.repeat(4)}`,
+      },
     });
-    await expect(refused.payments.retrieveEvent(event.id, null)).rejects.toBeInstanceOf(
-      Stripe.errors.StripeAuthenticationError,
-    );
+    const failure = await refused.payments.retrieveEvent(event.id, null).catch((e: unknown) => e);
 
+    expect(failure).toBeInstanceOf(ExternalService);
+    expect(failure).toMatchObject({
+      code: 'stripe_failed',
+      service: 'stripe',
+      message: 'Stripe failed: StripeAuthenticationError.',
+    });
+  });
+
+  it('throws on an answer it cannot read', async () => {
     const unreadable = stripeAnswering(200, { id: event.id, object: 'event' });
     await expect(unreadable.payments.retrieveEvent(event.id, null)).rejects.toThrow(
       `Stripe answered with event ${event.id} in a shape Troupe cannot read.`,
     );
+  });
+});
+
+/** Stripe's API, as a fetch that answers each call by its path; 404 for any other. */
+function stripeRouting(routes: Readonly<Record<string, { status?: number; body: unknown }>>) {
+  const sent: URL[] = [];
+  const fetch = (input: string | URL | Request): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    sent.push(url);
+    const answer = routes[url.pathname] ?? {
+      status: 404,
+      body: {
+        error: {
+          type: 'invalid_request_error',
+          code: 'resource_missing',
+          message: 'No such object',
+        },
+      },
+    };
+    return Promise.resolve(
+      new Response(JSON.stringify(answer.body), {
+        status: answer.status ?? 200,
+        headers: { 'Content-Type': 'application/json', 'Request-Id': 'req_test' },
+      }),
+    );
+  };
+  const payments = new StripePayments({
+    secretKey: TEST_SECRET_KEY,
+    httpClient: Stripe.createFetchHttpClient(fetch),
+  });
+  return { payments, sent };
+}
+
+describe("StripePayments' reads for the ledger", () => {
+  const created = AT.getTime() / 1_000;
+  const balance = {
+    id: 'txn_test_1',
+    object: 'balance_transaction',
+    amount: 2_500,
+    fee: 103,
+    net: 2_397,
+    currency: 'usd',
+    created,
+  };
+  const charge = {
+    id: 'ch_test_1',
+    object: 'charge',
+    amount: 2_500,
+    amount_refunded: 1_000,
+    currency: 'usd',
+    created,
+    disputed: true,
+    payment_intent: 'pi_test_1',
+    billing_details: { email: 'backer@example.com', address: { country: 'CA' } },
+    balance_transaction: balance,
+  };
+  const intent = {
+    id: 'pi_test_1',
+    object: 'payment_intent',
+    status: 'succeeded',
+    amount: 2_500,
+    amount_received: 2_500,
+    currency: 'usd',
+    metadata: { troupe_project_id: '0190b5c4-7f5e-7a3c-9d2e-6c1f0a8b4e21' },
+    created,
+    latest_charge: charge,
+  };
+  const list = (url: string, data: unknown[]) => ({
+    body: { object: 'list', url, has_more: false, data },
+  });
+  const refunds = list('/v1/refunds', [
+    {
+      id: 're_test_1',
+      object: 'refund',
+      balance_transaction: { ...balance, id: 'txn_test_2', amount: -1_000, fee: 0, net: -1_000 },
+      failure_balance_transaction: null,
+    },
+  ]);
+  const disputes = list('/v1/disputes', [
+    {
+      id: 'du_test_1',
+      object: 'dispute',
+      status: 'needs_response',
+      balance_transactions: [
+        { ...balance, id: 'txn_test_3', amount: -2_500, fee: 1_500, net: -4_000 },
+      ],
+    },
+  ]);
+  const expand = (url: URL) =>
+    [...url.searchParams].filter(([key]) => key.startsWith('expand')).map(([, value]) => value);
+
+  it('reads a payment with its latest charge', async () => {
+    const { payments, sent } = stripeRouting({ '/v1/payment_intents/pi_test_1': { body: intent } });
+
+    expect(await payments.retrievePayment('pi_test_1')).toEqual({
+      id: 'pi_test_1',
+      status: 'succeeded',
+      amountCents: 2_500,
+      currency: 'usd',
+      metadata: intent.metadata,
+      createdAt: AT,
+      charge: { id: 'ch_test_1', refundedCents: 1_000, disputed: true },
+    });
+    expect(expand(sent[0]!)).toEqual(['latest_charge']);
+  });
+
+  it('answers null for a payment Stripe does not have, and reads one not charged yet', async () => {
+    const { payments } = stripeRouting({
+      '/v1/payment_intents/pi_test_2': {
+        body: {
+          ...intent,
+          id: 'pi_test_2',
+          status: 'requires_payment_method',
+          latest_charge: null,
+        },
+      },
+    });
+
+    expect(await payments.retrievePayment('pi_missing')).toBeNull();
+    expect(await payments.retrievePayment('pi_test_2')).toMatchObject({
+      status: 'requires_payment_method',
+      charge: null,
+    });
+  });
+
+  it('refuses a latest charge Stripe left unexpanded', async () => {
+    const { payments } = stripeRouting({
+      '/v1/payment_intents/pi_test_1': { body: { ...intent, latest_charge: 'ch_test_1' } },
+    });
+
+    await expect(payments.retrievePayment('pi_test_1')).rejects.toThrow(
+      'Stripe answered with the latest charge of pi_test_1 unexpanded.',
+    );
+  });
+
+  it('reads a charge with everything that moved money for it', async () => {
+    const { payments, sent } = stripeRouting({
+      '/v1/charges/ch_test_1': { body: charge },
+      '/v1/refunds': refunds,
+      '/v1/disputes': disputes,
+    });
+    const move = (id: string, amountCents: number, feeCents: number) => ({
+      id,
+      amountCents,
+      feeCents,
+      netCents: amountCents - feeCents,
+      currency: 'usd',
+      createdAt: AT,
+    });
+
+    expect(await payments.retrieveCharge('ch_test_1')).toEqual({
+      id: 'ch_test_1',
+      paymentIntentId: 'pi_test_1',
+      amountCents: 2_500,
+      currency: 'usd',
+      refundedCents: 1_000,
+      payerEmail: 'backer@example.com',
+      payerCountry: 'CA',
+      createdAt: AT,
+      balance: move('txn_test_1', 2_500, 103),
+      refunds: [{ id: 're_test_1', balance: move('txn_test_2', -1_000, 0), failureBalance: null }],
+      disputes: [
+        {
+          id: 'du_test_1',
+          status: 'needs_response',
+          balances: [move('txn_test_3', -2_500, 1_500)],
+        },
+      ],
+    });
+    const byPath = new Map(sent.map((url) => [url.pathname, url]));
+    expect(expand(byPath.get('/v1/charges/ch_test_1')!)).toEqual(['balance_transaction']);
+    expect(byPath.get('/v1/refunds')?.searchParams.get('charge')).toBe('ch_test_1');
+    expect(expand(byPath.get('/v1/refunds')!)).toEqual([
+      'data.balance_transaction',
+      'data.failure_balance_transaction',
+    ]);
+    expect(byPath.get('/v1/disputes')?.searchParams.get('charge')).toBe('ch_test_1');
+  });
+
+  it('reads a charge Stripe has not settled yet, paid by someone without an address', async () => {
+    const { payments } = stripeRouting({
+      '/v1/charges/ch_test_1': {
+        body: {
+          ...charge,
+          balance_transaction: null,
+          billing_details: { email: null, address: null },
+        },
+      },
+      '/v1/refunds': list('/v1/refunds', []),
+      '/v1/disputes': list('/v1/disputes', []),
+    });
+
+    expect(await payments.retrieveCharge('ch_test_1')).toMatchObject({
+      balance: null,
+      payerEmail: null,
+      payerCountry: null,
+      refunds: [],
+      disputes: [],
+    });
+  });
+
+  it('answers null for a charge Stripe does not have, without listing anything', async () => {
+    const { payments, sent } = stripeRouting({});
+
+    expect(await payments.retrieveCharge('ch_missing')).toBeNull();
+    expect(sent.map(({ pathname }) => pathname)).toEqual(['/v1/charges/ch_missing']);
+  });
+
+  it("reports a refusal to list a charge's refunds as Stripe's failure", async () => {
+    const { payments } = stripeRouting({
+      '/v1/charges/ch_test_1': { body: charge },
+      '/v1/refunds': {
+        status: 400,
+        body: { error: { type: 'invalid_request_error', message: 'No such charge' } },
+      },
+      '/v1/disputes': disputes,
+    });
+
+    await expect(payments.retrieveCharge('ch_test_1')).rejects.toMatchObject({
+      code: 'stripe_failed',
+      message: 'Stripe failed: StripeInvalidRequestError.',
+    });
+  });
+
+  it('lists payments since a time, saying whether there were more than asked for', async () => {
+    const intents = ['pi_test_1', 'pi_test_2', 'pi_test_3'].map((id) => ({ ...intent, id }));
+    const { payments, sent } = stripeRouting({
+      '/v1/payment_intents': list('/v1/payment_intents', intents),
+    });
+    const since = new Date('2026-12-06T10:00:00.000Z');
+
+    const some = await payments.listPayments(since, 2);
+    expect(some.payments.map(({ id }) => id)).toEqual(['pi_test_1', 'pi_test_2']);
+    expect(some.complete).toBe(false);
+    expect(sent[0]?.searchParams.get('created[gte]')).toBe(String(since.getTime() / 1_000));
+    expect(sent[0]?.searchParams.get('limit')).toBe('3');
+    expect(expand(sent[0]!)).toEqual(['data.latest_charge']);
+
+    const all = await payments.listPayments(since, 3);
+    expect(all.payments).toHaveLength(3);
+    expect(all.complete).toBe(true);
+  });
+
+  it("reports a refusal to list payments as Stripe's failure", async () => {
+    const { payments } = stripeRouting({
+      '/v1/payment_intents': {
+        status: 401,
+        body: { error: { type: 'invalid_request_error', message: 'Invalid API Key provided' } },
+      },
+    });
+
+    await expect(payments.listPayments(AT, 10)).rejects.toBeInstanceOf(ExternalService);
   });
 });

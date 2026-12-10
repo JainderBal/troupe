@@ -224,6 +224,29 @@ export const submissionApprovedEmail: EmailTemplate<ReviewedEmail> = {
 ${htmlFooter(settingsUrl)}`,
 };
 
+/** About a reconciliation of the ledger with Stripe (#39). */
+export interface ReconciliationEmail extends NotificationEmail {
+  /** How many differences it couldn't fix. */
+  readonly mismatches: number;
+}
+
+export const reconciliationMismatchEmail: EmailTemplate<ReconciliationEmail> = {
+  name: 'reconciliation-mismatch',
+  subject: ({ projectTitle }) => `Payments in ${projectTitle} don't match Stripe's records`,
+  text: ({ projectTitle, mismatches, url, settingsUrl }) =>
+    `Troupe checked the payments of "${projectTitle}" against Stripe's records and found ` +
+    `${differences(mismatches)} it couldn't fix.\n\nSee what differs here:\n${url}\n\n` +
+    `${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, mismatches, url, settingsUrl }) =>
+    markup`<p>Troupe checked the payments of <strong>${projectTitle}</strong> against Stripe's records and found ${differences(mismatches)} it couldn't fix.</p>
+<p><a href="${url}">See what differs</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+function differences(count: number): string {
+  return count === 1 ? 'one difference' : `${count} differences`;
+}
+
 export const changesRequestedEmail: EmailTemplate<ReviewedEmail> = {
   name: 'changes-requested',
   subject: ({ actorName, projectTitle }) =>

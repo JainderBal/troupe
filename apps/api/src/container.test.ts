@@ -27,6 +27,7 @@ import { StripePayments } from './infra/stripe.js';
 import { TemplateBriefWriter } from './infra/template-brief-writer.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
 import { MemoryStore } from './repositories/memory/store.js';
+import { paymentMetadata } from './domain/ledger.js';
 import { markup } from './services/email/templates.js';
 import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
 import { testConfig } from './testing/config.js';
@@ -103,6 +104,7 @@ describe('createContainer', () => {
         ['assets.clean-up', { cron: '*/15 * * * *', payload: {} }],
         ['brief.sweep', { cron: '*/15 * * * *', payload: {} }],
         ['release.remind', { cron: '*/15 * * * *', payload: {} }],
+        ['ledger.reconcile', { cron: '23 4 * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});
@@ -865,6 +867,63 @@ describe('createContainer', () => {
       expect(await container.stripeEvents.replay('evt_test_1')).toMatchObject({
         status: 'processed',
         attempts: 2,
+      });
+    } finally {
+      await container.close();
+    }
+  });
+
+  it("records a payment into the ledger from Stripe's webhook, with no handler of its own", async () => {
+    const clock = new FixedClock('2026-12-09T10:00:00.000Z');
+    const stripe = new FakePayments();
+    const container = createContainer(
+      testConfig({
+        STRIPE_SECRET_KEY: TEST_SECRET_KEY,
+        STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.platform,
+      }),
+      { clock, logger: new MemoryLogger(), payments: stripe },
+    );
+    const queue = container.jobs;
+    if (!(queue instanceof MemoryJobQueue)) throw new Error('expected the memory job queue');
+    try {
+      await container.start();
+      const created = await container.app.request('/api/v1/projects', {
+        method: 'POST',
+        headers: { ...signedInAs('ada'), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: 'Spring launch' }),
+      });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const paid = stripe.pay({
+        amountCents: 2_500,
+        feeCents: 103,
+        createdAt: clock.now(),
+        metadata: paymentMetadata({
+          projectId,
+          kind: 'sale',
+          sourceKey: 'own_channels',
+          originId: null,
+          refCode: null,
+        }),
+      });
+      const event = paymentEvent({ id: 'evt_test_pi', type: 'payment_intent.succeeded' });
+      const body = stripeEventBody({
+        ...event,
+        payload: { ...event.payload, data: { object: { id: paid.id, object: 'payment_intent' } } },
+      });
+
+      const response = await container.app.request('/api/webhooks/stripe', {
+        method: 'POST',
+        headers: stripeSigned(body, { at: clock.now(), secret: TEST_WEBHOOK_SECRETS.platform }),
+        body,
+      });
+      expect(response.status).toBe(204);
+      expect(await queue.drain()).toMatchObject({ failed: 0 });
+
+      const income = await container.app.request(`/api/v1/projects/${projectId}/income`, {
+        headers: signedInAs('ada'),
+      });
+      expect(await income.json()).toMatchObject({
+        items: [{ paymentIntentId: paid.id, status: 'recorded', settlement: { netCents: 2_397 } }],
       });
     } finally {
       await container.close();

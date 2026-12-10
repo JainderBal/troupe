@@ -2,6 +2,15 @@ import { randomBytes } from 'node:crypto';
 import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { MemoryJobQueue } from '../infra/memory-job-queue.js';
+import { recordFeeJob } from '../jobs/ledger.js';
+import {
+  MemoryIncomeRepository,
+  MemoryLedgerRepository,
+  MemoryReconciliationRepository,
+} from '../repositories/memory/ledger.js';
+import { LedgerService } from '../services/ledger.js';
+import { ReconciliationService } from '../services/reconciliations.js';
+import { FakePayments } from './payments.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
 import { writeBriefJob } from '../jobs/briefs.js';
@@ -102,6 +111,8 @@ export interface MemoryProjectsOptions {
   readonly emailDisabled?: boolean;
   /** Where files go instead of `storage`, such as no storage at all (`NoObjectStorage`). */
   readonly fileStorage?: ObjectStorage;
+  /** Stripe, faked; null when payments are off (no `STRIPE_SECRET_KEY`). */
+  readonly payments?: FakePayments | null;
 }
 
 export function createMemoryProjects(
@@ -116,9 +127,12 @@ export function createMemoryProjects(
   const authz = new Authz(repositories);
   const events = new EventRecorder({ outbox, ids: deps.ids, clock: deps.clock });
   const refCodes = new SequentialRefCodes();
+  const incomeRepository = new MemoryIncomeRepository(store, unitOfWork);
+  const ledgerRepository = new MemoryLedgerRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
+    income: incomeRepository,
     users,
     authz,
     events,
@@ -522,6 +536,33 @@ export function createMemoryProjects(
       await unitOfWork.run(() => notifications.deliver(event));
     }
   }
+  const payments = options.payments === undefined ? new FakePayments() : options.payments;
+  const ledgerJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [recordFeeJob] });
+  const ledger = new LedgerService({
+    unitOfWork,
+    authz,
+    projects: projectRepository,
+    agreements: agreementRepository,
+    income: incomeRepository,
+    ledger: ledgerRepository,
+    payments,
+    jobs: ledgerJobs,
+    events,
+    ...deps,
+  });
+  const reconciliationRepository = new MemoryReconciliationRepository(store);
+  const reconciliations = new ReconciliationService({
+    unitOfWork,
+    authz,
+    ledger,
+    income: incomeRepository,
+    reconciliations: reconciliationRepository,
+    projects: projectRepository,
+    payments,
+    events,
+    ...deps,
+  });
+
   return {
     projects,
     members,
@@ -585,6 +626,13 @@ export function createMemoryProjects(
     applicantNoteRepository,
     kitRepository,
     pageVisitRepository,
+    incomeRepository,
+    ledgerRepository,
+    reconciliationRepository,
+    ledger,
+    ledgerJobs,
+    reconciliations,
+    payments,
     storage,
     streamTickets,
     hub,
