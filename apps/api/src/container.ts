@@ -226,6 +226,7 @@ import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
+import { CampaignService } from './services/campaigns.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -323,6 +324,7 @@ export function httpSettings(config: Config): HttpSettings {
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
     pageRateLimit: { limit: PAGE_VIEWS_PER_MINUTE, windowMs: 60_000 },
+    pledgeRateLimit: { limit: PLEDGES_PER_HOUR, windowMs: 60 * 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
@@ -336,6 +338,12 @@ export const LOOKUPS_PER_MINUTE = 60;
  * address, and a ceiling on anyone trying links.
  */
 export const PAGE_VIEWS_PER_MINUTE = 60;
+
+/**
+ * How many pledges one address may open in an hour (#97): each makes a customer and a Checkout in
+ * Stripe, so a backer pledging again, or a few behind one address, but not a script.
+ */
+export const PLEDGES_PER_HOUR = 10;
 
 /** Responses to `Idempotency-Key` requests are replayed for a day. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
@@ -703,7 +711,8 @@ function createPayoutAccountRepository(persistence: Persistence): PayoutAccountR
 }
 
 function createCampaignRepository(persistence: Persistence): CampaignRepository {
-  if (persistence.kind === 'postgres') return new PostgresCampaignRepository(persistence.unitOfWork);
+  if (persistence.kind === 'postgres')
+    return new PostgresCampaignRepository(persistence.unitOfWork);
   return new MemoryCampaignRepository(persistence.store, persistence.unitOfWork);
 }
 
@@ -1431,6 +1440,20 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const campaigns = new CampaignService({
+    unitOfWork,
+    authz,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    terms: termsRepository,
+    payments,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const pledges = new PledgeService({
     unitOfWork,
     ...projectRepositories,
@@ -1545,6 +1568,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       applications,
       assets,
       briefs,
+      campaigns,
       chat,
       checks: checkService,
       kits,
@@ -1602,6 +1626,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ledger,
     reconciliations,
     payoutAccounts,
+    campaigns,
+    pledges,
     ops,
     chat,
     reads,

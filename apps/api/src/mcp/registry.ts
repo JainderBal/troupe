@@ -8,6 +8,7 @@ import type { ApplicantNoteService } from '../services/applicant-notes.js';
 import type { ApplicationService } from '../services/applications.js';
 import type { AssetService } from '../services/assets.js';
 import type { BriefService } from '../services/briefs.js';
+import type { CampaignService } from '../services/campaigns.js';
 import type { ChatService } from '../services/chat.js';
 import type { CheckService } from '../services/checks.js';
 import type { KitService } from '../services/kits.js';
@@ -30,6 +31,7 @@ export interface McpServices {
   readonly applications: ApplicationService;
   readonly assets: AssetService;
   readonly briefs: BriefService;
+  readonly campaigns: CampaignService;
   readonly chat: ChatService;
   readonly checks: CheckService;
   readonly kits: KitService;

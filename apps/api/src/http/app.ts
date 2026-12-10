@@ -38,6 +38,7 @@ import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerProjectPageRoutes } from './routes/project-pages.js';
 import { registerPublicPageRoutes } from './routes/public-pages.js';
+import { registerPledgeRoutes } from './routes/pledges.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerRoleRoutes } from './routes/roles.js';
 import { registerActivityRoutes } from './routes/activity.js';
@@ -52,6 +53,7 @@ import { registerNoteRoutes } from './routes/notes.js';
 import { registerBriefRoutes } from './routes/briefs.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerPayoutAccountRoutes } from './routes/payout-accounts.js';
+import { registerCampaignRoutes } from './routes/campaigns.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerOpsRoutes } from './routes/ops.js';
@@ -182,6 +184,17 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
     key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
   });
   registerPublicPageRoutes(app, deps.publicPages, pageLimit, settings.trustedProxies);
+  registerPledgeRoutes(
+    app,
+    deps.pledges,
+    pageLimit,
+    rateLimit(deps.rateLimitStore, deps.clock, {
+      name: 'pledge',
+      limit: settings.pledgeRateLimit.limit,
+      windowMs: settings.pledgeRateLimit.windowMs,
+      key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
+    }),
+  );
   registerRoleRoutes(app, deps.roles);
   registerApplicationRoutes(app, deps.applications, pageLimit);
   registerApplicantNoteRoutes(app, deps.applicantNotes);
@@ -197,6 +210,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerBriefRoutes(app, deps.briefs);
   registerMoneyRoutes(app, deps.ledger, deps.reconciliations);
   registerPayoutAccountRoutes(app, deps.payoutAccounts);
+  registerCampaignRoutes(app, deps.campaigns);
   registerOpsRoutes(app, deps.ops);
   registerChatRoutes(app, deps.chat);
   registerReadRoutes(app, deps.reads);

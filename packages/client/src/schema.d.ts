@@ -4686,6 +4686,255 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/pages/{token}/pledges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pledge to a project
+         * @description For anyone with the page's link, no sign-in needed, while its campaign is live, until an hour before the deadline (409 `campaign_not_live`, `pledges_closed`). It answers with Stripe's Checkout, where the backer saves a card and pays nothing: the card is charged only if pledges reach the goal. Once Stripe saved it, Troupe emails them their own link to see or cancel the pledge. A reward whose places are all taken is 409 `reward_gone`. Each address can pledge a few times an hour.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description From the page's link. */
+                    token: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PledgeInput"];
+                };
+            };
+            responses: {
+                /** @description Where to send the backer. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PledgeCheckout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/pledges/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a pledge link is for
+         * @description For the page a pledge link opens: the pledge, and whether it can still be cancelled. The token travels in the body, never in a URL that could be logged.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PledgeToken"];
+                };
+            };
+            responses: {
+                /** @description The pledge. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BackerPledge"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/pledges/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a pledge
+         * @description Through the backer's own link, until the campaign's deadline (409 `pledge_locked` after). Troupe then takes the card off in Stripe, so it is never charged. Cancelling it again changes nothing.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PledgeToken"];
+                };
+            };
+            responses: {
+                /** @description The pledge, cancelled. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["BackerPledge"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/roles": {
         parameters: {
             query?: never;
@@ -11840,6 +12089,439 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/campaign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The project's campaign
+         * @description Its goal, deadline and rewards, and what its pledges add up to: in all, per reward, and per member's link that brought them. Everyone who works in the project reads it, through Claude Code too; those still joining it don’t. 404 `campaign_not_found` while it has none.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The campaign. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Change the campaign's draft
+         * @description Owners only, in the web app, as of the version in If-Match, until it launches (409 `campaign_live`). A reward left out is gone. Every rule broken is reported at once (422 `campaign_invalid`). The same draft again changes nothing.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CampaignInput"];
+                };
+            };
+            responses: {
+                /** @description The draft. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        /**
+         * Draft the campaign
+         * @description Owners only, in the web app. A project has one campaign: 409 `campaign_exists` once it has it. Every rule broken is reported at once (422 `campaign_invalid`).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CampaignInput"];
+                };
+            };
+            responses: {
+                /** @description The draft. */
+                201: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/campaign/launch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Launch the campaign
+         * @description Owners only, in the web app, as of the version in If-Match. From then on backers can pledge, and its goal, deadline and rewards stay as they are. It takes an active project whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or `backing_source_unclear` when several sources are and the draft names none), a deadline from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms that would change the currency or that source (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The live campaign. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
         parameters: {
             query?: never;
@@ -16568,12 +17250,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -17142,6 +17824,7 @@ export interface components {
             members: components["schemas"]["PagePerson"][];
             /** @description The open roles, in the project's order. */
             roles: components["schemas"]["PageRole"][];
+            campaign: components["schemas"]["PageCampaign"];
         };
         /** @description Someone on the page: a name and a picture, and no more. */
         PagePerson: {
@@ -17193,6 +17876,118 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "credit";
+        };
+        /** @description Its live campaign, with its progress; null when it has none. */
+        PageCampaign: {
+            /** @enum {string} */
+            status: "draft" | "live";
+            /**
+             * @description What pledges must reach by the deadline for any card to be charged.
+             * @example 500000
+             */
+            goalCents: number;
+            /**
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description What active pledges add up to. */
+            pledgedCents: number;
+            /** @description How many active pledges there are. */
+            backers: number;
+            /**
+             * Format: date-time
+             * @description When the campaign ends.
+             */
+            deadline: string;
+            /**
+             * Format: date-time
+             * @description When new pledges stop: an hour before the deadline.
+             */
+            pledgesCloseAt: string;
+            /** @description In the order the owners set. */
+            rewards: components["schemas"]["PageReward"][];
+        } | null;
+        /** @description A reward backers can choose, as the page shows it. */
+        PageReward: {
+            /**
+             * Format: uuid
+             * @description The reward, for pledging to it.
+             */
+            id: string;
+            /** @example Your name in the credits */
+            title: string;
+            description: string | null;
+            /**
+             * @description The least a pledge for it takes, in cents.
+             * @example 2500
+             */
+            minimumCents: number;
+            /** @description How many backers it takes at most; null for no limit. */
+            limit: number | null;
+            /** @description How many of those are still free; null for a reward without a limit. */
+            left: number | null;
+        };
+        PledgeCheckout: {
+            /**
+             * Format: uri
+             * @description Stripe's page where the backer saves a card. Send them there at once: it works for an hour, and Troupe never shows it again.
+             */
+            checkoutUrl: string;
+        };
+        PledgeInput: {
+            /**
+             * @description Where Troupe sends the backer their link to see or cancel the pledge. Stripe gets it too, for the backer's receipts.
+             * @example backer@example.com
+             */
+            email: string;
+            /**
+             * @description What they pledge, in the campaign's currency: at least the reward's minimum.
+             * @example 2500
+             */
+            amountCents: number;
+            /**
+             * Format: uuid
+             * @description The reward they choose, from the page; leave it out for none.
+             */
+            rewardId?: string | null;
+            /** @description The `ref` of the link they came with (#14), which credits a member. One that isn't a current member's counts as nobody's. */
+            ref?: string | null;
+        };
+        /** @description A pledge, as its backer sees it through their link. Never the card: Stripe keeps it. */
+        BackerPledge: {
+            projectTitle: string;
+            /**
+             * @description `active` until the backer cancels it; then `cancelled`.
+             * @enum {string}
+             */
+            status: "pending" | "active" | "expired" | "cancelled";
+            amountCents: number;
+            /**
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description The reward they chose; null for none. */
+            reward: {
+                title: string;
+                description: string | null;
+            } | null;
+            /**
+             * Format: date-time
+             * @description When the campaign ends: the card is charged then only if it reached its goal.
+             */
+            deadline: string;
+            /** Format: date-time */
+            activatedAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            /** @description Whether the backer can still cancel it. */
+            cancellable: boolean;
+        };
+        PledgeToken: {
+            /** @description The token from the pledge link (after `#token=`). */
+            token: string;
         };
         RoleList: {
             items: components["schemas"]["Role"][];
@@ -17749,6 +18544,8 @@ export interface components {
                 visits: number;
                 /** @description Applications made through the member’s link, whatever became of them. */
                 applications: number;
+                /** @description Active pledges to the project’s campaign that came through the link (#97). */
+                backers: number;
             };
             /**
              * Format: date
@@ -19072,6 +19869,119 @@ export interface components {
              * @description When it stops working, within minutes; null when Stripe does not say.
              */
             expiresAt: string | null;
+        };
+        /** @description The project's campaign (#97): all or nothing, so backers' cards are charged only if pledges reach the goal by the deadline. Never a backer's email or card. */
+        Campaign: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * @description `draft` while the owners write it; `live` once launched.
+             * @enum {string}
+             */
+            status: "draft" | "live";
+            goalCents: number;
+            /**
+             * @description What pledges are in: the campaign's once live; while a draft, the agreement's, or null without one.
+             * @example usd
+             * @enum {string|null}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud" | null;
+            /** Format: date-time */
+            deadline: string;
+            /**
+             * Format: date-time
+             * @description When new pledges stop: an hour before the deadline.
+             */
+            pledgesCloseAt: string;
+            /** @description The agreement's source that backing is; set at launch when the draft has none. */
+            sourceKey: string | null;
+            rewards: components["schemas"]["Reward"][];
+            /** @description Active pledges. */
+            backers: number;
+            /** @description What they add up to. */
+            pledgedCents: number;
+            /** @description Who brought the pledges, most money first. A link that brought none is not here. */
+            referrals: components["schemas"]["CampaignReferral"][];
+            /** Format: date-time */
+            launchedAt: string | null;
+            /** Format: uuid */
+            launchedBy: string | null;
+            /** Format: uuid */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * @description Also sent as the ETag: send it back in If-Match to change or launch it.
+             * @example 1
+             */
+            version: number;
+        };
+        Reward: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            description: string | null;
+            minimumCents: number;
+            /** @description Null for no limit. */
+            limit: number | null;
+            /** @description Active pledges. */
+            backers: number;
+            /** @description What they add up to. */
+            pledgedCents: number;
+            /** @description Pledges that hold it now, against its limit: active ones, and ones whose Checkout is still open. */
+            held: number;
+        };
+        /** @description The pledges one member's link brought. */
+        CampaignReferral: {
+            /** @description The referral code that brought them; null for pledges no member's link did. */
+            refCode: string | null;
+            /**
+             * Format: uuid
+             * @description The member who holds the code now; null for none.
+             */
+            userId: string | null;
+            /** @description Active pledges. */
+            backers: number;
+            /** @description What they add up to. */
+            pledgedCents: number;
+        };
+        CampaignInput: {
+            /**
+             * @description What pledges must reach by the deadline for any card to be charged.
+             * @example 500000
+             */
+            goalCents: number;
+            /**
+             * Format: date-time
+             * @description When the campaign ends: at least a day after it launches, and at most 60 days after.
+             * @example 2027-01-15T18:00:00Z
+             */
+            deadline: string;
+            /** @description The key of the agreement's source that backing is, paid through Troupe. Leave it out when the agreement has one such source: the launch takes it. */
+            sourceKey?: string | null;
+            /** @description Every reward, in order, up to 10: one left out is gone. */
+            rewards: components["schemas"]["RewardInput"][];
+        };
+        RewardInput: {
+            /**
+             * Format: uuid
+             * @description One of the draft's rewards, to keep it; leave it out for a new one.
+             */
+            id?: string;
+            /** @example Your name in the credits */
+            title: string;
+            description?: string | null;
+            /**
+             * @description The least a pledge for it takes, in cents: from $1 to $10,000.
+             * @example 2500
+             */
+            minimumCents: number;
+            /** @description How many backers it takes at most; leave it out for no limit. */
+            limit?: number | null;
         };
         /** @description An ops task's details and checklist. */
         TaskOps: {
