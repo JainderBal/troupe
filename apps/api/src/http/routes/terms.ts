@@ -1,9 +1,15 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import {
   DELIVERABLE_FIELDS,
   type Deliverable,
+  LEAVER_RULES,
+  MAX_SOURCES,
   PROPOSAL_STATUSES,
+  SOURCE_FIELDS,
+  SOURCE_KINDS,
   awaitingAcceptance,
+  type Terms,
   type TermsProposal,
 } from '../../domain/terms.js';
 import type { TermsService, VersionDiff } from '../../services/terms.js';
@@ -25,12 +31,81 @@ export const DeliverableSchema = z
   })
   .openapi('Deliverable');
 
+const PAY_DESCRIPTION =
+  'What the member is paid, at the end, from what the project brings in: a `share` in basis ' +
+  "points (100 is 1%), a `fixed` amount in cents of the terms' currency, or `credit` only.";
+
 export const SplitLineSchema = z
+  .discriminatedUnion('kind', [
+    z.object({
+      userId: z.uuid(),
+      kind: z.literal('share'),
+      bps: z.int().openapi({ description: 'Basis points: 10,000 is 100%.', example: 5_000 }),
+    }),
+    z.object({
+      userId: z.uuid(),
+      kind: z.literal('fixed'),
+      cents: z.int().openapi({ example: 50_000 }),
+    }),
+    z.object({ userId: z.uuid(), kind: z.literal('credit') }),
+  ])
+  .openapi('SplitLine', { description: PAY_DESCRIPTION });
+
+const MemberPaySchema = z
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('share'), bps: z.int() }),
+    z.object({ kind: z.literal('fixed'), cents: z.int() }),
+    z.object({ kind: z.literal('credit') }),
+  ])
+  .openapi('MemberPay', { description: PAY_DESCRIPTION });
+
+const SOURCE_KIND_DESCRIPTION =
+  '`through_troupe`: paid into Troupe and split there, such as backing, sales or tickets. ' +
+  "`kept`: each member's own earnings on their own channel, with nothing to split. " +
+  '`settled_up`: lands with one member, the receiver, who pays it in to be split.';
+
+export const SourceSchema = z
   .object({
-    userId: z.uuid(),
-    bps: z.int().openapi({ description: 'Basis points: 10,000 is 100%.', example: 5_000 }),
+    key: z.string().openapi({
+      description: 'Stays the same across versions; send it back to keep a source.',
+    }),
+    label: z.string().openapi({ example: 'Pre-orders' }),
+    kind: z.enum(SOURCE_KINDS).openapi({ description: SOURCE_KIND_DESCRIPTION }),
+    receiverId: z.uuid().nullable().openapi({
+      description: 'The member a `settled_up` source lands with; null for the other kinds.',
+    }),
   })
-  .openapi('SplitLine');
+  .openapi('RevenueSource', { description: 'One way the project makes money.' });
+
+const LEAVER_RULE_DESCRIPTION =
+  'What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or ' +
+  'nothing (`forfeit`).';
+
+/** The parts of the terms (#16, #95): the same in a proposal, an agreement and a draft. */
+export const termsFields = {
+  startDate: IsoDate.nullable(),
+  endDate: IsoDate.nullable(),
+  releaseDate: IsoDate.nullable().openapi({ description: 'The day everyone posts their part.' }),
+  notes: z.string().nullable(),
+  deliverables: z.array(DeliverableSchema),
+  split: z.array(SplitLineSchema).openapi({
+    description: 'A line for every member. Shares add up to 10,000 basis points.',
+  }),
+  currency: z.enum(SUPPORTED_CURRENCIES).openapi({
+    description: 'Every amount in the terms is in it.',
+    example: 'usd',
+  }),
+  sources: z.array(SourceSchema).openapi({ description: 'Every way the project makes money.' }),
+  costsRepaidFirst: z.boolean().openapi({
+    description: 'Whether approved costs are repaid before fixed amounts and shares.',
+  }),
+  conceptOwnerId: z.uuid().openapi({
+    description: 'Whose idea the project is, should it end without shipping.',
+  }),
+  leaverRule: z.enum(LEAVER_RULES).openapi({ description: LEAVER_RULE_DESCRIPTION }),
+};
+
+const TermsDraftSchema = z.object(termsFields).openapi('TermsDraft');
 
 const ProposalSchema = z
   .object({
@@ -46,11 +121,7 @@ const ProposalSchema = z
         'proposer withdraws it (`withdrawn`), a counter-offer replaces it (`superseded`), or the ' +
         'members change (`cancelled`).',
     }),
-    startDate: IsoDate.nullable(),
-    endDate: IsoDate.nullable(),
-    notes: z.string().nullable(),
-    deliverables: z.array(DeliverableSchema),
-    split: z.array(SplitLineSchema).openapi({ description: 'A line for every member.' }),
+    ...termsFields,
     acceptances: z.array(z.object({ userId: z.uuid(), acceptedAt: z.iso.datetime() })),
     awaiting: z.array(z.uuid()).openapi({
       description: 'Members who have yet to accept an open proposal.',
@@ -77,6 +148,9 @@ const NewProposalSchema = z
       }),
     startDate: IsoDate.nullable().optional(),
     endDate: IsoDate.nullable().optional(),
+    releaseDate: IsoDate.nullable().optional().openapi({
+      description: 'The day everyone posts their part; not before the start date.',
+    }),
     notes: z.string().nullable().optional(),
     deliverables: z
       .array(
@@ -92,11 +166,66 @@ const NewProposalSchema = z
       )
       .max(200),
     split: z
-      .array(z.strictObject({ userId: z.uuid(), bps: z.int() }))
+      .array(
+        z.union([
+          z.strictObject({
+            userId: z.uuid(),
+            kind: z.literal('share').optional().openapi({ description: 'The default.' }),
+            bps: z.int().openapi({ description: '0 to 10,000.' }),
+          }),
+          z.strictObject({
+            userId: z.uuid(),
+            kind: z.literal('fixed'),
+            cents: z.int().openapi({ description: 'At least 100: one unit of the currency.' }),
+          }),
+          z.strictObject({ userId: z.uuid(), kind: z.literal('credit') }),
+        ]),
+      )
       .max(200)
-      .openapi({ description: 'A share for every member, adding up to 10,000.' }),
+      .openapi({
+        description:
+          'A line for every member: a share, a fixed amount or a credit. Shares add up to ' +
+          '10,000 basis points, and at least one member is paid a share.',
+      }),
+    currency: z
+      .string()
+      .optional()
+      .openapi({
+        description: `One of ${SUPPORTED_CURRENCIES.join(', ')}. Default usd.`,
+        example: 'usd',
+      }),
+    sources: z
+      .array(
+        z.strictObject({
+          key: z.string().max(64).optional().openapi({
+            description: 'A source of the version built on; leave out for a new one.',
+          }),
+          label: z.string(),
+          kind: z.enum(SOURCE_KINDS).openapi({ description: SOURCE_KIND_DESCRIPTION }),
+          receiverId: z.uuid().nullable().optional().openapi({
+            description: 'For a `settled_up` source, and only for one: the member it lands with.',
+          }),
+        }),
+      )
+      .max(100)
+      .optional()
+      .openapi({
+        description:
+          `At most ${MAX_SOURCES}. Default: one \`kept\` source, each member's own channels. ` +
+          'Send the sources of the version you answer, with their keys, to keep them.',
+      }),
+    costsRepaidFirst: z.boolean().optional().openapi({ description: 'Default true.' }),
+    conceptOwnerId: z.uuid().optional().openapi({
+      description: "A member. Default: the project's creator, if still in it, else you.",
+    }),
+    leaverRule: z
+      .enum(LEAVER_RULES)
+      .optional()
+      .openapi({ description: `${LEAVER_RULE_DESCRIPTION} Default \`keep_approved\`.` }),
   })
-  .openapi('NewTermsProposal');
+  .openapi('NewTermsProposal', {
+    description: 'The whole terms: a field left out takes its default, not the answered value.',
+  });
 
 const ChangeOf = <T extends z.ZodType>(schema: T) =>
   z.object({ from: schema, to: schema }).nullable();
@@ -107,6 +236,7 @@ const DiffSchema = z
     toVersion: z.int(),
     startDate: ChangeOf(IsoDate.nullable()),
     endDate: ChangeOf(IsoDate.nullable()),
+    releaseDate: ChangeOf(IsoDate.nullable()),
     notes: ChangeOf(z.string().nullable()),
     deliverables: z.array(
       z.object({
@@ -117,9 +247,30 @@ const DiffSchema = z
         fields: z.array(z.enum(DELIVERABLE_FIELDS)),
       }),
     ),
-    split: z.array(z.object({ userId: z.uuid(), from: z.int(), to: z.int() })).openapi({
-      description: 'Members whose share changed; a member missing from one side has 0 there.',
-    }),
+    split: z
+      .array(
+        z.object({
+          userId: z.uuid(),
+          from: MemberPaySchema.nullable(),
+          to: MemberPaySchema.nullable(),
+        }),
+      )
+      .openapi({
+        description: 'Members whose pay changed; null on the side a member is missing from.',
+      }),
+    currency: ChangeOf(z.enum(SUPPORTED_CURRENCIES)),
+    sources: z.array(
+      z.object({
+        key: z.string(),
+        change: z.enum(['added', 'removed', 'changed']),
+        from: SourceSchema.nullable(),
+        to: SourceSchema.nullable(),
+        fields: z.array(z.enum(SOURCE_FIELDS)),
+      }),
+    ),
+    costsRepaidFirst: ChangeOf(z.boolean()),
+    conceptOwnerId: ChangeOf(z.uuid()),
+    leaverRule: ChangeOf(z.enum(LEAVER_RULES)),
   })
   .openapi('TermsDiff');
 
@@ -135,6 +286,25 @@ const VersionParamsSchema = ProjectParamsSchema.extend({
 });
 
 const BASE = '/api/v1/projects/{projectId}/terms/proposals';
+
+const draftTerms = createRoute({
+  method: 'get',
+  path: '/api/v1/projects/{projectId}/terms/draft',
+  tags: ['Terms'],
+  summary: 'The terms a new proposal starts from',
+  description:
+    'Each member paid what their role offers, and the defaults for the rest. Change it as the ' +
+    'team likes and send it as a new proposal; its shares need not add up yet. A counter-offer ' +
+    'or an amendment starts from the version it builds on instead.',
+  request: { params: ProjectParamsSchema },
+  responses: {
+    200: {
+      description: 'The starting terms.',
+      content: { 'application/json': { schema: TermsDraftSchema } },
+    },
+    ...problemResponses(400, 401, 404, 429, 502),
+  },
+});
 
 const proposalResponse = (description: string) => ({
   description,
@@ -243,6 +413,23 @@ export function toDeliverable(item: Deliverable): z.infer<typeof DeliverableSche
   return { ...item };
 }
 
+/** The parts of the terms, as `termsFields` describes them. */
+export function toTerms(terms: Terms): z.infer<typeof TermsDraftSchema> {
+  return {
+    startDate: terms.startDate,
+    endDate: terms.endDate,
+    releaseDate: terms.releaseDate,
+    notes: terms.notes,
+    deliverables: terms.deliverables.map(toDeliverable),
+    split: terms.split.map((line) => ({ ...line })),
+    currency: terms.currency,
+    sources: terms.sources.map((source) => ({ ...source })),
+    costsRepaidFirst: terms.costsRepaidFirst,
+    conceptOwnerId: terms.conceptOwnerId,
+    leaverRule: terms.leaverRule,
+  };
+}
+
 function toProposal(proposal: TermsProposal): z.infer<typeof ProposalSchema> {
   return {
     id: proposal.id,
@@ -250,11 +437,7 @@ function toProposal(proposal: TermsProposal): z.infer<typeof ProposalSchema> {
     parentVersion: proposal.parentVersion,
     proposedBy: proposal.proposedBy,
     status: proposal.status,
-    startDate: proposal.startDate,
-    endDate: proposal.endDate,
-    notes: proposal.notes,
-    deliverables: proposal.deliverables.map(toDeliverable),
-    split: proposal.split.map(({ userId, bps }) => ({ userId, bps })),
+    ...toTerms(proposal),
     acceptances: proposal.acceptances.map(({ userId, acceptedAt }) => ({
       userId,
       acceptedAt: acceptedAt.toISOString(),
@@ -274,11 +457,17 @@ function toDiff(diff: VersionDiff): z.infer<typeof DiffSchema> {
       to: item.to === null ? null : toDeliverable(item.to),
       fields: [...item.fields],
     })),
-    split: [...diff.split],
+    split: diff.split.map((line) => ({ ...line })),
+    sources: diff.sources.map((item) => ({ ...item, fields: [...item.fields] })),
   };
 }
 
 export function registerTermsRoutes(app: OpenAPIHono<AppEnv>, terms: TermsService): void {
+  app.openapi(draftTerms, async (c) => {
+    const { projectId } = c.req.valid('param');
+    return c.json(toTerms(await terms.draft(actorOf(c), projectId)), 200);
+  });
+
   app.openapi(listProposals, async (c) => {
     const { projectId } = c.req.valid('param');
     const page = await terms.list(actorOf(c), projectId, c.req.valid('query'));

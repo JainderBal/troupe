@@ -4,7 +4,7 @@ import type { AgreementService } from '../../services/agreements.js';
 import { actorOf } from '../middleware/authentication.js';
 import { PageQuerySchema, problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
-import { DeliverableSchema, IsoDate, SplitLineSchema, toDeliverable } from './terms.js';
+import { SplitLineSchema, termsFields, toTerms } from './terms.js';
 
 const AgreementSchema = z
   .object({
@@ -17,14 +17,11 @@ const AgreementSchema = z
     effectiveFrom: z.iso.datetime().openapi({
       description: 'When it took effect: when its last member accepted the terms.',
     }),
-    startDate: IsoDate.nullable(),
-    endDate: IsoDate.nullable(),
-    notes: z.string().nullable(),
-    deliverables: z.array(DeliverableSchema),
+    ...termsFields,
     split: z.array(SplitLineSchema).openapi({
       description:
-        'Shares in basis points. Members who joined since have none until an amendment names ' +
-        'them; members who left keep theirs until one drops them.',
+        'What each member is paid. Members who joined since have no line until an amendment ' +
+        'names them; members who left keep theirs until one drops them.',
     }),
     acceptedBy: z.array(z.object({ userId: z.uuid(), acceptedAt: z.iso.datetime() })),
   })
@@ -119,11 +116,7 @@ function toAgreement(agreement: Agreement): z.infer<typeof AgreementSchema> {
     version: agreement.version,
     proposalVersion: agreement.proposalVersion,
     effectiveFrom: agreement.effectiveFrom.toISOString(),
-    startDate: agreement.startDate,
-    endDate: agreement.endDate,
-    notes: agreement.notes,
-    deliverables: agreement.deliverables.map(toDeliverable),
-    split: agreement.split.map(({ userId, bps }) => ({ userId, bps })),
+    ...toTerms(agreement),
     acceptedBy: agreement.acceptedBy.map(({ userId, acceptedAt }) => ({
       userId,
       acceptedAt: acceptedAt.toISOString(),
