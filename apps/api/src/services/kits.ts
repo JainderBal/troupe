@@ -25,6 +25,7 @@ import type { AgreementRepository } from '../repositories/agreements.js';
 import type { ApplicationRepository } from '../repositories/applications.js';
 import type { KitRepository } from '../repositories/kits.js';
 import type { PageVisitRepository } from '../repositories/page-visits.js';
+import type { PledgeRepository } from '../repositories/pledges.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
@@ -38,6 +39,8 @@ export interface KitServiceDeps {
   readonly agreements: AgreementRepository;
   readonly pageVisits: PageVisitRepository;
   readonly applications: ApplicationRepository;
+  /** The pledges each member's link brought (#97). */
+  readonly pledges: PledgeRepository;
   readonly events: EventRecorder;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -45,10 +48,12 @@ export interface KitServiceDeps {
   readonly webUrl: string;
 }
 
-/** What a member's own link brought in so far. Backers come with backing (#97). */
+/** What a member's own link brought in so far. */
 export interface KitCounts {
   readonly visits: number;
   readonly applications: number;
+  /** The active pledges it brought to the project's campaign (#97). */
+  readonly backers: number;
 }
 
 /** A member's own kit, as they read it. */
@@ -302,11 +307,12 @@ export class KitService {
     template: KitTemplate,
     kit: MemberKit | null,
   ): Promise<KitView> {
-    const { pageVisits, applications, agreements, webUrl } = this.#deps;
+    const { pageVisits, applications, pledges, agreements, webUrl } = this.#deps;
     const link = memberLink(webUrl, pageToken, membership.refCode);
-    const [visits, referred, agreement] = await Promise.all([
+    const [visits, referred, backers, agreement] = await Promise.all([
       pageVisits.memberTotal(membership.projectId, membership.id),
       applications.countReferred(membership.id),
+      pledges.countReferred(membership.projectId, membership.refCode),
       agreements.current(membership.projectId),
     ]);
     return {
@@ -320,7 +326,7 @@ export class KitService {
         via: kit?.via ?? null,
         updatedAt: kit?.updatedAt ?? null,
       },
-      counts: { visits, applications: referred },
+      counts: { visits, applications: referred, backers },
       releaseDate: agreement?.releaseDate ?? null,
     };
   }

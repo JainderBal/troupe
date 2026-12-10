@@ -46,6 +46,8 @@ import {
   PostgresReconciliationRepository,
 } from './infra/db/ledger-repository.js';
 import { PostgresPayoutAccountRepository } from './infra/db/payout-account-repository.js';
+import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
+import { PostgresPledgeRepository } from './infra/db/pledge-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
@@ -123,6 +125,8 @@ import {
   MemoryReconciliationRepository,
 } from './repositories/memory/ledger.js';
 import { MemoryPayoutAccountRepository } from './repositories/memory/payout-accounts.js';
+import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
+import { MemoryPledgeRepository } from './repositories/memory/pledges.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
@@ -152,6 +156,8 @@ import type {
   ReconciliationRepository,
 } from './repositories/ledger.js';
 import type { PayoutAccountRepository } from './repositories/payout-accounts.js';
+import type { CampaignRepository } from './repositories/campaigns.js';
+import type { PledgeRepository } from './repositories/pledges.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
 import type { TaskRepository } from './repositories/tasks.js';
@@ -695,6 +701,16 @@ function createPayoutAccountRepository(persistence: Persistence): PayoutAccountR
   return new MemoryPayoutAccountRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createCampaignRepository(persistence: Persistence): CampaignRepository {
+  if (persistence.kind === 'postgres') return new PostgresCampaignRepository(persistence.unitOfWork);
+  return new MemoryCampaignRepository(persistence.store, persistence.unitOfWork);
+}
+
+function createPledgeRepository(persistence: Persistence): PledgeRepository {
+  if (persistence.kind === 'postgres') return new PostgresPledgeRepository(persistence.unitOfWork);
+  return new MemoryPledgeRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createReconciliationRepository(persistence: Persistence): ReconciliationRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresReconciliationRepository(persistence.unitOfWork);
@@ -977,6 +993,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const termsRepository = createTermsRepository(persistence);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
   const agreementRepository = createAgreementRepository(persistence);
+  const campaignRepository = createCampaignRepository(persistence);
+  const pledgeRepository = createPledgeRepository(persistence);
   const roleRepository = createRoleRepository(persistence);
   const taskRepository = createTaskRepository(persistence);
   const submissionRepository = createSubmissionRepository(persistence);
@@ -1000,6 +1018,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     terms: termsRepository,
     memberships: projectRepositories.memberships,
     roles: roleRepository,
+    campaigns: campaignRepository,
     authz,
     events,
     agreements: new AgreementRecorder({
@@ -1259,6 +1278,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ...projectRepositories,
     roles: roleRepository,
     visits: pageVisits,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
     clock,
   });
   const applications = new ApplicationService({
@@ -1296,6 +1317,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements: agreementRepository,
     pageVisits,
     applications: applicationRepository,
+    pledges: pledgeRepository,
     events,
     clock,
     logger,
