@@ -190,7 +190,8 @@ sequenceDiagram
   participant S as Service
   W->>M: request + Bearer token + X-Request-Id?
   M->>M: request id, child logger, access log (no query string)
-  M->>M: secure headers, CORS (configured origins only)
+  M->>M: secure headers (HSTS, CSP), CORS (configured origins only)
+  M->>M: time limit (504 after REQUEST_TIMEOUT_MS)
   M->>M: body limit (413), rate limit per client (429 + Retry-After)
   M->>M: authenticate: Bearer token to actor (§12)
   M->>M: under /api/v1, outside public paths: no actor is a 401
@@ -225,6 +226,8 @@ Every failure is `application/problem+json` (RFC 9457):
   `RateLimit-Remaining` and `RateLimit-Reset`.
 - Unexpected errors are **500** `internal_error`: the body never holds a message or stack; the
   log line does, under the same request id.
+- A request still running after `REQUEST_TIMEOUT_MS` is **504** `request_timeout`. What it started
+  may still finish, so a write sent with an `Idempotency-Key` is safe to send again (§60).
 
 ### Rate limits
 
@@ -2130,7 +2133,8 @@ sequenceDiagram
   leave the list at once; expired ones are listed as `expired`. Maintenance deletes both 30 days
   after they ended.
 - **Use.** `lastUsedAt` moves at most once a minute, so a busy agent does not write on every
-  call. Making and revoking a token records `agent_token.created` and `agent_token.revoked` on
+  call. The first call moves it in one unit with `agent_token.first_used`, so exactly one call
+  records that, even two at once (§60). Making and revoking a token records `agent_token.created` and `agent_token.revoked` on
   the person's own stream only (`user:<id>`): a token belongs to no project's feed.
 
 | Endpoint                             | Who        | Result                                                    |
@@ -2925,7 +2929,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§60).
+its column (§61).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3183,7 +3187,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§60);
+application and with its project, each through an index leading with its column (§61);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3270,7 +3274,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§60). `release_day` joins both notification type checks.
+leading with those columns (§61). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3372,7 +3376,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§60). Lists read the
+revision with its submission, through indexes leading with those columns (§61). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3471,10 +3475,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§60). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§61). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§60).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§61).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3611,7 +3615,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§60). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§61). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3923,7 +3927,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§60); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§61); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4230,7 +4234,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§60).
+`ended_by` doesn't cascade (§61).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4356,7 +4360,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§60).
+keys don't cascade (§61).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4523,7 +4527,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§60).
+buys, approves or decides is a person, so those keys don't cascade (§61).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4661,7 +4665,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§60). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§61). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4810,7 +4814,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§60). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§61). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5228,7 +5232,7 @@ written. Checks keep its status, title, description, price, https link, source k
 range; a currency and a source exactly when it went on sale; an archived offer's time; and Stripe's
 product and price made together, the product under Troupe's id, the price an id of Stripe's and
 charging a price in range, for a version the offer has had. Its project's key cascades, through
-the index; its writer's doesn't (§60).
+the index; its writer's doesn't (§61).
 
 Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
 that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
@@ -5363,7 +5367,7 @@ and month where it waits to be paid in; and `settle_up_reminders`, keyed by proj
 month. Checks keep its status, source key, month, amount, currency, evidence, note, Checkout and
 payment ids in range, paid exactly when it has a time paid and a payment unless nothing was
 declared, cancelled exactly when it has a time cancelled, and nothing declared paid at once without
-a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§60).
+a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§61).
 `settle_up_due` joins both notification type checks.
 
 Tests: `src/domain/settle-ups.test.ts` the rules, every error at once, the state of a settle-up,
@@ -5451,7 +5455,7 @@ in their activity feed (§20) and nobody else's.
 
 ### Deleting an account
 
-People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§60).
+People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§61).
 The `credits` consumer of `user.deleted` deletes all of the person's credits (`credits deleted`,
 with how many). Only a forming project can be deleted, so a project with credits never is; the key
 to it cascades all the same, through the unique index, which leads with the project.
@@ -5470,7 +5474,83 @@ counts that match the money page and grow with later sales, who sees which credi
 and deleting an account's; `src/http/routes/credits.test.ts` the routes, their 404s and 400s, and
 the lookup limit; `src/jobs/credits.test.ts` the consumer; and the route matrix's own tests.
 
-## 60. Conventions
+## 60. Security (#57)
+
+The [threat model](security/threat-model.md) says what an attacker could want, where they could
+reach it and what stops them, with the code or the test behind each mitigation. The
+[ASVS review](security/asvs-l1.md) checks the same code against OWASP's level 1 requirements, and
+[SECURITY.md](../SECURITY.md) says how to report a vulnerability and how quickly a vulnerable
+dependency is fixed. This section is what #57 added to the code.
+
+### The security log
+
+Each person has a log of what touched their account
+([ADR 0040](adr/0040-security-log-per-person-built-from-events.md)):
+
+| Entry                                                                       | When                                                              | Whose log            |
+| --------------------------------------------------------------------------- | ----------------------------------------------------------------- | -------------------- |
+| `agent_token.created`, `agent_token.revoked`                                | a token is made or revoked (§28)                                  | the token's person   |
+| `agent_token.first_used`                                                    | a token's first call                                              | the token's person   |
+| `payout_account.created`, `payout_account.updated`                          | a payout account is made, or Stripe changes its status (§48)      | the account's person |
+| `payout.member_approved`, `cost.member_approved`, `project.cancel_approved` | they approve a payout (§55), a cost (§52) or a cancellation (§51) | whoever approved     |
+| `member.role_changed`                                                       | their role in a project changes (§16)                             | the member           |
+
+- **Built from events.** The `security-events` consumer of the outbox (§10) keeps each of these
+  events in its person's log, keyed by the event's id, so a redelivered event adds nothing.
+  `securityEventOf` decides whose log it is; a token or account event whose audience isn't
+  exactly one person is left out.
+- **First use.** A token's first call records `agent_token.first_used` in one unit with a
+  conditional update of its last use (`where last_used_at is null`): of two first calls at once,
+  exactly one records it. Later calls move `last_used_at` at most once a minute, as before (§28).
+- **Reading it.** `GET /api/v1/me/security-events` lists a page of the person's own log, newest
+  first: each entry's type, project if any, who did it (a deleted account shows as such), how
+  (`web`, `claude_code` or `system`), the event's details, never a secret, and when. Agent tokens
+  never reach `/api`, so only the person reads it. The cursor holds the last entry's time and id,
+  read backwards on `security_events_user_idx` (§23).
+- **Deleting an account.** The consumer of `user.deleted` deletes the person's log, and logs
+  `security events deleted` with how many. Its keys to people don't cascade (§61). Exporting
+  one's data (#58) will add an entry of its own.
+
+### Guards
+
+| Test                                 | What it holds                                                                                                                                                                                                     |
+| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/http/route-permissions.test.ts` | Every route's access, and now the rate limits it counts against: `global` on every `/api` route, and `lookup`, `page`, `pledge` or `purchase` where the matrix says, exactly                                      |
+| `src/mcp/tool-guard.test.ts`         | Reading the MCP tools with TypeScript's type checker: no tool reaches a service method kept for people (applicants, terms, members, approvals, money, tokens), and every method tools reach is on a reviewed list |
+| `src/http/public-responses.test.ts`  | From a scene with a plan, a campaign, a pledge, an invitation and an offer, no public answer holds an email, an id, the plan, a ref code or a Stripe id                                                           |
+| `src/http/public-fuzz.test.ts`       | fast-check sends random paths, queries, headers and bodies to every public route and to `/mcp`: no answer is a 500 or shows a stack, a query or a module path, and every refusal is a problem document            |
+
+A method that tools newly reach fails the tool guard until it is added to its list, so each one is
+reviewed; a method kept for people that no longer exists fails it too.
+
+### Time limit and headers
+
+- **Time limit.** A request under `/api` still running after `REQUEST_TIMEOUT_MS` (30 seconds by
+  default, 1 to 120) gets **504** `request_timeout`, with the request id, and a warning is logged.
+  What it started may still finish, so a write sent with an `Idempotency-Key` is safe to send
+  again: once done, it replays (§8). Realtime streams and uploads to the local driver stay open,
+  and `/mcp` is outside `/api`.
+- **Headers.** Besides `secureHeaders`' own, every answer carries
+  `Strict-Transport-Security: max-age=31536000; includeSubDomains` and
+  `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'; sandbox`: answers are JSON
+  and files to save, so nothing in one may run, load or be framed. The API's reference at
+  `/api/docs` is the one page, and goes without it, as its viewer needs scripts.
+- **Dependencies.** `pnpm audit --prod` finds nothing, and the image installs production
+  dependencies only. ESLint refuses `eval` and `new Function`.
+
+Migration `0055_security_events` adds `security_events`, with checks on its type and channel, and
+`security_events_user_idx` on person, time and id. Its keys to the person and to whoever acted
+don't cascade.
+
+Tests: `src/domain/security-events.test.ts` whose log each event belongs in;
+`test/persistence/security-events.*` the store on memory and Postgres, its checks and its keys;
+the agent tokens contract and service tests the first use, once under a race;
+`src/services/security-events.test.ts` the log through a token's life, a role change, paging,
+duplicates and deleting an account; `src/jobs/security-events.test.ts` the consumer;
+`src/http/routes/security-events.test.ts` the route; `src/http/middleware/request-timeout.test.ts`
+the 504 and what stays open; `src/http/app.test.ts` the headers; and the four guards above.
+
+## 61. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5486,7 +5566,7 @@ the lookup limit; `src/jobs/credits.test.ts` the consumer; and the route matrix'
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 61. Decision records
+## 62. Decision records
 
 | ADR                                                                           | Decision                                                   |
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -5529,3 +5609,4 @@ the lookup limit; `src/jobs/credits.test.ts` the consumer; and the route matrix'
 | [0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)           | Sales only once done, through Troupe's own prices          |
 | [0038](adr/0038-settle-ups-declared-monthly-paid-in-through-checkout.md)      | Settle-ups declared monthly, paid in through Checkout      |
 | [0039](adr/0039-credits-made-when-a-project-ships-counted-from-the-ledger.md) | Credits made when a project ships, counted from the ledger |
+| [0040](adr/0040-security-log-per-person-built-from-events.md)                 | A security log per person, built from events               |
