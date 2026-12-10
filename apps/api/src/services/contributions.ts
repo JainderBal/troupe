@@ -17,7 +17,8 @@ import {
   reservedContribution,
   settledContribution,
 } from '../domain/contributions.js';
-import { type Cost, fundedCost, fundingCost } from '../domain/costs.js';
+import type { CostChangeCause } from '../domain/cost-changes.js';
+import { type Cost, fundedCost, fundingCost, refundingCost } from '../domain/costs.js';
 import { z } from 'zod';
 import { InvalidState } from '../domain/errors.js';
 import { type EventActor, systemActor } from '../domain/events.js';
@@ -36,6 +37,7 @@ import type { LedgerRepository } from '../repositories/ledger.js';
 import type { ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertWebActor } from './authz.js';
+import type { CostHistory } from './cost-history.js';
 import type { EventRecorder } from './events.js';
 import type { StripeEventHandler } from './stripe-events.js';
 
@@ -45,6 +47,10 @@ export const FUND_COST_QUEUE = 'cost.fund';
 export const SETTLE_CONTRIBUTION_QUEUE = 'contribution.settle';
 /** Expires the Checkout of a share no longer asked for. */
 export const EXPIRE_CONTRIBUTION_CHECKOUT_QUEUE = 'contribution.expire-checkout';
+/** Sends a funded cost's money to its buyer (#44). */
+export const RELEASE_COST_QUEUE = 'cost.release';
+/** Gives back a paid share of a cost that ended before its money was released (#44). */
+export const REFUND_CONTRIBUTION_QUEUE = 'contribution.refund';
 
 /** How long an approved cost waits for its job before the sweep asks for its shares itself. */
 const FUND_GRACE_MS = 10 * 60_000;
@@ -79,6 +85,8 @@ export interface ContributionServiceDeps {
   /** Null when Stripe is off. */
   readonly payments: Payments | null;
   readonly jobs: JobQueue;
+  /** Each cost's history (#44). */
+  readonly history: CostHistory;
   readonly ids: IdGenerator;
   readonly events: EventRecorder;
   readonly clock: Clock;
@@ -120,7 +128,8 @@ export class ContributionService {
    * longer approved is left as it is.
    */
   async fund(projectId: string, costId: string): Promise<void> {
-    const { unitOfWork, costs, contributions, projects, ids, events, clock, logger } = this.#deps;
+    const { unitOfWork, costs, contributions, projects, history, ids, events, clock, logger } =
+      this.#deps;
     const outcome = await unitOfWork.run(async () => {
       const project = await projects.getForUpdate(projectId);
       const cost = await costs.get(projectId, costId, { forUpdate: true });
@@ -130,11 +139,12 @@ export class ContributionService {
       for (const contribution of asked) await contributions.insert(contribution);
       const actor = systemActor(project.createdBy);
       if (asked.length === 0) {
-        await this.#funded(fundedCost(cost, at), actor);
+        await this.#funded(cost, fundedCost(cost, at), actor, 'nothing_owed');
         return 'funded';
       }
       const funding = fundingCost(cost, at);
       await costs.update(funding);
+      await history.record(cost, funding, { rule: 'shares_asked' }, { shares: asked.length });
       await events.record({
         type: 'cost.funding',
         projectId,
@@ -403,10 +413,11 @@ export class ContributionService {
           currency: current.currency,
         },
       });
-      if (allPaid(await contributions.ofCost(cost.id))) {
-        await this.#funded(fundedCost(cost, at), actor);
-      }
+      // Settled first: releasing the money needs every payment settled (#44).
       await settle();
+      if (allPaid(await contributions.ofCost(cost.id))) {
+        await this.#funded(cost, fundedCost(cost, at), actor, 'all_paid');
+      }
       return 'paid';
     });
     if (outcome !== null) {
@@ -414,9 +425,22 @@ export class ContributionService {
     }
   }
 
-  async #funded(cost: Cost, actor: EventActor): Promise<void> {
-    await this.#deps.costs.update(cost);
-    await this.#deps.events.record({
+  /** Saves the cost as funded, and sends its money to its buyer after the unit (#44). */
+  async #funded(
+    before: Cost,
+    cost: Cost,
+    actor: EventActor,
+    rule: 'nothing_owed' | 'all_paid',
+  ): Promise<void> {
+    const { costs, history, jobs, events } = this.#deps;
+    await costs.update(cost);
+    await history.record(before, cost, { rule });
+    await jobs.enqueue(
+      RELEASE_COST_QUEUE,
+      { projectId: cost.projectId, costId: cost.id },
+      { key: `cost-release:${cost.id}` },
+    );
+    await events.record({
       type: 'cost.funded',
       projectId: cost.projectId,
       actor,
@@ -503,20 +527,35 @@ function paid(): InvalidState {
 }
 
 /**
- * What a cost asks of its members once it ends before its money is released: its shares still
- * asked for are no longer, and their Checkouts are expired after the unit (#43). Paid ones wait
- * for their refunds (#44). Runs in the unit that ends the cost.
+ * Ends a cost before its money is released, in the unit that ends it, under the project's lock
+ * (#43, #44): saves it as cancelled, with its history; stops asking for the shares still asked
+ * for, whose Checkouts are expired after the unit; and gives back the shares paid, less Stripe's
+ * fees, after the unit too. The cost is refunding until they all are.
  */
 export class ContributionCanceller {
-  readonly #deps: Pick<ContributionServiceDeps, 'contributions' | 'jobs'>;
+  readonly #deps: Pick<ContributionServiceDeps, 'costs' | 'contributions' | 'jobs' | 'history'>;
 
-  constructor(deps: Pick<ContributionServiceDeps, 'contributions' | 'jobs'>) {
+  constructor(deps: Pick<ContributionServiceDeps, 'costs' | 'contributions' | 'jobs' | 'history'>) {
     this.#deps = deps;
   }
 
-  async cancel(cost: Pick<Cost, 'id'>, at: Date): Promise<void> {
-    const { contributions, jobs } = this.#deps;
-    for (const contribution of await contributions.ofCost(cost.id, { forUpdate: true })) {
+  /** Saves `cancelled`, which was `before`, and gives back what was paid: the cost as it ends. */
+  async cancel(before: Cost, cancelled: Cost, cause: CostChangeCause): Promise<Cost> {
+    const { costs, contributions, jobs, history } = this.#deps;
+    const at = cancelled.updatedAt;
+    await costs.update(cancelled);
+    await history.record(before, cancelled, cause);
+    let paid = 0;
+    for (const contribution of await contributions.ofCost(cancelled.id, { forUpdate: true })) {
+      if (contribution.status === 'paid') {
+        paid += 1;
+        await jobs.enqueue(
+          REFUND_CONTRIBUTION_QUEUE,
+          { contributionId: contribution.id },
+          { key: `contribution-refund:${contribution.id}` },
+        );
+        continue;
+      }
       if (contribution.status !== 'requested') continue;
       await contributions.update(cancelledContribution(contribution, at));
       if (contribution.checkoutSessionId === null) continue;
@@ -526,6 +565,11 @@ export class ContributionCanceller {
         { key: contribution.id },
       );
     }
+    if (paid === 0) return cancelled;
+    const refunding = refundingCost(cancelled, at);
+    await costs.update(refunding);
+    await history.record(cancelled, refunding, { rule: 'refunds_started' }, { refunds: paid });
+    return refunding;
   }
 }
 

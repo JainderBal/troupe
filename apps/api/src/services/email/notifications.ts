@@ -377,8 +377,8 @@ export interface ContributionEmail extends NotificationEmail {
 
 const CONTRIBUTION_MONEY =
   "You pay on Stripe's page: Troupe never sees your card. The money waits with Troupe until " +
-  "the cost's rules release it to whoever buys it, and comes back to you if the cost is " +
-  'cancelled first.';
+  "the cost's rules release it to whoever buys it, and comes back to you, less Stripe's fee, if " +
+  'the cost is cancelled first.';
 
 /** Asks a member to pay their share of a cost everyone approved (#43). */
 export const contributionRequestedEmail: EmailTemplate<ContributionEmail> = {
@@ -416,6 +416,73 @@ ${footer(settingsUrl)}
     markup`<p>Your <strong>${amount}</strong> share of a cost on <strong>${projectTitle}</strong> (${purpose}) is still unpaid. It is due by ${payBy}. ${CONTRIBUTION_MONEY}</p>
 <p><a href="${url}">Pay your share</a></p>
 ${htmlFooter(settingsUrl)}`,
+};
+
+export interface CostReleaseHeldEmail extends NotificationEmail {
+  /** What the cost is for. */
+  readonly purpose: string;
+  /**
+   * What members paid, with its currency, such as `$200.00`: the buyer receives it less Stripe's
+   * fees.
+   */
+  readonly amount: string;
+  /** The project's day Troupe cancels the cost unless the account is ready (`YYYY-MM-DD`). */
+  readonly holdUntil: string;
+}
+
+/**
+ * Tells a cost's buyer that the money members paid them is ready, but their payout account can't
+ * receive it yet (#44): Troupe holds it until a day, then cancels the cost and gives it back.
+ */
+export const costReleaseHeldEmail: EmailTemplate<CostReleaseHeldEmail> = {
+  name: 'cost-release-held',
+  subject: ({ amount, purpose }) => `Members paid ${amount} for ${purpose}: set up payouts`,
+  text: ({ projectTitle, purpose, amount, holdUntil, url, settingsUrl }) =>
+    `Everyone on "${projectTitle}" paid their share of a cost you buy: ${purpose}. Troupe holds ` +
+    `the ${amount} they paid, less Stripe's fees, until your payout account can receive it. ` +
+    `Unless it can by ${holdUntil}, Troupe cancels the cost and gives the money back.
+
+Set up your payout account here:
+${url}
+
+${footer(settingsUrl)}
+`,
+  body: ({ projectTitle, purpose, amount, holdUntil, url, settingsUrl }) =>
+    markup`<p>Everyone on <strong>${projectTitle}</strong> paid their share of a cost you buy: ${purpose}. Troupe holds the <strong>${amount}</strong> they paid, less Stripe's fees, until your payout account can receive it. Unless it can by ${holdUntil}, Troupe cancels the cost and gives the money back.</p>
+<p><a href="${url}">Set up your payout account</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export interface CostReceiptOverdueEmail extends NotificationEmail {
+  /** What the cost is for. */
+  readonly purpose: string;
+  /** Who bought it; null when the email goes to them. */
+  readonly buyerName: string | null;
+}
+
+function receiptLead({ projectTitle, purpose, buyerName }: CostReceiptOverdueEmail): string {
+  const who = buyerName === null ? 'You' : buyerName;
+  const verb = buyerName === null ? "haven't" : "hasn't";
+  return (
+    `${who} received the money members paid for a cost on "${projectTitle}" (${purpose}) two ` +
+    `weeks ago, and ${verb} shown what was spent yet.`
+  );
+}
+
+/**
+ * Tells everyone who works in a project that a cost's buyer hasn't shown what they spent, two
+ * weeks after Troupe released the money to them (#44). Once per cost.
+ */
+export const costReceiptOverdueEmail: EmailTemplate<CostReceiptOverdueEmail> = {
+  name: 'cost-receipt-overdue',
+  subject: ({ projectTitle }) => `A receipt is overdue on ${projectTitle}`,
+  text: (data) =>
+    `${receiptLead(data)} The cost's history shows where its money went.\n\n` +
+    `See it here:\n${data.url}\n\n${footer(data.settingsUrl)}\n`,
+  body: (data) =>
+    markup`<p>${receiptLead(data)} The cost's history shows where its money went.</p>
+<p><a href="${data.url}">See it in Troupe</a></p>
+${htmlFooter(data.settingsUrl)}`,
 };
 
 export interface ShipByWarningEmail extends NotificationEmail {
