@@ -719,6 +719,39 @@ describe('CancelRequestService', () => {
       );
       expect(page).toBeInstanceOf(NotFound);
     });
+
+    it('cancels the shared costs not yet released, as nothing more is made (#42)', async () => {
+      await fund();
+      const task = await memory.tasks.create(ada, project.id, { title: 'Rent a camera' });
+      const propose = async (purpose: string) =>
+        (
+          await memory.costs.propose(ada, project.id, {
+            taskId: task.id,
+            purpose,
+            totalCents: 20_000,
+            deadline: new Date(clock.now().getTime() + 7 * 24 * 60 * 60_000),
+            shares: [
+              { userId: ada.userId, amountCents: 10_000 },
+              { userId: grace.userId, amountCents: 10_000 },
+            ],
+          })
+        ).cost;
+      const open = await propose('Camera rental');
+      const approved = await propose('Lens rental');
+      await memory.costs.approve(grace, project.id, approved.id, { version: 1 });
+      await cancelByHand();
+
+      for (const { id } of [open, approved]) {
+        expect(await memory.costRepository.get(project.id, id)).toMatchObject({
+          status: 'cancelled',
+          lapseReason: 'project_cancelled',
+        });
+      }
+      expect(events('cost.cancelled').map(({ payload }) => payload)).toEqual([
+        { costId: open.id, version: 1, lapseReason: 'project_cancelled' },
+        { costId: approved.id, version: 1, lapseReason: 'project_cancelled' },
+      ]);
+    });
   });
 
   describe('the 90-day rule', () => {

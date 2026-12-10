@@ -254,6 +254,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'campaign.read',
         'cancel_request.read',
         'cancel_request.decide',
+        'cost.read',
+        'cost.respond',
       ],
       ownActions: [
         'terms.withdraw',
@@ -267,6 +269,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'message.delete',
         'asset.delete',
         'cancel_request.withdraw',
+        'cost.propose',
+        'cost.cancel',
       ],
     });
   });
