@@ -1,5 +1,16 @@
 import type { Holding, Income, IncomeKind, LedgerEntry, Reconciliation } from '../domain/ledger.js';
+import type { Currency } from '../domain/money.js';
 import type { TimePosition } from '../domain/pagination.js';
+
+/** What an income line holds now (#40): its entries' sum, in the currency Stripe settled it in. */
+export interface IncomeHeld {
+  readonly incomeId: string;
+  /** The version of the agreement in force when it was paid; null when none was. */
+  readonly agreementVersion: number | null;
+  readonly currency: Currency;
+  readonly cents: number;
+  readonly paidAt: Date;
+}
 
 /** A page of a project's income, newest payment first. */
 export interface IncomeQuery {
@@ -67,6 +78,14 @@ export interface LedgerRepository {
   holdings(projectId: string): Promise<Holding[]>;
   /** Whether the project paid anyone out (#40): its ledger has a transfer. */
   paidOut(projectId: string): Promise<boolean>;
+  /**
+   * What the project holds for its payouts (#40), in each currency, by currency: its income less
+   * fees, refunds and disputes, less what payouts sent and repaid, plus what came back of it.
+   * Members' money for costs (#43, #44) is never in it.
+   */
+  payable(projectId: string): Promise<Holding[]>;
+  /** What each of the project's settled income lines holds now, oldest payment first. */
+  incomeHeld(projectId: string): Promise<IncomeHeld[]>;
 }
 
 /** Reconciliations, kept as the record of each comparison with Stripe (#39). */

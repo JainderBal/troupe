@@ -146,7 +146,9 @@ For Troupe this means:
   to `payment_intent.payment_failed` for charging them at the deadline
   ([DESIGN.md §50](DESIGN.md#50-charging-pledges-98)), and to
   `checkout.session.async_payment_succeeded` for members' shares of costs
-  ([DESIGN.md §53](DESIGN.md#53-collecting-shares-43)), and set `STRIPE_WEBHOOK_SECRET` to its
+  ([DESIGN.md §53](DESIGN.md#53-collecting-shares-43)), and to `transfer.created`,
+  `transfer.updated` and `transfer.reversed` for payouts
+  ([DESIGN.md §55](DESIGN.md#55-payouts-40)), and set `STRIPE_WEBHOOK_SECRET` to its
   signing secret. Stripe sends backers back to the project's page on the first `WEB_ORIGIN`, and
   to `/pledges` once they pay a pledge whose charge failed; members who pay a share go back to
   `/contributions`. For members' payout accounts

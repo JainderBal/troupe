@@ -906,7 +906,10 @@
                 "cost.respond",
                 "cost.cancel",
                 "cost.receipt",
-                "cost.remind"
+                "cost.remind",
+                "payout.read",
+                "payout.propose",
+                "payout.respond"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -979,7 +982,10 @@
                 "cost.respond",
                 "cost.cancel",
                 "cost.receipt",
-                "cost.remind"
+                "cost.remind",
+                "payout.read",
+                "payout.propose",
+                "payout.respond"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -9449,6 +9455,582 @@
           "expiresAt"
         ]
       },
+      "PayoutPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Payout"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "Payout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer",
+            "description": "1, 2, 3, … within the project."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "approved",
+              "paying",
+              "paid",
+              "declined"
+            ],
+            "description": "`proposed` while everyone who works in the project approves its statement; `declined` by one of them; `approved` once all of them approved the same version, when Troupe makes the transfers; `paying` while some of them are still to go; `paid` once every one went."
+          },
+          "statementVersion": {
+            "type": "integer",
+            "description": "1, then one more each time what the project holds or owes changed before the last approval: approvals start again with each."
+          },
+          "statement": {
+            "$ref": "#/components/schemas/Statement"
+          },
+          "proposedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The owner who proposed it; null when Troupe did at completion."
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutApproval"
+            },
+            "description": "Who approved the current version, in the order they did."
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who has yet to approve the current version; empty once it was decided."
+          },
+          "declinedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "comment": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was declined, as they wrote it."
+          },
+          "transfers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutTransfer"
+            },
+            "description": "One per member it pays, once approved. `held` while its member's payout account can't receive money yet: it goes once it can; `pending` until Troupe sends it; `sent`; `failed` when Stripe refused it, and Troupe tries again; `reversed` or `partially_reversed` once a refund took back all or part of it."
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "declinedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "number",
+          "currency",
+          "status",
+          "statementVersion",
+          "statement",
+          "proposedBy",
+          "approvals",
+          "awaiting",
+          "declinedBy",
+          "comment",
+          "transfers",
+          "approvedAt",
+          "declinedAt",
+          "paidAt",
+          "createdAt",
+          "updatedAt"
+        ],
+        "description": "Paying everyone's cut (#40): what the project holds, and where each cent goes by the terms everyone agreed. No money moves until everyone who works in the project approved the same statement version, by hand."
+      },
+      "Statement": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "heldCents": {
+            "type": "integer",
+            "description": "What the project holds for paying out in this currency, after fees, refunds and what earlier payouts sent: its lines add up to it exactly."
+          },
+          "income": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementIncome"
+            },
+            "description": "The income it pays out, oldest first; what `held` lines keep is not in it."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLine"
+            }
+          },
+          "payees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Payee"
+            },
+            "description": "What each person gets, in all."
+          }
+        },
+        "required": [
+          "currency",
+          "heldCents",
+          "income",
+          "lines",
+          "payees"
+        ]
+      },
+      "StatementIncome": {
+        "type": "object",
+        "properties": {
+          "incomeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agreementVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The agreement in force when it was paid; null when none was."
+          },
+          "cents": {
+            "type": "integer",
+            "description": "What this payout pays out of it."
+          }
+        },
+        "required": [
+          "incomeId",
+          "agreementVersion",
+          "cents"
+        ]
+      },
+      "StatementLine": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cost_repaid"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "costId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "userId",
+              "costId",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "userId",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "agreementVersion": {
+                "type": "integer"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "userId",
+              "agreementVersion",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "held"
+                ]
+              },
+              "agreementVersion": {
+                "type": "integer"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "agreementVersion",
+              "cents"
+            ]
+          }
+        ],
+        "description": "Where some of the money goes, in the order the terms pay it: `cost_repaid`, what a member paid of an approved cost, when the terms repay costs first; `fixed`, a fixed amount, as far as it is earned and not paid already; `share`, a member's share of what is left, by the agreement version the income was paid under, as far as their approved work earned it; and `held`, what nobody earned yet, which stays for a later payout. Stripe's fees were taken from each payment already."
+      },
+      "Payee": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grossCents": {
+            "type": "integer",
+            "description": "Everything their lines give them."
+          },
+          "recoveredCents": {
+            "type": "integer",
+            "description": "What it keeps back of what they owe the project, after a refund took back more than Stripe could reverse of an earlier transfer."
+          },
+          "transferCents": {
+            "type": "integer",
+            "description": "What their transfer sends."
+          },
+          "costRepaidCents": {
+            "type": "integer",
+            "description": "Of the transfer, what repays them for costs they paid."
+          }
+        },
+        "required": [
+          "userId",
+          "grossCents",
+          "recoveredCents",
+          "transferCents",
+          "costRepaidCents"
+        ]
+      },
+      "PayoutApproval": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "at"
+        ]
+      },
+      "PayoutTransfer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "held",
+              "pending",
+              "sent",
+              "failed",
+              "reversed",
+              "partially_reversed"
+            ]
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "amountCents",
+          "status",
+          "sentAt"
+        ]
+      },
+      "PayoutProposal": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "description": "What it pays out in: the terms' currency if left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PayoutApprovalInput": {
+        "type": "object",
+        "properties": {
+          "statementVersion": {
+            "type": "integer",
+            "description": "The statement version you answer, as you read it: 409 `payout_statement_superseded` when it changed meanwhile, with the version to read again."
+          }
+        },
+        "required": [
+          "statementVersion"
+        ],
+        "additionalProperties": false
+      },
+      "PayoutDecline": {
+        "type": "object",
+        "properties": {
+          "statementVersion": {
+            "type": "integer",
+            "description": "The statement version you answer, as you read it: 409 `payout_statement_superseded` when it changed meanwhile, with the version to read again."
+          },
+          "comment": {
+            "type": "string",
+            "description": "Why, for everyone in the project: 1 to 1000 characters.",
+            "example": "My second part was approved after this was proposed: it isn't in the statement."
+          }
+        },
+        "required": [
+          "statementVersion",
+          "comment"
+        ],
+        "additionalProperties": false
+      },
+      "TransferPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Transfer"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "Transfer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectTitle": {
+            "type": "string"
+          },
+          "payoutId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What it sends you, in cents."
+          },
+          "costRepaidCents": {
+            "type": "integer",
+            "description": "Of it, what repays you for costs you paid (#44)."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "held",
+              "pending",
+              "sent",
+              "failed",
+              "reversed",
+              "partially_reversed"
+            ],
+            "description": "`held` while its member's payout account can't receive money yet: it goes once it can; `pending` until Troupe sends it; `sent`; `failed` when Stripe refused it, and Troupe tries again; `reversed` or `partially_reversed` once a refund took back all or part of it."
+          },
+          "reversedCents": {
+            "type": "integer",
+            "description": "What a refund took back of it since it was sent."
+          },
+          "sentAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When everyone approved the payout."
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectTitle",
+          "payoutId",
+          "amountCents",
+          "costRepaidCents",
+          "currency",
+          "status",
+          "reversedCents",
+          "sentAt",
+          "createdAt"
+        ],
+        "description": "Money Troupe sends you from a payout, to your payout account (#37)."
+      },
       "TaskOps": {
         "type": "object",
         "properties": {
@@ -10340,6 +10922,12 @@
           },
           {
             "$ref": "#/components/schemas/CostReceiptOverdueNotification"
+          },
+          {
+            "$ref": "#/components/schemas/PayoutProposedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/PayoutHeldNotification"
           }
         ],
         "discriminator": {
@@ -10365,7 +10953,9 @@
             "contribution_requested": "#/components/schemas/ContributionRequestedNotification",
             "contribution_reminder": "#/components/schemas/ContributionReminderNotification",
             "cost_release_held": "#/components/schemas/CostReleaseHeldNotification",
-            "cost_receipt_overdue": "#/components/schemas/CostReceiptOverdueNotification"
+            "cost_receipt_overdue": "#/components/schemas/CostReceiptOverdueNotification",
+            "payout_proposed": "#/components/schemas/PayoutProposedNotification",
+            "payout_held": "#/components/schemas/PayoutHeldNotification"
           }
         }
       },
@@ -12521,6 +13111,233 @@
         ],
         "description": "To everyone who works in the project, once per cost: its buyer received the money two weeks ago and hasn't shown what they spent (#44). No actor: Troupe tells them."
       },
+      "PayoutProposedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "payout_proposed"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "payoutId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "number": {
+                "type": "integer",
+                "description": "The payout: 1, 2, 3, … in the project."
+              },
+              "statementVersion": {
+                "type": "integer",
+                "description": "The version of its statement that waits for your approval."
+              },
+              "heldCents": {
+                "type": "integer",
+                "description": "What the project holds to pay out, in cents of the payout currency."
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              }
+            },
+            "required": [
+              "payoutId",
+              "number",
+              "statementVersion",
+              "heldCents",
+              "currency"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To everyone who works in a completed project: a payout's statement waits for their approval, by hand (#40), again with each new version. The actor is the owner who proposed it; none when Troupe did, as the project was completed, or restated it."
+      },
+      "PayoutHeldNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "payout_held"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "payoutId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "transferId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "amountCents": {
+                "type": "integer",
+                "description": "What the transfer sends you, in cents."
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              }
+            },
+            "required": [
+              "payoutId",
+              "transferId",
+              "amountCents",
+              "currency"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To a member whose transfer from an approved payout waits until their payout account can receive money (#40), and again two weeks on. No actor: Troupe holds it."
+      },
       "NotificationCount": {
         "type": "object",
         "properties": {
@@ -12585,7 +13402,9 @@
               "contribution_requested",
               "contribution_reminder",
               "cost_release_held",
-              "cost_receipt_overdue"
+              "cost_receipt_overdue",
+              "payout_proposed",
+              "payout_held"
             ]
           },
           "inApp": {
@@ -12634,7 +13453,9 @@
                     "contribution_requested",
                     "contribution_reminder",
                     "cost_release_held",
-                    "cost_receipt_overdue"
+                    "cost_receipt_overdue",
+                    "payout_proposed",
+                    "payout_held"
                   ]
                 },
                 "inApp": {
@@ -12654,7 +13475,7 @@
               "additionalProperties": false
             },
             "minItems": 1,
-            "maxItems": 21,
+            "maxItems": 23,
             "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
           }
         },
@@ -29065,6 +29886,662 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/payouts": {
+      "get": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "A project's payouts",
+        "description": "Newest first, for everyone who works in the project.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of payouts.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Propose a payout of what the project holds",
+        "description": "Owners only, once the project is done (409 `project_not_done`), with one payout open at a time in each currency (409 `payout_open`): 409 `nothing_to_pay_out` when the project holds nothing. Troupe proposes the first itself as the project is completed. It goes to everyone who works in the project to approve. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every answer to a payout.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutProposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The proposed payout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/payouts/{payoutId}": {
+      "get": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "A payout, line by line",
+        "description": "For everyone who works in the project. 404 `payout_not_found` for none by that id.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "payoutId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/payouts/{payoutId}/approve": {
+      "post": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Approve a payout",
+        "description": "Anyone who works in the project, approving the statement version they read, while the payout is proposed (409 `payout_not_open`). Troupe works the statement out again first: if what the project holds or owes changed, the new version goes to everyone and this is 409 `payout_statement_superseded`. The last approval approves it, and Troupe sends each member their transfer. Approving again changes nothing. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every answer to a payout.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "payoutId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutApprovalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The payout: `approved`, `paying` or `paid` once yours was the last.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/payouts/{payoutId}/decline": {
+      "post": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Decline a payout",
+        "description": "Anyone who works in the project, declining the statement version they read, with why, while the payout is proposed (409 `payout_not_open`), even after approving it: one decline ends it, and an owner proposes another once it's sorted out. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every answer to a payout.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "payoutId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutDecline"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The declined payout.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/transfers": {
+      "get": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "Your transfers",
+        "description": "What payouts sent you, newest first, across your projects. Never for an agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of your transfers.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransferPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
             "content": {
               "application/problem+json": {
                 "schema": {

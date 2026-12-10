@@ -111,6 +111,11 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'cost.cancel': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'cost.receipt': { owner: ROLE, member: ROLE, joining: ROLE },
   'cost.remind': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  // Payouts (#40): everyone who works in the project reads them and approves or declines each by
+  // hand; only owners propose one.
+  'payout.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'payout.propose': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'payout.respond': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
 };
 
 /**
@@ -122,8 +127,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * for reviews of one or escalate it (#35), reconcile the ledger with Stripe (#39), which can
  * record income, draft or launch a campaign (#97), or ask for, decide on or even read a request
  * to cancel the project (#99), or answer, approve or cancel a shared cost (#42), or show its
- * receipt (#44): it may propose one, which waits for its person's approval by hand (#45). Making agent tokens is no project action: the token service refuses agents
- * itself.
+ * receipt (#44): it may propose one, which waits for its person's approval by hand (#45). Nor may
+ * it propose, approve or decline a payout (#40). Making agent tokens is no project action: the
+ * token service refuses agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -164,13 +170,16 @@ const PERSON_ONLY: readonly Action[] = [
   'cost.respond',
   'cost.cancel',
   'cost.receipt',
+  'payout.propose',
+  'payout.respond',
 ];
 
 /**
  * Actions that still work once a project is done or cancelled (#99): reading it, its work, its
  * page, its applications (#93) and its chat, taking the page out of reach (#90), taking yourself
  * off it (#92), and its money, which can still come in (#39), its campaign (#97), the request
- * that cancelled it, its shared costs (#42), and a cost's receipt, which can come after (#44).
+ * that cancelled it, its shared costs (#42), a cost's receipt, which can come after (#44), and
+ * its payouts, which start once it's done (#40).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
@@ -186,6 +195,9 @@ const OPEN_WHEN_DONE: readonly Action[] = [
   'cancel_request.read',
   'cost.read',
   'cost.receipt',
+  'payout.read',
+  'payout.propose',
+  'payout.respond',
 ];
 
 describe('the permission policy', () => {
@@ -367,6 +379,8 @@ describe('permissionsOf', () => {
         'cost.read',
         'cost.respond',
         'cost.remind',
+        'payout.read',
+        'payout.respond',
       ],
       ownActions: [
         'terms.withdraw',
@@ -460,6 +474,9 @@ describe('permissionsOf', () => {
         'campaign.read',
         'cancel_request.read',
         'cost.read',
+        'payout.read',
+        'payout.propose',
+        'payout.respond',
       ],
       // A buyer still shows what they spent (#44).
       ownActions: ['cost.receipt'],

@@ -14465,6 +14465,592 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/payouts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's payouts
+         * @description Newest first, for everyone who works in the project.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of payouts. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PayoutPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Propose a payout of what the project holds
+         * @description Owners only, once the project is done (409 `project_not_done`), with one payout open at a time in each currency (409 `payout_open`): 409 `nothing_to_pay_out` when the project holds nothing. Troupe proposes the first itself as the project is completed. It goes to everyone who works in the project to approve. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every answer to a payout.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PayoutProposal"];
+                };
+            };
+            responses: {
+                /** @description The proposed payout. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Payout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/payouts/{payoutId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A payout, line by line
+         * @description For everyone who works in the project. 404 `payout_not_found` for none by that id.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    payoutId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The payout. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Payout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/payouts/{payoutId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a payout
+         * @description Anyone who works in the project, approving the statement version they read, while the payout is proposed (409 `payout_not_open`). Troupe works the statement out again first: if what the project holds or owes changed, the new version goes to everyone and this is 409 `payout_statement_superseded`. The last approval approves it, and Troupe sends each member their transfer. Approving again changes nothing. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every answer to a payout.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    payoutId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PayoutApprovalInput"];
+                };
+            };
+            responses: {
+                /** @description The payout: `approved`, `paying` or `paid` once yours was the last. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Payout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/payouts/{payoutId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a payout
+         * @description Anyone who works in the project, declining the statement version they read, with why, while the payout is proposed (409 `payout_not_open`), even after approving it: one decline ends it, and an owner proposes another once it's sorted out. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every answer to a payout.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    payoutId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PayoutDecline"];
+                };
+            };
+            responses: {
+                /** @description The declined payout. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Payout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/transfers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your transfers
+         * @description What payouts sent you, newest first, across your projects. Never for an agent.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of your transfers. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TransferPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
         parameters: {
             query?: never;
@@ -19198,12 +19784,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind" | "payout.read" | "payout.propose" | "payout.respond")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind" | "payout.read" | "payout.propose" | "payout.respond")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -22424,6 +23010,184 @@ export interface components {
              */
             expiresAt: string;
         };
+        PayoutPage: {
+            items: components["schemas"]["Payout"][];
+            nextCursor: string | null;
+        };
+        /** @description Paying everyone's cut (#40): what the project holds, and where each cent goes by the terms everyone agreed. No money moves until everyone who works in the project approved the same statement version, by hand. */
+        Payout: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** @description 1, 2, 3, … within the project. */
+            number: number;
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /**
+             * @description `proposed` while everyone who works in the project approves its statement; `declined` by one of them; `approved` once all of them approved the same version, when Troupe makes the transfers; `paying` while some of them are still to go; `paid` once every one went.
+             * @enum {string}
+             */
+            status: "proposed" | "approved" | "paying" | "paid" | "declined";
+            /** @description 1, then one more each time what the project holds or owes changed before the last approval: approvals start again with each. */
+            statementVersion: number;
+            statement: components["schemas"]["Statement"];
+            /**
+             * Format: uuid
+             * @description The owner who proposed it; null when Troupe did at completion.
+             */
+            proposedBy: string | null;
+            /** @description Who approved the current version, in the order they did. */
+            approvals: components["schemas"]["PayoutApproval"][];
+            /** @description Who has yet to approve the current version; empty once it was decided. */
+            awaiting: string[];
+            /** Format: uuid */
+            declinedBy: string | null;
+            /** @description Why it was declined, as they wrote it. */
+            comment: string | null;
+            /** @description One per member it pays, once approved. `held` while its member's payout account can't receive money yet: it goes once it can; `pending` until Troupe sends it; `sent`; `failed` when Stripe refused it, and Troupe tries again; `reversed` or `partially_reversed` once a refund took back all or part of it. */
+            transfers: components["schemas"]["PayoutTransfer"][];
+            /** Format: date-time */
+            approvedAt: string | null;
+            /** Format: date-time */
+            declinedAt: string | null;
+            /** Format: date-time */
+            paidAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        Statement: {
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description What the project holds for paying out in this currency, after fees, refunds and what earlier payouts sent: its lines add up to it exactly. */
+            heldCents: number;
+            /** @description The income it pays out, oldest first; what `held` lines keep is not in it. */
+            income: components["schemas"]["StatementIncome"][];
+            lines: components["schemas"]["StatementLine"][];
+            /** @description What each person gets, in all. */
+            payees: components["schemas"]["Payee"][];
+        };
+        StatementIncome: {
+            /** Format: uuid */
+            incomeId: string;
+            /** @description The agreement in force when it was paid; null when none was. */
+            agreementVersion: number | null;
+            /** @description What this payout pays out of it. */
+            cents: number;
+        };
+        /** @description Where some of the money goes, in the order the terms pay it: `cost_repaid`, what a member paid of an approved cost, when the terms repay costs first; `fixed`, a fixed amount, as far as it is earned and not paid already; `share`, a member's share of what is left, by the agreement version the income was paid under, as far as their approved work earned it; and `held`, what nobody earned yet, which stays for a later payout. Stripe's fees were taken from each payment already. */
+        StatementLine: {
+            /** @enum {string} */
+            kind: "cost_repaid";
+            /** Format: uuid */
+            userId: string;
+            /** Format: uuid */
+            costId: string;
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "fixed";
+            /** Format: uuid */
+            userId: string;
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "share";
+            /** Format: uuid */
+            userId: string;
+            agreementVersion: number;
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "held";
+            agreementVersion: number;
+            cents: number;
+        };
+        Payee: {
+            /** Format: uuid */
+            userId: string;
+            /** @description Everything their lines give them. */
+            grossCents: number;
+            /** @description What it keeps back of what they owe the project, after a refund took back more than Stripe could reverse of an earlier transfer. */
+            recoveredCents: number;
+            /** @description What their transfer sends. */
+            transferCents: number;
+            /** @description Of the transfer, what repays them for costs they paid. */
+            costRepaidCents: number;
+        };
+        PayoutApproval: {
+            /** Format: uuid */
+            userId: string;
+            /** Format: date-time */
+            at: string;
+        };
+        PayoutTransfer: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            userId: string;
+            amountCents: number;
+            /** @enum {string} */
+            status: "held" | "pending" | "sent" | "failed" | "reversed" | "partially_reversed";
+            /** Format: date-time */
+            sentAt: string | null;
+        };
+        PayoutProposal: {
+            /**
+             * @description What it pays out in: the terms' currency if left out.
+             * @enum {string}
+             */
+            currency?: "usd" | "cad" | "eur" | "gbp" | "aud";
+        };
+        PayoutApprovalInput: {
+            /** @description The statement version you answer, as you read it: 409 `payout_statement_superseded` when it changed meanwhile, with the version to read again. */
+            statementVersion: number;
+        };
+        PayoutDecline: {
+            /** @description The statement version you answer, as you read it: 409 `payout_statement_superseded` when it changed meanwhile, with the version to read again. */
+            statementVersion: number;
+            /**
+             * @description Why, for everyone in the project: 1 to 1000 characters.
+             * @example My second part was approved after this was proposed: it isn't in the statement.
+             */
+            comment: string;
+        };
+        TransferPage: {
+            items: components["schemas"]["Transfer"][];
+            nextCursor: string | null;
+        };
+        /** @description Money Troupe sends you from a payout, to your payout account (#37). */
+        Transfer: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            projectTitle: string;
+            /** Format: uuid */
+            payoutId: string;
+            /** @description What it sends you, in cents. */
+            amountCents: number;
+            /** @description Of it, what repays you for costs you paid (#44). */
+            costRepaidCents: number;
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /**
+             * @description `held` while its member's payout account can't receive money yet: it goes once it can; `pending` until Troupe sends it; `sent`; `failed` when Stripe refused it, and Troupe tries again; `reversed` or `partially_reversed` once a refund took back all or part of it.
+             * @enum {string}
+             */
+            status: "held" | "pending" | "sent" | "failed" | "reversed" | "partially_reversed";
+            /** @description What a refund took back of it since it was sent. */
+            reversedCents: number;
+            /** Format: date-time */
+            sentAt: string | null;
+            /**
+             * Format: date-time
+             * @description When everyone approved the payout.
+             */
+            createdAt: string;
+        };
         /** @description An ops task's details and checklist. */
         TaskOps: {
             /** Format: uuid */
@@ -22771,7 +23535,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"] | components["schemas"]["CostReleaseHeldNotification"] | components["schemas"]["CostReceiptOverdueNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"] | components["schemas"]["CostReleaseHeldNotification"] | components["schemas"]["CostReceiptOverdueNotification"] | components["schemas"]["PayoutProposedNotification"] | components["schemas"]["PayoutHeldNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -23656,6 +24420,92 @@ export interface components {
                 buyerId: string;
             };
         };
+        /** @description To everyone who works in a completed project: a payout's statement waits for their approval, by hand (#40), again with each new version. The actor is the owner who proposed it; none when Troupe did, as the project was completed, or restated it. */
+        PayoutProposedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "payout_proposed";
+            data: {
+                /** Format: uuid */
+                payoutId: string;
+                /** @description The payout: 1, 2, 3, … in the project. */
+                number: number;
+                /** @description The version of its statement that waits for your approval. */
+                statementVersion: number;
+                /** @description What the project holds to pay out, in cents of the payout currency. */
+                heldCents: number;
+                /** @enum {string} */
+                currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            };
+        };
+        /** @description To a member whose transfer from an approved payout waits until their payout account can receive money (#40), and again two weeks on. No actor: Troupe holds it. */
+        PayoutHeldNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "payout_held";
+            data: {
+                /** Format: uuid */
+                payoutId: string;
+                /** Format: uuid */
+                transferId: string;
+                /** @description What the transfer sends you, in cents. */
+                amountCents: number;
+                /** @enum {string} */
+                currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -23673,7 +24523,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue" | "payout_proposed" | "payout_held";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -23683,7 +24533,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue" | "payout_proposed" | "payout_held";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

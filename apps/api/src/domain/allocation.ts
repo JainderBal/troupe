@@ -20,8 +20,8 @@ export interface AllocatedShare {
  * 0; the result is deterministic. A negative amount (a refund) is allocated as the mirror image of
  * the positive amount, so a full refund cancels the original allocation cent for cent.
  *
- * This is the only allocation function in Troupe: revenue splits, refunds and shared costs all
- * use it.
+ * This is Troupe's allocation function: revenue splits, refunds and shared costs all use it, and
+ * `allocateWeighted` applies the same method to parts that aren't basis points.
  */
 export function allocate(amountCents: number, split: Split): AllocatedShare[] {
   if (!Number.isInteger(amountCents) || Math.abs(amountCents) > MAX_ABS_CENTS) {
@@ -61,5 +61,64 @@ export function allocate(amountCents: number, split: Split): AllocatedShare[] {
     key: portion.key,
     bps: portion.bps,
     amountCents: portion.floor + (extra.has(portion.index) ? 1 : 0),
+  }));
+}
+
+/** A key and its weight: a whole number, as large as it needs to be. */
+export interface Weight {
+  readonly key: string;
+  readonly weight: bigint;
+}
+
+export interface WeightedAmount {
+  readonly key: string;
+  readonly amountCents: number;
+}
+
+/**
+ * Splits `amountCents` in proportion to whole-number weights (#40), by the same largest remainder
+ * method as `allocate`, for parts that aren't basis points: amounts owed, or pay earned by
+ * approved work. Each key gets the whole cents of its exact portion, and the cents left over go,
+ * one each, to the largest remainders, ties to the key that comes first.
+ *
+ * Guarantees: one entry per weight, in order; the amounts add up to exactly `amountCents`; each
+ * is within one cent of its exact portion; a zero weight gets 0; the result is deterministic.
+ *
+ * @throws Validation `invalid_amount` for an amount that isn't whole cents from 0 within range
+ * @throws Validation `invalid_weights` for a negative weight, or none above zero with cents to
+ *   split
+ */
+export function allocateWeighted(
+  amountCents: number,
+  weights: readonly Weight[],
+): WeightedAmount[] {
+  if (!Number.isInteger(amountCents) || amountCents < 0 || amountCents > MAX_ABS_CENTS) {
+    throw new Validation('invalid_amount', 'Only whole cents from 0 within range can be split.');
+  }
+  const total = weights.reduce((sum, { weight }) => sum + weight, 0n);
+  if (weights.some(({ weight }) => weight < 0n) || (total === 0n && amountCents > 0)) {
+    throw new Validation('invalid_weights', 'Weights are whole numbers, at least one above zero.');
+  }
+  if (amountCents === 0) return weights.map(({ key }) => ({ key, amountCents: 0 }));
+  const amount = BigInt(amountCents);
+  const portions = weights.map(({ key, weight }, index) => ({
+    index,
+    key,
+    floor: Number((amount * weight) / total),
+    remainder: (amount * weight) % total,
+  }));
+  let leftover = amountCents - portions.reduce((sum, { floor }) => sum + floor, 0);
+  const extra = new Set<number>();
+  const byRemainder = [...portions].sort((a, b) =>
+    a.remainder === b.remainder ? a.index - b.index : a.remainder > b.remainder ? -1 : 1,
+  );
+  for (const portion of byRemainder) {
+    if (leftover === 0) break;
+    extra.add(portion.index);
+    leftover -= 1;
+  }
+  return portions.map(({ index, key, floor }) => ({
+    key,
+    amountCents: floor + (extra.has(index) ? 1 : 0),
   }));
 }

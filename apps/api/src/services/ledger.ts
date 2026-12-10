@@ -350,7 +350,9 @@ export class LedgerService {
         audience: { kind: 'members' },
         payload: { ...facts, refCode: next.refCode },
       });
-    } else if (status !== income.status) {
+    } else if (changed || added.length > 0) {
+      // Any change to what it holds, a second partial refund or a fee Stripe gave back included:
+      // payouts work out again what they paid out of it (#40).
       await events.record({
         type: 'income.updated',
         projectId: next.projectId,

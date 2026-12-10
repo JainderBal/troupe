@@ -59,6 +59,8 @@ import {
   changesRequestedEmail,
   mentionEmail,
   payoutAccountNeededEmail,
+  payoutHeldEmail,
+  payoutProposedEmail,
   projectCancelledEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
@@ -553,6 +555,26 @@ export class NotificationService {
         };
         return (await email.queue({ to, template: costReceiptOverdueEmail, data })).queued;
       }
+      case 'payout_proposed': {
+        const { number, statementVersion, heldCents, currency, payoutId } = content.data;
+        const data = {
+          ...common,
+          url: `${webUrl}/projects/${project.id}/payouts/${payoutId}`,
+          number,
+          statementVersion,
+          held: formatMoney(heldCents, currency),
+        };
+        return (await email.queue({ to, template: payoutProposedEmail, data })).queued;
+      }
+      case 'payout_held': {
+        const { amountCents, currency } = content.data;
+        const data = {
+          ...common,
+          url: payoutSettingsUrl(webUrl),
+          amount: formatMoney(amountCents, currency),
+        };
+        return (await email.queue({ to, template: payoutHeldEmail, data })).queued;
+      }
     }
   }
 
@@ -624,6 +646,13 @@ function shownActor(notification: Notification, actor: User | null): User | null
     // Troupe holds a cost's money for its buyer, and tells everyone a receipt is overdue (#44).
     case 'cost_release_held':
     case 'cost_receipt_overdue':
+      return null;
+    // An owner proposes a payout; Troupe does as the project is completed, and restates one when
+    // what it holds changes (#40).
+    case 'payout_proposed':
+      return notification.via === 'system' ? null : actor;
+    // Troupe holds a transfer for its member (#40).
+    case 'payout_held':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':

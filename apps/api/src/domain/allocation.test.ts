@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import { allocate } from './allocation.js';
+import { allocate, allocateWeighted, type Weight } from './allocation.js';
 import { Validation } from './errors.js';
 import { MAX_ABS_CENTS } from './money.js';
 import { Split, TOTAL_BPS } from './split.js';
@@ -140,6 +140,99 @@ describe('allocate (properties)', () => {
         const sale = allocate(amount, split);
         const refund = allocate(-amount, split);
         sale.forEach((share, i) => expect(share.amountCents + refund[i]!.amountCents).toBe(0));
+      }),
+    );
+  });
+});
+
+describe('allocateWeighted (#40)', () => {
+  const weightsArb = fc
+    .array(fc.bigInt({ min: 0n, max: 10n ** 12n }), { minLength: 1, maxLength: 8 })
+    .filter((weights) => weights.some((weight) => weight > 0n))
+    .map((weights): Weight[] => weights.map((weight, index) => ({ key: `k${index}`, weight })));
+  const centsArb = fc.integer({ min: 0, max: MAX_ABS_CENTS });
+
+  it('splits in proportion, the leftover cents to the largest remainders, ties to the first', () => {
+    const weights = [
+      { key: 'a', weight: 1n },
+      { key: 'b', weight: 1n },
+      { key: 'c', weight: 1n },
+    ];
+    expect(allocateWeighted(100, weights)).toEqual([
+      { key: 'a', amountCents: 34 },
+      { key: 'b', amountCents: 33 },
+      { key: 'c', amountCents: 33 },
+    ]);
+    expect(
+      allocateWeighted(10, [
+        { key: 'a', weight: 1n },
+        { key: 'b', weight: 3n },
+      ]),
+    ).toEqual([
+      { key: 'a', amountCents: 3 },
+      { key: 'b', amountCents: 7 },
+    ]);
+  });
+
+  it('gives nothing to a weight of zero, and zeros for nothing to split', () => {
+    expect(
+      allocateWeighted(500, [
+        { key: 'a', weight: 0n },
+        { key: 'b', weight: 2n },
+      ]),
+    ).toEqual([
+      { key: 'a', amountCents: 0 },
+      { key: 'b', amountCents: 500 },
+    ]);
+    expect(allocateWeighted(0, [{ key: 'a', weight: 0n }])).toEqual([{ key: 'a', amountCents: 0 }]);
+  });
+
+  it('refuses amounts and weights it cannot split', () => {
+    const one = [{ key: 'a', weight: 1n }];
+    for (const amount of [-1, 0.5, MAX_ABS_CENTS + 1, Number.NaN]) {
+      expect(() => allocateWeighted(amount, one)).toThrow(
+        expect.objectContaining({ code: 'invalid_amount' }),
+      );
+    }
+    expect(() => allocateWeighted(10, [{ key: 'a', weight: -1n }])).toThrow(
+      expect.objectContaining({ code: 'invalid_weights' }),
+    );
+    expect(() => allocateWeighted(10, [{ key: 'a', weight: 0n }])).toThrow(
+      expect.objectContaining({ code: 'invalid_weights' }),
+    );
+    expect(() => allocateWeighted(10, [])).toThrow(
+      expect.objectContaining({ code: 'invalid_weights' }),
+    );
+  });
+
+  it('adds up exactly, in order, each part within a cent of its exact portion', () => {
+    fc.assert(
+      fc.property(centsArb, weightsArb, (cents, weights) => {
+        const parts = allocateWeighted(cents, weights);
+        expect(parts.map(({ key }) => key)).toEqual(weights.map(({ key }) => key));
+        expect(parts.reduce((sum, { amountCents }) => sum + amountCents, 0)).toBe(cents);
+        const total = weights.reduce((sum, { weight }) => sum + weight, 0n);
+        parts.forEach(({ amountCents }, index) => {
+          const weight = weights[index]!.weight;
+          // |part × total − cents × weight| < total: within one cent of the exact portion.
+          const gap = BigInt(amountCents) * total - BigInt(cents) * weight;
+          expect(gap < total && -gap < total).toBe(true);
+          if (weight === 0n) expect(amountCents).toBe(0);
+        });
+      }),
+    );
+  });
+
+  it('agrees with allocate on basis points', () => {
+    fc.assert(
+      fc.property(centsArb, splitArb, (cents, split) => {
+        const weighted = allocateWeighted(
+          cents,
+          split.shares.map(({ key, bps }) => ({ key, weight: BigInt(bps) })),
+        );
+        expect(weighted.map(({ amountCents }) => amountCents)).toEqual(
+          allocate(cents, split).map(({ amountCents }) => amountCents),
+        );
       }),
     );
   });

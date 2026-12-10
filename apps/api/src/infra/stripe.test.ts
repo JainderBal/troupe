@@ -1385,6 +1385,13 @@ describe("StripePayments' transfers (#44)", () => {
     source_transaction: 'ch_1Share',
     transfer_group: 'cost_00000000-0000-7000-8000-000000000003',
     metadata: { troupe_contribution_id: '00000000-0000-7000-8000-000000000004' },
+    amount_reversed: 0,
+    reversals: {
+      object: 'list',
+      url: '/v1/transfers/tr_1Studio/reversals',
+      has_more: false,
+      data: [],
+    },
     created: AT.getTime() / 1_000,
   };
   const sending = {
@@ -1403,6 +1410,8 @@ describe("StripePayments' transfers (#44)", () => {
     balanceTransactionId: 'txn_1Transfer',
     metadata: transfer.metadata,
     createdAt: AT,
+    amountReversedCents: 0,
+    reversals: [],
   };
 
   it("sends a share's money from its own charge to the buyer, grouped by cost, once per key", async () => {
@@ -1462,6 +1471,181 @@ describe("StripePayments' transfers (#44)", () => {
       expect(failure).toMatchObject({
         code: 'stripe_failed',
         message: 'Stripe failed: StripeInvalidRequestError.',
+      });
+    }
+  });
+});
+
+describe("StripePayments' payout transfers and reversals (#40)", () => {
+  const created = AT.getTime() / 1_000;
+  const reversal = {
+    id: 'trr_1Refund',
+    object: 'transfer_reversal',
+    amount: 2_500,
+    currency: 'usd',
+    balance_transaction: 'txn_1Back',
+    transfer: 'tr_1Payout',
+    metadata: { troupe_reversal_id: '00000000-0000-7000-8000-000000000009' },
+    created,
+  };
+  const reversals = {
+    object: 'list',
+    url: '/v1/transfers/tr_1Payout/reversals',
+    has_more: false,
+    data: [reversal],
+  };
+  const transfer = {
+    id: 'tr_1Payout',
+    object: 'transfer',
+    amount: 5_000,
+    amount_reversed: 2_500,
+    currency: 'usd',
+    balance_transaction: 'txn_1Transfer',
+    destination: 'acct_1Grace',
+    source_transaction: null,
+    transfer_group: 'payout_00000000-0000-7000-8000-000000000002',
+    metadata: { troupe_transfer_id: '00000000-0000-7000-8000-000000000003' },
+    reversals,
+    reversed: false,
+    created,
+  };
+  const back = {
+    id: 'trr_1Refund',
+    amountCents: 2_500,
+    balanceTransactionId: 'txn_1Back',
+    metadata: reversal.metadata,
+    createdAt: AT,
+  };
+  const reversing = {
+    transferId: 'tr_1Payout',
+    amountCents: 2_500,
+    metadata: reversal.metadata,
+    idempotencyKey: 'reversal:00000000-0000-7000-8000-000000000009',
+  } as const;
+
+  it("sends a member's cut from Troupe's own balance, grouped by payout, with no charge as its source", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/transfers': {
+        body: { ...transfer, amount_reversed: 0, reversals: { ...reversals, data: [] } },
+      },
+    });
+
+    expect(
+      await payments.createTransfer({
+        destination: 'acct_1Grace',
+        amountCents: 5_000,
+        currency: 'usd',
+        group: transfer.transfer_group,
+        metadata: transfer.metadata,
+        idempotencyKey: 'transfer:00000000-0000-7000-8000-000000000003:5000',
+      }),
+    ).toMatchObject({ id: 'tr_1Payout', amountReversedCents: 0, reversals: [] });
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      destination: 'acct_1Grace',
+      amount: '5000',
+      currency: 'usd',
+      transfer_group: transfer.transfer_group,
+      'metadata[troupe_transfer_id]': transfer.metadata.troupe_transfer_id,
+    });
+  });
+
+  it("reads a transfer with what came back of it, and null for one Stripe doesn't have", async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/transfers/tr_1Payout': { body: transfer },
+    });
+
+    expect(await payments.retrieveTransfer('tr_1Payout')).toEqual({
+      id: 'tr_1Payout',
+      amountCents: 5_000,
+      currency: 'usd',
+      balanceTransactionId: 'txn_1Transfer',
+      metadata: transfer.metadata,
+      createdAt: AT,
+      amountReversedCents: 2_500,
+      reversals: [back],
+    });
+    expect(await payments.retrieveTransfer('tr_1Gone')).toBeNull();
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/transfers/tr_1Payout',
+      'GET /v1/transfers/tr_1Gone',
+    ]);
+  });
+
+  it('reads every reversal of a transfer that gave back more than ten times', async () => {
+    const many = Array.from({ length: 11 }, (_, n) => ({
+      ...reversal,
+      id: `trr_${String(n)}Refund`,
+      amount: 100,
+      balance_transaction: `txn_${String(n)}Back`,
+    }));
+    const { payments, calls } = stripeRecording({
+      'GET /v1/transfers/tr_1Payout': {
+        body: {
+          ...transfer,
+          amount_reversed: 1_100,
+          reversals: { ...reversals, data: many.slice(0, 10), has_more: true },
+        },
+      },
+      'GET /v1/transfers/tr_1Payout/reversals': { body: { ...reversals, data: many } },
+    });
+
+    const read = await payments.retrieveTransfer('tr_1Payout');
+
+    expect(read?.amountReversedCents).toBe(1_100);
+    expect(read?.reversals.map(({ id }) => id)).toEqual(many.map(({ id }) => id));
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/transfers/tr_1Payout',
+      'GET /v1/transfers/tr_1Payout/reversals',
+    ]);
+  });
+
+  it("takes a member's part of a refund back from their transfer, once per key", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/transfers/tr_1Payout/reversals': { body: reversal },
+    });
+
+    expect(await payments.reverseTransfer(reversing)).toEqual(back);
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe(reversing.idempotencyKey);
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      amount: '2500',
+      'metadata[troupe_reversal_id]': reversal.metadata.troupe_reversal_id,
+    });
+  });
+
+  it("answers null when the member's account holds too little to give back, and reports any other refusal as Stripe's failure", async () => {
+    const refusing = (code: string) => ({
+      status: 400,
+      body: { error: { type: 'invalid_request_error', code, message: 'acct_1Grace cannot' } },
+    });
+    for (const code of ['balance_insufficient', 'insufficient_funds']) {
+      const { payments } = stripeRecording({
+        'POST /v1/transfers/tr_1Payout/reversals': refusing(code),
+      });
+      expect(await payments.reverseTransfer(reversing)).toBeNull();
+    }
+    const { payments: refused } = stripeRecording({
+      'POST /v1/transfers/tr_1Payout/reversals': refusing('transfer_already_reversed'),
+    });
+    const { payments: unlisted } = stripeRecording({
+      'GET /v1/transfers/tr_1Payout': {
+        body: { ...transfer, reversals: { ...reversals, has_more: true } },
+      },
+      'GET /v1/transfers/tr_1Payout/reversals': refusing('parameter_invalid_integer'),
+    });
+    for (const [failure, code] of [
+      [
+        await refused.reverseTransfer(reversing).catch((e: unknown) => e),
+        'transfer_already_reversed',
+      ],
+      [
+        await unlisted.retrieveTransfer('tr_1Payout').catch((e: unknown) => e),
+        'parameter_invalid_integer',
+      ],
+    ] as const) {
+      expect(failure).toBeInstanceOf(ExternalService);
+      expect(failure).toMatchObject({
+        code: 'stripe_failed',
+        message: `Stripe failed: StripeInvalidRequestError (${code}).`,
       });
     }
   });

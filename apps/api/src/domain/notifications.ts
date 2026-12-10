@@ -53,6 +53,10 @@ export const NOTIFICATION_TYPES = [
   'cost_release_held',
   /** To everyone who works in the project: a buyer hasn't shown what they spent (#44). */
   'cost_receipt_overdue',
+  /** To everyone who works in the project: a payout's statement waits for their approval (#40). */
+  'payout_proposed',
+  /** To a member: their transfer waits until their payout account can receive it (#40). */
+  'payout_held',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -192,6 +196,23 @@ export interface CostReceiptOverdueData {
   readonly buyerId: string;
 }
 
+/** A payout's statement, at the version that waits for everyone's approval (#40). */
+export interface PayoutProposedData {
+  readonly payoutId: string;
+  readonly number: number;
+  readonly statementVersion: number;
+  readonly heldCents: number;
+  readonly currency: Currency;
+}
+
+/** A member's transfer, held until their payout account can receive it (#40). */
+export interface PayoutHeldData {
+  readonly payoutId: string;
+  readonly transferId: string;
+  readonly amountCents: number;
+  readonly currency: Currency;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -215,6 +236,8 @@ export interface NotificationDataByType {
   readonly contribution_reminder: ContributionNoticeData;
   readonly cost_release_held: CostReleaseHeldData;
   readonly cost_receipt_overdue: CostReceiptOverdueData;
+  readonly payout_proposed: PayoutProposedData;
+  readonly payout_held: PayoutHeldData;
 }
 
 /** A type with its data. */
@@ -308,6 +331,10 @@ export const NOTIFYING_EVENT_TYPES = [
   'contribution.reminded',
   'cost.release_held',
   'cost.receipt_overdue',
+  'payout.proposed',
+  'payout.restated',
+  'transfer.held',
+  'transfer.still_held',
   'member.left',
   'user.deleted',
 ] as const;
@@ -631,6 +658,37 @@ export function noticeOf(event: DomainEvent): Notice | null {
           },
         },
         { kind: 'project_members' },
+      );
+    case 'payout.proposed':
+    case 'payout.restated':
+      return notify(
+        event,
+        {
+          type: 'payout_proposed',
+          data: {
+            payoutId: idAt(event, 'payoutId'),
+            number: countAt(event, 'number'),
+            statementVersion: countAt(event, 'statementVersion'),
+            heldCents: countAt(event, 'heldCents'),
+            currency: currencyAt(event, 'currency'),
+          },
+        },
+        { kind: 'project_members' },
+      );
+    case 'transfer.held':
+    case 'transfer.still_held':
+      return notify(
+        event,
+        {
+          type: 'payout_held',
+          data: {
+            payoutId: idAt(event, 'payoutId'),
+            transferId: idAt(event, 'transferId'),
+            amountCents: countAt(event, 'amountCents'),
+            currency: currencyAt(event, 'currency'),
+          },
+        },
+        { kind: 'users', userIds: [idAt(event, 'userId')] },
       );
     case 'member.left':
       return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };

@@ -384,6 +384,8 @@ describe('ProjectService', () => {
           'cost.read',
           'cost.respond',
           'cost.remind',
+          'payout.read',
+          'payout.respond',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
@@ -426,7 +428,7 @@ describe('ProjectService', () => {
       await setStatus(created.id, 'done');
       // Reading, the campaign, a request to cancel and the costs too (#97, #99, #42), taking the
       // page (#90) or yourself off it (#92) out of reach, and the money, which still comes and goes
-      // once the work is over (#39).
+      // once the work is over (#39), and is paid out by hand from then on (#40).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -441,6 +443,9 @@ describe('ProjectService', () => {
           'campaign.read',
           'cancel_request.read',
           'cost.read',
+          'payout.read',
+          'payout.propose',
+          'payout.respond',
         ],
       });
     });

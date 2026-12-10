@@ -358,6 +358,13 @@
       "when": 1796900521034,
       "tag": "0050_cost_releases",
       "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "7",
+      "when": 1796903666829,
+      "tag": "0051_payouts",
+      "breakpoints": true
     }
   ]
 }

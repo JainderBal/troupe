@@ -16,6 +16,7 @@ import type { MembershipService } from '../services/memberships.js';
 import type { NotificationService } from '../services/notifications.js';
 import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
+import type { PayoutService } from '../services/payouts.js';
 import type { PledgeService } from '../services/pledges.js';
 import type { StripeEventService } from '../services/stripe-events.js';
 
@@ -41,4 +42,5 @@ export interface JobServices {
   readonly cancelRequests: CancelRequestService;
   readonly contributions: ContributionService;
   readonly costReleases: CostReleaseService;
+  readonly payouts: PayoutService;
 }

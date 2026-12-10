@@ -3,10 +3,13 @@ import {
   type Holding,
   type Income,
   type LedgerEntry,
+  type LedgerEntryKind,
   type Reconciliation,
 } from '../../domain/ledger.js';
+import type { Currency } from '../../domain/money.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import type {
+  IncomeHeld,
   IncomeQuery,
   IncomeRepository,
   LedgerQuery,
@@ -28,6 +31,13 @@ function after(time: Date, id: string, position: TimePosition): boolean {
 function newestFirst(a: { time: Date; id: string }, b: { time: Date; id: string }): number {
   return b.time.getTime() - a.time.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }
+
+/** What payouts sent, repaid and took back (#40), which they pay out of. */
+const PAYOUT_KINDS: ReadonlySet<LedgerEntryKind> = new Set([
+  'transfer',
+  'transfer_reversal',
+  'cost_repaid',
+]);
 
 function within(time: Date, from: Date | null, to: Date | null): boolean {
   return (from === null || time >= from) && (to === null || time < to);
@@ -104,10 +114,12 @@ export class MemoryIncomeRepository implements IncomeRepository {
 /** The ledger in the memory store. */
 export class MemoryLedgerRepository implements LedgerRepository {
   readonly #rows: MemoryTable<LedgerEntry>;
+  readonly #income: MemoryTable<Income>;
   readonly #uow: UnitOfWork;
 
   constructor(store: MemoryStore, uow: UnitOfWork) {
     this.#rows = new MemoryTable(store, 'ledger_entries');
+    this.#income = new MemoryTable(store, 'income');
     this.#uow = uow;
   }
 
@@ -170,6 +182,42 @@ export class MemoryLedgerRepository implements LedgerRepository {
   paidOut(projectId: string): Promise<boolean> {
     return Promise.resolve(
       this.#rows.all().some((row) => row.projectId === projectId && row.kind === 'transfer'),
+    );
+  }
+
+  payable(projectId: string): Promise<Holding[]> {
+    return Promise.resolve([
+      ...holdingsOf(
+        this.#rows
+          .all()
+          .filter(
+            (row) =>
+              row.projectId === projectId && (row.incomeId !== null || PAYOUT_KINDS.has(row.kind)),
+          ),
+      ),
+    ]);
+  }
+
+  incomeHeld(projectId: string): Promise<IncomeHeld[]> {
+    const held = new Map<string, { currency: Currency; cents: number }>();
+    for (const row of this.#rows.all()) {
+      if (row.projectId !== projectId || row.incomeId === null) continue;
+      const total = held.get(row.incomeId) ?? { currency: row.currency, cents: 0 };
+      total.cents += row.cents;
+      held.set(row.incomeId, total);
+    }
+    return Promise.resolve(
+      this.#income
+        .all()
+        .filter((line) => held.has(line.id))
+        .sort((a, b) => newestFirst({ time: b.paidAt, id: b.id }, { time: a.paidAt, id: a.id }))
+        .map((line) => ({
+          incomeId: line.id,
+          agreementVersion: line.agreementVersion,
+          currency: held.get(line.id)?.currency ?? line.currency,
+          cents: held.get(line.id)?.cents ?? 0,
+          paidAt: line.paidAt,
+        })),
     );
   }
 }

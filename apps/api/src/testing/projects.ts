@@ -31,6 +31,13 @@ import { ContributionCanceller, ContributionService } from '../services/contribu
 import { CostHistory } from '../services/cost-history.js';
 import { CostLapser } from '../services/cost-lapser.js';
 import { CostReleaseService } from '../services/cost-releases.js';
+import { reverseTransferJob, sendPayoutJob } from '../jobs/payouts.js';
+import {
+  MemoryPayoutRepository,
+  MemoryPayoutUnwindRepository,
+  MemoryTransferRepository,
+} from '../repositories/memory/payouts.js';
+import { PayoutService } from '../services/payouts.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
 import { MemoryCostRepository } from '../repositories/memory/costs.js';
@@ -758,6 +765,33 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const payoutRepository = new MemoryPayoutRepository(store, unitOfWork);
+  const transferRepository = new MemoryTransferRepository(store, unitOfWork);
+  const unwindRepository = new MemoryPayoutUnwindRepository(store, unitOfWork);
+  // Payouts' jobs (#40): a test registers their handlers to run them.
+  const payoutJobs = new MemoryJobQueue({
+    ...deps,
+    unitOfWork,
+    queues: [sendPayoutJob, reverseTransferJob],
+  });
+  const payouts = new PayoutService({
+    unitOfWork,
+    authz,
+    projects: projectRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    submissions: submissionRepository,
+    costs: costRepository,
+    ledger: ledgerRepository,
+    payouts: payoutRepository,
+    transfers: transferRepository,
+    unwinds: unwindRepository,
+    payoutAccounts: payoutAccountRepository,
+    payments,
+    jobs: payoutJobs,
+    events,
+    ...deps,
+  });
 
   return {
     projects,
@@ -842,6 +876,11 @@ export function createMemoryProjects(
     contributions,
     contributionRepository,
     costReleases,
+    payouts,
+    payoutRepository,
+    transferRepository,
+    unwindRepository,
+    payoutJobs,
     costChangeRepository,
     costHistory,
     costJobs,

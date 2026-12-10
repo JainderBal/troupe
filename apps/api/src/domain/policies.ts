@@ -157,6 +157,12 @@ export const POLICY = {
   'cost.cancel': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
   'cost.receipt': { owner: 'own', member: 'own', joining: 'no', kind: 'ledger' },
   'cost.remind': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  // Payouts (#40), once the project is done: everyone who works in it reads them, and approves
+  // or declines each statement by hand in the web app; owners propose one when income is held.
+  // No agent takes any of them.
+  'payout.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'payout.propose': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
+  'payout.respond': { owner: 'yes', member: 'yes', joining: 'no', kind: 'ledger' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

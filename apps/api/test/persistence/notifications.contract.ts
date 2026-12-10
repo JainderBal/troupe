@@ -344,6 +344,19 @@ export function notificationContract(
           holdUntil: '2027-03-19',
         },
         cost_receipt_overdue: { costId: randomUUID(), purpose: 'Studio rental', buyerId: ada },
+        payout_proposed: {
+          payoutId: randomUUID(),
+          number: 1,
+          statementVersion: 2,
+          heldCents: 90_000,
+          currency: 'usd',
+        },
+        payout_held: {
+          payoutId: randomUUID(),
+          transferId: randomUUID(),
+          amountCents: 45_000,
+          currency: 'usd',
+        },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };

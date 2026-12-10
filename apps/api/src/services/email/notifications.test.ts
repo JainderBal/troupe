@@ -13,6 +13,8 @@ import {
   costReleaseHeldEmail,
   mentionEmail,
   payoutAccountNeededEmail,
+  payoutHeldEmail,
+  payoutProposedEmail,
   projectCancelledEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
@@ -416,6 +418,46 @@ describe('notification emails', () => {
         "two weeks ago, and haven't shown what was spent yet.",
     );
     for (const rendered of [toTeam, toBuyer]) expect(rendered.text).not.toContain('Lovelace');
+  });
+
+  it("asks everyone in a project to approve a payout's statement, by hand (#40)", () => {
+    const proposed = renderEmail(payoutProposedEmail, {
+      ...common,
+      url: 'https://app.troupe.test/projects/p1/payouts/x1',
+      number: 2,
+      statementVersion: 3,
+      held: '$1,250.00',
+    });
+    expect(proposed.subject).toBe('Approve payout 2 for Spring & Summer');
+    expect(proposed.text).toContain(
+      'Payout 2 of "Spring & Summer" pays out the $1,250.00 it holds, by the terms you agreed: ' +
+        'version 3 of its statement waits for your approval. No money moves until everyone who ' +
+        'works in the project approves the same version, by hand.',
+    );
+    expect(proposed.text).toContain(
+      'approve it or decline it with a comment:\nhttps://app.troupe.test/projects/p1/payouts/x1\n',
+    );
+    expect(proposed.html).toContain('<strong>Spring &amp; Summer</strong>');
+    expect(proposed.html).toContain('<a href="https://app.troupe.test/projects/p1/payouts/x1">');
+    expect(proposed.text).not.toContain('Lovelace');
+  });
+
+  it('tells a member that their transfer waits for their payout account (#40)', () => {
+    const held = renderEmail(payoutHeldEmail, {
+      ...common,
+      url: 'https://app.troupe.test/settings/payouts',
+      amount: 'CA$400.00',
+    });
+    expect(held.subject).toBe('CA$400.00 from Spring & Summer waits for you');
+    expect(held.text).toContain(
+      'Everyone on "Spring & Summer" approved a payout that sends you CA$400.00. Troupe holds ' +
+        'it until your payout account can receive money, and sends it as soon as it can.',
+    );
+    expect(held.text).toContain(
+      'Set up your payout account here:\nhttps://app.troupe.test/settings/payouts\n',
+    );
+    expect(held.html).toContain('sends you <strong>CA$400.00</strong>');
+    expect(held.text).not.toContain('Lovelace');
   });
 
   it('warns everyone in a funded project of the day Troupe cancels it unless it ships (#99)', () => {

@@ -160,6 +160,16 @@ export class PostgresCostRepository implements CostRepository {
     return this.#complete(rows);
   }
 
+  async repayable(projectId: string): Promise<Cost[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(costs)
+      .where(and(eq(costs.projectId, projectId), inArray(costs.status, ['released', 'completed'])))
+      .orderBy(asc(costs.createdAt), asc(costs.id));
+    return this.#complete(rows);
+  }
+
   async boughtBy(userId: string, status: CostStatus): Promise<Cost[]> {
     const rows = await this.#uow
       .executor()

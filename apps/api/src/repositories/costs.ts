@@ -39,6 +39,11 @@ export interface CostRepository {
    * or collecting their shares. Soonest deadline first, up to `limit`.
    */
   pastDeadline(now: Date, limit: number): Promise<Cost[]>;
+  /**
+   * The project's costs whose money was released to their buyers (#44), released or completed,
+   * oldest first: what a payout repays when the terms say so (#40).
+   */
+  repayable(projectId: string): Promise<Cost[]>;
   /** The costs `userId` buys that are in `status`, across projects, oldest first (#44). */
   boughtBy(userId: string, status: CostStatus): Promise<Cost[]>;
   /**

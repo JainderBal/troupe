@@ -46,6 +46,11 @@ import {
   PostgresReconciliationRepository,
 } from './infra/db/ledger-repository.js';
 import { PostgresPayoutAccountRepository } from './infra/db/payout-account-repository.js';
+import {
+  PostgresPayoutRepository,
+  PostgresPayoutUnwindRepository,
+  PostgresTransferRepository,
+} from './infra/db/payout-repository.js';
 import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
 import {
   PostgresCancelRequestRepository,
@@ -132,6 +137,11 @@ import {
   MemoryReconciliationRepository,
 } from './repositories/memory/ledger.js';
 import { MemoryPayoutAccountRepository } from './repositories/memory/payout-accounts.js';
+import {
+  MemoryPayoutRepository,
+  MemoryPayoutUnwindRepository,
+  MemoryTransferRepository,
+} from './repositories/memory/payouts.js';
 import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
 import {
   MemoryCancelRequestRepository,
@@ -170,6 +180,11 @@ import type {
   ReconciliationRepository,
 } from './repositories/ledger.js';
 import type { PayoutAccountRepository } from './repositories/payout-accounts.js';
+import type {
+  PayoutRepository,
+  PayoutUnwindRepository,
+  TransferRepository,
+} from './repositories/payouts.js';
 import type { CampaignRepository } from './repositories/campaigns.js';
 import type {
   CancelRequestRepository,
@@ -246,6 +261,7 @@ import { type StripeEventHandler, StripeEventService } from './services/stripe-e
 import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
+import { PayoutService, payoutEventHandlers } from './services/payouts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
 import { CampaignService } from './services/campaigns.js';
@@ -743,6 +759,25 @@ function createPayoutAccountRepository(persistence: Persistence): PayoutAccountR
   return new MemoryPayoutAccountRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createPayoutRepositories(persistence: Persistence): {
+  readonly payouts: PayoutRepository;
+  readonly transfers: TransferRepository;
+  readonly unwinds: PayoutUnwindRepository;
+} {
+  if (persistence.kind === 'postgres') {
+    return {
+      payouts: new PostgresPayoutRepository(persistence.unitOfWork),
+      transfers: new PostgresTransferRepository(persistence.unitOfWork),
+      unwinds: new PostgresPayoutUnwindRepository(persistence.unitOfWork),
+    };
+  }
+  return {
+    payouts: new MemoryPayoutRepository(persistence.store, persistence.unitOfWork),
+    transfers: new MemoryTransferRepository(persistence.store, persistence.unitOfWork),
+    unwinds: new MemoryPayoutUnwindRepository(persistence.store, persistence.unitOfWork),
+  };
+}
+
 function createCampaignRepository(persistence: Persistence): CampaignRepository {
   if (persistence.kind === 'postgres')
     return new PostgresCampaignRepository(persistence.unitOfWork);
@@ -813,8 +848,8 @@ export function createPayments(config: Config): Payments | null {
 
 /**
  * What each feature does with Stripe's events: features register their handlers here, the ledger
- * first (#39), then payout accounts (#37), pledges (#97) and collecting them (#98). An event no
- * handler takes is stored and ignored.
+ * first (#39), then payout accounts (#37), pledges (#97), collecting them (#98), contributions to
+ * costs (#43) and payouts (#40). An event no handler takes is stored and ignored.
  */
 export function stripeEventHandlers(services: {
   readonly ledger: LedgerService;
@@ -822,6 +857,7 @@ export function stripeEventHandlers(services: {
   readonly pledges: PledgeService;
   readonly collection: CollectionService;
   readonly contributions: ContributionService;
+  readonly payouts: PayoutService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
@@ -829,6 +865,7 @@ export function stripeEventHandlers(services: {
     ...pledgeEventHandlers(services.pledges),
     ...collectionEventHandlers(services.collection),
     ...contributionEventHandlers(services.contributions),
+    ...payoutEventHandlers(services.payouts),
   ];
 }
 
@@ -1649,6 +1686,25 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const payoutRepositories = createPayoutRepositories(persistence);
+  const payouts = new PayoutService({
+    unitOfWork,
+    authz,
+    projects: projectRepositories.projects,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    submissions: submissionRepository,
+    costs: costRepository,
+    ledger: ledgerRepository,
+    ...payoutRepositories,
+    payoutAccounts: payoutAccountRepository,
+    payments,
+    jobs,
+    ids,
+    events,
+    clock,
+    logger,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1658,7 +1714,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     jobs,
     handlers:
       overrides.stripeEventHandlers ??
-      stripeEventHandlers({ ledger, payoutAccounts, pledges, collection, contributions }),
+      stripeEventHandlers({ ledger, payoutAccounts, pledges, collection, contributions, payouts }),
     clock,
     logger,
   });
@@ -1815,6 +1871,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     cancelRequests,
     costs,
     contributions,
+    payouts,
     ops,
     chat,
     reads,
@@ -1878,6 +1935,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           cancelRequests,
           contributions,
           costReleases,
+          payouts,
         });
         await listener?.start();
         relayLoop.start();

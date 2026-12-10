@@ -370,6 +370,23 @@ describe('LedgerService', () => {
       ]);
     });
 
+    it('tells payouts of every change to what an income line holds, a second refund too', async () => {
+      const { paymentIntentId, chargeId } = pay();
+      await recorded(paymentIntentId);
+
+      stripe.refund(chargeId, 500);
+      await sync(chargeId);
+      stripe.refund(chargeId, 700);
+      await sync(chargeId);
+      // Nothing changed: nothing to tell.
+      await sync(chargeId);
+
+      expect(events('income.updated').map(({ payload }) => payload)).toMatchObject([
+        { status: 'partially_refunded', from: 'recorded', refundedCents: 500 },
+        { status: 'partially_refunded', from: 'partially_refunded', refundedCents: 1_200 },
+      ]);
+    });
+
     it('holds a lost dispute against the project, with its fee', async () => {
       const { paymentIntentId, chargeId } = pay();
       const { income } = await recorded(paymentIntentId);

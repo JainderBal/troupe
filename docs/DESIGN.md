@@ -2922,7 +2922,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§55).
+its column (§56).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3180,7 +3180,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§55);
+application and with its project, each through an index leading with its column (§56);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3267,7 +3267,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§55). `release_day` joins both notification type checks.
+leading with those columns (§56). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3369,7 +3369,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§55). Lists read the
+revision with its submission, through indexes leading with those columns (§56). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3468,10 +3468,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§55). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§56). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§55).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§56).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3608,7 +3608,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§55). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§56). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3685,8 +3685,9 @@ flowchart TD
   `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`,
   `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger, and to
   `checkout.session.completed` and `checkout.session.expired`, for pledges (§49) and shares of
-  costs (§53), with `checkout.session.async_payment_succeeded` for shares. The Connect endpoint
-  listens to `account.updated`, for payout accounts (§48). An event of any other type
+  costs (§53), with `checkout.session.async_payment_succeeded` for shares, and to
+  `transfer.created`, `transfer.updated` and `transfer.reversed`, for payouts (§55). The Connect
+  endpoint listens to `account.updated`, for payout accounts (§48). An event of any other type
   is stored and ignored.
 - **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
   again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
@@ -3793,7 +3794,7 @@ flowchart TD
   `recorded`, and `partially_refunded` or `refunded` as money goes back to the payer. It is
   `disputed` while a dispute is open and once one is lost, but not once one is won, an inquiry
   is closed, or Stripe prevents one with a refund. New income records `income.recorded` for the
-  members, and a change of status `income.updated`.
+  members, and any change to what it holds `income.updated` (#40: a second partial refund too).
 - **The fee.** Stripe can create a payment's balance transaction, which holds its fee, after the
   payment succeeds. Until then the income has no settlement and no entries, and the `ledger.fee`
   job looks again 30 seconds later, then a minute after that, doubling: ten attempts over about
@@ -3919,7 +3920,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§55); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§56); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4226,7 +4227,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§55).
+`ended_by` doesn't cascade (§56).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4352,7 +4353,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§55).
+keys don't cascade (§56).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4519,7 +4520,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§55).
+buys, approves or decides is a person, so those keys don't cascade (§56).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4657,7 +4658,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§55). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§56). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4806,7 +4807,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§55). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§56). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -4829,7 +4830,204 @@ guard, against a fake Stripe; `src/http/routes/costs.test.ts` the receipt and hi
 `src/infra/stripe.docker.test.ts` transfers; and the notifications', emails', worker's,
 permissions' and route matrix's own tests what releases add to them.
 
-## 55. Conventions
+## 55. Payouts (#40)
+
+Once a project is done, Troupe works out where everything it holds goes, line by line, and every
+owner and member approves that statement by hand. Only then do Troupe's jobs send each person's cut
+to their payout account (§48). Income that arrives later is paid out the same way. No person and no
+Claude Code moves the money, and nobody has to trust a teammate to pass it on
+([ADR 0036](adr/0036-payouts-approved-by-everyone-sent-by-jobs.md)).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Ada as Ada, owner
+  actor Grace as Grace, member
+  participant API as Troupe API
+  participant Worker as Troupe worker
+  participant Stripe
+  Ada->>API: POST …/complete (§19)
+  API-->>Worker: project.completed, through the outbox
+  Note over Worker: payout 1 proposed, its statement at version 1, everyone told
+  Ada->>API: POST …/payouts/…/approve, statementVersion 1
+  Note over API: under the project's lock, the statement worked out again, Ada's approval kept
+  Grace->>API: POST …/payouts/…/approve, statementVersion 1
+  Note over API: the last approval, so approved, one transfer each, held or pending
+  API-->>Worker: payout.send, once the approval commits
+  Worker->>Stripe: list the transfers in group payout_…, then make each one not made yet
+  Stripe-->>Worker: tr_…
+  Note over Worker: each transfer sent and in the ledger, the payout paid once none is left
+  Stripe-->>API: transfer.created, transfer.updated, transfer.reversed (§46)
+```
+
+### The statement
+
+- **Everything held, in one currency.** A statement pays out what the ledger (§47) holds for the
+  project in one currency, Stripe's fees already taken from each income line, less what approved
+  payouts haven't sent yet. Its lines add up to that, cent for cent, and never to more.
+- **In the order the terms agree** (§40):
+  1. Approved costs repaid to whoever paid for them (§52–§54), oldest cost first, when the terms
+     say so (`costsRepaidFirst`), in the cost's currency.
+  2. Fixed amounts, in the terms' currency, as far as they are earned and not paid already. When
+     there isn't enough, each is paid in proportion, and the rest waits for a later payout.
+  3. Shares: the rest, divided between the agreement versions that the income not paid out yet
+     was paid under, in proportion to that income (income paid under none counts under the version
+     in force), and each version's part split by the shares its members earned (ADR 0002).
+- **Earned by delivering.** A member's pay in a version is divided evenly between their
+  deliverables in it, and each deliverable's part is earned piece by piece, up to its quantity, by
+  whoever handed in its approved pieces (§44), oldest approval first. So a part someone else
+  finished pays whoever finished it, and a member with no deliverables earns all of it. What a part
+  nobody finished would have had goes to everyone who earned theirs, in proportion. A version whose
+  shares nobody earned holds its part back, as a `held` line, for a later payout.
+- **Who left.** Under `keep_approved` (§40), someone who left keeps what their approved work
+  earned; under `forfeit`, they earn nothing, and the others earn it as above.
+- **What they owe comes off first.** A member who still owes the project after a refund (below) has
+  it taken from what their lines give them (`recoveredCents`), and their transfer sends the rest.
+- **Line by line.** Each line is `cost_repaid` (with the cost), `fixed`, `share` (with the agreement
+  version) or `held`. Each payee shows `grossCents`, `recoveredCents`, `transferCents` and, of the
+  transfer, `costRepaidCents`. The statement also lists the income it covers, oldest first.
+
+### Proposing and approving
+
+- **As the project is done.** Completing a project (§19) proposes a payout in each currency it
+  holds money in, by Troupe (`proposedBy: null`), numbered from 1 within the project. Hearing of
+  the completion again proposes none where one already waits.
+- **Later income.** After that, an owner proposes one: `POST /api/v1/projects/{projectId}/payouts`
+  with `{ currency? }`, the terms' currency by default. Only in a done project (409
+  `project_not_done`), while none in that currency waits for approval (409 `payout_open`), and when
+  there is something to pay out (409 `nothing_to_pay_out`).
+- **Everyone, by hand.** Every owner and member, not those still joining, approves the version they
+  read: `POST …/payouts/{payoutId}/approve` with `{ statementVersion }`. Approving again changes
+  nothing. Anyone may decline instead, saying why in 1 to 1,000 characters: `POST …/decline` with
+  `{ statementVersion, comment }` (422 `payout_comment_invalid`). An owner proposes another once it
+  is sorted out. A payout no longer waiting answers 409 `payout_not_open`.
+- **A new version when the money changes.** When income is recorded or changes before the last
+  approval, Troupe works the statement out again. If it changed, it becomes a new version
+  (`payout.restated`), and everyone approves again. An answer to an older version is 409
+  `payout_statement_superseded`, with the current `statementVersion`.
+- **Checked at the last approval.** The last approval works the statement out once more, under the
+  project's lock. If it changed, the payout is restated and the approval answers 409 as above. If
+  not, the payout is `approved`, and the same unit makes one transfer for each person it pays, and
+  enqueues `payout.send`. Two last approvals at once wait for each other on the project's lock, so
+  the second sees the first's.
+
+### Sending
+
+- **From Troupe's own balance.** A payout pays out many charges at once, so its transfers draw on
+  Troupe's available balance, with no `source_transaction`. Each carries the payout's transfer
+  group, `payout_<id>`, and `troupe_project_id`, `troupe_payout_id` and `troupe_transfer_id`.
+- **Never twice.** The job claims each transfer (`sendingAt`) in its own unit before calling
+  Stripe, so nothing else changes it meanwhile. Its key is
+  `transfer:<payoutId>:<membershipId>:<amount>`, naming the amount since a refund can lower a
+  transfer not sent yet. Stripe forgets keys after a day, so the job first lists the payout's
+  transfers by their group and records any made already.
+- **In the ledger.** A sent transfer is a `transfer` entry, negative, for its member, and the part
+  of it that repays costs a `cost_repaid` entry, each with Stripe's balance transaction
+  (`transfer.sent`). The payout is `paying` while any transfer is left to send, and `paid` once
+  none is (`payout.paid`).
+- **When Stripe refuses.** A refused transfer is `failed`, keeping why, and fails the job, to run
+  again. The hourly sweep starts the sending of each approved or paying payout again.
+
+### Held for a member
+
+- **A payout account first.** A member whose payout account can't receive money (§48) gets a
+  `held` transfer, and hears once (`transfer.held`, the notification `payout_held`, in the app and
+  by email). The money stays in Troupe's balance for them.
+- **Sent once they can.** An account that becomes `enabled` (`payout_account.updated`) starts the
+  sending of every payout with a transfer held for its person, keyed by the payout and the change.
+- **As long as it takes.** Two weeks on, the sweep reminds the member once
+  (`transfer.still_held`, the same notification). The transfer keeps `heldRemindedAt`.
+
+### Refunds after a payout
+
+- **Newest payout first.** When an income line a payout paid out holds less, after a refund or a
+  lost dispute (§47), the payouts that covered it give the difference back: the newest first, each
+  up to what it covers of the line (`payout.unwound`). A payout's lines give back from the bottom
+  of the agreed order up, shares, then fixed amounts, then costs repaid, each kind in proportion to
+  what its lines still hold.
+- **Each person's part.** What each person's lines give back is a reversal, which a
+  `payout.reverse` job takes, keyed by the reversal: off their transfer if it hasn't gone yet, or
+  back from their account at Stripe, with `troupe_reversal_id`, as far as Stripe can. What Stripe
+  takes back is a `transfer_reversal` entry, positive, for the member. Either way, they hear what
+  came back and what is carried (`transfer.reversed`). A reversal waits, failing to run again, while its transfer
+  is being sent.
+- **What can't come back.** When their account holds too little, the rest is carried: they owe the
+  project, and their next transfers in it, in that currency, pay it down first. Nothing stores the
+  balance: it is what reversals carried, less what later statements recovered.
+
+### Kept in step with Stripe
+
+The handler `payouts.transfers` takes `transfer.created`, `transfer.updated` and
+`transfer.reversed` on Troupe's own endpoint (§46). It reads the transfer from Stripe, every
+reversal included, and finds Troupe's transfer by its metadata. One not recorded yet is recorded
+as sent, and what came back of one, taken by Troupe or by hand in Stripe's Dashboard, updates
+`reversedCents`, the status (`partially_reversed` or `reversed`) and the ledger. Transfers that
+aren't a payout's are left alone. The ledger now records `income.updated` for any change to what
+an income line holds, a second partial refund too, so payouts hear of each.
+
+| Endpoint                                                       | Who             | Does                                                  |
+| -------------------------------------------------------------- | --------------- | ----------------------------------------------------- |
+| `GET /api/v1/projects/{projectId}/payouts`                     | owners, members | `{ items, nextCursor }`: newest first                 |
+| `GET /api/v1/projects/{projectId}/payouts/{payoutId}`          | owners, members | the statement, who it waits for, and its transfers    |
+| `POST /api/v1/projects/{projectId}/payouts`                    | owners          | `{ currency? }`: proposes one, 201                    |
+| `POST /api/v1/projects/{projectId}/payouts/{payoutId}/approve` | owners, members | `{ statementVersion }`                                |
+| `POST /api/v1/projects/{projectId}/payouts/{payoutId}/decline` | owners, members | `{ statementVersion, comment }`                       |
+| `GET /api/v1/me/transfers`                                     | anyone          | `{ items, nextCursor }`: your own, with their project |
+
+A payout shows its number, currency, status, `statementVersion` and `statement`, who proposed it,
+the current version's `approvals`, `awaiting` (who hasn't approved it yet), who declined it and why,
+its `transfers` (each person's amount, status, what came back and when it went), and when it was
+approved, declined and paid. Your own transfer shows its project, payout, amount, the costs it
+repays, its currency and status, what came back of it, and when it went: never Stripe's ids or
+errors. The policy (§15) adds `payout.read` (owners and members), `payout.propose` (owners) and
+`payout.respond` (owners and members), the last two of the `ledger` kind, so they go on in a done
+project. No route takes an agent token (401 `agent_token_not_accepted`, §28), and the service
+refuses any agent with 403 `agent_not_allowed`: money moves only by what people approve by hand.
+
+Events, to members, each with the payout, its number, statement version, what it holds and its
+currency: `payout.proposed` and `payout.restated` (the notification `payout_proposed`, to everyone
+who works in the project, in the app and by email), `payout.member_approved`, `payout.approved`
+(with how many transfers), `payout.declined` and `payout.paid`; and `payout.unwound`, with the
+payout, its number, the income line and what it gives back. Each transfer's, with its person and
+amount: `transfer.sent`, to members, and `transfer.held` and `transfer.still_held`, to its person
+only. `transfer.reversed`, to its person, says what came back and what is carried. All but
+`transfer.still_held` reach the activity feed (§20).
+
+| Job              | When                                                              | Tries                             |
+| ---------------- | ----------------------------------------------------------------- | --------------------------------- |
+| `payout.send`    | A payout is approved, or a member it holds money for can be paid  | 10, from a minute apart, doubling |
+| `payout.reverse` | A payout gives back part of an income line                        | 10, from a minute apart, doubling |
+| `payout.sweep`   | Every hour, at 47 past (`47 * * * *`): restarts both, and reminds | Once: the next run takes over     |
+
+The `payouts` consumer proposes payouts on `project.completed`; on `income.recorded` and
+`income.updated` it restates an open payout, or unwinds those that paid out more than an income
+line holds now; and on `payout_account.updated` it sends what was held. The
+sweep starts each send or reversal again at most once an hour, and never calls Stripe itself.
+
+Migration `0051_payouts` adds `payouts`, `payout_approvals`, `transfers`, `payout_unwinds` and
+`transfer_reversals`. None cascades from its project, so a project with payouts can't be deleted. Checks keep a payout's statuses and currencies in bounds, its
+number and version from 1, its approval and payment with their times, and a decline by someone,
+with a comment of 1 to 1,000 characters; `payouts_open_key` keeps one waiting per project and
+currency, and every version's approvals stay, one per person. A transfer is one per payout and
+membership, with Stripe's `tr_…` id unique, sent with that id and when, never repaying more costs
+than it sends, never giving back more than it sent, and keeping an error of 1 to 1,000 characters.
+A reversal is one per unwind and person, pending with nothing done, then what came back and what is
+carried make up all of it, with Stripe's `trr_…` id. `payouts_status_idx`, `transfers_status_idx`
+and `transfer_reversals_status_idx` serve the sweep, and `transfers_user_idx` your own transfers.
+Both notification type checks take the two new types.
+
+Tests: `src/domain/payouts.test.ts` the statement's order, earning, versions, unwinds and carried
+balances, with properties; `src/domain/allocation.test.ts` weighted allocation;
+`test/persistence/payouts.*` the repositories on memory and Postgres, with Postgres's checks;
+`test/payouts.pg.test.ts` two last approvals at once, and an approval racing a new version;
+`src/services/payouts.test.ts` proposing, approving, holds, lost answers from Stripe, refunds,
+carried balances, the sweep and earning by delivery, against a fake Stripe;
+`src/http/routes/payouts.test.ts` the routes; `src/jobs/payouts.test.ts` the jobs and the
+consumer; `src/infra/stripe.test.ts` and `src/infra/stripe.docker.test.ts` reading and reversing
+transfers; and the ledger's, notifications', emails', permissions' and route matrix's own tests
+what payouts add to them.
+
+## 56. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -4845,7 +5043,7 @@ permissions' and route matrix's own tests what releases add to them.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 56. Decision records
+## 57. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -4884,3 +5082,4 @@ permissions' and route matrix's own tests what releases add to them.
 | [0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)            | Shared costs approved by everyone, per version            |
 | [0034](adr/0034-shares-paid-through-checkout-held-until-released.md)         | Shares paid through Checkout, held until released         |
 | [0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)      | Cost money released per share, or refunded less fees      |
+| [0036](adr/0036-payouts-approved-by-everyone-sent-by-jobs.md)                | Payouts approved by everyone, sent by jobs                |

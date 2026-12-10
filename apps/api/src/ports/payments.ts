@@ -285,18 +285,19 @@ export interface RefundRecord {
 }
 
 /**
- * Money sent from Troupe's own account to a member's payout account (#44): what a charge brought
- * in, sent on as soon as it is paid, even before Stripe makes it available.
+ * Money sent from Troupe's own account to a member's payout account: what a charge brought in,
+ * sent on as soon as it is paid, even before Stripe makes it available (#44); or a payout's
+ * share of a project's income, from Troupe's available balance (#40).
  */
 export interface NewTransfer {
   /** `acct_…`: the member's connected account. */
   readonly destination: string;
-  /** In the currency the charge settled in: at most what Stripe holds of it. */
+  /** In the currency the money settled in: at most what Stripe holds of it. */
   readonly amountCents: number;
-  /** Lowercase: the charge's settlement currency. */
+  /** Lowercase: the settlement currency. */
   readonly currency: string;
-  /** `ch_…`: the charge whose money it sends. */
-  readonly sourceChargeId: string;
+  /** `ch_…`: the charge whose money it sends; left out to send from the available balance. */
+  readonly sourceChargeId?: string;
   /** Groups the transfers that pay one thing, such as `cost_<id>`. */
   readonly group: string;
   /** Troupe's ids. */
@@ -313,6 +314,35 @@ export interface TransferRecord {
   readonly currency: string;
   /** `txn_…`: what it took from Troupe's own balance, which the ledger records. */
   readonly balanceTransactionId: string;
+  /** Troupe's ids, as it was made with them. */
+  readonly metadata: Readonly<Record<string, string>>;
+  readonly createdAt: Date;
+  /** What has come back of it, by Troupe or anyone else (#40). */
+  readonly amountReversedCents: number;
+  /**
+   * Its reversals, newest first: every one when read on its own (`retrieveTransfer`), and the first
+   * ten when listed or just made.
+   */
+  readonly reversals: readonly TransferReversalRecord[];
+}
+
+/** Money taken back from a transfer to a member's payout account (#40). */
+export interface NewTransferReversal {
+  /** `tr_…` */
+  readonly transferId: string;
+  readonly amountCents: number;
+  /** Troupe's ids. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** The same key takes the same money back, so a retry never takes it twice. */
+  readonly idempotencyKey: string;
+}
+
+export interface TransferReversalRecord {
+  /** `trr_…` */
+  readonly id: string;
+  readonly amountCents: number;
+  /** `txn_…`: what it gave back to Troupe's own balance; null until the provider moved it. */
+  readonly balanceTransactionId: string | null;
   /** Troupe's ids, as it was made with them. */
   readonly metadata: Readonly<Record<string, string>>;
   readonly createdAt: Date;
@@ -396,4 +426,11 @@ export interface Payments {
    * forgets an idempotency key after a day, so a retry looks here before it sends anything again.
    */
   listTransfers(group: string): Promise<TransferRecord[]>;
+  /** Reads a transfer, with its reversals; null when the provider has none by that id (#40). */
+  retrieveTransfer(transferId: string): Promise<TransferRecord | null>;
+  /**
+   * Takes money back from a transfer to a member's account (#40). Null when their account can't
+   * give it back now, as when its balance is too low: what it can't, they owe the project.
+   */
+  reverseTransfer(reversal: NewTransferReversal): Promise<TransferReversalRecord | null>;
 }
