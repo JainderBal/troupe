@@ -78,7 +78,7 @@ Each mismatch has a `code` and a sentence for owners:
   they still disagree, it is a bug: the ledger is only changed by its handlers, never by hand.
 
 An owner can reconcile their project again at once, with
-`POST /api/v1/projects/{id}/reconciliations`.
+`POST /api/v1/projects/{projectId}/reconciliations`.
 
 ## Afterwards
 
