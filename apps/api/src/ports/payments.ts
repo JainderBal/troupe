@@ -224,7 +224,8 @@ export type ChargeOutcome =
 
 /** A Checkout in payment mode (#98): the payer pays once, on the provider's own page. */
 export interface NewPaymentCheckout {
-  readonly customerId: string;
+  /** The payer's customer, or null for a payer the page asks for their email (#43). */
+  readonly customerId: string | null;
   readonly amountCents: number;
   /** Lowercase. */
   readonly currency: string;
@@ -240,6 +241,8 @@ export interface NewPaymentCheckout {
   readonly metadata: Readonly<Record<string, string>>;
   /** Troupe's tag and ids, on the payment the Checkout makes, which the ledger reads (#39). */
   readonly paymentMetadata: Readonly<Record<string, string>>;
+  /** Ties the payment to the transfers it later funds, such as `cost_<id>` (#43, #44). */
+  readonly transferGroup?: string;
   readonly idempotencyKey: string;
 }
 
@@ -256,6 +259,10 @@ export interface PaymentCheckoutState {
   /** The payment it made (`pi_…`), once it made one. */
   readonly paymentIntentId: string | null;
   readonly metadata: Readonly<Record<string, string>>;
+  /** Its page, while it is open: read afresh, as Troupe never keeps it. */
+  readonly url: string | null;
+  /** When it stops taking payment. */
+  readonly expiresAt: Date;
 }
 
 /** Money given back from a payment on Troupe's own account (#98, #99). */
