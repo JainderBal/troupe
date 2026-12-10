@@ -141,8 +141,10 @@ For Troupe this means:
   a webhook endpoint for events on your account, at
   `https://troupe-api.onrender.com/api/webhooks/stripe`, listening to `payment_intent.succeeded`,
   `charge.refunded`, `charge.refund.updated` and the five `charge.dispute.*` events
-  ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)), and set `STRIPE_WEBHOOK_SECRET` to its
-  signing secret. For members' payout accounts
+  ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)), and to `checkout.session.completed` and
+  `checkout.session.expired` for backers' pledges ([DESIGN.md §49](DESIGN.md#49-backing-97)),
+  and set `STRIPE_WEBHOOK_SECRET` to its signing secret. Stripe sends backers back to the
+  project's page on the first `WEB_ORIGIN`. For members' payout accounts
   ([DESIGN.md §48](DESIGN.md#48-payout-accounts-37)), turn on Connect in test mode and fill in
   the platform's profile and branding, which Stripe's onboarding pages show members. Then add a
   second endpoint, for events on connected accounts, at
