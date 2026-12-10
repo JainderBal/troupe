@@ -172,6 +172,28 @@ export function ledgerContract(name: string, create: () => Promise<LedgerHarness
     });
 
     describe('income', () => {
+      it("lists an address's payments in any case, earliest first, and forgets it (#58)", async () => {
+        const first = income({ payerEmail: 'Grace@Example.com', paidAt: minutes(1) });
+        const second = income({
+          projectId: summer,
+          payerEmail: 'grace@example.com',
+          paidAt: minutes(2),
+        });
+        const someoneElse = income();
+        for (const row of [second, first, someoneElse]) await record(row);
+
+        expect(await harness.income.paidBy('grace@example.com')).toEqual([first, second]);
+        expect(await harness.income.paidBy('nobody@example.com')).toEqual([]);
+
+        expect(await harness.income.forgetPayer('grace@example.com')).toBe(2);
+        expect(await harness.income.paidBy('grace@example.com')).toEqual([]);
+        const forgotten = { payerEmail: null };
+        expect(await harness.income.get(spring, first.id)).toEqual({ ...first, ...forgotten });
+        expect(await harness.income.get(summer, second.id)).toEqual({ ...second, ...forgotten });
+        expect(await harness.income.get(spring, someoneElse.id)).toEqual(someoneElse);
+        expect(await harness.income.forgetPayer('grace@example.com')).toBe(0);
+      });
+
       it('records a payment once, by its PaymentIntent and by its charge', async () => {
         const paid = income({ refCode: '7K2M9QXA', originId: randomUUID() });
 

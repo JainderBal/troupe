@@ -32,6 +32,9 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     settleUps: unused,
     credits: unused,
     securityEvents: unused,
+    applications: unused,
+    dataExports: unused,
+    account: unused,
     ...services,
   };
 }

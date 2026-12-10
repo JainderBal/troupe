@@ -1,0 +1,407 @@
+{
+  "format": "troupe-export/1",
+  "exportedAt": "2027-03-01T10:13:05.000Z",
+  "about": "Everything Troupe keeps about you, as of exportedAt: your profile and settings, the projects you were in, what you applied with, the messages you wrote and haven’t deleted, the tasks assigned to you, the work you handed in, the money you declared, paid in and were paid, your credits, your agent tokens (never their secrets) and your security log. Other people appear only through the titles of the projects and roles you shared. Amounts are in cents.",
+  "profile": {
+    "id": "00000000-0000-7000-8000-000000000002",
+    "email": "grace@dev.troupe.localhost",
+    "emailVerified": true,
+    "displayName": "grace",
+    "handle": null,
+    "avatarUrl": null,
+    "bio": "I book studios.",
+    "niches": [
+      "film",
+      "music"
+    ],
+    "timezone": "America/Toronto",
+    "socialLinks": [
+      {
+        "platform": "youtube",
+        "url": "https://youtube.com/@grace"
+      }
+    ],
+    "createdAt": "2027-03-01T10:00:00.000Z"
+  },
+  "notificationPreferences": [
+    {
+      "type": "invitation_received",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "invitation_suggested",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "mentioned",
+      "inApp": true,
+      "email": false
+    },
+    {
+      "type": "task_assigned",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "terms_waiting",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "application_received",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "application_declined",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "application_accepted",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "release_day",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "submission_approved",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "changes_requested",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "reconciliation_mismatch",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "payout_account_needed",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "campaign_ended",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "cancel_requested",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "project_cancelled",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "ship_by_warning",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "contribution_requested",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "contribution_reminder",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "cost_release_held",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "cost_receipt_overdue",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "payout_proposed",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "payout_held",
+      "inApp": true,
+      "email": true
+    },
+    {
+      "type": "settle_up_due",
+      "inApp": true,
+      "email": true
+    }
+  ],
+  "memberships": [
+    {
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "role": "member",
+      "roleTitle": null,
+      "refCode": "22222224",
+      "showOnPage": false,
+      "joinedAt": "2027-03-01T10:00:00.000Z",
+      "leftAt": null
+    }
+  ],
+  "applications": [
+    {
+      "id": "00000000-0000-7000-8000-00000000004c",
+      "projectId": "00000000-0000-7000-8000-000000000045",
+      "projectTitle": "Album",
+      "roleTitle": "Singer",
+      "videoUrl": "https://youtu.be/grace-sings",
+      "answers": [],
+      "sampleLinks": [
+        "https://soundcloud.com/grace"
+      ],
+      "files": [],
+      "adultConfirmedAt": null,
+      "status": "open",
+      "declineMessage": null,
+      "createdAt": "2027-03-01T10:00:00.000Z",
+      "decidedAt": null
+    }
+  ],
+  "messages": [
+    {
+      "id": "00000000-0000-7000-8000-00000000001c",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "channelId": "00000000-0000-7000-8000-00000000001a",
+      "body": "Studio is booked.",
+      "via": "web",
+      "createdAt": "2027-03-01T10:00:00.000Z",
+      "editedAt": null
+    }
+  ],
+  "tasks": [
+    {
+      "id": "00000000-0000-7000-8000-00000000001e",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "number": 1,
+      "title": "Cut the trailer",
+      "description": null,
+      "kind": "work",
+      "status": "in_review",
+      "priority": "normal",
+      "labels": [],
+      "dueDate": null,
+      "doneAt": null,
+      "createdAt": "2027-03-01T10:00:00.000Z"
+    }
+  ],
+  "submissions": [
+    {
+      "id": "00000000-0000-7000-8000-000000000020",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "taskId": "00000000-0000-7000-8000-00000000001e",
+      "deliverableKey": null,
+      "status": "open",
+      "revisions": [
+        {
+          "number": 1,
+          "note": "First cut.",
+          "links": [
+            "https://vimeo.com/1"
+          ],
+          "via": "web",
+          "submittedAt": "2027-03-01T10:00:00.000Z"
+        }
+      ],
+      "createdAt": "2027-03-01T10:00:00.000Z"
+    }
+  ],
+  "settleUps": [
+    {
+      "id": "00000000-0000-7000-8000-000000000023",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "sourceKey": "00000000-0000-7000-8000-00000000000b",
+      "month": "2027-03",
+      "amountCents": 1200,
+      "currency": "usd",
+      "links": [
+        "https://studio.youtube.com/report"
+      ],
+      "note": "March so far.",
+      "status": "declared",
+      "declaredAt": "2027-03-01T10:00:00.000Z",
+      "paidAt": null,
+      "cancelledAt": null
+    }
+  ],
+  "contributions": [
+    {
+      "id": "00000000-0000-7000-8000-000000000032",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "costId": "00000000-0000-7000-8000-000000000029",
+      "amountCents": 2000,
+      "currency": "usd",
+      "status": "refunded",
+      "paidAt": "2027-03-01T10:00:00.000Z",
+      "refundedAt": "2027-03-01T10:00:00.000Z",
+      "createdAt": "2027-03-01T10:00:00.000Z"
+    }
+  ],
+  "earnings": {
+    "totals": [
+      {
+        "currency": "usd",
+        "earnedCents": 1500,
+        "costsRepaidCents": 10000,
+        "sentCents": 13000,
+        "reversedCents": 0,
+        "waitingCents": 0,
+        "owedCents": 1500
+      }
+    ],
+    "projects": [
+      {
+        "project": {
+          "id": "00000000-0000-7000-8000-000000000004",
+          "title": "Night Market"
+        },
+        "money": [
+          {
+            "currency": "usd",
+            "earnedCents": 1500,
+            "costsRepaidCents": 10000,
+            "sentCents": 13000,
+            "reversedCents": 0,
+            "waitingCents": 0,
+            "owedCents": 1500
+          }
+        ]
+      }
+    ]
+  },
+  "transfers": [
+    {
+      "id": "00000000-0000-7000-8000-00000000008a",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "payoutId": "00000000-0000-7000-8000-000000000084",
+      "amountCents": 13000,
+      "costRepaidCents": 10000,
+      "currency": "usd",
+      "status": "sent",
+      "reversedCents": 0,
+      "sentAt": "2027-03-01T10:05:05.000Z",
+      "createdAt": "2027-03-01T10:05:04.000Z"
+    }
+  ],
+  "credits": [
+    {
+      "id": "00000000-0000-7000-8000-000000000080",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "projectTitle": "Night Market",
+      "roleTitle": "Member",
+      "releasedOn": "2027-03-01",
+      "refCode": "22222224",
+      "hidden": false
+    }
+  ],
+  "agentTokens": [
+    {
+      "id": "00000000-0000-7000-8000-000000000025",
+      "name": "Studio laptop",
+      "projectId": null,
+      "prefix": "abcd2345",
+      "createdAt": "2027-03-01T10:00:00.000Z",
+      "expiresAt": null,
+      "lastUsedAt": null,
+      "revokedAt": null
+    }
+  ],
+  "securityEvents": [
+    {
+      "id": "00000000-0000-7000-8000-000000000016",
+      "type": "payout_account.created",
+      "projectId": null,
+      "via": "web",
+      "details": {
+        "country": "CA",
+        "status": "onboarding"
+      },
+      "occurredAt": "2027-03-01T10:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-7000-8000-000000000017",
+      "type": "payout_account.updated",
+      "projectId": null,
+      "via": "system",
+      "details": {
+        "from": "onboarding",
+        "status": "enabled",
+        "transfersActive": true,
+        "payoutsEnabled": true
+      },
+      "occurredAt": "2027-03-01T10:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-7000-8000-000000000026",
+      "type": "agent_token.created",
+      "projectId": null,
+      "via": "web",
+      "details": {
+        "tokenId": "00000000-0000-7000-8000-000000000025",
+        "prefix": "trp_abcd2345",
+        "limitedTo": null
+      },
+      "occurredAt": "2027-03-01T10:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-7000-8000-00000000002d",
+      "type": "cost.member_approved",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "via": "web",
+      "details": {
+        "costId": "00000000-0000-7000-8000-000000000029",
+        "version": 1,
+        "userId": "00000000-0000-7000-8000-000000000002"
+      },
+      "occurredAt": "2027-03-01T10:00:00.000Z"
+    },
+    {
+      "id": "00000000-0000-7000-8000-000000000087",
+      "type": "payout.member_approved",
+      "projectId": "00000000-0000-7000-8000-000000000004",
+      "via": "web",
+      "details": {
+        "payoutId": "00000000-0000-7000-8000-000000000084",
+        "number": 1,
+        "statementVersion": 1,
+        "heldCents": 40000,
+        "currency": "usd"
+      },
+      "occurredAt": "2027-03-01T10:05:03.000Z"
+    },
+    {
+      "id": "00000000-0000-7000-8000-0000000000bc",
+      "type": "data_export.requested",
+      "projectId": null,
+      "via": "web",
+      "details": {
+        "exportId": "00000000-0000-7000-8000-0000000000ba"
+      },
+      "occurredAt": "2027-03-01T10:13:05.000Z"
+    }
+  ]
+}

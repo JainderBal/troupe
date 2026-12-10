@@ -258,6 +258,16 @@ export function submissionContract(name: string, create: () => Promise<Submissio
       expect(await submissions.activeBy(other, grace)).toEqual([]);
     });
 
+    it('lists all a person handed in, withdrawn too, oldest first, and no one else (#58)', async () => {
+      const first = await opened({ createdAt: minutes(1) });
+      const onTeaser = await opened({ taskId: teaser, createdAt: minutes(2) });
+      await submissions.update(withdrawn(first));
+      const again = await opened({ createdAt: minutes(3) });
+
+      expect(await submissions.listBy(grace)).toEqual([withdrawn(first), onTeaser, again]);
+      expect(await submissions.listBy(alan)).toEqual([]);
+    });
+
     it('takes one submission under way per task, and another once it is withdrawn', async () => {
       const first = await opened();
 

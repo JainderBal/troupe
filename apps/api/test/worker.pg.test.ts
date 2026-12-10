@@ -41,6 +41,8 @@ describe('worker with Postgres', () => {
         'payout.sweep',
         'offer.sync',
         'settle-up.remind',
+        'data-exports.build',
+        'identity.delete-user',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -50,6 +52,8 @@ describe('worker with Postgres', () => {
         'events.payout-accounts',
         'events.cost-releases',
         'events.payouts',
+        'events.applications',
+        'events.data-exports',
       ]);
       const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
       expect(messages().some((message) => /migrations/.test(String(message)))).toBe(true);

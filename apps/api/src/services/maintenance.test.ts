@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import { MemoryEmailRepository } from '../repositories/memory/emails.js';
@@ -8,6 +8,13 @@ import {
 } from '../repositories/memory/outbox.js';
 import { MemoryAgentTokenRepository } from '../repositories/memory/agent-tokens.js';
 import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
+import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
+import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
+import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
+import {
+  MemoryDataExportRepository,
+  MemoryPrivacyRequestRepository,
+} from '../repositories/memory/privacy.js';
 import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
 import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryStore } from '../repositories/memory/store.js';
@@ -17,6 +24,11 @@ import { MemoryStripeEventRepository } from '../repositories/memory/stripe-event
 import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
 import { AGENT_CALL_RETENTION_MS, type AgentToolCall } from '../domain/agent-calls.js';
 import { type AgentToken, ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
+import { DECIDED_APPLICATION_RETENTION_MS } from '../domain/applications.js';
+import { UNCHARGED_PLEDGE_EMAIL_RETENTION_MS } from '../domain/campaigns.js';
+import { DATA_EXPORT_STALE_MS } from '../domain/data-exports.js';
+import { CLOSED_INVITATION_RETENTION_MS } from '../domain/invitations.js';
+import { DONE_PRIVACY_REQUEST_RETENTION_MS } from '../domain/privacy-requests.js';
 import { NOTIFICATION_RETENTION_MS, type Notification } from '../domain/notifications.js';
 import { VISIT_WINDOW_MS } from '../domain/public-pages.js';
 import { STRIPE_EVENT_RETENTION_MS } from '../domain/stripe-events.js';
@@ -51,6 +63,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger,
     });
 
@@ -84,6 +101,11 @@ describe('MaintenanceService.purgeExpired', () => {
       pageVisitors: 0,
       pageVisitSalts: 0,
       stripeEvents: 0,
+      applications: 0,
+      invitations: 0,
+      pledgeEmails: 0,
+      dataExports: 0,
+      privacyRequests: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -115,6 +137,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -161,6 +188,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
@@ -190,6 +222,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();
@@ -233,6 +270,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ticket = (hash: string, expiresAt: string) =>
@@ -269,6 +311,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -319,6 +366,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -371,6 +423,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls,
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -414,6 +471,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits,
       stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const visit = (visitorKey: string) =>
@@ -456,6 +518,11 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
       stripeEvents,
+      applications: new MemoryApplicationRepository(store),
+      invitations: new MemoryInvitationRepository(store, uow),
+      pledges: new MemoryPledgeRepository(store, uow),
+      dataExports: new MemoryDataExportRepository(store, uow),
+      privacyRequests: new MemoryPrivacyRequestRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const storeEvent = (id: string) =>
@@ -487,5 +554,59 @@ describe('MaintenanceService.purgeExpired', () => {
     // Failed and pending events wait for someone to handle them.
     expect(await stripeEvents.get('evt_failed')).not.toBeNull();
     expect(await stripeEvents.get('evt_pending')).not.toBeNull();
+  });
+
+  it('forgets what privacy asks once each window has passed (#58)', async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const applications = new MemoryApplicationRepository(store);
+    const invitations = new MemoryInvitationRepository(store, uow);
+    const pledges = new MemoryPledgeRepository(store, uow);
+    const decided = vi.spyOn(applications, 'purgeDecidedBefore');
+    const closed = vi.spyOn(invitations, 'purgeClosedBefore');
+    const uncharged = vi.spyOn(pledges, 'forgetUnchargedEmails');
+    const dataExports = new MemoryDataExportRepository(store, uow);
+    const privacyRequests = new MemoryPrivacyRequestRepository(store, uow);
+    const exportsPurged = vi.spyOn(dataExports, 'purge');
+    const requestsPurged = vi.spyOn(privacyRequests, 'purge');
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
+      streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
+      agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
+      applications,
+      invitations,
+      pledges,
+      dataExports,
+      privacyRequests,
+      logger: new MemoryLogger(),
+    });
+
+    await service.purgeExpired();
+
+    const ago = (ms: number) => new Date(clock.now().getTime() - ms);
+    expect(decided).toHaveBeenCalledWith(ago(DECIDED_APPLICATION_RETENTION_MS));
+    expect(closed).toHaveBeenCalledWith(ago(CLOSED_INVITATION_RETENTION_MS));
+    expect(uncharged).toHaveBeenCalledWith(ago(UNCHARGED_PLEDGE_EMAIL_RETENTION_MS));
+    expect(exportsPurged).toHaveBeenCalledWith(clock.now(), ago(DATA_EXPORT_STALE_MS));
+    expect(requestsPurged).toHaveBeenCalledWith(
+      clock.now(),
+      ago(DONE_PRIVACY_REQUEST_RETENTION_MS),
+    );
+    expect([DECIDED_APPLICATION_RETENTION_MS, CLOSED_INVITATION_RETENTION_MS]).toEqual([
+      90 * 24 * 60 * 60_000,
+      90 * 24 * 60 * 60_000,
+    ]);
+    expect(UNCHARGED_PLEDGE_EMAIL_RETENTION_MS).toBe(30 * 24 * 60 * 60_000);
   });
 });

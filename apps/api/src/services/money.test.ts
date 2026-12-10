@@ -13,6 +13,7 @@ import {
 import { refundContributionJob, releaseCostJob } from '../jobs/costs.js';
 import { registerJobs } from '../jobs/definition.js';
 import { payoutsConsumer, reverseTransferJob, sendPayoutJob } from '../jobs/payouts.js';
+import { buildDataExportJob } from '../jobs/privacy.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
 import type { StoredStripeEvent } from '../repositories/stripe-events.js';
 import { FixedClock } from '../testing/fixed-clock.js';
@@ -740,6 +741,106 @@ describe('MoneyService (#41)', () => {
       await expect(memory.money.earnings(agent(grace))).rejects.toMatchObject({
         code: 'agent_not_allowed',
       });
+    });
+  });
+
+  describe('an export of it (#58)', () => {
+    /** Grace's own things in Troupe, beyond the money: one of each part of her archive. */
+    async function graceKeepsBusy(): Promise<void> {
+      const { user } = await identity.profiles.updateProfile(grace, 1, {
+        bio: 'I book studios.',
+        niches: ['film', 'music'],
+        timezone: 'America/Toronto',
+      });
+      await identity.profiles.replaceSocialLinks(grace, user.version, [
+        { platform: 'youtube', url: 'https://youtube.com/@grace' },
+      ]);
+      await memory.notifications.updatePreferences(grace, [
+        { type: 'mentioned', inApp: true, email: false },
+      ]);
+      const [general] = await memory.chat.channels(grace, project.id);
+      await memory.chat.post(grace, project.id, general!.channel.id, { body: 'Studio is booked.' });
+      const task = await memory.tasks.create(ada, project.id, {
+        title: 'Cut the trailer',
+        assigneeId: grace.userId,
+        requiresReview: true,
+      });
+      await memory.submissions.submit(grace, project.id, task.id, {
+        note: 'First cut.',
+        links: ['https://vimeo.com/1'],
+      });
+      await memory.settleUps.declare(grace, project.id, {
+        sourceKey: adsense,
+        month: '2027-03',
+        amountCents: 1_200,
+        links: ['https://studio.youtube.com/report'],
+        note: 'March so far.',
+      });
+      await memory.agentTokens.create(grace, { name: 'Studio laptop' });
+      // Lights Linus would buy: Grace pays her share, then the cost is called off and refunded.
+      const rig = await memory.tasks.create(linus, project.id, { title: 'Rig the lights' });
+      const { cost: lights } = await memory.costs.propose(linus, project.id, {
+        taskId: rig.id,
+        purpose: 'Lights',
+        totalCents: 6_000,
+        deadline: new Date(clock.now().getTime() + 14 * 24 * 60 * 60_000),
+        shares: [ada, grace, linus].map(({ userId }) => ({ userId, amountCents: 2_000 })),
+      });
+      for (const actor of [ada, grace]) {
+        await memory.costs.approve(actor, project.id, lights.id, { version: 1 });
+      }
+      await memory.costJobs.drain();
+      await payShare(grace, lights.id);
+      await memory.costs.cancel(linus, project.id, lights.id, { reason: 'We can borrow some.' });
+      await memory.costJobs.drain();
+      const { project: album } = await memory.projects.create(linus, {
+        title: 'Album',
+        description: 'Ten songs.',
+      });
+      const singer = await memory.roles.create(linus, album.id, {
+        title: 'Singer',
+        pay: { kind: 'credit' },
+      });
+      const { url } = await memory.pages.open(linus, album.id);
+      await memory.applications.apply(grace, (url ?? '').split('/p/')[1]!, {
+        roleId: singer.id,
+        videoUrl: 'https://youtu.be/grace-sings',
+        answers: [],
+        sampleLinks: ['https://soundcloud.com/grace'],
+        adultConfirmed: false,
+      });
+      clock.advance({ minutes: 1 });
+    }
+
+    it('holds all that Troupe keeps of a member, as its golden file has it', async () => {
+      await registerJobs(
+        memory.privacyJobs,
+        [buildDataExportJob],
+        stubJobServices({ dataExports: memory.dataExports }),
+      );
+      await graceKeepsBusy();
+      await story();
+      const { dataExport } = await memory.dataExports.request(grace);
+      // Her security log, as its consumer of every event would have kept it.
+      for (const event of await memory.relayActivity()) {
+        await memory.unitOfWork.run(() => memory.securityEvents.record(event));
+      }
+      await memory.privacyJobs.drain();
+
+      const { archive } = await memory.dataExports.download(grace, dataExport.id);
+      const parsed = JSON.parse(archive) as Record<string, unknown[]>;
+      // Every part has something in it, so the golden file shows each one's shape.
+      for (const [part, value] of Object.entries(parsed)) {
+        if (Array.isArray(value)) expect(value, part).not.toEqual([]);
+      }
+      expect(parsed.earnings).toEqual(
+        JSON.parse(JSON.stringify(await memory.money.earnings(grace))),
+      );
+      // A token's prefix is random, so the file has a stand-in for it.
+      const [{ prefix }] = parsed.agentTokens as [{ prefix: string }];
+      const text = `${JSON.stringify(parsed, null, 2)}\n`.replaceAll(prefix, 'abcd2345');
+      // Generated: `vitest run -u` writes it again, and a review reads what changed.
+      await expect(text).toMatchFileSnapshot('__golden__/data-export.json');
     });
   });
 });

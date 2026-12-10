@@ -558,6 +558,41 @@ export function applicationContract(name: string, create: () => Promise<Applicat
       expect(await harness.applicantNotes.list(kept.id, all)).toEqual([keptNote]);
     });
 
+    it('deletes applications decided before a time, their files and notes with them, never open ones (#58)', async () => {
+      const declined = closed(application(), 'declined', owner);
+      const cutoff = new Date(declined.decidedAt!.getTime() + 1);
+      const withdrawnAtCutoff = {
+        ...closed(application({ applicantId: grace, roleId: grip }), 'withdrawn', grace),
+        decidedAt: cutoff,
+        updatedAt: cutoff,
+      };
+      const open = application({ projectId: album, roleId: singer, applicantId: grace });
+      await inserted(declined, withdrawnAtCutoff, open);
+      const goneFile = applicationFile(1, { applicationId: declined.id });
+      const keptFile = applicationFile(2, {
+        projectId: album,
+        applicationId: open.id,
+        addedBy: grace,
+      });
+      await stored(goneFile, keptFile);
+      await harness.applicantNotes.insert(note(declined, 1));
+      const keptNote = note(open, 2, { projectId: album, authorId: rival });
+      await harness.applicantNotes.insert(keptNote);
+
+      expect(await harness.applications.purgeDecidedBefore(cutoff)).toBe(1);
+
+      expect(await harness.applications.get(declined.id)).toBeNull();
+      expect(await harness.applications.get(withdrawnAtCutoff.id)).toEqual(withdrawnAtCutoff);
+      expect(await harness.applications.get(open.id)).toEqual(open);
+      expect(await harness.assets.applicationFiles(declined.id)).toEqual([]);
+      expect(await harness.assets.applicationFiles(open.id)).toEqual([keptFile]);
+      expect(await harness.assets.discardedKeys(10)).toEqual([goneFile.file!.key]);
+      const all = { before: null, limit: 10 };
+      expect(await harness.applicantNotes.list(declined.id, all)).toEqual([]);
+      expect(await harness.applicantNotes.list(open.id, all)).toEqual([keptNote]);
+      expect(await harness.applications.purgeDecidedBefore(cutoff)).toBe(0);
+    });
+
     /** A note by the film's owner on an application, `n` minutes in, with the id `n`. */
     function note(
       on: Application,

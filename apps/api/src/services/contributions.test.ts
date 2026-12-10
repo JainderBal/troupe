@@ -10,6 +10,7 @@ import {
   fundCostJob,
   settleContributionJob,
 } from '../jobs/contributions.js';
+import { refundContributionJob } from '../jobs/costs.js';
 import { registerJobs } from '../jobs/definition.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
 import type { StoredStripeEvent } from '../repositories/stripe-events.js';
@@ -715,6 +716,35 @@ describe('ContributionService', () => {
       expect(stripe.calls).toContain(`refundPayment ${paymentIntentId}`);
       expect((await shareOf(linus, cost)).status).toBe('cancelled');
       expect(events('contribution.paid')).toEqual([]);
+    });
+  });
+
+  describe('an account deleted (#58)', () => {
+    it('cancels a cost not yet released, and gives back what was paid, keeping the books whole', async () => {
+      await registerJobs(
+        memory.costJobs,
+        [refundContributionJob],
+        stubJobServices({ costReleases: memory.costReleases }),
+      );
+      const cost = await collecting();
+      const paid = await pay(ada, cost);
+
+      await memory.account.delete(linus, { deleteMessages: false });
+      // What the consumer of `user.deleted` does as the outbox delivers it.
+      await memory.unitOfWork.run(() => memory.members.endForDeletedUser(linus.userId));
+
+      // Money was in it, so it is refunded rather than simply cancelled.
+      expect(await costNow(cost.id)).toMatchObject({
+        status: 'refunding',
+        lapseReason: 'member_left',
+      });
+      await memory.costJobs.drain();
+      expect(stripe.calls).toContain(`refundPayment ${paid}`);
+      expect((await costNow(cost.id)).status).toBe('refunded');
+      const entries = await ledger();
+      expect(entries.map(({ kind }) => kind)).toEqual(['cost_contribution', 'fee', 'refund']);
+      // What came in went back, but for Stripe's fee: nothing is left over or missing.
+      expect(entries.reduce((sum, { cents }) => sum + cents, 0)).toBe(0);
     });
   });
 

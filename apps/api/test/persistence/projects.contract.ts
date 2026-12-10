@@ -105,6 +105,22 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
       return membership;
     }
 
+    it('lists every project a person was in, left ones too, earliest first (#58)', async () => {
+      const grace = await user();
+      const ada = await user();
+      const film = await project(ada);
+      const show = await project(ada);
+      const left = await join(film.id, grace, 'member', {
+        leftAt: new Date(at.getTime() + 60_000),
+      });
+      const current = await join(show.id, grace, 'member', {
+        joinedAt: new Date(at.getTime() + 120_000),
+      });
+
+      expect(await memberships.historyOf(grace)).toEqual([left, current]);
+      expect(await memberships.historyOf(await user())).toEqual([]);
+    });
+
     it('stores a project and finds it by id', async () => {
       const created = await project(await user(), {
         description: 'Two channels, one film.',

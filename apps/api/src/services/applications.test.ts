@@ -840,6 +840,45 @@ describe('ApplicationService', () => {
     });
   });
 
+  describe('a deleted account (#58)', () => {
+    it('withdraws their open applications and deletes their files, and tells the owners', async () => {
+      const reel = await uploadFor(linus);
+      const sent = await memory.applications.apply(
+        linus,
+        token,
+        forEditor({ assetIds: [reel.id] }),
+      );
+      const alans = await memory.applications.apply(alan, token, { roleId: runner.id });
+      clock.advance({ minutes: 1 });
+
+      await identity.unitOfWork.run(() => memory.applications.forgetApplicant(linus.userId));
+
+      expect(await memory.applicationRepository.get(sent.application.id)).toMatchObject({
+        status: 'withdrawn',
+        decidedAt: clock.now(),
+        decidedBy: linus.userId,
+      });
+      expect(await memory.assetRepository.getApplicationFile(film.id, reel.id)).toBeNull();
+      expect(await memory.assetRepository.applicationFiles(sent.application.id)).toEqual([]);
+      expect(events('application.withdrawn')).toEqual([
+        {
+          type: 'application.withdrawn',
+          actorId: linus.userId,
+          audience: { kind: 'owners' },
+          payload: expect.objectContaining({ applicationId: sent.application.id }) as unknown,
+        },
+      ]);
+      // Anyone else's is theirs.
+      expect(await memory.applicationRepository.get(alans.application.id)).toMatchObject({
+        status: 'open',
+      });
+
+      // A second delivery of the event finds nothing open.
+      await identity.unitOfWork.run(() => memory.applications.forgetApplicant(linus.userId));
+      expect(events('application.withdrawn')).toHaveLength(1);
+    });
+  });
+
   describe('profiles', () => {
     it('lets owners see an applicant’s profile while their application is open', async () => {
       await identity.users.saveProfile({

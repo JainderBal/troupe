@@ -29,10 +29,10 @@ const IN_PROJECT: readonly Access[] = ['joining', 'member', 'owner'];
 
 /**
  * The rate limits a route counts against beyond the per-address one on all of `/api` (#57): per
- * person on profiles and handles, so nobody walks them; per address on a page's link, and on what
- * makes a Checkout in Stripe.
+ * person on profiles and handles, so nobody walks them, and on exports of one's data (#58); per
+ * address on a page's link, on what makes a Checkout in Stripe, and on privacy requests by email.
  */
-type Limit = 'lookup' | 'page' | 'pledge' | 'purchase';
+type Limit = 'lookup' | 'page' | 'pledge' | 'purchase' | 'export' | 'privacy';
 
 /**
  * Ids for the path and body: a real project, member, invitation, task, checklist item, channel,
@@ -123,6 +123,20 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/me/credits': { access: 'signed-in' },
   'PATCH /api/v1/me/credits/{creditId}': { access: 'signed-in', body: () => ({ hidden: true }) },
   'GET /api/v1/me/security-events': { access: 'signed-in' },
+  'POST /api/v1/me/data-exports': { access: 'signed-in', limits: ['export'] },
+  'GET /api/v1/me/data-exports': { access: 'signed-in' },
+  'GET /api/v1/me/data-exports/{exportId}/download': { access: 'signed-in' },
+  'DELETE /api/v1/me': { access: 'signed-in' },
+  'POST /api/v1/public/privacy/requests': {
+    access: 'public',
+    body: () => ({ email: 'someone@example.com', kind: 'export' }),
+    limits: ['privacy'],
+  },
+  'POST /api/v1/public/privacy/requests/confirm': {
+    access: 'public',
+    body: () => ({ token: TOKEN }),
+    limits: ['privacy'],
+  },
   'GET /api/v1/projects': { access: 'signed-in' },
   'POST /api/v1/projects': { access: 'signed-in' },
   'GET /api/v1/projects/{projectId}': { access: 'joining' },

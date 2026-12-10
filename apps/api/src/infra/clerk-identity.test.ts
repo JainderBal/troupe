@@ -76,11 +76,14 @@ function bearer(token: string): Headers {
 }
 
 interface SeenRequest {
+  readonly method?: string;
   readonly path: string;
   readonly authorization: string | undefined;
 }
 
-/** The two Backend API endpoints Troupe calls: the signing keys, and a user by id. */
+/**
+ * The Backend API endpoints Troupe calls: the signing keys, and a user by id, to read or delete.
+ */
 class FakeClerk {
   readonly seen: SeenRequest[] = [];
   readonly users = new Map<string, unknown>();
@@ -122,7 +125,12 @@ class FakeClerk {
 
   #handle(request: IncomingMessage, response: ServerResponse): void {
     const path = request.url ?? '';
-    this.seen.push({ path, authorization: request.headers.authorization });
+    const { method } = request;
+    this.seen.push({
+      ...(method === 'GET' ? {} : { method }),
+      path,
+      authorization: request.headers.authorization,
+    });
     if (path === '/v1/jwks') {
       if (this.jwksStatus !== 200) return json(response, this.jwksStatus, { errors: [] });
       const jwk = instanceKey.publicKey.export({ format: 'jwk' });
@@ -134,8 +142,14 @@ class FakeClerk {
     if (userId !== undefined) {
       if (this.hang) return;
       if (this.userStatus !== 200) return json(response, this.userStatus, { errors: [] });
-      const user = this.users.get(decodeURIComponent(userId));
-      return user === undefined ? json(response, 404, { errors: [] }) : json(response, 200, user);
+      const id = decodeURIComponent(userId);
+      const user = this.users.get(id);
+      if (user === undefined) return json(response, 404, { errors: [] });
+      if (method === 'DELETE') {
+        this.users.delete(id);
+        return json(response, 200, { id, object: 'user', deleted: true });
+      }
+      return json(response, 200, user);
     }
     json(response, 404, { errors: [] });
   }
@@ -265,6 +279,38 @@ describe('ClerkIdentityProvider', () => {
         expect(error).toMatchObject({ code: 'clerk_unavailable', service: 'clerk' });
       },
     );
+  });
+
+  describe('deleteUser (#58)', () => {
+    it('deletes the user with the secret key, and is done if Clerk no longer knows them', async () => {
+      const key = secretKey();
+      clerk.users.set('user_ada', clerkUser('user_ada'));
+
+      await provider({ secretKey: key }).deleteUser('user_ada');
+      await provider({ secretKey: key }).deleteUser('user_ada');
+
+      expect(clerk.users.has('user_ada')).toBe(false);
+      expect(clerk.seen).toEqual([
+        { method: 'DELETE', path: '/v1/users/user_ada', authorization: `Bearer ${key}` },
+        { method: 'DELETE', path: '/v1/users/user_ada', authorization: `Bearer ${key}` },
+      ]);
+    });
+
+    it('fails with ExternalService when Clerk errors or is down, so the job tries again', async () => {
+      clerk.users.set('user_ada', clerkUser('user_ada'));
+      clerk.userStatus = 500;
+
+      const error = await provider()
+        .deleteUser('user_ada')
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(ExternalService);
+      expect(error).toMatchObject({ code: 'clerk_unavailable', service: 'clerk' });
+      expect(clerk.users.has('user_ada')).toBe(true);
+
+      await expect(
+        provider({ apiUrl: 'http://127.0.0.1:1' }).deleteUser('user_ada'),
+      ).rejects.toMatchObject({ code: 'clerk_unavailable' });
+    });
   });
 
   describe('fetchUser', () => {
