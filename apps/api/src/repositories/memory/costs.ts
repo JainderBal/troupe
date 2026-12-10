@@ -1,5 +1,6 @@
 import { type Cost, type CostStatus, costLapses, costUnreleased } from '../../domain/costs.js';
 import type { TimePosition } from '../../domain/pagination.js';
+import { type Backlog, backlogOf } from '../../domain/system-status.js';
 import { type CostQuery, type CostRepository, newestCostsFirst } from '../costs.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
@@ -138,5 +139,21 @@ export class MemoryCostRepository implements CostRepository {
         )
         .slice(0, limit),
     );
+  }
+
+  refunding(): Promise<Backlog> {
+    const rows = this.#rows.all().filter((cost) => cost.status === 'refunding');
+    return Promise.resolve(backlogOf(rows.map((cost) => cost.updatedAt)));
+  }
+
+  countUnfundedBy(by: Date): Promise<number> {
+    const rows = this.#rows
+      .all()
+      .filter(
+        (cost) =>
+          (cost.status === 'approved' || cost.status === 'funding') &&
+          cost.deadline.getTime() <= by.getTime(),
+      );
+    return Promise.resolve(rows.length);
   }
 }

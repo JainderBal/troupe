@@ -1,7 +1,21 @@
-import { and, asc, desc, eq, inArray, isNull, lte, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  gte,
+  inArray,
+  isNull,
+  lte,
+  min,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { Currency } from '../../domain/money.js';
 import type { TimePosition } from '../../domain/pagination.js';
+import { type Backlog, NO_BACKLOG } from '../../domain/system-status.js';
 import {
   PAID_OUT_STATUSES,
   type Payout,
@@ -185,6 +199,15 @@ export class PostgresPayoutRepository implements PayoutRepository {
         .map(({ userId, approvedAt }) => ({ userId, at: approvedAt })),
     }));
   }
+
+  async awaitingApproval(): Promise<Backlog> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count(), oldestAt: min(payouts.createdAt) })
+      .from(payouts)
+      .where(eq(payouts.status, 'proposed'));
+    return row ?? NO_BACKLOG;
+  }
 }
 
 /** Transfers in Postgres. */
@@ -295,6 +318,30 @@ export class PostgresTransferRepository implements TransferRepository {
       .where(eq(transfers.userId, userId))
       .orderBy(asc(transfers.projectId));
     return rows.map(({ projectId }) => projectId);
+  }
+
+  async stuck(): Promise<{ readonly held: Backlog; readonly failed: number }> {
+    const rows = await this.#uow
+      .executor()
+      .select({ status: transfers.status, count: count(), oldestAt: min(transfers.createdAt) })
+      .from(transfers)
+      .where(inArray(transfers.status, ['held', 'failed']))
+      .groupBy(transfers.status);
+    const held = rows.find((row) => row.status === 'held');
+    return {
+      held: held === undefined ? NO_BACKLOG : { count: held.count, oldestAt: held.oldestAt },
+      failed: rows.find((row) => row.status === 'failed')?.count ?? 0,
+    };
+  }
+
+  async sentSince(since: Date, limit: number): Promise<Transfer[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(transfers)
+      .where(gte(transfers.sentAt, since))
+      .orderBy(asc(transfers.sentAt), asc(transfers.id))
+      .limit(limit);
   }
 }
 

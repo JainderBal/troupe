@@ -1,4 +1,5 @@
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, count, eq, inArray, lt, min, sql } from 'drizzle-orm';
+import { type Backlog, NO_BACKLOG } from '../../domain/system-status.js';
 import type {
   NewStripeEvent,
   StoredStripeEvent,
@@ -60,6 +61,25 @@ export class PostgresStripeEventRepository implements StripeEventRepository {
         ),
       );
     return result.rowCount ?? 0;
+  }
+
+  async backlog(): Promise<{ readonly pending: Backlog; readonly failed: number }> {
+    const rows = await this.#uow
+      .executor()
+      .select({
+        status: stripeEvents.status,
+        count: count(),
+        oldestAt: min(stripeEvents.receivedAt),
+      })
+      .from(stripeEvents)
+      .where(inArray(stripeEvents.status, ['pending', 'failed']))
+      .groupBy(stripeEvents.status);
+    const pending = rows.find((row) => row.status === 'pending');
+    return {
+      pending:
+        pending === undefined ? NO_BACKLOG : { count: pending.count, oldestAt: pending.oldestAt },
+      failed: rows.find((row) => row.status === 'failed')?.count ?? 0,
+    };
   }
 }
 

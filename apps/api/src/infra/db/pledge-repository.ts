@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
+import { and, asc, count, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import {
   type Pledge,
   PLEDGE_HOLD_GRACE_MS,
@@ -269,5 +269,14 @@ export class PostgresPledgeRepository implements PledgeRepository {
       .where(eq(pledges.email, email))
       .orderBy(asc(pledges.createdAt), asc(pledges.id));
     return rows.map(toPledge);
+  }
+
+  async countWithStatus(status: PledgeStatus): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count() })
+      .from(pledges)
+      .where(eq(pledges.status, status));
+    return row?.count ?? 0;
   }
 }

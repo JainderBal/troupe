@@ -16,6 +16,7 @@ import {
   type PayoutUnwindRepository,
   type TransferRepository,
 } from '../payouts.js';
+import { type Backlog, backlogOf } from '../../domain/system-status.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
@@ -125,6 +126,11 @@ export class MemoryPayoutRepository implements PayoutRepository {
         .sort(oldestFirst)
         .slice(0, limit),
     );
+  }
+
+  awaitingApproval(): Promise<Backlog> {
+    const proposed = this.#rows.all().filter((payout) => payout.status === 'proposed');
+    return Promise.resolve(backlogOf(proposed.map((payout) => payout.createdAt)));
   }
 }
 
@@ -237,6 +243,27 @@ export class MemoryTransferRepository implements TransferRepository {
       .filter((row) => row.userId === userId)
       .map((row) => row.projectId);
     return Promise.resolve([...new Set(projects)].sort());
+  }
+
+  stuck(): Promise<{ readonly held: Backlog; readonly failed: number }> {
+    const rows = this.#rows.all();
+    return Promise.resolve({
+      held: backlogOf(rows.filter((row) => row.status === 'held').map((row) => row.createdAt)),
+      failed: rows.filter((row) => row.status === 'failed').length,
+    });
+  }
+
+  sentSince(since: Date, limit: number): Promise<Transfer[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.sentAt !== null && row.sentAt.getTime() >= since.getTime())
+        .sort(
+          (a, b) =>
+            (a.sentAt?.getTime() ?? 0) - (b.sentAt?.getTime() ?? 0) || (a.id < b.id ? -1 : 1),
+        )
+        .slice(0, limit),
+    );
   }
 }
 

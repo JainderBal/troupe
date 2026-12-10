@@ -1,4 +1,5 @@
 import type { StripeEventStatus } from '../domain/stripe-events.js';
+import type { Backlog } from '../domain/system-status.js';
 import type { PaymentEndpoint } from '../ports/payments.js';
 
 /** A Stripe event as Troupe keeps it, from its first delivery until it is purged (#36). */
@@ -52,4 +53,9 @@ export interface StripeEventRepository {
   recordAttempt(id: string, attempt: StripeEventAttempt): Promise<void>;
   /** Deletes the events last processed or ignored before `before`, and returns how many. */
   purgeFinishedBefore(before: Date): Promise<number>;
+  /**
+   * For the ops status (#59): the events still pending, by when they arrived, and how many failed
+   * for good.
+   */
+  backlog(): Promise<{ readonly pending: Backlog; readonly failed: number }>;
 }

@@ -58,4 +58,6 @@ export interface PledgeRepository {
   forgetUnchargedEmails(endedBefore: Date): Promise<number>;
   /** Every pledge made with the address, trimmed and in lowercase, the oldest first (#58). */
   listByEmail(email: string): Promise<Pledge[]>;
+  /** For the ops status (#59): how many pledges, across campaigns, are in `status`. */
+  countWithStatus(status: PledgeStatus): Promise<number>;
 }

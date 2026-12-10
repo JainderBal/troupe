@@ -1,4 +1,5 @@
 import type { Currency } from '../domain/money.js';
+import type { Backlog } from '../domain/system-status.js';
 import type { TimePosition } from '../domain/pagination.js';
 import type {
   Payout,
@@ -43,6 +44,8 @@ export interface PayoutRepository {
   count(projectId: string): Promise<number>;
   /** Payouts in one of `statuses`, across projects, oldest first: up to `limit`. */
   withStatus(statuses: readonly PayoutStatus[], limit: number): Promise<Payout[]>;
+  /** For the ops status (#59): the payouts proposed and not yet decided, by when proposed. */
+  awaitingApproval(): Promise<Backlog>;
 }
 
 /** Transfers to members' payout accounts (#40). */
@@ -69,6 +72,16 @@ export interface TransferRepository {
   ofUser(userId: string, query: PayoutPageQuery): Promise<Transfer[]>;
   /** The projects whose payouts made the person a transfer, whatever became of it (#41). */
   projectsOf(userId: string): Promise<string[]>;
+  /**
+   * For the ops status (#59): the transfers held for a payout account, by when they were made, and
+   * how many failed.
+   */
+  stuck(): Promise<{ readonly held: Backlog; readonly failed: number }>;
+  /**
+   * For the daily money check (#59): the transfers sent at `since` or later, whatever became of
+   * them since, the first sent first: up to `limit`.
+   */
+  sentSince(since: Date, limit: number): Promise<Transfer[]>;
 }
 
 /** What refunds after a payout took back of it (#40): unwinds, and each member's reversal. */

@@ -176,4 +176,14 @@ export class MemorySettleUpRepository implements SettleUpRepository {
     this.#reminders.insert({ id, ...reminder });
     return Promise.resolve(true);
   }
+
+  countDeclaredBefore(before: Date): Promise<number> {
+    const rows = this.#rows
+      .all()
+      .filter(
+        (settleUp) =>
+          settleUp.status === 'declared' && settleUp.declaredAt.getTime() < before.getTime(),
+      );
+    return Promise.resolve(rows.length);
+  }
 }

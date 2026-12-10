@@ -1,4 +1,4 @@
-import type { EmailSource } from '../../domain/email.js';
+import type { EmailSource, SuppressionReason } from '../../domain/email.js';
 import type {
   EmailOutcome,
   EmailRepository,
@@ -100,6 +100,18 @@ export class MemoryEmailRepository implements EmailRepository {
     }
     return Promise.resolve(purged);
   }
+
+  countFailedSince(since: Date): Promise<number> {
+    const rows = this.#rows
+      .all()
+      .filter(
+        (email) =>
+          email.status === 'failed' &&
+          email.finishedAt !== null &&
+          email.finishedAt.getTime() >= since.getTime(),
+      );
+    return Promise.resolve(rows.length);
+  }
 }
 
 export class MemoryEmailSuppressionRepository implements EmailSuppressionRepository {
@@ -125,5 +137,12 @@ export class MemoryEmailSuppressionRepository implements EmailSuppressionReposit
 
   remove(recipientHash: string): Promise<boolean> {
     return Promise.resolve(this.#rows().delete(recipientHash));
+  }
+
+  countSince(since: Date, reasons: readonly SuppressionReason[]): Promise<number> {
+    const rows = [...this.#rows().values()].filter(
+      (entry) => reasons.includes(entry.reason) && entry.createdAt.getTime() >= since.getTime(),
+    );
+    return Promise.resolve(rows.length);
   }
 }

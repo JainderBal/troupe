@@ -53,4 +53,6 @@ export interface SettleUpRepository {
    * work.
    */
   remind(reminder: SettleUpReminder): Promise<boolean>;
+  /** For the ops status (#59): the settle-ups declared before `before` and still not paid in. */
+  countDeclaredBefore(before: Date): Promise<number>;
 }
