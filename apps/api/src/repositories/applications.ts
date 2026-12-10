@@ -53,4 +53,9 @@ export interface ApplicationRepository {
   reviewing(ownerId: string, applicantId: string): Promise<boolean>;
   /** How many applications a member's link brought, whatever became of them (#52). */
   countReferred(membershipId: string): Promise<number>;
+  /**
+   * Deletes the applications decided (accepted, declined or withdrawn) before `before`, with the
+   * owners' notes on them and their files, and returns how many (#58).
+   */
+  purgeDecidedBefore(before: Date): Promise<number>;
 }
