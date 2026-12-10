@@ -22,6 +22,36 @@ export class MemoryCampaignRepository implements CampaignRepository {
     return Promise.resolve(this.#rows.get(campaignId));
   }
 
+  closeDue(at: Date, limit: number): Promise<string[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.status === 'live' && row.deadline.getTime() <= at.getTime())
+        .sort((a, b) => a.deadline.getTime() - b.deadline.getTime() || compare(a.id, b.id))
+        .slice(0, limit)
+        .map(({ id }) => id),
+    );
+  }
+
+  settleDue(at: Date, limit: number): Promise<string[]> {
+    const due = this.#rows
+      .all()
+      .flatMap((row) =>
+        (row.status === 'collecting' || row.status === 'funded') &&
+        row.settledAt === null &&
+        row.collectUntil !== null &&
+        row.collectUntil.getTime() <= at.getTime()
+          ? [{ id: row.id, until: row.collectUntil.getTime() }]
+          : [],
+      );
+    return Promise.resolve(
+      due
+        .sort((a, b) => a.until - b.until || compare(a.id, b.id))
+        .slice(0, limit)
+        .map(({ id }) => id),
+    );
+  }
+
   insert(campaign: Campaign): Promise<void> {
     if (!this.#uow.isActive()) {
       return Promise.reject(new UnitOfWorkRequiredError('CampaignRepository.insert'));
@@ -53,4 +83,8 @@ export class MemoryCampaignRepository implements CampaignRepository {
     this.#rows.update({ ...stored, rewards: [...rewards] });
     return Promise.resolve();
   }
+}
+
+function compare(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }

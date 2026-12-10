@@ -1,11 +1,13 @@
-import { and, eq, gt, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm';
 import {
   type Pledge,
   PLEDGE_HOLD_GRACE_MS,
+  type PledgeStatus,
   type PledgeTotals,
+  STANDING_STATUSES,
   totalsOf,
 } from '../../domain/campaigns.js';
-import type { PledgeRepository } from '../../repositories/pledges.js';
+import type { PledgeRepository, UnfinishedPledge } from '../../repositories/pledges.js';
 import { campaigns, pledges } from './schema/campaigns.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
@@ -39,14 +41,75 @@ export class PostgresPledgeRepository implements PledgeRepository {
         updatedAt: pledge.updatedAt,
         activatedAt: pledge.activatedAt,
         cancelledAt: pledge.cancelledAt,
+        paymentIntentId: pledge.paymentIntentId,
+        paidAt: pledge.paidAt,
+        chargeFailure: pledge.chargeFailure,
+        payCheckoutSessionId: pledge.payCheckoutSessionId,
+        payCheckoutExpiresAt: pledge.payCheckoutExpiresAt,
+        payAttempts: pledge.payAttempts,
+        refundId: pledge.refundId,
+        refundedCents: pledge.refundedCents,
+        endedAt: pledge.endedAt,
       })
       .where(eq(pledges.id, pledge.id))
       .returning({ id: pledges.id });
     if (updated.length !== 1) throw new Error(`Pledge ${pledge.id} is not stored.`);
   }
 
-  async get(pledgeId: string): Promise<Pledge | null> {
-    const [row] = await this.#uow.executor().select().from(pledges).where(eq(pledges.id, pledgeId));
+  async get(pledgeId: string, options: { forUpdate?: boolean } = {}): Promise<Pledge | null> {
+    const query = this.#uow.executor().select().from(pledges).where(eq(pledges.id, pledgeId));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
+    return row ? toPledge(row) : null;
+  }
+
+  async listByStatus(campaignId: string, statuses: readonly PledgeStatus[]): Promise<Pledge[]> {
+    if (statuses.length === 0) return [];
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(pledges)
+      .where(and(eq(pledges.campaignId, campaignId), inArray(pledges.status, [...statuses])))
+      .orderBy(asc(pledges.createdAt), asc(pledges.id));
+    return rows.map(toPledge);
+  }
+
+  async unfinished(limit: number): Promise<UnfinishedPledge[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({ pledgeId: pledges.id, status: pledges.status })
+      .from(pledges)
+      .innerJoin(campaigns, eq(campaigns.id, pledges.campaignId))
+      .where(
+        or(
+          and(
+            inArray(pledges.status, ['active', 'charging']),
+            inArray(campaigns.status, ['collecting', 'funded']),
+          ),
+          and(
+            eq(pledges.status, 'paid'),
+            eq(campaigns.status, 'failed'),
+            isNotNull(campaigns.collectUntil),
+          ),
+        ),
+      )
+      .orderBy(asc(pledges.updatedAt), asc(pledges.id))
+      .limit(limit);
+    return rows.map(({ pledgeId, status }) => ({
+      pledgeId,
+      work: status === 'paid' ? 'refund' : 'charge',
+    }));
+  }
+
+  async byPayCheckoutSession(
+    sessionId: string,
+    options: { forUpdate?: boolean } = {},
+  ): Promise<Pledge | null> {
+    const query = this.#uow
+      .executor()
+      .select()
+      .from(pledges)
+      .where(eq(pledges.payCheckoutSessionId, sessionId));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
     return row ? toPledge(row) : null;
   }
 
@@ -77,6 +140,7 @@ export class PostgresPledgeRepository implements PledgeRepository {
     const rows = await this.#uow
       .executor()
       .select({
+        status: pledges.status,
         rewardId: pledges.rewardId,
         refCode: pledges.refCode,
         backers: sql<number>`count(*)::int`,
@@ -84,8 +148,10 @@ export class PostgresPledgeRepository implements PledgeRepository {
         pledgedCents: sql<string>`sum(${pledges.amountCents})`,
       })
       .from(pledges)
-      .where(and(eq(pledges.campaignId, campaignId), eq(pledges.status, 'active')))
-      .groupBy(pledges.rewardId, pledges.refCode);
+      .where(
+        and(eq(pledges.campaignId, campaignId), inArray(pledges.status, [...STANDING_STATUSES])),
+      )
+      .groupBy(pledges.status, pledges.rewardId, pledges.refCode);
     return totalsOf(rows.map((row) => ({ ...row, pledgedCents: Number(row.pledgedCents) })));
   }
 
@@ -99,7 +165,7 @@ export class PostgresPledgeRepository implements PledgeRepository {
           eq(pledges.campaignId, campaignId),
           isNotNull(pledges.rewardId),
           or(
-            eq(pledges.status, 'active'),
+            inArray(pledges.status, [...STANDING_STATUSES]),
             and(
               eq(pledges.status, 'pending'),
               gt(pledges.checkoutExpiresAt, new Date(at.getTime() - PLEDGE_HOLD_GRACE_MS)),
@@ -123,7 +189,7 @@ export class PostgresPledgeRepository implements PledgeRepository {
         and(
           eq(campaigns.projectId, projectId),
           eq(pledges.refCode, refCode),
-          eq(pledges.status, 'active'),
+          inArray(pledges.status, [...STANDING_STATUSES]),
         ),
       );
     return row?.count ?? 0;

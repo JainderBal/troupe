@@ -34,6 +34,10 @@ export const campaigns = pgTable(
     currency: text().$type<Currency>(),
     launchedAt: timestamp({ withTimezone: true }),
     launchedBy: uuid().references(() => users.id),
+    collectUntil: timestamp({ withTimezone: true }),
+    endedAt: timestamp({ withTimezone: true }),
+    endedBy: uuid().references(() => users.id),
+    settledAt: timestamp({ withTimezone: true }),
     version: integer().notNull(),
     createdBy: uuid()
       .notNull()
@@ -43,7 +47,10 @@ export const campaigns = pgTable(
   },
   (table) => [
     uniqueIndex('campaigns_project_id_key').on(table.projectId),
-    check('campaigns_status_check', sql`${table.status} in ('draft', 'live')`),
+    check(
+      'campaigns_status_check',
+      sql`${table.status} in ('draft', 'live', 'collecting', 'funded', 'failed', 'cancelled')`,
+    ),
     check('campaigns_goal_check', sql`${table.goalCents} between 100 and 100000000`),
     check('campaigns_source_key_check', sql`char_length(${table.sourceKey}) between 1 and 64`),
     check(
@@ -57,6 +64,23 @@ export const campaigns = pgTable(
         and (${table.launchedAt} is null) = (${table.launchedBy} is null)
         and (${table.launchedAt} is null) = (${table.currency} is null)
         and (${table.launchedAt} is null or ${table.sourceKey} is not null)`,
+    ),
+    // Charging at the deadline starts a week to pay (#98); a campaign that never got there has none.
+    check(
+      'campaigns_collect_check',
+      sql`(${table.status} in ('collecting', 'funded') and ${table.collectUntil} is not null)
+        or (${table.status} in ('draft', 'live') and ${table.collectUntil} is null)
+        or ${table.status} in ('failed', 'cancelled')`,
+    ),
+    check(
+      'campaigns_ended_check',
+      sql`(${table.status} in ('funded', 'failed', 'cancelled')) = (${table.endedAt} is not null)
+        and (${table.status} = 'cancelled') = (${table.endedBy} is not null)`,
+    ),
+    check(
+      'campaigns_settled_check',
+      sql`${table.settledAt} is null or (${table.collectUntil} is not null
+        and ${table.status} in ('funded', 'failed'))`,
     ),
     check('campaigns_version_check', sql`${table.version} >= 1`),
     check('campaigns_updated_at_check', sql`${table.updatedAt} >= ${table.createdAt}`),
@@ -117,10 +141,21 @@ export const pledges = pgTable(
     updatedAt: timestamp({ withTimezone: true }).notNull(),
     activatedAt: timestamp({ withTimezone: true }),
     cancelledAt: timestamp({ withTimezone: true }),
+    paymentIntentId: text(),
+    paidAt: timestamp({ withTimezone: true }),
+    chargeFailure: text(),
+    payCheckoutSessionId: text(),
+    payCheckoutExpiresAt: timestamp({ withTimezone: true }),
+    payAttempts: integer().notNull().default(0),
+    refundId: text(),
+    refundedCents: bigint({ mode: 'number' }),
+    endedAt: timestamp({ withTimezone: true }),
   },
   (table) => [
     uniqueIndex('pledges_checkout_session_id_key').on(table.checkoutSessionId),
     uniqueIndex('pledges_link_token_hash_key').on(table.linkTokenHash),
+    uniqueIndex('pledges_payment_intent_id_key').on(table.paymentIntentId),
+    uniqueIndex('pledges_pay_checkout_session_id_key').on(table.payCheckoutSessionId),
     index('pledges_campaign_id_status_idx').on(table.campaignId, table.status),
     index('pledges_reward_id_idx').on(table.rewardId),
     check('pledges_amount_check', sql`${table.amountCents} between 100 and 1000000`),
@@ -128,19 +163,49 @@ export const pledges = pgTable(
     check('pledges_ref_code_check', sql`${table.refCode} ~ '^[2-9A-HJKMNP-TV-Z]{8}$'`),
     check(
       'pledges_status_check',
-      sql`${table.status} in ('pending', 'active', 'expired', 'cancelled')`,
+      sql`${table.status} in ('pending', 'active', 'expired', 'cancelled', 'released', 'charging',
+        'paid', 'payment_failed', 'dropped', 'refunded')`,
     ),
     check('pledges_customer_check', sql`${table.stripeCustomerId} ~ '^cus_[A-Za-z0-9_]+$'`),
     check('pledges_checkout_check', sql`${table.checkoutSessionId} ~ '^cs_[A-Za-z0-9_]+$'`),
     check('pledges_setup_intent_check', sql`${table.setupIntentId} ~ '^seti_[A-Za-z0-9_]+$'`),
     check('pledges_payment_method_check', sql`${table.paymentMethodId} ~ '^pm_[A-Za-z0-9_]+$'`),
     check('pledges_link_token_hash_check', sql`${table.linkTokenHash} ~ '^[0-9a-f]{64}$'`),
-    // An active pledge, and a cancelled one, which was active, has its card and its link.
+    check('pledges_payment_intent_check', sql`${table.paymentIntentId} ~ '^pi_[A-Za-z0-9_]+$'`),
+    check('pledges_charge_failure_check', sql`${table.chargeFailure} ~ '^[a-z_]{1,64}$'`),
+    check(
+      'pledges_pay_checkout_check',
+      sql`${table.payCheckoutSessionId} ~ '^cs_[A-Za-z0-9_]+$'
+        and (${table.payCheckoutSessionId} is null) = (${table.payCheckoutExpiresAt} is null)`,
+    ),
+    check('pledges_pay_attempts_check', sql`${table.payAttempts} >= 0`),
+    check('pledges_refund_id_check', sql`${table.refundId} ~ '^re_[A-Za-z0-9_]+$'`),
+    // A pledge that was active has its card and its link; one released before it became active
+    // (its campaign was cancelled while its Checkout was open) has only the card.
     check(
       'pledges_saved_check',
-      sql`${table.status} in ('pending', 'expired') or (${table.setupIntentId} is not null
-        and ${table.paymentMethodId} is not null and ${table.linkTokenHash} is not null
-        and ${table.activatedAt} is not null)`,
+      sql`${table.status} in ('pending', 'expired')
+        or (${table.setupIntentId} is not null and ${table.paymentMethodId} is not null
+          and (${table.status} = 'released' or (${table.linkTokenHash} is not null
+            and ${table.activatedAt} is not null)))`,
+    ),
+    // Charged at the deadline (#98): with the payment, once paid, and with why a charge failed.
+    check(
+      'pledges_charged_check',
+      sql`(${table.status} in ('charging', 'paid', 'payment_failed', 'dropped', 'refunded'))
+          = (${table.paymentIntentId} is not null)
+        and (${table.status} in ('paid', 'refunded')) = (${table.paidAt} is not null)
+        and (${table.status} not in ('payment_failed', 'dropped') or ${table.chargeFailure} is not null)`,
+    ),
+    check(
+      'pledges_refunded_check',
+      sql`(${table.status} = 'refunded') = (${table.refundedCents} is not null)
+        and (${table.refundedCents} is null or ${table.refundedCents} >= 0)
+        and (${table.refundId} is null or ${table.status} = 'refunded')`,
+    ),
+    check(
+      'pledges_ended_check',
+      sql`(${table.status} in ('released', 'dropped', 'refunded')) = (${table.endedAt} is not null)`,
     ),
     check(
       'pledges_cancelled_check',

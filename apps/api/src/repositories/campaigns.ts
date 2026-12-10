@@ -10,8 +10,15 @@ export interface CampaignRepository {
     projectId: string,
     options?: { readonly forUpdate?: boolean },
   ): Promise<Campaign | null>;
-  /** The campaign; null when there is none by that id. */
-  get(campaignId: string): Promise<Campaign | null>;
+  /** The campaign; null when there is none by that id. With `forUpdate`, locks it. */
+  get(campaignId: string, options?: { readonly forUpdate?: boolean }): Promise<Campaign | null>;
+  /** Live campaigns whose deadline has come by `at` (#98), the earliest first, at most `limit`. */
+  closeDue(at: Date, limit: number): Promise<string[]>;
+  /**
+   * Campaigns that collected, and whose week to pay was over by `at` without being settled (#98),
+   * the earliest first, at most `limit`.
+   */
+  settleDue(at: Date, limit: number): Promise<string[]>;
   /** Keeps a new campaign and its rewards. Only in a unit of work. */
   insert(campaign: Campaign): Promise<void>;
   /** Saves a campaign's fields; its rewards stay as they are. Only in a unit of work. */

@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
 import type { Campaign, Reward } from '../../domain/campaigns.js';
 import type { CampaignRepository } from '../../repositories/campaigns.js';
 import { campaignRewards, campaigns } from './schema/campaigns.js';
@@ -38,13 +38,38 @@ export class PostgresCampaignRepository implements CampaignRepository {
     return row ? this.#withRewards(row) : null;
   }
 
-  async get(campaignId: string): Promise<Campaign | null> {
-    const [row] = await this.#uow
-      .executor()
-      .select()
-      .from(campaigns)
-      .where(eq(campaigns.id, campaignId));
+  async get(campaignId: string, options: { forUpdate?: boolean } = {}): Promise<Campaign | null> {
+    const query = this.#uow.executor().select().from(campaigns).where(eq(campaigns.id, campaignId));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
     return row ? this.#withRewards(row) : null;
+  }
+
+  async closeDue(at: Date, limit: number): Promise<string[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({ id: campaigns.id })
+      .from(campaigns)
+      .where(and(eq(campaigns.status, 'live'), lte(campaigns.deadline, at)))
+      .orderBy(asc(campaigns.deadline), asc(campaigns.id))
+      .limit(limit);
+    return rows.map(({ id }) => id);
+  }
+
+  async settleDue(at: Date, limit: number): Promise<string[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({ id: campaigns.id })
+      .from(campaigns)
+      .where(
+        and(
+          inArray(campaigns.status, ['collecting', 'funded']),
+          isNull(campaigns.settledAt),
+          lte(campaigns.collectUntil, at),
+        ),
+      )
+      .orderBy(asc(campaigns.collectUntil), asc(campaigns.id))
+      .limit(limit);
+    return rows.map(({ id }) => id);
   }
 
   async #withRewards(row: CampaignRow): Promise<Campaign> {
@@ -75,6 +100,10 @@ export class PostgresCampaignRepository implements CampaignRepository {
         currency: campaign.currency,
         launchedAt: campaign.launchedAt,
         launchedBy: campaign.launchedBy,
+        collectUntil: campaign.collectUntil,
+        endedAt: campaign.endedAt,
+        endedBy: campaign.endedBy,
+        settledAt: campaign.settledAt,
         version: campaign.version,
         updatedAt: campaign.updatedAt,
       })

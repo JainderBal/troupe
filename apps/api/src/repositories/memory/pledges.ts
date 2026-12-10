@@ -1,11 +1,13 @@
 import {
   type Campaign,
   holdsReward,
+  isStanding,
   type Pledge,
+  type PledgeStatus,
   type PledgeTotals,
   totalsOf,
 } from '../../domain/campaigns.js';
-import type { PledgeRepository } from '../pledges.js';
+import type { PledgeRepository, UnfinishedPledge } from '../pledges.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
@@ -26,15 +28,9 @@ export class MemoryPledgeRepository implements PledgeRepository {
     if (!this.#uow.isActive()) {
       return Promise.reject(new UnitOfWorkRequiredError('PledgeRepository.insert'));
     }
-    // Like the table's unique indexes: one pledge per Checkout, and per link.
-    const taken = this.#rows
-      .all()
-      .some(
-        (row) =>
-          row.checkoutSessionId === pledge.checkoutSessionId ||
-          (pledge.linkTokenHash !== null && row.linkTokenHash === pledge.linkTokenHash),
-      );
-    if (taken) return Promise.reject(new Error(`Pledge ${pledge.id} repeats a unique value.`));
+    if (this.#repeats(pledge)) {
+      return Promise.reject(new Error(`Pledge ${pledge.id} repeats a unique value.`));
+    }
     this.#rows.insert(pledge);
     return Promise.resolve();
   }
@@ -43,14 +39,80 @@ export class MemoryPledgeRepository implements PledgeRepository {
     if (!this.#uow.isActive()) {
       return Promise.reject(new UnitOfWorkRequiredError('PledgeRepository.update'));
     }
+    if (this.#repeats(pledge)) {
+      return Promise.reject(new Error(`Pledge ${pledge.id} repeats a unique value.`));
+    }
     if (!this.#rows.update(pledge)) {
       return Promise.reject(new Error(`Pledge ${pledge.id} is not stored.`));
     }
     return Promise.resolve();
   }
 
+  /** Like the table's unique indexes: one pledge per Checkout, link and payment. */
+  #repeats(pledge: Pledge): boolean {
+    const same = (a: string | null, b: string | null): boolean => a !== null && a === b;
+    return this.#rows
+      .all()
+      .some(
+        (row) =>
+          row.id !== pledge.id &&
+          (row.checkoutSessionId === pledge.checkoutSessionId ||
+            same(pledge.linkTokenHash, row.linkTokenHash) ||
+            same(pledge.paymentIntentId, row.paymentIntentId) ||
+            same(pledge.payCheckoutSessionId, row.payCheckoutSessionId)),
+      );
+  }
+
   get(pledgeId: string): Promise<Pledge | null> {
     return Promise.resolve(this.#rows.get(pledgeId));
+  }
+
+  listByStatus(campaignId: string, statuses: readonly PledgeStatus[]): Promise<Pledge[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.campaignId === campaignId && statuses.includes(row.status))
+        .sort(oldestFirst),
+    );
+  }
+
+  unfinished(limit: number): Promise<UnfinishedPledge[]> {
+    const statusOf = new Map(this.#campaigns.all().map((row) => [row.id, row]));
+    const work = (pledge: Pledge): UnfinishedPledge['work'] | null => {
+      const campaign = statusOf.get(pledge.campaignId);
+      if (campaign === undefined) return null;
+      if (
+        (pledge.status === 'active' || pledge.status === 'charging') &&
+        (campaign.status === 'collecting' || campaign.status === 'funded')
+      ) {
+        return 'charge';
+      }
+      return pledge.status === 'paid' &&
+        campaign.status === 'failed' &&
+        campaign.collectUntil !== null
+        ? 'refund'
+        : null;
+    };
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .sort(
+          (a, b) =>
+            a.updatedAt.getTime() - b.updatedAt.getTime() ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
+        .flatMap((pledge) => {
+          const kind = work(pledge);
+          return kind === null ? [] : [{ pledgeId: pledge.id, work: kind }];
+        })
+        .slice(0, limit),
+    );
+  }
+
+  byPayCheckoutSession(sessionId: string): Promise<Pledge | null> {
+    return Promise.resolve(
+      this.#rows.all().find((row) => row.payCheckoutSessionId === sessionId) ?? null,
+    );
   }
 
   byCheckoutSession(sessionId: string): Promise<Pledge | null> {
@@ -68,8 +130,9 @@ export class MemoryPledgeRepository implements PledgeRepository {
       totalsOf(
         this.#rows
           .all()
-          .filter((row) => row.campaignId === campaignId && row.status === 'active')
-          .map(({ rewardId, refCode, amountCents }) => ({
+          .filter((row) => row.campaignId === campaignId && isStanding(row.status))
+          .map(({ status, rewardId, refCode, amountCents }) => ({
+            status,
             rewardId,
             refCode,
             backers: 1,
@@ -100,8 +163,12 @@ export class MemoryPledgeRepository implements PledgeRepository {
         .all()
         .filter(
           (row) =>
-            campaignIds.has(row.campaignId) && row.refCode === refCode && row.status === 'active',
+            campaignIds.has(row.campaignId) && row.refCode === refCode && isStanding(row.status),
         ).length,
     );
   }
+}
+
+function oldestFirst(a: Pledge, b: Pledge): number {
+  return a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
