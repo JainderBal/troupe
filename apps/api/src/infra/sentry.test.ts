@@ -151,6 +151,36 @@ describe('sentryEvent', () => {
     expect(values(42)).toEqual(['42']);
   });
 
+  it('keeps the 50 newest frames, oldest first', () => {
+    const stack = [
+      'Error: deep',
+      ...Array.from(
+        { length: 60 },
+        (_, depth) => `    at f${depth} (${APP_ROOT}/src/x.ts:${depth + 1}:1)`,
+      ),
+    ].join('\n');
+    const frames = framesOf(stack, APP_ROOT);
+    expect(frames).toHaveLength(50);
+    expect(frames.map(({ function: name }) => name)).toEqual(
+      Array.from({ length: 50 }, (_, index) => `f${49 - index}`),
+    );
+  });
+
+  it('reads a stack in time in proportion to its length, whatever its message holds', () => {
+    // A message can put any lines in a stack, such as these, which a looser pattern reads slowly.
+    const message = [
+      `    at ${'a ('.repeat(50_000)}`,
+      ...Array.from({ length: 2_000 }, () => `    at ${'a ('.repeat(330)}`),
+    ].join('\n');
+    const stack = `Error: ${message}\n    at handle (${APP_ROOT}/src/http/app.ts:12:3)`;
+    const started = performance.now();
+    const frames = framesOf(stack, APP_ROOT);
+    expect(performance.now() - started).toBeLessThan(1_000);
+    expect(frames).toEqual([
+      { filename: 'src/http/app.ts', function: 'handle', lineno: 12, colno: 3, in_app: true },
+    ]);
+  });
+
   it('packs one event in an envelope: a header, the item header and the event', () => {
     const envelope = envelopeOf({ event_id: 'd'.repeat(32), message: 'é' }, new Date(0));
     const [header, item, body] = envelope.split('\n');

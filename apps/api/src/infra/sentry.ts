@@ -42,13 +42,20 @@ interface StackFrame {
   readonly in_app: boolean;
 }
 
-const FRAME = /^\s*at (?:async )?(?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/;
+/**
+ * A line of a V8 stack: `at`, the function up to its first `(`, then where it is. A function name
+ * holds no `(`, so a line is read in time in proportion to its length.
+ */
+const FRAME = /^\s*at (?:async )?(?:([^(]+?) \()?(.+?):(\d+):(\d+)\)?$/;
+/** Longer lines are no frame of V8's, but can be part of the message: they aren't read. */
+const MAX_FRAME_LINE = 1_024;
 
 /** A V8 stack's frames, oldest first as Sentry wants them, with scrubbed paths. */
 export function framesOf(stack: string | undefined, appRoot: string): StackFrame[] {
   if (stack === undefined) return [];
   const frames: StackFrame[] = [];
   for (const line of stack.split('\n')) {
+    if (line.length > MAX_FRAME_LINE) continue;
     const match = FRAME.exec(line);
     if (match === null) continue;
     const [, fn, file = '', lineno = '0', colno = '0'] = match;
@@ -60,8 +67,9 @@ export function framesOf(stack: string | undefined, appRoot: string): StackFrame
       colno: Number(colno),
       in_app: !filename.includes('node_modules') && !filename.startsWith('node:'),
     });
+    if (frames.length === MAX_FRAMES) break;
   }
-  return frames.slice(0, MAX_FRAMES).reverse();
+  return frames.reverse();
 }
 
 interface ExceptionValue {
