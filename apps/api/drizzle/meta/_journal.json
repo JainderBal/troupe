@@ -253,6 +253,13 @@
       "when": 1796858206879,
       "tag": "0035_application_accepted_notices",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796861632216,
+      "tag": "0036_money_terms",
+      "breakpoints": true
     }
   ]
 }
