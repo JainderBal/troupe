@@ -8112,6 +8112,296 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the reviews of work handed in */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    submissionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Its reviews, and where its approval stands. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReviewList"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Review work handed in
+         * @description Owners only, by hand in the web app: no agent reviews. Name the revision you reviewed; only its latest is reviewed (409 `stale_revision`, with `details.currentRevision`). `request_changes` needs a comment: it sends the work back, and its task moves to the top of `in_progress`. An approval counts for its revision alone, once per owner (409 `already_approved`). Once as many owners as the review policy asks approve it, other than its submitter, it is approved: its task moves to `done` and its part counts as delivered. A project's only owner approves their own work when the policy allows it, and the approval is flagged (403 `self_approval_off` when it does not); any other submitter is reviewed by other owners (403 `own_submission`). Send an Idempotency-Key so a retry does not review it twice.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    submissionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewReview"];
+                };
+            };
+            responses: {
+                /** @description The review, and the submission as it is now. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReviewOutcome"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/deliverables": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what each member's part asks for, and what is delivered
+         * @description Under the agreement in force. Only approved work counts: each link and file of an approved revision is one piece towards a deliverable's quantity, whoever handed it in.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Each member's progress. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Deliverables"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/agreements": {
         parameters: {
             query?: never;
@@ -14765,12 +15055,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -16250,6 +16540,129 @@ export interface components {
             /** @description Up to 20 of the project's files, uploaded and completed (`…/assets/uploads`). No videos. */
             assetIds?: string[];
         };
+        /** @description The review, and what it did. */
+        ReviewOutcome: {
+            review: components["schemas"]["Review"];
+            submission: components["schemas"]["SubmissionSummary"] & unknown;
+            approval: components["schemas"]["Approval"];
+        };
+        /** @description An owner's review of one revision, kept as it was given. */
+        Review: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            submissionId: string;
+            /**
+             * @description The revision it is about.
+             * @example 1
+             */
+            revision: number;
+            reviewer: components["schemas"]["Person"] & unknown;
+            /**
+             * @description `approve` the revision, or `request_changes`, which sends the work back for a new revision.
+             * @enum {string}
+             */
+            decision: "approve" | "request_changes";
+            /**
+             * @description Markdown, or null. Asking for changes always says which.
+             * @example Tighten the first 5 seconds, and add the captions.
+             */
+            comment: string | null;
+            /** @description Its submitter's own approval, as the project's only owner, which the review policy allowed. */
+            selfApproval: boolean;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        /** @description Where its approval stands while it is open for review; null otherwise. */
+        Approval: {
+            /** @description Its latest revision, which approvals are for. */
+            revision: number;
+            /**
+             * @description How many approvals approve it: as many as the review policy asks, of the owners other than its submitter, or all of them when there are fewer.
+             * @example 1
+             */
+            required: number;
+            /** @description Whether its submitter approves it themselves, as the project's only owner, which the review policy allows. */
+            selfApproval: boolean;
+            /** @description Whose approvals of the latest revision count, in the order given. */
+            approvedBy: components["schemas"]["Person"][];
+            /** @description The owners whose approval would count and who have not given it. Empty, with nothing approved, when nobody can approve it: its submitter is the project's only owner and the review policy doesn't let them. */
+            waitingOn: components["schemas"]["Person"][];
+        } | null;
+        NewReview: {
+            /**
+             * @description The revision you reviewed: its latest, or the review is refused.
+             * @example 1
+             */
+            revision: number;
+            /** @enum {string} */
+            decision: "approve" | "request_changes";
+            /**
+             * @description Markdown, up to 4000 characters. Asking for changes needs one, saying what to change.
+             * @example Tighten the first 5 seconds, and add the captions.
+             */
+            comment?: string | null;
+        };
+        ReviewList: {
+            /** @description Every revision's, the latest first. */
+            items: components["schemas"]["Review"][];
+            approval: components["schemas"]["Approval"];
+        };
+        Deliverables: {
+            /** @description The agreement in force; null before any. */
+            agreement: {
+                /** Format: uuid */
+                id: string;
+                version: number;
+            } | null;
+            /** @description Each member the agreement asks for a deliverable, in the agreement's order. */
+            members: components["schemas"]["MemberProgress"][];
+        };
+        /** @description A member's agreed deliverables, and how far each is. */
+        MemberProgress: {
+            /** Format: uuid */
+            userId: string;
+            member: components["schemas"]["Person"];
+            /** @description Whether each of their deliverables is. */
+            complete: boolean;
+            /** @description Theirs, in the agreement's order. */
+            deliverables: components["schemas"]["DeliverableProgress"][];
+        };
+        DeliverableProgress: {
+            deliverable: components["schemas"]["Deliverable"];
+            /**
+             * @description The pieces approved towards its quantity, whoever handed them in.
+             * @example 1
+             */
+            delivered: number;
+            /** @description Whether as many pieces were approved as it asks for. */
+            complete: boolean;
+            /** @description The approved work that counts towards it, oldest first. */
+            approved: components["schemas"]["ApprovedWork"][];
+        };
+        /** @description Approved work that counts towards a deliverable. */
+        ApprovedWork: {
+            /** Format: uuid */
+            submissionId: string;
+            /** @description The task it was handed in on. */
+            task: {
+                /** Format: uuid */
+                id: string;
+                /** @example T-12 */
+                ref: string;
+                title: string;
+            };
+            submittedBy: components["schemas"]["Person"] & unknown;
+            /** @description The revision approved: its last. */
+            revision: number;
+            /**
+             * @description The links and files of that revision: the pieces it delivers.
+             * @example 1
+             */
+            pieces: number;
+            /** Format: date-time */
+            approvedAt: string;
+        };
         AgreementPage: {
             items: components["schemas"]["Agreement"][];
             nextCursor: string | null;
@@ -17188,7 +17601,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -17548,6 +17961,90 @@ export interface components {
                 releaseDate: string;
             };
         };
+        /** @description The owners approved the work you handed in (#34): its task is done. The actor is the owner whose approval completed it; Troupe (`via: system`) when the approvals given met the rule once the owners or the review policy changed. */
+        SubmissionApprovedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "submission_approved";
+            data: {
+                /** Format: uuid */
+                submissionId: string;
+                /** Format: uuid */
+                taskId: string;
+                /** @description The task's title when it was reviewed. */
+                title: string;
+                /** @description The revision reviewed. */
+                revision: number;
+            };
+        };
+        /** @description An owner asked for changes to the work you handed in (#34): its review says which. Hand in a new revision once you have made them. */
+        ChangesRequestedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "changes_requested";
+            data: {
+                /** Format: uuid */
+                submissionId: string;
+                /** Format: uuid */
+                taskId: string;
+                /** @description The task's title when it was reviewed. */
+                title: string;
+                /** @description The revision reviewed. */
+                revision: number;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -17565,7 +18062,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -17575,7 +18072,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

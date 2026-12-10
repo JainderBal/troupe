@@ -1,4 +1,5 @@
 import type { TimePosition } from '../domain/pagination.js';
+import type { ApprovedDelivery, Review } from '../domain/reviews.js';
 import type {
   ReviewPolicy,
   Revision,
@@ -15,8 +16,9 @@ export interface SubmissionQuery {
 }
 
 /**
- * Deliveries (#33) and how they are approved. A submission and its revisions go with their task
- * and with their project; a revision is kept as it was handed in, its files by id.
+ * Deliveries (#33) and how they are approved (#34). A submission, its revisions and their reviews
+ * go with their task and with their project; a revision is kept as it was handed in, its files by
+ * id, and a review as it was given.
  */
 export interface SubmissionRepository {
   /** Saves a new submission with its first revision. */
@@ -36,6 +38,22 @@ export interface SubmissionRepository {
   hasKept(projectId: string, taskId: string): Promise<boolean>;
   /** A submission's revisions, the latest first. */
   revisions(submissionId: string): Promise<Revision[]>;
+  /** The project's submissions open for review, the oldest first. */
+  open(projectId: string): Promise<Submission[]>;
+  /**
+   * The project's approved submissions, each with the revision approved, its last: the earliest
+   * approved first. An approved submission never changes again, so it was approved when it last
+   * changed.
+   */
+  approved(projectId: string): Promise<ApprovedDelivery[]>;
+  /**
+   * Saves an owner's review of one of the submission's revisions.
+   *
+   * @throws Conflict `already_approved` for a second approval of a revision by the same owner
+   */
+  insertReview(review: Review): Promise<void>;
+  /** A submission's reviews, the latest first. */
+  reviews(submissionId: string): Promise<Review[]>;
   /**
    * A project's submissions, newest first (ties by id, highest first), from just before `before`,
    * up to `limit + 1`.

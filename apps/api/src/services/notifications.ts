@@ -48,8 +48,10 @@ import {
   applicationDeclinedEmail,
   applicationReceivedEmail,
   assignmentEmail,
+  changesRequestedEmail,
   mentionEmail,
   releaseDayEmail,
+  submissionApprovedEmail,
   suggestionEmail,
   termsWaitingEmail,
 } from './email/notifications.js';
@@ -458,6 +460,14 @@ export class NotificationService {
         };
         return (await email.queue({ to, template: releaseDayEmail, data })).queued;
       }
+      case 'submission_approved': {
+        const data = { ...common, taskTitle: content.data.title };
+        return (await email.queue({ to, template: submissionApprovedEmail, data })).queued;
+      }
+      case 'changes_requested': {
+        const data = { ...common, taskTitle: content.data.title };
+        return (await email.queue({ to, template: changesRequestedEmail, data })).queued;
+      }
     }
   }
 
@@ -510,6 +520,8 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
     case 'mentioned':
     case 'task_assigned':
     case 'terms_waiting':
+    case 'submission_approved':
+    case 'changes_requested':
       return actor;
   }
 }

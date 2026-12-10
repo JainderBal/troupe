@@ -190,6 +190,46 @@ describe('noticeOf', () => {
     expect(noticeOf(event('application.withdrawn', application))).toBeNull();
   });
 
+  it('tells the submitter when owners approve their work or ask for changes, and nobody else', () => {
+    const reviewed = {
+      submissionId: objectId,
+      taskId: otherId,
+      title: 'Cut the trailer',
+      revision: 2,
+      submittedBy: grace,
+      reviewId: objectId,
+    };
+    const data = { submissionId: objectId, taskId: otherId, title: 'Cut the trailer', revision: 2 };
+    expect(
+      noticeOf(
+        event('submission.approved', {
+          ...reviewed,
+          deliverableKey: null,
+          approvedBy: [ada, linus],
+          selfApproval: false,
+        }),
+      ),
+    ).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'submission_approved', data },
+      recipients: { kind: 'users', userIds: [grace] },
+    });
+    expect(noticeOf(event('submission.changes_requested', reviewed))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'changes_requested', data },
+      recipients: { kind: 'users', userIds: [grace] },
+    });
+    // One approval of several asked for is news for the owners' review screen, not a notice.
+    expect(
+      noticeOf(event('submission.approval_added', { ...reviewed, approvals: 1, required: 2 })),
+    ).toBeNull();
+    expect(() => noticeOf(event('submission.approved', { ...reviewed, revision: 0 }))).toThrow(
+      'no valid "revision"',
+    );
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

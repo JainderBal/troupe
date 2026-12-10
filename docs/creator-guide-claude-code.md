@@ -104,7 +104,13 @@ and hand them in too. The task moves to In review, and the owners see what you h
 - You can withdraw your delivery in the web app, and so can an owner. If the task goes to someone
   else, no longer needs review, or you leave the project, Troupe withdraws it for you.
 
-Only people approve work, in the web app.
+Only people review work, in the web app. The owners approve your delivery, or ask for changes and
+say what to change, and Troupe tells you either way, in the app and by email. Once it is approved,
+the task moves to Done and your part counts as delivered, which is what earns your share when the
+project ships. If the project asks for more than one owner's approval, each approves your latest
+revision, and a new revision starts the approvals again. If you are the project's only owner, you
+can approve your own work when the project's review policy allows it, and your team sees that you
+did.
 
 ## Review applicants, if you own the project
 

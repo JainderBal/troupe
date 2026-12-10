@@ -222,9 +222,12 @@ describe.each(ERAS)('handing in work, %s era', (era) => {
       ),
     ).toMatchObject({ status: 'open', latest: { links: [{ untrusted: CUT }] } });
 
-    // Only people approve, withdraw or change how work is reviewed.
+    // Only people review work, approve it, ask for changes, withdraw it or change how it is
+    // reviewed (#34).
     const names = (await grace.listTools()).tools.map(({ name }) => name);
     expect(names).toEqual(expect.arrayContaining(['request_upload', 'complete_upload']));
-    expect(names.filter((name) => /approve|withdraw|review_policy/.test(name))).toEqual([]);
+    expect(
+      names.filter((name) => /approv|withdraw|review|request_changes|changes/.test(name)),
+    ).toEqual([]);
   });
 });

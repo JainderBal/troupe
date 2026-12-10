@@ -34,7 +34,7 @@ const CUT = 'https://youtu.be/nightmarket';
 const array = (values: readonly string[]) => `{${values.join(',')}}`;
 
 describe('submissions in Postgres', () => {
-  it('refuse a status, withdrawal, revision or review policy outside the rules', async () => {
+  it('refuse a status, withdrawal, revision, review or review policy outside the rules', async () => {
     const { users, projects, tasks } = await harness();
     const { db } = testDatabase.database;
     const at = new Date('2026-12-09T10:00:00.000Z');
@@ -148,6 +148,36 @@ describe('submissions in Postgres', () => {
     expect(await refused(revision(2, { links: many(20), via: 'claude_code' }))).toBeUndefined();
     expect(await refused(revision(2))).toBe('23505');
 
+    const review = ({
+      number = 1,
+      decision = 'approve',
+      comment = null as string | null,
+      self = false,
+      reviewer = userId,
+    } = {}) => sql`
+      insert into submission_reviews
+        (id, submission_id, revision, reviewer_id, decision, comment, self_approval, created_at)
+      values (${randomUUID()}, ${submissionId}, ${number}, ${reviewer}, ${decision}, ${comment},
+              ${self}, ${at})`;
+    expect(await refused(review({ decision: 'reject' }))).toBe('23514');
+    expect(await refused(review({ number: 0 }))).toBe('23514');
+    expect(await refused(review({ comment: '' }))).toBe('23514');
+    // Asking for changes says which, and is nobody's own approval.
+    expect(await refused(review({ decision: 'request_changes' }))).toBe('23514');
+    expect(
+      await refused(review({ decision: 'request_changes', comment: 'Shorter.', self: true })),
+    ).toBe('23514');
+    // Of a revision that exists, by someone who does.
+    expect(await refused(review({ number: 3 }))).toBe('23503');
+    expect(await refused(review({ reviewer: randomUUID() }))).toBe('23503');
+    expect(await refused(review({ self: true }))).toBeUndefined();
+    // One approval of a revision per owner; asking for changes again is no approval.
+    expect(await refused(review())).toBe('23505');
+    expect(await refused(review({ number: 2 }))).toBeUndefined();
+    for (const comment of ['Shorter.', 'Shorter still.']) {
+      expect(await refused(review({ decision: 'request_changes', comment }))).toBeUndefined();
+    }
+
     const policy = (version: number, approvals: number) => sql`
       insert into review_policies
         (project_id, required_owner_approvals, allow_sole_owner_self_approval, updated_by,
@@ -165,6 +195,7 @@ describe('submissions in Postgres', () => {
         'review_policies',
         'submissions',
         'submission_revisions',
+        'submission_reviews',
       ]),
     ).toEqual([]);
   });

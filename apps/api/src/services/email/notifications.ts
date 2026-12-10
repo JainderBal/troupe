@@ -205,3 +205,35 @@ export const releaseDayEmail: EmailTemplate<ReleaseDayEmail> = {
 <p><a href="${url}">See your captions and your link</a></p>
 ${htmlFooter(settingsUrl)}`,
 };
+
+/** About work its person handed in (#34). */
+export interface ReviewedEmail extends NotificationEmail {
+  /** The task it was handed in on, by its title then. */
+  readonly taskTitle: string;
+}
+
+export const submissionApprovedEmail: EmailTemplate<ReviewedEmail> = {
+  name: 'submission-approved',
+  subject: ({ projectTitle }) => `Your work for ${projectTitle} was approved`,
+  text: ({ projectTitle, taskTitle, url, settingsUrl }) =>
+    `The owners of "${projectTitle}" approved the work you handed in for "${taskTitle}" on ` +
+    `Troupe.\n\nSee it here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, taskTitle, url, settingsUrl }) =>
+    markup`<p>The owners of <strong>${projectTitle}</strong> approved the work you handed in for <strong>${taskTitle}</strong> on Troupe.</p>
+<p><a href="${url}">See it</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const changesRequestedEmail: EmailTemplate<ReviewedEmail> = {
+  name: 'changes-requested',
+  subject: ({ actorName, projectTitle }) =>
+    `${actorName} asked for changes to your work for ${projectTitle}`,
+  text: ({ actorName, projectTitle, taskTitle, url, settingsUrl }) =>
+    `${actorName} asked for changes to the work you handed in for "${taskTitle}" in ` +
+    `"${projectTitle}" on Troupe. Hand in a new revision once you've made them.\n\n` +
+    `See what to change here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, taskTitle, url, settingsUrl }) =>
+    markup`<p>${actorName} asked for changes to the work you handed in for <strong>${taskTitle}</strong> in <strong>${projectTitle}</strong> on Troupe. Hand in a new revision once you've made them.</p>
+<p><a href="${url}">See what to change</a></p>
+${htmlFooter(settingsUrl)}`,
+};

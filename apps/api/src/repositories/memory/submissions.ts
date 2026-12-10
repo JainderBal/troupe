@@ -1,3 +1,4 @@
+import { alreadyApproved, type ApprovedDelivery, type Review } from '../../domain/reviews.js';
 import type { ReviewPolicy, Revision, Submission } from '../../domain/submissions.js';
 import { isActive, submissionNotFound } from '../../domain/submissions.js';
 import { newestNotesFirst } from '../notes.js';
@@ -9,11 +10,14 @@ import { MemoryTable } from './table.js';
 export const SUBMISSIONS = 'submissions';
 export const SUBMISSION_REVISIONS = 'submission_revisions';
 export const REVIEW_POLICIES = 'review_policies';
+export const SUBMISSION_REVIEWS = 'submission_reviews';
 
 /** A revision, keyed `<submissionId>:<number>`, with its project for a project's deletion. */
 type RevisionRow = Revision & { readonly id: string; readonly projectId: string };
 /** A policy, keyed by its project. */
 type PolicyRow = ReviewPolicy & { readonly id: string };
+/** A review, with its project for a project's deletion. */
+type ReviewRow = Review & { readonly projectId: string };
 
 function revisionRow(revision: Revision, projectId: string): RevisionRow {
   return { ...revision, id: `${revision.submissionId}:${revision.number}`, projectId };
@@ -27,11 +31,13 @@ export class MemorySubmissionRepository implements SubmissionRepository {
   readonly #submissions: MemoryTable<Submission>;
   readonly #revisions: MemoryTable<RevisionRow>;
   readonly #policies: MemoryTable<PolicyRow>;
+  readonly #reviews: MemoryTable<ReviewRow>;
 
   constructor(store: MemoryStore) {
     this.#submissions = new MemoryTable(store, SUBMISSIONS);
     this.#revisions = new MemoryTable(store, SUBMISSION_REVISIONS);
     this.#policies = new MemoryTable(store, REVIEW_POLICIES);
+    this.#reviews = new MemoryTable(store, SUBMISSION_REVIEWS);
   }
 
   insert(submission: Submission, revision: Revision): Promise<void> {
@@ -107,6 +113,65 @@ export class MemorySubmissionRepository implements SubmissionRepository {
         .filter((row) => row.submissionId === submissionId)
         .sort((a, b) => b.number - a.number)
         .map(toRevision),
+    );
+  }
+
+  open(projectId: string): Promise<Submission[]> {
+    return Promise.resolve(
+      this.#submissions
+        .all()
+        .filter((submission) => submission.projectId === projectId && submission.status === 'open')
+        .sort((a, b) => -newestNotesFirst(a, b)),
+    );
+  }
+
+  approved(projectId: string): Promise<ApprovedDelivery[]> {
+    return Promise.resolve(
+      this.#submissions
+        .all()
+        .filter(
+          (submission) => submission.projectId === projectId && submission.status === 'approved',
+        )
+        .sort(
+          (a, b) =>
+            a.updatedAt.getTime() - b.updatedAt.getTime() ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
+        .map((submission) => {
+          const row = this.#revisions.get(`${submission.id}:${submission.currentRevision}`);
+          // A submission has each of its revisions.
+          return { submission, revision: toRevision(row!) };
+        }),
+    );
+  }
+
+  insertReview(review: Review): Promise<void> {
+    // As Postgres's unique index on each owner's approval of a revision would.
+    const twice =
+      review.decision === 'approve' &&
+      this.#reviews
+        .all()
+        .some(
+          (other) =>
+            other.submissionId === review.submissionId &&
+            other.revision === review.revision &&
+            other.reviewerId === review.reviewerId &&
+            other.decision === 'approve',
+        );
+    if (twice) return Promise.reject(alreadyApproved());
+    const submission = this.#submissions.get(review.submissionId);
+    if (submission === null) return Promise.reject(submissionNotFound());
+    this.#reviews.insert({ ...review, projectId: submission.projectId });
+    return Promise.resolve();
+  }
+
+  reviews(submissionId: string): Promise<Review[]> {
+    return Promise.resolve(
+      this.#reviews
+        .all()
+        .filter((row) => row.submissionId === submissionId)
+        .sort(newestNotesFirst)
+        .map(({ projectId: _projectId, ...review }) => review),
     );
   }
 

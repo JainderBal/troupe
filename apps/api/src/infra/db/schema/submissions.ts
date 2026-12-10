@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm';
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -11,6 +12,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { ReviewDecision } from '../../../domain/reviews.js';
 import type { SubmissionStatus, WithdrawReason } from '../../../domain/submissions.js';
 import type { ActorChannel } from '../../../domain/users.js';
 import { projects } from './projects.js';
@@ -120,5 +122,57 @@ export const submissionRevisions = pgTable(
       sql`cardinality(${table.links}) <= 20 and cardinality(${table.assetIds}) <= 20 and cardinality(${table.links}) + cardinality(${table.assetIds}) >= 1`,
     ),
     check('submission_revisions_via_check', sql`${table.via} in ('web', 'claude_code')`),
+  ],
+);
+
+/**
+ * Owners' reviews of deliveries (#34): an approval of one revision, or a request for changes to
+ * it, kept as it was given. A review goes with the revision it is about.
+ */
+export const submissionReviews = pgTable(
+  'submission_reviews',
+  {
+    id: uuid().primaryKey(),
+    submissionId: uuid().notNull(),
+    revision: integer().notNull(),
+    reviewerId: uuid()
+      .notNull()
+      .references(() => users.id),
+    decision: text().$type<ReviewDecision>().notNull(),
+    comment: text(),
+    selfApproval: boolean().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'submission_reviews_revision_fk',
+      columns: [table.submissionId, table.revision],
+      foreignColumns: [submissionRevisions.submissionId, submissionRevisions.number],
+    }).onDelete('cascade'),
+    // A submission's reviews, a revision's together, and what a deleted revision takes.
+    index('submission_reviews_revision_idx').on(
+      table.submissionId,
+      table.revision,
+      table.createdAt,
+    ),
+    // Each owner approves a revision once, even twice at the same moment.
+    uniqueIndex('submission_reviews_approval_idx')
+      .on(table.submissionId, table.revision, table.reviewerId)
+      .where(sql`${table.decision} = 'approve'`),
+    check(
+      'submission_reviews_decision_check',
+      sql`${table.decision} in ('approve', 'request_changes')`,
+    ),
+    check('submission_reviews_revision_check', sql`${table.revision} >= 1`),
+    // Asking for changes says which; an approval may say nothing.
+    check(
+      'submission_reviews_comment_check',
+      sql`(${table.comment} is null or ${table.comment} <> '') and (${table.decision} = 'approve' or ${table.comment} is not null)`,
+    ),
+    // Only an approval is someone's own.
+    check(
+      'submission_reviews_self_approval_check',
+      sql`not ${table.selfApproval} or ${table.decision} = 'approve'`,
+    ),
   ],
 );

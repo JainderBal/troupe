@@ -136,18 +136,12 @@ describe('SubmissionService', () => {
     return memory.submissionRepository.get(film.id, id);
   }
 
-  /** What a review asking for changes does (#34): the work, and its task, go back to work. */
+  /** Ada asks for changes (#34): the work, and its task, go back to work. */
   async function askForChanges({ submission }: SubmissionView): Promise<void> {
-    await memory.submissionRepository.update({
-      ...submission,
-      status: 'changes_requested',
-      version: submission.version + 1,
-    });
-    const task = await taskNow(trailer);
-    await memory.taskRepository.update({
-      ...task,
-      status: 'in_progress',
-      version: task.version + 1,
+    await memory.reviews.review(ada, film.id, submission.id, {
+      revision: submission.currentRevision,
+      decision: 'request_changes',
+      comment: 'Tighten the first 5 seconds.',
     });
   }
 

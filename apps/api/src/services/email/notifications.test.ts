@@ -4,8 +4,10 @@ import {
   applicationDeclinedEmail,
   applicationReceivedEmail,
   assignmentEmail,
+  changesRequestedEmail,
   mentionEmail,
   releaseDayEmail,
+  submissionApprovedEmail,
   suggestionEmail,
   termsWaitingEmail,
 } from './notifications.js';
@@ -148,12 +150,44 @@ describe('notification emails', () => {
     expect(rendered.text).not.toContain('Lovelace');
   });
 
+  it('tells a submitter their work was approved, naming the task and no owner', () => {
+    const rendered = renderEmail(submissionApprovedEmail, { ...common, taskTitle: 'Cut <it>' });
+    expect(rendered.subject).toBe('Your work for Spring & Summer was approved');
+    expect(rendered.text).toContain(
+      'The owners of "Spring & Summer" approved the work you handed in for "Cut <it>" on Troupe.',
+    );
+    expect(rendered.text).toContain('\nhttps://app.troupe.test/notifications\n');
+    expect(rendered.html).toContain(
+      '<p>The owners of <strong>Spring &amp; Summer</strong> approved the work you handed in for <strong>Cut &lt;it&gt;</strong> on Troupe.</p>',
+    );
+    expect(rendered.text).not.toContain('Lovelace');
+  });
+
+  it('tells a submitter who asked for changes, keeping what to change in the app', () => {
+    const rendered = renderEmail(changesRequestedEmail, { ...common, taskTitle: 'Cut <it>' });
+    expect(rendered.subject).toBe(
+      'Ada <Lovelace> asked for changes to your work for Spring & Summer',
+    );
+    expect(rendered.text).toContain(
+      'Ada <Lovelace> asked for changes to the work you handed in for "Cut <it>" in ' +
+        '"Spring & Summer" on Troupe. Hand in a new revision once you\'ve made them.',
+    );
+    expect(rendered.text).toContain(
+      'See what to change here:\nhttps://app.troupe.test/notifications\n',
+    );
+    expect(rendered.html).toContain(
+      '<p>Ada &lt;Lovelace&gt; asked for changes to the work you handed in for <strong>Cut &lt;it&gt;</strong>',
+    );
+  });
+
   it('says why it was sent, and where to choose which arrive', () => {
     for (const rendered of [
       renderEmail(mentionEmail, { ...common, place: 'project' }),
       renderEmail(termsWaitingEmail, { ...common, version: 1 }),
       renderEmail(applicationReceivedEmail, { ...common, roleTitle: 'Editor' }),
       renderEmail(applicationAcceptedEmail, { ...common, roleTitle: 'Editor' }),
+      renderEmail(submissionApprovedEmail, { ...common, taskTitle: 'Cut' }),
+      renderEmail(changesRequestedEmail, { ...common, taskTitle: 'Cut' }),
       renderEmail(releaseDayEmail, {
         projectTitle: 'Spring & Summer',
         releaseDate: '2027-03-12',

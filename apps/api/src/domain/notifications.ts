@@ -28,6 +28,10 @@ export const NOTIFICATION_TYPES = [
   'application_accepted',
   /** It's release day, and you haven't marked your part as posted (#52). */
   'release_day',
+  /** To its submitter: the owners approved the work they handed in (#34). */
+  'submission_approved',
+  /** To its submitter: an owner asked for changes to the work they handed in (#34). */
+  'changes_requested',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -77,6 +81,15 @@ export interface ReleaseDayData {
   readonly releaseDate: string;
 }
 
+/** The work handed in, and the revision the owners reviewed. Its review's words stay with it. */
+export interface SubmissionNoticeData {
+  readonly submissionId: string;
+  readonly taskId: string;
+  /** The task's title when it was reviewed. */
+  readonly title: string;
+  readonly revision: number;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -88,6 +101,8 @@ export interface NotificationDataByType {
   readonly application_declined: ApplicationNoticeData;
   readonly application_accepted: ApplicationNoticeData;
   readonly release_day: ReleaseDayData;
+  readonly submission_approved: SubmissionNoticeData;
+  readonly changes_requested: SubmissionNoticeData;
 }
 
 /** A type with its data. */
@@ -161,6 +176,8 @@ export const NOTIFYING_EVENT_TYPES = [
   'application.declined',
   'application.accepted',
   'release.reminded',
+  'submission.approved',
+  'submission.changes_requested',
   'member.left',
   'user.deleted',
 ] as const;
@@ -335,6 +352,22 @@ export function noticeOf(event: DomainEvent): Notice | null {
         event,
         { type: 'release_day', data: { releaseDate } },
         { kind: 'users', userIds: [idAt(event, 'userId')] },
+      );
+    }
+    case 'submission.approved':
+    case 'submission.changes_requested': {
+      const data: SubmissionNoticeData = {
+        submissionId: idAt(event, 'submissionId'),
+        taskId: idAt(event, 'taskId'),
+        title: textAt(event, 'title'),
+        revision: versionAt(event, 'revision'),
+      };
+      return notify(
+        event,
+        event.type === 'submission.approved'
+          ? { type: 'submission_approved', data }
+          : { type: 'changes_requested', data },
+        { kind: 'users', userIds: [idAt(event, 'submittedBy')] },
       );
     }
     case 'member.left':
