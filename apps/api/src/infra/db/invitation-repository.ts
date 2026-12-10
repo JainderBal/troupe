@@ -1,4 +1,16 @@
-import { and, asc, count, desc, eq, inArray, lt, lte, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  count,
+  desc,
+  eq,
+  inArray,
+  lt,
+  lte,
+  notInArray,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { NotFound } from '../../domain/errors.js';
 import { type Invitation, OPEN_INVITATION_STATUSES } from '../../domain/invitations.js';
 import {
@@ -112,6 +124,23 @@ export class PostgresInvitationRepository implements InvitationRepository {
       .orderBy(desc(invitations.id));
   }
 
+  async listForEmail(email: string): Promise<Invitation[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(invitations)
+      .where(sql`lower(${invitations.inviteeEmail}) = ${email}`)
+      .orderBy(desc(invitations.id));
+  }
+
+  async deleteForEmail(email: string): Promise<number> {
+    const deleted = await this.#uow
+      .executor()
+      .delete(invitations)
+      .where(sql`lower(${invitations.inviteeEmail}) = ${email}`);
+    return deleted.rowCount ?? 0;
+  }
+
   async expireDue(now: Date, limit: number): Promise<Invitation[]> {
     const db = this.#uow.transaction('InvitationRepository.expireDue');
     // Lock the due rows (skipping any another sweep holds), then expire exactly those.
@@ -135,6 +164,19 @@ export class PostgresInvitationRepository implements InvitationRepository {
       .returning();
     // `returning` keeps no order: hand them back in the order they were chosen.
     return expired.sort(soonestExpiry);
+  }
+
+  async purgeClosedBefore(before: Date): Promise<number> {
+    const purged = await this.#uow
+      .executor()
+      .delete(invitations)
+      .where(
+        and(
+          notInArray(invitations.status, [...OPEN_INVITATION_STATUSES]),
+          lt(invitations.updatedAt, before),
+        ),
+      );
+    return purged.rowCount ?? 0;
   }
 }
 

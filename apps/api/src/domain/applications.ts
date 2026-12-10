@@ -37,6 +37,12 @@ export const APPLICATION_WINDOW_MS = 24 * 60 * 60_000;
 /** How long a file uploaded for an application may wait to go in one before it is removed. */
 export const UNUSED_APPLICATION_FILE_TTL_MS = 24 * 60 * 60_000;
 
+/**
+ * How long a decided application is kept after its decision (#58): then it goes, with its files and
+ * the owners' notes on it.
+ */
+export const DECIDED_APPLICATION_RETENTION_MS = 90 * 24 * 60 * 60_000;
+
 export interface Application {
   readonly id: string;
   readonly projectId: string;

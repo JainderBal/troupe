@@ -78,6 +78,15 @@ export class MemorySettleUpRepository implements SettleUpRepository {
     );
   }
 
+  declaredBy(userId: string): Promise<SettleUp[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.declaredBy === userId)
+        .sort(oldestFirst),
+    );
+  }
+
   ofMonth(projectId: string, sourceKey: string, month: string): Promise<SettleUp[]> {
     return Promise.resolve(
       this.#rows

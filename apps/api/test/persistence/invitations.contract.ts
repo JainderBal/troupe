@@ -357,5 +357,71 @@ export function invitationContract(name: string, create: () => Promise<Invitatio
       expect(await invitations.get(gone.id)).toBeNull();
       expect(await invitations.get(stays.id)).toEqual(stays);
     });
+
+    it('lists and deletes the invitations to an address, in any case, newest first (#58)', async () => {
+      const { projectId, ownerId } = await setup();
+      const other = await project(ownerId);
+      const first = invitation(projectId, ownerId, {
+        inviteeEmail: 'Grace@Example.com',
+        status: 'declined',
+      });
+      const second = invitation(other.id, ownerId, { inviteeEmail: 'grace@example.com' });
+      const someoneElse = invitation(projectId, ownerId, { inviteeEmail: 'linus@example.com' });
+      const byAccount = invitation(projectId, ownerId, { inviteeUserId: await user() });
+      for (const row of [first, second, someoneElse, byAccount]) await invitations.insert(row);
+
+      expect(await invitations.listForEmail('grace@example.com')).toEqual([second, first]);
+      expect(await invitations.listForEmail('nobody@example.com')).toEqual([]);
+
+      expect(await invitations.deleteForEmail('grace@example.com')).toBe(2);
+      expect(await invitations.listForEmail('grace@example.com')).toEqual([]);
+      expect(await invitations.get(someoneElse.id)).toEqual(someoneElse);
+      expect(await invitations.get(byAccount.id)).toEqual(byAccount);
+      expect(await invitations.deleteForEmail('grace@example.com')).toBe(0);
+    });
+
+    it('deletes invitations closed before a time, by their last change, never open ones (#58)', async () => {
+      const { projectId, ownerId } = await setup();
+      const cutoff = new Date('2026-06-01T09:00:00.000Z');
+      const before = new Date(cutoff.getTime() - 1);
+      const declined = invitation(projectId, ownerId, {
+        inviteeEmail: 'a@example.com',
+        status: 'declined',
+        updatedAt: before,
+      });
+      const revoked = invitation(projectId, ownerId, {
+        inviteeEmail: 'b@example.com',
+        status: 'revoked',
+        updatedAt: before,
+      });
+      const expired = invitation(projectId, ownerId, {
+        inviteeEmail: 'c@example.com',
+        status: 'expired',
+        updatedAt: before,
+      });
+      const closedAtCutoff = invitation(projectId, ownerId, {
+        inviteeEmail: 'd@example.com',
+        status: 'declined',
+        updatedAt: cutoff,
+      });
+      const pending = invitation(projectId, ownerId, { inviteeEmail: 'e@example.com' });
+      const suggested = invitation(projectId, ownerId, {
+        inviteeEmail: 'f@example.com',
+        status: 'suggested',
+        approvedBy: null,
+      });
+      for (const row of [declined, revoked, expired, closedAtCutoff, pending, suggested]) {
+        await invitations.insert(row);
+      }
+
+      expect(await invitations.purgeClosedBefore(cutoff)).toBe(3);
+      for (const gone of [declined, revoked, expired]) {
+        expect(await invitations.get(gone.id)).toBeNull();
+      }
+      for (const kept of [closedAtCutoff, pending, suggested]) {
+        expect(await invitations.get(kept.id)).toEqual(kept);
+      }
+      expect(await invitations.purgeClosedBefore(cutoff)).toBe(0);
+    });
   });
 }

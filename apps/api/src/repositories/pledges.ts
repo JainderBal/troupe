@@ -51,4 +51,11 @@ export interface PledgeRepository {
   held(campaignId: string, at: Date): Promise<ReadonlyMap<string, number>>;
   /** How many standing pledges a ref code brought to the project's campaign (#52). */
   countReferred(projectId: string, refCode: string): Promise<number>;
+  /**
+   * Forgets the email of every pledge never charged (`UNCHARGED_PLEDGE_STATUSES`) whose campaign
+   * ended before `endedBefore`, and returns how many (#58).
+   */
+  forgetUnchargedEmails(endedBefore: Date): Promise<number>;
+  /** Every pledge made with the address, trimmed and in lowercase, the oldest first (#58). */
+  listByEmail(email: string): Promise<Pledge[]>;
 }

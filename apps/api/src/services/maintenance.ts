@@ -1,4 +1,9 @@
 import { AGENT_CALL_RETENTION_MS } from '../domain/agent-calls.js';
+import { DECIDED_APPLICATION_RETENTION_MS } from '../domain/applications.js';
+import { UNCHARGED_PLEDGE_EMAIL_RETENTION_MS } from '../domain/campaigns.js';
+import { DATA_EXPORT_STALE_MS } from '../domain/data-exports.js';
+import { CLOSED_INVITATION_RETENTION_MS } from '../domain/invitations.js';
+import { DONE_PRIVACY_REQUEST_RETENTION_MS } from '../domain/privacy-requests.js';
 import { ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS } from '../domain/notifications.js';
 import { VISIT_WINDOW_MS } from '../domain/public-pages.js';
@@ -7,6 +12,11 @@ import type { Clock } from '../ports/clock.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { Logger } from '../ports/logger.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
+import type { ApplicationRepository } from '../repositories/applications.js';
+import type { DataExportRepository } from '../repositories/data-exports.js';
+import type { InvitationRepository } from '../repositories/invitations.js';
+import type { PledgeRepository } from '../repositories/pledges.js';
+import type { PrivacyRequestRepository } from '../repositories/privacy-requests.js';
 import type { AgentTokenRepository } from '../repositories/agent-tokens.js';
 import type { AgentToolCallRepository } from '../repositories/agent-tool-calls.js';
 import type { EmailRepository } from '../repositories/emails.js';
@@ -36,6 +46,11 @@ export interface MaintenanceDeps {
   readonly agentToolCalls: AgentToolCallRepository;
   readonly pageVisits: PageVisitRepository;
   readonly stripeEvents: StripeEventRepository;
+  readonly applications: ApplicationRepository;
+  readonly invitations: InvitationRepository;
+  readonly pledges: PledgeRepository;
+  readonly dataExports: DataExportRepository;
+  readonly privacyRequests: PrivacyRequestRepository;
   readonly logger: Logger;
 }
 
@@ -53,6 +68,11 @@ export interface PurgeResult {
   readonly pageVisitors: number;
   readonly pageVisitSalts: number;
   readonly stripeEvents: number;
+  readonly applications: number;
+  readonly invitations: number;
+  readonly pledgeEmails: number;
+  readonly dataExports: number;
+  readonly privacyRequests: number;
 }
 
 /** Housekeeping the worker runs on a schedule, so tables only hold rows that still matter. */
@@ -73,6 +93,13 @@ export class MaintenanceService {
    * ago, page visitors (#92) counted more than `VISIT_WINDOW_MS` ago, whom nothing needs any more,
    * the visitor salts of days (UTC) before today, and Stripe events (#36) processed or ignored more
    * than `STRIPE_EVENT_RETENTION_MS` ago. Failed and pending events stay until they are handled.
+   * Then what people's privacy asks (#58): applications decided more than
+   * `DECIDED_APPLICATION_RETENTION_MS` ago, with their files and the owners' notes, invitations
+   * closed more than `CLOSED_INVITATION_RETENTION_MS` ago, and the email of each pledge never
+   * charged whose campaign ended more than `UNCHARGED_PLEDGE_EMAIL_RETENTION_MS` ago; data exports
+   * expired, or still pending `DATA_EXPORT_STALE_MS` after they were asked for (failed); privacy
+   * requests expired unconfirmed, with their addresses, and done ones made more than
+   * `DONE_PRIVACY_REQUEST_RETENTION_MS` ago.
    */
   async purgeExpired(): Promise<PurgeResult> {
     const now = this.#deps.clock.now();
@@ -92,6 +119,11 @@ export class MaintenanceService {
       pageVisitors,
       pageVisitSalts,
       stripeEvents,
+      applications,
+      invitations,
+      pledgeEmails,
+      dataExports,
+      privacyRequests,
     ] = await Promise.all([
       this.#deps.idempotencyStore.purgeExpired(now),
       this.#deps.rateLimitStore.purgeExpired(now),
@@ -106,6 +138,11 @@ export class MaintenanceService {
       this.#deps.pageVisits.purgeVisitors(before(VISIT_WINDOW_MS)),
       this.#deps.pageVisits.purgeSalts(now.toISOString().slice(0, 10)),
       this.#deps.stripeEvents.purgeFinishedBefore(before(STRIPE_EVENT_RETENTION_MS)),
+      this.#deps.applications.purgeDecidedBefore(before(DECIDED_APPLICATION_RETENTION_MS)),
+      this.#deps.invitations.purgeClosedBefore(before(CLOSED_INVITATION_RETENTION_MS)),
+      this.#deps.pledges.forgetUnchargedEmails(before(UNCHARGED_PLEDGE_EMAIL_RETENTION_MS)),
+      this.#deps.dataExports.purge(now, before(DATA_EXPORT_STALE_MS)),
+      this.#deps.privacyRequests.purge(now, before(DONE_PRIVACY_REQUEST_RETENTION_MS)),
     ]);
     const result = {
       idempotencyKeys,
@@ -121,6 +158,11 @@ export class MaintenanceService {
       pageVisitors,
       pageVisitSalts,
       stripeEvents,
+      applications,
+      invitations,
+      pledgeEmails,
+      dataExports,
+      privacyRequests,
     };
     this.#deps.logger.info(result, 'expired rows purged');
     return result;

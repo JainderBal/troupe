@@ -6,6 +6,7 @@ import {
   type PledgeStatus,
   type PledgeTotals,
   totalsOf,
+  UNCHARGED_PLEDGE_STATUSES,
 } from '../../domain/campaigns.js';
 import { type OwedRefund, refundDue } from '../../domain/collection.js';
 import type { Income } from '../../domain/ledger.js';
@@ -206,6 +207,35 @@ export class MemoryPledgeRepository implements PledgeRepository {
           (row) =>
             campaignIds.has(row.campaignId) && row.refCode === refCode && isStanding(row.status),
         ).length,
+    );
+  }
+
+  forgetUnchargedEmails(endedBefore: Date): Promise<number> {
+    const ended = new Set(
+      this.#campaigns
+        .all()
+        .filter(({ endedAt }) => endedAt !== null && endedAt.getTime() < endedBefore.getTime())
+        .map(({ id }) => id),
+    );
+    const uncharged: readonly PledgeStatus[] = UNCHARGED_PLEDGE_STATUSES;
+    const due = this.#rows
+      .all()
+      .filter(
+        (pledge) =>
+          pledge.email !== null &&
+          ended.has(pledge.campaignId) &&
+          uncharged.includes(pledge.status),
+      );
+    for (const pledge of due) this.#rows.update({ ...pledge, email: null });
+    return Promise.resolve(due.length);
+  }
+
+  listByEmail(email: string): Promise<Pledge[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((pledge) => pledge.email === email)
+        .sort(oldestFirst),
     );
   }
 }

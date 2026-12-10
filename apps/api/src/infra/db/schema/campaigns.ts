@@ -132,7 +132,7 @@ export const pledges = pgTable(
       .references(() => campaigns.id),
     rewardId: uuid().references(() => campaignRewards.id),
     amountCents: bigint({ mode: 'number' }).notNull(),
-    email: text().notNull(),
+    email: text(),
     refCode: text(),
     status: text().$type<PledgeStatus>().notNull(),
     stripeCustomerId: text().notNull(),
@@ -163,7 +163,10 @@ export const pledges = pgTable(
     index('pledges_campaign_id_status_idx').on(table.campaignId, table.status),
     index('pledges_reward_id_idx').on(table.rewardId),
     check('pledges_amount_check', sql`${table.amountCents} between 100 and 1000000`),
-    check('pledges_email_check', sql`char_length(${table.email}) between 3 and 254`),
+    check(
+      'pledges_email_check',
+      sql`${table.email} is null or char_length(${table.email}) between 3 and 254`,
+    ),
     check('pledges_ref_code_check', sql`${table.refCode} ~ '^[2-9A-HJKMNP-TV-Z]{8}$'`),
     check(
       'pledges_status_check',

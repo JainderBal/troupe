@@ -351,6 +351,29 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
       ]);
     });
 
+    it('lists every task assigned to a person, wherever it is, for their export (#58)', async () => {
+      const ada = await user();
+      const grace = await user();
+      const spring = await project(ada, { title: 'Spring launch' });
+      const finished = await project(ada, { status: 'done', completedAt: at });
+      await join(spring, grace);
+      await join(finished, grace);
+
+      const hers = (projectId: string, overrides: Partial<Task> = {}) =>
+        task(projectId, ada, { assigneeId: grace, ...overrides });
+      const mine = [
+        hers(spring, { status: 'done', doneAt: at }),
+        hers(spring, { status: 'blocked', blockedReason: 'Venue' }),
+        hers(finished),
+      ];
+      await insert(...mine, task(spring, ada, { assigneeId: ada }), task(finished, ada));
+
+      const byPlace = (a: Task, b: Task) =>
+        a.projectId.localeCompare(b.projectId) || a.number - b.number;
+      expect(await tasks.assignedTo(grace)).toEqual([...mine].sort(byPlace));
+      expect(await tasks.assignedTo(await user())).toEqual([]);
+    });
+
     it('lists the tasks linked to deliverables, in board order', async () => {
       const ada = await user();
       const projectId = await project(ada);

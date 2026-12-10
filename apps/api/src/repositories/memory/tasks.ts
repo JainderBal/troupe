@@ -239,6 +239,15 @@ export class MemoryTaskRepository implements TaskRepository {
     return Promise.resolve(next?.rank ?? null);
   }
 
+  assignedTo(userId: string): Promise<Task[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((task) => task.assigneeId === userId)
+        .sort((a, b) => compare(a.projectId, b.projectId) || a.number - b.number),
+    );
+  }
+
   listAssigned(userId: string, query: AssignedQuery): Promise<AssignedTask[]> {
     const { projectId, statuses, after, limit } = query;
     // The projects whose tasks count: the person is a current member, and the work goes on.

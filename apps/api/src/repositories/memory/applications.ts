@@ -3,6 +3,7 @@ import {
   applicationExists,
   applicationNotFound,
 } from '../../domain/applications.js';
+import type { ApplicantNote } from '../../domain/applicant-notes.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import type { Membership } from '../../domain/projects.js';
 import {
@@ -11,6 +12,8 @@ import {
   type ApplicationRepository,
   inApplicationOrder,
 } from '../applications.js';
+import { APPLICANT_NOTES } from './applicant-notes.js';
+import { MemoryAssetTables } from './assets.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 
@@ -24,10 +27,14 @@ function after(application: Application, before: TimePosition | null): boolean {
 export class MemoryApplicationRepository implements ApplicationRepository {
   readonly #rows: MemoryTable<Application>;
   readonly #memberships: MemoryTable<Membership>;
+  readonly #notes: MemoryTable<ApplicantNote>;
+  readonly #assets: MemoryAssetTables;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, APPLICATIONS);
     this.#memberships = new MemoryTable(store, 'project_members');
+    this.#notes = new MemoryTable(store, APPLICANT_NOTES);
+    this.#assets = new MemoryAssetTables(store);
   }
 
   insert(application: Application): Promise<void> {
@@ -138,5 +145,25 @@ export class MemoryApplicationRepository implements ApplicationRepository {
     return Promise.resolve(
       this.#rows.all().filter(({ referredBy }) => referredBy === membershipId).length,
     );
+  }
+
+  /** What Postgres cascades as an application goes: the owners' notes on it and its files. */
+  purgeDecidedBefore(before: Date): Promise<number> {
+    const decided = this.#rows
+      .all()
+      .filter(
+        ({ status, decidedAt }) =>
+          status !== 'open' && decidedAt !== null && decidedAt.getTime() < before.getTime(),
+      );
+    for (const application of decided) {
+      for (const note of this.#notes.all()) {
+        if (note.applicationId === application.id) this.#notes.delete(note.id);
+      }
+      for (const asset of this.#assets.assets.all()) {
+        if (asset.applicationId === application.id) this.#assets.remove(asset);
+      }
+      this.#rows.delete(application.id);
+    }
+    return Promise.resolve(decided.length);
   }
 }

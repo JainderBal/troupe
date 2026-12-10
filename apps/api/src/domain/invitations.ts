@@ -24,6 +24,12 @@ export const OPEN_INVITATION_STATUSES = [
 
 /** How long a sent invitation (or a suggestion awaiting approval) stays open. */
 export const INVITATION_TTL_MS = 14 * 24 * 60 * 60_000;
+
+/**
+ * How long a closed invitation is kept after its last change, its invitee's address with it
+ * (#58).
+ */
+export const CLOSED_INVITATION_RETENTION_MS = 90 * 24 * 60 * 60_000;
 /** Open invitations a project may have at once. */
 export const MAX_OPEN_INVITATIONS = 20;
 /** Members a project may have, joining members (#94) included. */

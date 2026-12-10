@@ -752,5 +752,52 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
         }),
       ).rejects.toThrow();
     });
+
+    it("lists an address's pledges in every campaign, oldest first, and no one else's (#58)", async () => {
+      const campaign = await launched();
+      const other = await launched();
+      const first = pledge(campaign, { email: 'grace@example.com' });
+      const second = pledge(other, {
+        email: 'grace@example.com',
+        createdAt: minutes(1),
+        updatedAt: minutes(1),
+      });
+      const someoneElse = pledge(campaign);
+      await keep(second, first, someoneElse);
+
+      expect(await harness.pledges.listByEmail('grace@example.com')).toEqual([first, second]);
+      expect(await harness.pledges.listByEmail('nobody@example.com')).toEqual([]);
+    });
+
+    it('forgets the email of pledges never charged once their campaign ended before a time (#58)', async () => {
+      const cutoff = new Date(deadline.getTime() + 1);
+      const funded = await ended('funded');
+      const failedCampaign = await ended('failed');
+      const endedAtCutoff = await ended('failed', { endedAt: cutoff });
+      const collecting = await ended('collecting');
+      const stillLive = await launched();
+      const forgotten = [
+        { ...pledge(funded), status: 'expired' as const, updatedAt: minutes(61) },
+        cancelled(saved(pledge(funded))),
+        dropped(saved(pledge(funded))),
+        released(saved(pledge(failedCampaign))),
+      ];
+      const kept = [
+        paid(saved(pledge(funded))),
+        refunded(saved(pledge(funded))),
+        released(saved(pledge(endedAtCutoff))),
+        cancelled(saved(pledge(collecting))),
+        cancelled(saved(pledge(stillLive))),
+      ];
+      await keep(...forgotten, ...kept);
+
+      // A sweep, like the other purges: one statement, needing no unit of work.
+      expect(await harness.pledges.forgetUnchargedEmails(cutoff)).toBe(4);
+      for (const one of forgotten) {
+        expect(await harness.pledges.get(one.id)).toEqual({ ...one, email: null });
+      }
+      for (const one of kept) expect(await harness.pledges.get(one.id)).toEqual(one);
+      expect(await harness.pledges.forgetUnchargedEmails(cutoff)).toBe(0);
+    });
   });
 }

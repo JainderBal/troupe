@@ -51,6 +51,8 @@ export interface ChatRepository {
   getMessage(channelId: string, id: string): Promise<Message | null>;
   /** The project's messages with these ids, in any of its channels, deleted or not (#29). */
   findMessages(projectId: string, ids: readonly string[]): Promise<Message[]>;
+  /** The messages the person wrote and hasn't deleted, in every project, oldest first (#58). */
+  messagesBy(authorId: string): Promise<Message[]>;
   /** @throws NotFound `message_not_found` */
   updateMessage(message: Message): Promise<void>;
   /**

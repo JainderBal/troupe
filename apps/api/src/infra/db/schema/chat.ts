@@ -97,6 +97,8 @@ export const messages = pgTable(
   (table) => [
     // A channel's messages, newest first, read backwards like the threads' index.
     index('messages_channel_idx').on(table.channelId, table.createdAt, table.id),
+    // A person's own messages, for their export and for deleting them with their account (#58).
+    index('messages_author_idx').on(table.authorId, table.createdAt, table.id),
     foreignKey({
       name: 'messages_channel_fk',
       columns: [table.projectId, table.channelId],

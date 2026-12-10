@@ -23,6 +23,9 @@ import type { PayoutAccountService } from '../services/payout-accounts.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { PledgeService } from '../services/pledges.js';
 import type { StripeEventService } from '../services/stripe-events.js';
+import type { AccountService } from '../services/account.js';
+import type { ApplicationService } from '../services/applications.js';
+import type { DataExportService } from '../services/data-exports.js';
 
 /** The services job handlers may call. The composition root builds them. */
 export interface JobServices {
@@ -51,4 +54,7 @@ export interface JobServices {
   readonly settleUps: SettleUpService;
   readonly credits: CreditService;
   readonly securityEvents: SecurityEventService;
+  readonly applications: ApplicationService;
+  readonly dataExports: DataExportService;
+  readonly account: AccountService;
 }

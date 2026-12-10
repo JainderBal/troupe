@@ -13,11 +13,13 @@ const SecurityEventSchema = z
     type: z.enum(SECURITY_EVENT_TYPES).openapi({
       description:
         'What happened: an agent token made, first used or revoked; your payout account made or ' +
-        'changed; a payout, a cost or cancelling a project approved by you; your role changed.',
+        'changed; a payout, a cost or cancelling a project approved by you; your role changed; ' +
+        'an export of your data asked for.',
       example: 'agent_token.first_used',
     }),
     projectId: z.uuid().nullable().openapi({
-      description: 'The project it happened in; null for your tokens and your payout account.',
+      description:
+        'The project it happened in; null for your tokens, your payout account and your exports.',
     }),
     actor: PersonSchema.nullable().openapi({
       description:
@@ -31,7 +33,8 @@ const SecurityEventSchema = z
     details: z.record(z.string(), z.unknown()).openapi({
       description:
         "The event's facts, by type: a token's id, shown prefix and scope; an account's status; " +
-        'the payout, cost or request approved; the role before and after. Never secrets.',
+        "the payout, cost or request approved; the role before and after; an export's id. " +
+        'Never secrets.',
     }),
     occurredAt: z.iso.datetime(),
   })
@@ -66,10 +69,10 @@ export function registerSecurityEventRoutes(
     tags: ['Account'],
     summary: 'List your security events',
     description:
-      'What happened to your keys and money, newest first: your agent tokens made, first used and ' +
-      'revoked, your payout account made and changed, the payouts, costs and cancellations you ' +
-      'approved, and changes to your role in a project. Anything you did not do is worth acting ' +
-      'on: revoke the token, or tell the project.',
+      'What happened to your keys, money and data, newest first: your agent tokens made, first ' +
+      'used and revoked, your payout account made and changed, the payouts, costs and ' +
+      'cancellations you approved, changes to your role in a project, and exports of your data. ' +
+      'Anything you did not do is worth acting on: revoke the token, or tell the project.',
     request: { query: PageQuerySchema },
     responses: {
       200: {

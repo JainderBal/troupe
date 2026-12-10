@@ -48,6 +48,13 @@ export interface IdentityProvider {
    * @throws ExternalService when the provider cannot be reached or answers with something else.
    */
   fetchUser(externalUserId: string): Promise<ExternalProfile | null>;
+  /**
+   * Deletes the user at the provider, so they can never sign in again (#58). One the provider no
+   * longer knows counts as deleted: safe to call twice.
+   *
+   * @throws ExternalService when the provider cannot be reached or refuses.
+   */
+  deleteUser(externalUserId: string): Promise<void>;
 }
 
 /** A change the provider reports about one of its users. */

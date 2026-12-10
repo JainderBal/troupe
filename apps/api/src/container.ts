@@ -83,6 +83,10 @@ import { PostgresNotificationRepository } from './infra/db/notification-reposito
 import { PostgresAgentTokenRepository } from './infra/db/agent-token-repository.js';
 import { PostgresAgentToolCallRepository } from './infra/db/agent-tool-call-repository.js';
 import { PostgresAgentSessionRepository } from './infra/db/agent-session-repository.js';
+import {
+  PostgresDataExportRepository,
+  PostgresPrivacyRequestRepository,
+} from './infra/db/privacy-repository.js';
 import { PostgresUserRepository } from './infra/db/user-repository.js';
 import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { PostgresProcessedWebhookRepository } from './infra/db/webhook-repository.js';
@@ -222,7 +226,13 @@ import type { KitRepository } from './repositories/kits.js';
 import type { SubmissionRepository } from './repositories/submissions.js';
 import type { AgentReviewRepository } from './repositories/agent-reviews.js';
 import type { ApplicationRepository } from './repositories/applications.js';
+import type { DataExportRepository } from './repositories/data-exports.js';
+import type { PrivacyRequestRepository } from './repositories/privacy-requests.js';
 import type { PageVisitRepository } from './repositories/page-visits.js';
+import {
+  MemoryDataExportRepository,
+  MemoryPrivacyRequestRepository,
+} from './repositories/memory/privacy.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
 import { MemoryProcessedWebhookRepository } from './repositories/memory/webhooks.js';
 import type { OutboxRepository, ProcessedEventRepository } from './repositories/outbox.js';
@@ -242,7 +252,11 @@ import { ActivityService } from './services/activity.js';
 import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { ApplicantNoteService } from './services/applicant-notes.js';
 import { KitService } from './services/kits.js';
+import { AccountService } from './services/account.js';
 import { ApplicationService } from './services/applications.js';
+import { DataExportService } from './services/data-exports.js';
+import { PersonalData } from './services/personal-data.js';
+import { PrivacyRequestService } from './services/privacy-requests.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
 import { AgentTokenSecrets } from './services/agent-token-secrets.js';
@@ -394,6 +408,8 @@ export function httpSettings(config: Config): HttpSettings {
     pageRateLimit: { limit: PAGE_VIEWS_PER_MINUTE, windowMs: 60_000 },
     pledgeRateLimit: { limit: PLEDGES_PER_HOUR, windowMs: 60 * 60_000 },
     purchaseRateLimit: { limit: PURCHASES_PER_HOUR, windowMs: 60 * 60_000 },
+    exportRateLimit: { limit: EXPORTS_PER_DAY, windowMs: 24 * 60 * 60_000 },
+    privacyRateLimit: { limit: PRIVACY_REQUESTS_PER_HOUR, windowMs: 60 * 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
@@ -413,6 +429,10 @@ export const PAGE_VIEWS_PER_MINUTE = 60;
  * Stripe, so a backer pledging again, or a few behind one address, but not a script.
  */
 export const PLEDGES_PER_HOUR = 10;
+/** Exports of one's own data a person may ask for in a day (#58). */
+export const EXPORTS_PER_DAY = 3;
+/** Privacy requests by email, and confirmations, from one address in an hour (#58). */
+export const PRIVACY_REQUESTS_PER_HOUR = 5;
 
 /**
  * How many offers one address may start buying in an hour (#38): each opens a Checkout in Stripe,
@@ -867,6 +887,20 @@ function createShipByWarningRepository(persistence: Persistence): ShipByWarningR
   return new MemoryShipByWarningRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createDataExportRepository(persistence: Persistence): DataExportRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresDataExportRepository(persistence.unitOfWork);
+  }
+  return new MemoryDataExportRepository(persistence.store, persistence.unitOfWork);
+}
+
+function createPrivacyRequestRepository(persistence: Persistence): PrivacyRequestRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresPrivacyRequestRepository(persistence.unitOfWork);
+  }
+  return new MemoryPrivacyRequestRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createPledgeRepository(persistence: Persistence): PledgeRepository {
   if (persistence.kind === 'postgres') return new PostgresPledgeRepository(persistence.unitOfWork);
   return new MemoryPledgeRepository(persistence.store, persistence.unitOfWork);
@@ -1114,10 +1148,11 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     disabled: config.email.mode === 'disabled',
   });
   const users = createUserRepository(persistence);
+  const identityProvider = overrides.identityProvider ?? createIdentityProvider(config);
   const identity = new IdentityService({
     unitOfWork,
     users,
-    provider: overrides.identityProvider ?? createIdentityProvider(config),
+    provider: identityProvider,
     clock,
     ids,
     logger,
@@ -1271,9 +1306,10 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const securityEventRepository = createSecurityEventRepository(persistence);
   const securityEvents = new SecurityEventService({
     unitOfWork,
-    securityEvents: createSecurityEventRepository(persistence),
+    securityEvents: securityEventRepository,
     users,
     logger,
   });
@@ -1382,6 +1418,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     tasks: taskRepository,
     assets: assetRepository,
     memberships: projectRepositories.memberships,
+    projects: projectRepositories.projects,
     users,
     authz,
     events,
@@ -1854,6 +1891,66 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  // Privacy (#58): exports of one's own data, deleting one's account, and requests by email.
+  const dataExportRepository = createDataExportRepository(persistence);
+  const privacyRequestRepository = createPrivacyRequestRepository(persistence);
+  const personalData = new PersonalData({
+    users,
+    memberships: projectRepositories.memberships,
+    projects: projectRepositories.projects,
+    roles: roleRepository,
+    applications: applicationRepository,
+    assets: assetRepository,
+    chat: chatRepository,
+    tasks: taskRepository,
+    submissions: submissionRepository,
+    settleUps: settleUpRepository,
+    contributions: contributionRepository,
+    transfers: payoutRepositories.transfers,
+    credits: creditRepository,
+    agentTokens: agentTokenRepository,
+    securityEvents: securityEventRepository,
+    notifications: notificationRepository,
+    money,
+  });
+  const dataExports = new DataExportService({
+    unitOfWork,
+    exports: dataExportRepository,
+    users,
+    personalData,
+    email,
+    jobs,
+    events,
+    ids,
+    clock,
+    logger,
+    webUrl,
+  });
+  const account = new AccountService({
+    unitOfWork,
+    users,
+    userSync,
+    chat,
+    identity: identityProvider,
+    jobs,
+    logger,
+  });
+  const privacyRequests = new PrivacyRequestService({
+    unitOfWork,
+    requests: privacyRequestRepository,
+    pledges: pledgeRepository,
+    backers: pledges,
+    campaigns: campaignRepository,
+    projects: projectRepositories.projects,
+    income: incomeRepository,
+    invitations: invitationRepository,
+    email,
+    emailEnabled: config.email.mode !== 'disabled',
+    ids,
+    clock,
+    logger,
+    webUrl,
+  });
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
@@ -1868,6 +1965,11 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agentToolCalls: agentToolCallRepository,
     pageVisits,
     stripeEvents: stripeEventRepository,
+    applications: applicationRepository,
+    invitations: invitationRepository,
+    pledges: pledgeRepository,
+    dataExports: dataExportRepository,
+    privacyRequests: privacyRequestRepository,
     logger,
   });
 
@@ -2016,6 +2118,9 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     settleUps,
     credits,
     securityEvents,
+    dataExports,
+    privacyRequests,
+    account,
     ops,
     chat,
     reads,
@@ -2084,6 +2189,9 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           settleUps,
           credits,
           securityEvents,
+          applications,
+          dataExports,
+          account,
         });
         await listener?.start();
         relayLoop.start();

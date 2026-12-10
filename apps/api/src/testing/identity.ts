@@ -36,6 +36,7 @@ export class StubIdentityProvider implements IdentityProvider {
   failure: Error | null = null;
   readonly profiles = new Map<string, ExternalProfile>();
   readonly fetched: string[] = [];
+  readonly deleted: string[] = [];
 
   signIn(externalUserId: string, profile: Partial<ExternalProfile> = {}): void {
     this.verification = { ok: true, externalUserId };
@@ -60,6 +61,13 @@ export class StubIdentityProvider implements IdentityProvider {
     this.fetched.push(externalUserId);
     return Promise.resolve(this.profiles.get(externalUserId) ?? null);
   }
+
+  deleteUser(externalUserId: string): Promise<void> {
+    if (this.failure) return Promise.reject(this.failure);
+    this.deleted.push(externalUserId);
+    this.profiles.delete(externalUserId);
+    return Promise.resolve();
+  }
 }
 
 export interface MemoryIdentityOptions {
@@ -82,10 +90,11 @@ export function createMemoryIdentity(options: MemoryIdentityOptions) {
   const unitOfWork = new MemoryUnitOfWork(store, logger);
   const users = new MemoryUserRepository(store, unitOfWork);
   const outbox = new MemoryOutboxRepository(store, unitOfWork);
+  const provider = options.provider ?? new DevIdentityProvider();
   const identity = new IdentityService({
     unitOfWork,
     users,
-    provider: options.provider ?? new DevIdentityProvider(),
+    provider,
     clock,
     ids,
     logger,
@@ -108,5 +117,5 @@ export function createMemoryIdentity(options: MemoryIdentityOptions) {
     clock,
     logger,
   });
-  return { identity, userSync, profiles, users, outbox, store, unitOfWork };
+  return { identity, userSync, profiles, users, outbox, store, unitOfWork, provider };
 }

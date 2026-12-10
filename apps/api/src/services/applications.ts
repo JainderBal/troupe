@@ -28,7 +28,7 @@ import {
   UPLOAD_URL_TTL_MS,
   type UploadInput,
 } from '../domain/assets.js';
-import type { EventPayload } from '../domain/events.js';
+import { type EventPayload, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import { MAX_MEMBERS, projectFull } from '../domain/invitations.js';
 import {
@@ -140,6 +140,9 @@ function applicationPayload(application: Application, role: Role | null): EventP
     roleTitle: role?.title ?? null,
   };
 }
+
+/** All of a person's applications in one read: few enough for anyone (#58). */
+const EVERY_APPLICATION = 10_000;
 
 /**
  * Applications to a project's open roles (#93). Anyone signed in who opens a project's page can
@@ -384,6 +387,37 @@ export class ApplicationService {
       logger.info({ projectId: found.projectId, applicationId }, 'application withdrawn');
     }
     return this.#ownDetails(result.application);
+  }
+
+  /**
+   * What goes with a deleted account (#58): each open application is withdrawn, its owners told as
+   * if the applicant withdrew it, and the files sent with it are deleted. Decided applications go
+   * with the sweep, `DECIDED_APPLICATION_RETENTION_MS` after their decision, and files uploaded
+   * but never sent within `UNUSED_APPLICATION_FILE_TTL_MS`. In the caller's unit, locking each
+   * project in id order.
+   */
+  async forgetApplicant(userId: string): Promise<void> {
+    const { applications, assets, projects, roles, events, clock, logger } = this.#deps;
+    const open = (await applications.listOf(userId, { before: null, limit: EVERY_APPLICATION }))
+      .filter(({ status }) => status === 'open')
+      .sort((a, b) => (a.projectId < b.projectId ? -1 : a.projectId > b.projectId ? 1 : 0));
+    for (const { id, projectId } of open) {
+      await projects.getForUpdate(projectId);
+      const application = await applications.get(id);
+      if (application?.status !== 'open') continue;
+      const changed = withdrawn(application, clock.now())!;
+      await applications.update(changed);
+      const role = await roles.get(projectId, changed.roleId);
+      await events.record({
+        type: 'application.withdrawn',
+        projectId,
+        actor: systemActor(userId),
+        audience: { kind: 'owners' },
+        payload: applicationPayload(changed, role),
+      });
+      for (const file of await assets.applicationFiles(id)) await assets.delete(projectId, file.id);
+      logger.info({ projectId, applicationId: id }, 'application withdrawn: account deleted');
+    }
   }
 
   /**

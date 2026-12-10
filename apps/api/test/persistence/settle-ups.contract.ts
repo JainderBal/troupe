@@ -189,6 +189,24 @@ export function settleUpContract(name: string, create: () => Promise<SettleUpHar
       projectId = await project();
     });
 
+    it('lists what a person declared, oldest first, and no one else (#58)', async () => {
+      const ada = await user();
+      const first = cancelled({
+        month: '2027-01',
+        declaredAt: minutes(1),
+        cancelledAt: minutes(1),
+      });
+      const second = declared({ month: '2027-02', declaredAt: minutes(2) });
+      const adas = declared({ month: '2027-03', declaredBy: ada });
+      await run(async () => {
+        for (const row of [second, first, adas]) await harness.settleUps.insert(row);
+      });
+
+      expect(await harness.settleUps.declaredBy(grace)).toEqual([first, second]);
+      expect(await harness.settleUps.declaredBy(ada)).toEqual([adas]);
+      expect(await harness.settleUps.declaredBy(nextId())).toEqual([]);
+    });
+
     it('keeps a settle-up and reads it back by id, locked in a unit too', async () => {
       const settleUp = declared();
       await run(() => harness.settleUps.insert(settleUp));

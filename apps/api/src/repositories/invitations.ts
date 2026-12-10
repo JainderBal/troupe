@@ -26,11 +26,20 @@ export interface InvitationRepository {
   listForProject(projectId: string, query: ProjectInvitationsQuery): Promise<Invitation[]>;
   /** Pending invitations addressed to the user, newest first. */
   listPendingForUser(userId: string): Promise<Invitation[]>;
+  /** Every invitation to the address, compared in lowercase, in any status, newest first (#58). */
+  listForEmail(email: string): Promise<Invitation[]>;
+  /** Deletes every invitation to the address, open ones too, and returns how many (#58). */
+  deleteForEmail(email: string): Promise<number>;
   /**
    * Marks open invitations past their expiry as expired, up to `limit`, and returns them. Only
    * inside `uow.run`.
    */
   expireDue(now: Date, limit: number): Promise<Invitation[]>;
+  /**
+   * Deletes the invitations that closed (accepted, declined, revoked or expired) before `before`,
+   * by their last change, and returns how many (#58).
+   */
+  purgeClosedBefore(before: Date): Promise<number>;
 }
 
 export function invitationExists(): Conflict {

@@ -187,6 +187,15 @@ export class PostgresTaskRepository implements TaskRepository {
       .limit(limit + 1);
   }
 
+  async assignedTo(userId: string): Promise<Task[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(tasks)
+      .where(eq(tasks.assigneeId, userId))
+      .orderBy(asc(tasks.projectId), asc(tasks.number));
+  }
+
   async getByNumber(projectId: string, number: number): Promise<Task | null> {
     const [row] = await this.#uow
       .executor()

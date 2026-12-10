@@ -684,6 +684,8 @@ describe('createContainer', () => {
       pageRateLimit: { limit: 60, windowMs: 60_000 },
       pledgeRateLimit: { limit: 10, windowMs: 60 * 60_000 },
       purchaseRateLimit: { limit: 20, windowMs: 60 * 60_000 },
+      exportRateLimit: { limit: 3, windowMs: 24 * 60 * 60_000 },
+      privacyRateLimit: { limit: 5, windowMs: 60 * 60_000 },
       agentRateLimit: { limit: 30, windowMs: 60_000 },
       idempotency: { ttlMs: 86_400_000, leaseMs: 60_000 },
     });

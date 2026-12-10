@@ -24,6 +24,11 @@ export class DevIdentityProvider implements IdentityProvider {
     return Promise.resolve({ ok: true, externalUserId: `${PREFIX}${value}` });
   }
 
+  /** Development users live only in Troupe: deleting one there is all there is to do. */
+  deleteUser(): Promise<void> {
+    return Promise.resolve();
+  }
+
   fetchUser(externalUserId: string): Promise<ExternalProfile | null> {
     const name = externalUserId.slice(PREFIX.length);
     if (!externalUserId.startsWith(PREFIX) || !DEV_USER.test(name)) return Promise.resolve(null);

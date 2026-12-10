@@ -72,6 +72,10 @@ export interface IncomeRepository {
   list(projectId: string, query: IncomeQuery): Promise<Income[]>;
   /** Whether any income was recorded for the project, which then can't be deleted. */
   exists(projectId: string): Promise<boolean>;
+  /** The payments made from the address, compared in lowercase, the earliest paid first (#58). */
+  paidBy(email: string): Promise<Income[]>;
+  /** Forgets the address on every payment made from it, and returns how many (#58). */
+  forgetPayer(email: string): Promise<number>;
 }
 
 /**

@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, isNull, type SQL, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, isNull, lt, ne, type SQL, sql } from 'drizzle-orm';
 import {
   type Application,
   applicationExists,
@@ -148,5 +148,14 @@ export class PostgresApplicationRepository implements ApplicationRepository {
       .from(applications)
       .where(eq(applications.referredBy, membershipId));
     return row?.count ?? 0;
+  }
+
+  /** The owners' notes and the files go with it, through their keys' cascades. */
+  async purgeDecidedBefore(before: Date): Promise<number> {
+    const purged = await this.#uow
+      .executor()
+      .delete(applications)
+      .where(and(ne(applications.status, 'open'), lt(applications.decidedAt, before)));
+    return purged.rowCount ?? 0;
   }
 }

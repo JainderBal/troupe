@@ -28,7 +28,7 @@ function withStubProvider() {
     provider,
   });
   const { app } = createTestApp({ identity: memory });
-  return { app, provider, ...memory };
+  return { app, ...memory, provider };
 }
 
 describe('authentication', () => {

@@ -112,6 +112,21 @@ export class MemoryIncomeRepository implements IncomeRepository {
   exists(projectId: string): Promise<boolean> {
     return Promise.resolve(this.#rows.all().some((row) => row.projectId === projectId));
   }
+
+  paidBy(email: string): Promise<Income[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.payerEmail?.toLowerCase() === email)
+        .sort((a, b) => a.paidAt.getTime() - b.paidAt.getTime() || (a.id < b.id ? -1 : 1)),
+    );
+  }
+
+  forgetPayer(email: string): Promise<number> {
+    const theirs = this.#rows.all().filter((row) => row.payerEmail?.toLowerCase() === email);
+    for (const row of theirs) this.#rows.update({ ...row, payerEmail: null });
+    return Promise.resolve(theirs.length);
+  }
 }
 
 /** The ledger in the memory store. */

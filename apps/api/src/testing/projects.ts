@@ -37,6 +37,7 @@ import { CostLapser } from '../services/cost-lapser.js';
 import { CostReleaseService } from '../services/cost-releases.js';
 import { reverseTransferJob, sendPayoutJob } from '../jobs/payouts.js';
 import { syncOfferJob } from '../jobs/offers.js';
+import { buildDataExportJob, deleteIdentityJob } from '../jobs/privacy.js';
 import {
   MemoryPayoutRepository,
   MemoryPayoutUnwindRepository,
@@ -89,6 +90,10 @@ import { MemoryTaskProposalRepository } from '../repositories/memory/task-propos
 import { MemoryTaskRepository } from '../repositories/memory/tasks.js';
 import { MemoryInvitationRepository } from '../repositories/memory/invitations.js';
 import { MemoryNotificationRepository } from '../repositories/memory/notifications.js';
+import {
+  MemoryDataExportRepository,
+  MemoryPrivacyRequestRepository,
+} from '../repositories/memory/privacy.js';
 import { MemoryTermsRepository } from '../repositories/memory/terms.js';
 import {
   MemoryMembershipRepository,
@@ -117,7 +122,11 @@ import { Approvals, ReviewService } from '../services/reviews.js';
 import { CheckService, Checks } from '../services/checks.js';
 import { AgentReviewService } from '../services/agent-reviews.js';
 import { SubmissionService, TaskSubmissions } from '../services/submissions.js';
+import { AccountService } from '../services/account.js';
 import { ApplicationService } from '../services/applications.js';
+import { DataExportService } from '../services/data-exports.js';
+import { PersonalData } from '../services/personal-data.js';
+import { PrivacyRequestService } from '../services/privacy-requests.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
 import { ProjectService } from '../services/projects.js';
@@ -470,6 +479,7 @@ export function createMemoryProjects(
     tasks: taskRepository,
     assets: assetRepository,
     memberships: membershipRepository,
+    projects: projectRepository,
     users,
     authz,
     events,
@@ -880,6 +890,68 @@ export function createMemoryProjects(
     users,
     logger: deps.logger,
   });
+  // Privacy (#58): exports, deleting an account, requests by email. A test registers the jobs'
+  // handlers to run them.
+  const privacyJobs = new MemoryJobQueue({
+    ...deps,
+    unitOfWork,
+    queues: [buildDataExportJob, deleteIdentityJob],
+  });
+  const dataExportRepository = new MemoryDataExportRepository(store, unitOfWork);
+  const privacyRequestRepository = new MemoryPrivacyRequestRepository(store, unitOfWork);
+  const personalData = new PersonalData({
+    users,
+    memberships: membershipRepository,
+    projects: projectRepository,
+    roles: roleRepository,
+    applications: applicationRepository,
+    assets: assetRepository,
+    chat: chatRepository,
+    tasks: taskRepository,
+    submissions: submissionRepository,
+    settleUps: settleUpRepository,
+    contributions: contributionRepository,
+    transfers: transferRepository,
+    credits: creditRepository,
+    agentTokens: agentTokenRepository,
+    securityEvents: securityEventRepository,
+    notifications: notificationRepository,
+    money,
+  });
+  const dataExports = new DataExportService({
+    unitOfWork,
+    exports: dataExportRepository,
+    users,
+    personalData,
+    email: mail.email,
+    jobs: privacyJobs,
+    events,
+    ...deps,
+    webUrl: TEST_WEB_ORIGIN,
+  });
+  const account = new AccountService({
+    unitOfWork,
+    users,
+    userSync: identity.userSync,
+    chat,
+    identity: identity.provider,
+    jobs: privacyJobs,
+    logger: deps.logger,
+  });
+  const privacyRequests = new PrivacyRequestService({
+    unitOfWork,
+    requests: privacyRequestRepository,
+    pledges: pledgeRepository,
+    backers: pledges,
+    campaigns: campaignRepository,
+    projects: projectRepository,
+    income: incomeRepository,
+    invitations: invitationRepository,
+    email: mail.email,
+    emailEnabled: options.emailDisabled !== true,
+    ...deps,
+    webUrl: TEST_WEB_ORIGIN,
+  });
 
   return {
     projects,
@@ -996,6 +1068,13 @@ export function createMemoryProjects(
     authz,
     refCodes,
     unitOfWork,
+    dataExports,
+    dataExportRepository,
+    privacyRequests,
+    privacyRequestRepository,
+    account,
+    personalData,
+    privacyJobs,
     clock: deps.clock,
     ids: deps.ids,
   };

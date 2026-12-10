@@ -52,6 +52,15 @@ export class PostgresSettleUpRepository implements SettleUpRepository {
       .orderBy(asc(settleUps.declaredAt), asc(settleUps.id));
   }
 
+  async declaredBy(userId: string): Promise<SettleUp[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(settleUps)
+      .where(eq(settleUps.declaredBy, userId))
+      .orderBy(asc(settleUps.declaredAt), asc(settleUps.id));
+  }
+
   async ofMonth(projectId: string, sourceKey: string, month: string): Promise<SettleUp[]> {
     return this.#uow
       .executor()

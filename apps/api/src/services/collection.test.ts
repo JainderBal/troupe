@@ -457,6 +457,26 @@ describe('CollectionService', () => {
       ]);
     });
 
+    it('still charges a backer who asked to be forgotten, and emails them nothing (#58)', async () => {
+      const [ann, bo] = [await back('ann', 3_000), await back('bo', 2_000)];
+      stripe.cardOutcomes.set(ann.card, { status: 'failed', code: 'card_declined' });
+      const forgotten = { ...(await pledgeOf(ann.pledgeId)), email: null };
+      await memory.unitOfWork.run(() => memory.pledgeRepository.update(forgotten));
+      await memory.mail.email.clearMailbox();
+
+      await closeAndCharge();
+
+      expect(await pledgeOf(ann.pledgeId)).toMatchObject({
+        status: 'payment_failed',
+        email: null,
+      });
+      expect((await pledgeOf(bo.pledgeId)).status).toBe('paid');
+      expect(await mailTo(ann)).toEqual([]);
+      expect(events('pledge.payment_failed')).toMatchObject([
+        { payload: { pledgeId: ann.pledgeId, reason: 'card_declined' } },
+      ]);
+    });
+
     it('takes payment through Checkout within the week, which counts towards the goal', async () => {
       const { ann } = await declined();
       const token = await linkIn(ann);

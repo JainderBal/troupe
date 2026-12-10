@@ -70,7 +70,7 @@ export class UserSyncService {
       if (!first) return 'duplicate';
       return event.type === 'user.changed'
         ? this.#applyChange(event.profile)
-        : this.#delete(event.externalUserId);
+        : this.deleteLocally(event.externalUserId);
     });
     logger.info({ ...fields, outcome }, 'webhook processed');
     return outcome === 'duplicate' ? 'duplicate' : 'processed';
@@ -94,7 +94,12 @@ export class UserSyncService {
    * projects over). An unknown user gets an anonymized placeholder, so a late change cannot
    * create them.
    */
-  async #delete(externalUserId: string) {
+  /**
+   * Anonymizes the user with this Clerk id and records `user.deleted`, whose consumers remove
+   * the rest (§13); a user deleted already changes nothing. In the caller's unit: Clerk's webhook
+   * calls it, and so does deleting one's own account in Troupe (#58), before Clerk is told.
+   */
+  async deleteLocally(externalUserId: string) {
     const { users, events, ids, clock } = this.#deps;
     const result = await users.anonymize(externalUserId, {
       id: ids.next(),

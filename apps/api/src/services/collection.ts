@@ -777,7 +777,9 @@ export class CollectionService {
     return project;
   }
 
-  /** Emails a pledge's backer, in the caller's unit. */
+  /**
+   * Emails a pledge's backer, in the caller's unit; nobody, once they asked to be forgotten (#58).
+   */
   async #email<T extends PledgeNoticeEmail>(
     pledge: Pledge,
     campaign: Campaign,
@@ -785,6 +787,7 @@ export class CollectionService {
     template: EmailTemplate<T>,
     data: Omit<T, keyof PledgeNoticeEmail>,
   ): Promise<void> {
+    if (pledge.email === null) return;
     const reward = campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null;
     const notice: PledgeNoticeEmail = {
       projectTitle: project.title,

@@ -13,7 +13,7 @@ import {
   parseMessageBody,
 } from '../domain/chat.js';
 import { Validation } from '../domain/errors.js';
-import { type EventPayload, systemActor } from '../domain/events.js';
+import { type EventActor, type EventPayload, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import type { Actor, User } from '../domain/users.js';
@@ -24,7 +24,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { AssetRepository } from '../repositories/assets.js';
 import { type ChatRepository, channelNotFound, messageNotFound } from '../repositories/chat.js';
-import type { MembershipRepository } from '../repositories/projects.js';
+import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 import { type TaskRepository, taskNotFound } from '../repositories/tasks.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { UserRepository } from '../repositories/users.js';
@@ -37,6 +37,8 @@ export interface ChatServiceDeps {
   readonly tasks: TaskRepository;
   readonly assets: AssetRepository;
   readonly memberships: MembershipRepository;
+  /** Locks each project whose messages a person deletes all at once (#58). */
+  readonly projects: ProjectRepository;
   readonly users: UserRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
@@ -391,6 +393,38 @@ export class ChatService {
       return true;
     });
     if (deleted) logger.info({ projectId, channelId, messageId }, 'message deleted');
+  }
+
+  /**
+   * Deletes every message the person wrote, in every project, each as if they deleted it (#58):
+   * when they delete their account and ask for their messages to go too. In the caller's unit,
+   * locking each project in id order, as every unit that locks several does. Returns how many.
+   */
+  async deleteAllOf(actor: EventActor): Promise<number> {
+    const { chat, projects, events, clock } = this.#deps;
+    const written = await chat.messagesBy(actor.userId);
+    const at = clock.now();
+    let deleted = 0;
+    for (const projectId of [...new Set(written.map((message) => message.projectId))].sort()) {
+      await projects.getForUpdate(projectId);
+      for (const { channelId, id } of written.filter((one) => one.projectId === projectId)) {
+        const channel = await chat.getChannel(projectId, channelId);
+        // Read again under the project's lock: an edit or a delete may have come first.
+        const message = channel === null ? null : await chat.getMessage(channelId, id);
+        if (channel === null || message === null || message.deletedAt !== null) continue;
+        const gone = deletedMessage(message, actor.userId, at);
+        await chat.updateMessage(gone);
+        await events.record({
+          type: 'message.deleted',
+          projectId,
+          actor,
+          audience: channelAudience(channel),
+          payload: messagePayload(channel, gone),
+        });
+        deleted += 1;
+      }
+    }
+    return deleted;
   }
 
   /** The project's channel, the member's lane or the task's thread, opened if it was not yet. */

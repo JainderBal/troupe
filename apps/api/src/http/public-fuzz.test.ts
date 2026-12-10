@@ -31,6 +31,8 @@ beforeAll(async () => {
       pageRateLimit: NO_LIMIT,
       pledgeRateLimit: NO_LIMIT,
       purchaseRateLimit: NO_LIMIT,
+      exportRateLimit: NO_LIMIT,
+      privacyRateLimit: NO_LIMIT,
       agentRateLimit: NO_LIMIT,
     },
   });

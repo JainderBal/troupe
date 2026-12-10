@@ -129,14 +129,19 @@ export class MoneyService {
    */
   async earnings(actor: Actor): Promise<Earnings> {
     assertWebActor(actor);
+    return this.earningsOf(actor.userId);
+  }
+
+  /** What `earnings` shows a person, for their export too (#58). */
+  async earningsOf(userId: string): Promise<Earnings> {
     const { transfers, projects } = this.#deps;
-    const ids = await transfers.projectsOf(actor.userId);
+    const ids = await transfers.projectsOf(userId);
     const titles = new Map(
       (await projects.getMany(ids)).map((project) => [project.id, project.title]),
     );
     const each = [];
     for (const projectId of ids) {
-      const money = await this.#own(projectId, actor.userId);
+      const money = await this.#own(projectId, userId);
       if (money.length > 0) {
         each.push({ project: { id: projectId, title: titles.get(projectId) ?? '' }, money });
       }

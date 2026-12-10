@@ -30,6 +30,9 @@ import type { OfferService } from '../services/offers.js';
 import type { SettleUpService } from '../services/settle-ups.js';
 import type { CreditService } from '../services/credits.js';
 import type { SecurityEventService } from '../services/security-events.js';
+import type { AccountService } from '../services/account.js';
+import type { DataExportService } from '../services/data-exports.js';
+import type { PrivacyRequestService } from '../services/privacy-requests.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
@@ -106,6 +109,13 @@ export interface HttpSettings {
   readonly pledgeRateLimit: { readonly limit: number; readonly windowMs: number };
   /** Limit per client address on buying an offer (#38), each a Checkout in Stripe. */
   readonly purchaseRateLimit: { readonly limit: number; readonly windowMs: number };
+  /** Limit per signed-in user on asking for an export of their data (#58), each a heavy job. */
+  readonly exportRateLimit: { readonly limit: number; readonly windowMs: number };
+  /**
+   * Limit per client address on privacy requests by email and their confirmations (#58): each
+   * request emails someone.
+   */
+  readonly privacyRateLimit: { readonly limit: number; readonly windowMs: number };
   /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
   readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
 }
@@ -177,6 +187,9 @@ export interface HttpDeps {
   readonly settleUps: SettleUpService;
   readonly credits: CreditService;
   readonly securityEvents: SecurityEventService;
+  readonly dataExports: DataExportService;
+  readonly privacyRequests: PrivacyRequestService;
+  readonly account: AccountService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;

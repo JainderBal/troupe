@@ -230,6 +230,30 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
     });
 
     describe('messages', () => {
+      it("lists a person's messages not deleted, in every project, oldest first (#58)", async () => {
+        const general = await chat.ensureChannel(channel());
+        const elsewhere = await chat.ensureChannel(channel({ projectId: await project(grace) }));
+        const first = message(general.id, { createdAt: minutes(1) });
+        const second = message(elsewhere.id, {
+          projectId: elsewhere.projectId,
+          createdAt: minutes(2),
+        });
+        const deleted = message(general.id, { createdAt: minutes(3) });
+        const graces = message(general.id, { authorId: grace, createdAt: minutes(4) });
+        for (const one of [second, deleted, first, graces]) await chat.insertMessage(one);
+        await chat.updateMessage({
+          ...deleted,
+          body: '',
+          deletedAt: minutes(5),
+          deletedBy: ada,
+          version: 2,
+        });
+
+        expect(await chat.messagesBy(ada)).toEqual([first, second]);
+        expect(await chat.messagesBy(grace)).toEqual([graces]);
+        expect(await chat.messagesBy(randomUUID())).toEqual([]);
+      });
+
       it('stores a message whole, and finds it only in its own channel', async () => {
         const general = await chat.ensureChannel(channel());
         const lane = await chat.ensureChannel(channel({ kind: 'lane', ownerId: ada }));
