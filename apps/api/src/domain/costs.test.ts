@@ -1,0 +1,658 @@
+import { describe, expect, it } from 'vitest';
+import {
+  approvedCost,
+  cancelledCost,
+  checkCostReason,
+  COST_LAPSE_REASONS,
+  COST_STATUSES,
+  type Cost,
+  costAwaiting,
+  type CostInput,
+  costLapses,
+  type CostRules,
+  costUnanimous,
+  costUnreleased,
+  counteredCost,
+  DEFAULT_COST_MAX_CENTS,
+  declinedCost,
+  hasApprovedCost,
+  lapsedCost,
+  MAX_COST_PURPOSE_LENGTH,
+  MAX_COST_REASON_LENGTH,
+  newCost,
+  parseCost,
+  withCostApproval,
+} from './costs.js';
+import { Conflict, InvalidState, Validation } from './errors.js';
+
+const NOW = new Date('2026-12-10T10:00:00.000Z');
+const DAY = 24 * 60 * 60_000;
+const [ADA, GRACE, LINUS] = ['ada', 'grace', 'linus'];
+
+function after(ms: number): Date {
+  return new Date(NOW.getTime() + ms);
+}
+
+function rules(overrides: Partial<CostRules> = {}): CostRules {
+  return {
+    now: NOW,
+    maxCents: DEFAULT_COST_MAX_CENTS,
+    memberIds: [ADA, GRACE, LINUS],
+    by: ADA,
+    ...overrides,
+  };
+}
+
+/** $300 for a studio, two weeks to pay, a third each. */
+function input(overrides: Partial<CostInput> = {}): CostInput {
+  return {
+    purpose: 'Studio rental',
+    totalCents: 30_000,
+    deadline: after(14 * DAY),
+    shares: [
+      { userId: ADA, amountCents: 10_000 },
+      { userId: GRACE, amountCents: 10_000 },
+      { userId: LINUS, amountCents: 10_000 },
+    ],
+    ...overrides,
+  };
+}
+
+/** Ada's cost, as proposed. */
+function proposed(overrides: Partial<CostInput> = {}): Cost {
+  return newCost({
+    id: 'cost-1',
+    projectId: 'project-1',
+    taskId: 'task-1',
+    proposedBy: ADA,
+    currency: 'usd',
+    terms: parseCost(input(overrides), rules()),
+    now: NOW,
+  });
+}
+
+/** The error `work` throws. */
+function failure(work: () => unknown): unknown {
+  try {
+    work();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('It did not fail.');
+}
+
+/** Where and why `work` was refused as not valid. */
+function fieldErrors(work: () => unknown): { path: string; code: string | undefined }[] {
+  const error = failure(work);
+  expect(error).toBeInstanceOf(Validation);
+  return (error as Validation).fieldErrors.map(({ path, code }) => ({ path, code }));
+}
+
+describe('parseCost', () => {
+  it('keeps what a version proposes, with the shares in the order members joined', () => {
+    const terms = parseCost(
+      input({
+        purpose: '  Studio\nrental  ',
+        shares: [
+          { userId: LINUS, amountCents: 10_000 },
+          { userId: ADA, amountCents: 10_000 },
+          { userId: GRACE, amountCents: 10_000 },
+        ],
+      }),
+      rules(),
+    );
+    expect(terms).toEqual({
+      purpose: 'Studio rental',
+      totalCents: 30_000,
+      deadline: after(14 * DAY),
+      buyerId: ADA,
+      receiptRequired: true,
+      shares: [
+        { userId: ADA, amountCents: 10_000 },
+        { userId: GRACE, amountCents: 10_000 },
+        { userId: LINUS, amountCents: 10_000 },
+      ],
+    });
+  });
+
+  it('takes the buyer and the receipt rule when given', () => {
+    const terms = parseCost(input({ buyerId: GRACE, receiptRequired: false }), rules());
+    expect(terms).toMatchObject({ buyerId: GRACE, receiptRequired: false });
+  });
+
+  it('lets one member cover it all, with zeros for the rest', () => {
+    const shares = [
+      { userId: ADA, amountCents: 0 },
+      { userId: GRACE, amountCents: 30_000 },
+      { userId: LINUS, amountCents: 0 },
+    ];
+    expect(parseCost(input({ shares }), rules()).shares).toEqual(shares);
+  });
+
+  it('turns basis points into amounts that add up to the total to the cent', () => {
+    const terms = parseCost(
+      input({
+        totalCents: 1_000,
+        shares: [
+          { userId: ADA, bps: 3_333 },
+          { userId: GRACE, bps: 3_333 },
+          { userId: LINUS, bps: 3_334 },
+        ],
+      }),
+      rules(),
+    );
+    expect(terms.shares).toEqual([
+      { userId: ADA, amountCents: 333 },
+      { userId: GRACE, amountCents: 333 },
+      { userId: LINUS, amountCents: 334 },
+    ]);
+    const zero = parseCost(
+      input({
+        shares: [
+          { userId: ADA, bps: 0 },
+          { userId: GRACE, bps: 10_000 },
+          { userId: LINUS, bps: 0 },
+        ],
+      }),
+      rules(),
+    );
+    expect(zero.shares.map(({ amountCents }) => amountCents)).toEqual([0, 30_000, 0]);
+  });
+
+  it('takes a total from a unit of the currency up to the most allowed', () => {
+    const shares = (cents: number) => [
+      { userId: ADA, amountCents: cents },
+      { userId: GRACE, amountCents: 0 },
+      { userId: LINUS, amountCents: 0 },
+    ];
+    expect(parseCost(input({ totalCents: 100, shares: shares(100) }), rules()).totalCents).toBe(
+      100,
+    );
+    const most = rules({ maxCents: 50_000 });
+    expect(parseCost(input({ totalCents: 50_000, shares: shares(50_000) }), most).totalCents).toBe(
+      50_000,
+    );
+    for (const [totalCents, limits] of [
+      [99, rules()],
+      [50_001, most],
+      [DEFAULT_COST_MAX_CENTS + 1, rules()],
+      [150.5, rules()],
+    ] as const) {
+      const error = failure(() => parseCost(input({ totalCents, shares: shares(100) }), limits));
+      expect((error as Validation).fieldErrors).toContainEqual(
+        expect.objectContaining({ path: 'totalCents', code: 'total_invalid' }),
+      );
+    }
+    expect((failure(() => parseCost(input({ totalCents: 99 }), most)) as Error).message).toBe(
+      'A cost is from 1 to 500 units of the currency, in whole cents.',
+    );
+  });
+
+  it('takes a deadline from a day to 60 days away', () => {
+    for (const deadline of [after(DAY), after(60 * DAY)]) {
+      expect(parseCost(input({ deadline }), rules()).deadline).toEqual(deadline);
+    }
+    expect(fieldErrors(() => parseCost(input({ deadline: after(DAY - 1) }), rules()))).toEqual([
+      { path: 'deadline', code: 'deadline_too_soon' },
+    ]);
+    expect(fieldErrors(() => parseCost(input({ deadline: new Date('soon') }), rules()))).toEqual([
+      { path: 'deadline', code: 'deadline_too_soon' },
+    ]);
+    expect(fieldErrors(() => parseCost(input({ deadline: after(60 * DAY + 1) }), rules()))).toEqual(
+      [{ path: 'deadline', code: 'deadline_too_late' }],
+    );
+  });
+
+  it.each([
+    ['an empty purpose', { purpose: ' \n ' }, 'purpose', 'purpose_empty'],
+    [
+      'a purpose too long',
+      { purpose: 'a'.repeat(MAX_COST_PURPOSE_LENGTH + 1) },
+      'purpose',
+      'purpose_too_long',
+    ],
+    ['a buyer outside the project', { buyerId: 'margaret' }, 'buyerId', 'buyer_not_member'],
+  ] as const)('refuses %s', (_label, overrides, path, code) => {
+    expect(fieldErrors(() => parseCost(input(overrides), rules()))).toEqual([{ path, code }]);
+  });
+
+  it.each([
+    [
+      'a share for someone outside the project',
+      [
+        { userId: ADA, amountCents: 10_000 },
+        { userId: 'margaret', amountCents: 20_000 },
+      ],
+      'shares.1.userId',
+      'share_not_member',
+    ],
+    [
+      'two shares for one member',
+      [
+        { userId: ADA, amountCents: 10_000 },
+        { userId: ADA, amountCents: 10_000 },
+      ],
+      'shares.1.userId',
+      'share_repeated',
+    ],
+    [
+      'a share as an amount and basis points at once',
+      [{ userId: ADA, amountCents: 10_000, bps: 3_334 }],
+      'shares.0',
+      'share_amount_or_bps',
+    ],
+    ['a share with neither', [{ userId: ADA }], 'shares.0', 'share_amount_or_bps'],
+    [
+      'a negative amount',
+      [{ userId: ADA, amountCents: -1 }],
+      'shares.0.amountCents',
+      'share_invalid',
+    ],
+    [
+      'an amount in parts of a cent',
+      [{ userId: ADA, amountCents: 0.5 }],
+      'shares.0.amountCents',
+      'share_invalid',
+    ],
+    ['too many basis points', [{ userId: ADA, bps: 10_001 }], 'shares.0.bps', 'share_invalid'],
+    ['negative basis points', [{ userId: ADA, bps: -1 }], 'shares.0.bps', 'share_invalid'],
+    [
+      'shares that leave a member out',
+      [
+        { userId: ADA, amountCents: 15_000 },
+        { userId: GRACE, amountCents: 15_000 },
+      ],
+      'shares',
+      'shares_incomplete',
+    ],
+    [
+      'amounts and basis points mixed',
+      [
+        { userId: ADA, amountCents: 10_000 },
+        { userId: GRACE, bps: 3_333 },
+        { userId: LINUS, bps: 3_334 },
+      ],
+      'shares',
+      'shares_mixed',
+    ],
+    [
+      "amounts that don't add up to the total",
+      [
+        { userId: ADA, amountCents: 10_000 },
+        { userId: GRACE, amountCents: 10_000 },
+        { userId: LINUS, amountCents: 9_999 },
+      ],
+      'shares',
+      'shares_not_total',
+    ],
+    [
+      "basis points that don't add up to 10,000",
+      [
+        { userId: ADA, bps: 3_333 },
+        { userId: GRACE, bps: 3_333 },
+        { userId: LINUS, bps: 3_333 },
+      ],
+      'shares',
+      'shares_not_total',
+    ],
+  ] as const)('refuses %s', (_label, shares, path, code) => {
+    expect(fieldErrors(() => parseCost(input({ shares }), rules()))).toEqual([{ path, code }]);
+  });
+
+  it('checks every rule at once', () => {
+    expect(
+      fieldErrors(() =>
+        parseCost(
+          input({ purpose: '', totalCents: 0, deadline: after(0), buyerId: 'margaret' }),
+          rules(),
+        ),
+      ),
+    ).toEqual([
+      { path: 'purpose', code: 'purpose_empty' },
+      { path: 'totalCents', code: 'total_invalid' },
+      { path: 'deadline', code: 'deadline_too_soon' },
+      { path: 'buyerId', code: 'buyer_not_member' },
+    ]);
+    const error = failure(() => parseCost(input({ purpose: '' }), rules())) as Validation;
+    expect(error.code).toBe('cost_invalid');
+    expect(error.message).toBe('Say what the cost is for.');
+  });
+
+  it("leaves the shares unchecked against a total that isn't valid", () => {
+    const amounts = input({ totalCents: 0 });
+    expect(fieldErrors(() => parseCost(amounts, rules()))).toEqual([
+      { path: 'totalCents', code: 'total_invalid' },
+    ]);
+    const bps = input({
+      totalCents: 0,
+      shares: [
+        { userId: ADA, bps: 5_000 },
+        { userId: GRACE, bps: 5_000 },
+        { userId: LINUS, bps: 0 },
+      ],
+    });
+    expect(fieldErrors(() => parseCost(bps, rules()))).toEqual([
+      { path: 'totalCents', code: 'total_invalid' },
+    ]);
+  });
+});
+
+describe('checkCostReason', () => {
+  it('cleans the reason, and refuses an empty one or one too long', () => {
+    expect(checkCostReason('  We can borrow it.  ')).toBe('We can borrow it.');
+    expect(fieldErrors(() => checkCostReason(' '))).toEqual([
+      { path: 'reason', code: 'reason_empty' },
+    ]);
+    expect(fieldErrors(() => checkCostReason('a'.repeat(MAX_COST_REASON_LENGTH + 1)))).toEqual([
+      { path: 'reason', code: 'reason_too_long' },
+    ]);
+    expect((failure(() => checkCostReason('')) as Validation).code).toBe('cost_reason_invalid');
+  });
+});
+
+describe('newCost', () => {
+  it('is open at version 1, approved by whoever proposed it', () => {
+    expect(proposed()).toEqual({
+      id: 'cost-1',
+      projectId: 'project-1',
+      taskId: 'task-1',
+      proposedBy: ADA,
+      currency: 'usd',
+      purpose: 'Studio rental',
+      totalCents: 30_000,
+      deadline: after(14 * DAY),
+      buyerId: ADA,
+      receiptRequired: true,
+      shares: [
+        { userId: ADA, amountCents: 10_000 },
+        { userId: GRACE, amountCents: 10_000 },
+        { userId: LINUS, amountCents: 10_000 },
+      ],
+      version: 1,
+      versionBy: ADA,
+      approvals: [{ userId: ADA, at: NOW }],
+      status: 'open',
+      decidedBy: null,
+      decidedAt: null,
+      reason: null,
+      lapseReason: null,
+      createdAt: NOW,
+      updatedAt: NOW,
+    });
+  });
+});
+
+describe('counteredCost', () => {
+  const later = after(DAY);
+  const graceRules = rules({ by: GRACE, now: later });
+  const split = [
+    { userId: ADA, amountCents: 15_000 },
+    { userId: GRACE, amountCents: 15_000 },
+    { userId: LINUS, amountCents: 0 },
+  ];
+
+  it('is the next version, changing what it sends and keeping the rest, approved by its proposer alone', () => {
+    const cost = withCostApproval(proposed({ buyerId: GRACE }), LINUS, 1, NOW)!;
+    const countered = counteredCost(cost, { basedOnVersion: 1, shares: split }, graceRules);
+    expect(countered).toEqual({
+      ...cost,
+      shares: split,
+      version: 2,
+      versionBy: GRACE,
+      approvals: [{ userId: GRACE, at: later }],
+      updatedAt: later,
+    });
+    // The buyer stays who it was, not whoever counters.
+    expect(countered.buyerId).toBe(GRACE);
+  });
+
+  it('changes any of the terms', () => {
+    const countered = counteredCost(
+      proposed(),
+      {
+        basedOnVersion: 1,
+        purpose: 'Studio for two days',
+        totalCents: 60_000,
+        deadline: after(30 * DAY),
+        buyerId: LINUS,
+        receiptRequired: false,
+        shares: [
+          { userId: ADA, bps: 5_000 },
+          { userId: GRACE, bps: 5_000 },
+          { userId: LINUS, bps: 0 },
+        ],
+      },
+      graceRules,
+    );
+    expect(countered).toMatchObject({
+      purpose: 'Studio for two days',
+      totalCents: 60_000,
+      deadline: after(30 * DAY),
+      buyerId: LINUS,
+      receiptRequired: false,
+      shares: [
+        { userId: ADA, amountCents: 30_000 },
+        { userId: GRACE, amountCents: 30_000 },
+        { userId: LINUS, amountCents: 0 },
+      ],
+    });
+  });
+
+  it('checks the version as a whole again, the deadline from now', () => {
+    expect(
+      fieldErrors(() =>
+        counteredCost(proposed(), { basedOnVersion: 1, totalCents: 45_000 }, graceRules),
+      ),
+    ).toEqual([{ path: 'shares', code: 'shares_not_total' }]);
+    const soon = proposed({ deadline: after(2 * DAY) });
+    expect(
+      fieldErrors(() =>
+        counteredCost(
+          soon,
+          { basedOnVersion: 1, shares: split },
+          rules({ by: GRACE, now: after(DAY + 1) }),
+        ),
+      ),
+    ).toEqual([{ path: 'deadline', code: 'deadline_too_soon' }]);
+  });
+
+  it('refuses a counter-offer that changes nothing', () => {
+    expect(
+      fieldErrors(() =>
+        counteredCost(
+          proposed(),
+          { basedOnVersion: 1, purpose: 'Studio rental', shares: input().shares },
+          graceRules,
+        ),
+      ),
+    ).toEqual([{ path: 'basedOnVersion', code: 'counter_unchanged' }]);
+  });
+
+  it('answers only the open version', () => {
+    const superseded = failure(() =>
+      counteredCost(proposed(), { basedOnVersion: 2, shares: split }, graceRules),
+    );
+    expect(superseded).toBeInstanceOf(Conflict);
+    expect(superseded).toMatchObject({
+      code: 'cost_version_superseded',
+      details: { version: 1 },
+    });
+    const declined = declinedCost(proposed(), GRACE, 1, 'Too much.', NOW);
+    expect(
+      failure(() => counteredCost(declined, { basedOnVersion: 1, shares: split }, graceRules)),
+    ).toEqual(expect.objectContaining({ code: 'cost_not_open' }));
+  });
+});
+
+describe('approving a cost', () => {
+  it('adds an approval of the version read, once', () => {
+    const cost = proposed();
+    const approved = withCostApproval(cost, GRACE, 1, after(1_000))!;
+    expect(approved.approvals).toEqual([
+      { userId: ADA, at: NOW },
+      { userId: GRACE, at: after(1_000) },
+    ]);
+    expect(approved.updatedAt).toEqual(after(1_000));
+    expect(hasApprovedCost(approved, GRACE)).toBe(true);
+    expect(withCostApproval(approved, GRACE, 1, after(2_000))).toBeNull();
+    expect(withCostApproval(cost, ADA, 1, after(2_000))).toBeNull();
+  });
+
+  it('changes nothing once everyone approved that version, and refuses any other', () => {
+    const all = withCostApproval(withCostApproval(proposed(), GRACE, 1, NOW)!, LINUS, 1, NOW)!;
+    const approved = approvedCost(all, LINUS, after(1_000));
+    expect(withCostApproval(approved, GRACE, 1, after(2_000))).toBeNull();
+    expect(failure(() => withCostApproval(approved, GRACE, 2, after(2_000)))).toEqual(
+      expect.objectContaining({ code: 'cost_not_open' }),
+    );
+    const declined = declinedCost(proposed(), GRACE, 1, 'Too much.', NOW);
+    expect(failure(() => withCostApproval(declined, LINUS, 1, NOW))).toBeInstanceOf(InvalidState);
+    expect(failure(() => withCostApproval(proposed(), GRACE, 3, NOW))).toEqual(
+      expect.objectContaining({ code: 'cost_version_superseded' }),
+    );
+  });
+
+  it('waits for everyone with a share, in their order, zero shares too', () => {
+    const cost = proposed({
+      shares: [
+        { userId: ADA, amountCents: 0 },
+        { userId: GRACE, amountCents: 30_000 },
+        { userId: LINUS, amountCents: 0 },
+      ],
+    });
+    expect(costAwaiting(cost)).toEqual([GRACE, LINUS]);
+    expect(costUnanimous(cost)).toBe(false);
+    const grace = withCostApproval(cost, GRACE, 1, NOW)!;
+    expect(costAwaiting(grace)).toEqual([LINUS]);
+    const all = withCostApproval(grace, LINUS, 1, NOW)!;
+    expect(costAwaiting(all)).toEqual([]);
+    expect(costUnanimous(all)).toBe(true);
+    // Once it isn't open, nobody is waited for.
+    const approved = approvedCost(all, LINUS, NOW);
+    expect(costAwaiting(approved)).toEqual([]);
+    expect(costUnanimous(approved)).toBe(false);
+    expect(costAwaiting(cancelledCost(cost, ADA, 'Not needed.', NOW))).toEqual([]);
+  });
+
+  it('approves the cost with whoever approved last', () => {
+    const all = withCostApproval(withCostApproval(proposed(), GRACE, 1, NOW)!, LINUS, 1, NOW)!;
+    expect(approvedCost(all, LINUS, after(1_000))).toEqual({
+      ...all,
+      status: 'approved',
+      decidedBy: LINUS,
+      decidedAt: after(1_000),
+      updatedAt: after(1_000),
+    });
+    const declined = declinedCost(proposed(), GRACE, 1, 'Too much.', NOW);
+    expect(failure(() => approvedCost(declined, LINUS, NOW))).toEqual(
+      expect.objectContaining({ code: 'cost_not_open' }),
+    );
+  });
+});
+
+describe('declinedCost', () => {
+  it('ends the cost with why, even after approving it', () => {
+    const approvedByGrace = withCostApproval(proposed(), GRACE, 1, NOW)!;
+    expect(declinedCost(approvedByGrace, GRACE, 1, ' Too much. ', after(1_000))).toEqual({
+      ...approvedByGrace,
+      status: 'declined',
+      decidedBy: GRACE,
+      decidedAt: after(1_000),
+      reason: 'Too much.',
+      updatedAt: after(1_000),
+    });
+  });
+
+  it("is for others than the version's proposer, answering the open version, with a reason", () => {
+    const own = failure(() => declinedCost(proposed(), ADA, 1, 'Changed my mind.', NOW));
+    expect(own).toBeInstanceOf(Conflict);
+    expect(own).toMatchObject({ code: 'own_version' });
+    // Ada answers Grace's version like anyone else.
+    const countered = counteredCost(
+      proposed(),
+      {
+        basedOnVersion: 1,
+        shares: [
+          { userId: ADA, amountCents: 30_000 },
+          { userId: GRACE, amountCents: 0 },
+          { userId: LINUS, amountCents: 0 },
+        ],
+      },
+      rules({ by: GRACE }),
+    );
+    expect(declinedCost(countered, ADA, 2, 'Too much for me.', NOW).status).toBe('declined');
+    expect(failure(() => declinedCost(countered, LINUS, 1, 'No.', NOW))).toEqual(
+      expect.objectContaining({ code: 'cost_version_superseded' }),
+    );
+    expect(fieldErrors(() => declinedCost(proposed(), GRACE, 1, '', NOW))).toEqual([
+      { path: 'reason', code: 'reason_empty' },
+    ]);
+  });
+});
+
+describe('cancelling a cost', () => {
+  it('cancels an open or approved cost, with who and why', () => {
+    const all = withCostApproval(withCostApproval(proposed(), GRACE, 1, NOW)!, LINUS, 1, NOW)!;
+    for (const cost of [proposed(), approvedCost(all, LINUS, NOW)]) {
+      expect(cancelledCost(cost, ADA, 'We borrowed one.', after(1_000))).toEqual({
+        ...cost,
+        status: 'cancelled',
+        decidedBy: ADA,
+        decidedAt: after(1_000),
+        reason: 'We borrowed one.',
+        updatedAt: after(1_000),
+      });
+    }
+  });
+
+  it('refuses a cost that ended, or no reason', () => {
+    const declined = declinedCost(proposed(), GRACE, 1, 'Too much.', NOW);
+    const ended = failure(() => cancelledCost(declined, ADA, 'Done.', NOW));
+    expect(ended).toBeInstanceOf(InvalidState);
+    expect(ended).toMatchObject({ code: 'cost_ended', details: { status: 'declined' } });
+    expect(fieldErrors(() => cancelledCost(proposed(), ADA, ' ', NOW))).toEqual([
+      { path: 'reason', code: 'reason_empty' },
+    ]);
+  });
+
+  it('is cancelled by Troupe with its reason, and nobody as who', () => {
+    expect(lapsedCost(proposed(), 'member_left', after(1_000))).toEqual({
+      ...proposed(),
+      status: 'cancelled',
+      decidedAt: after(1_000),
+      lapseReason: 'member_left',
+      updatedAt: after(1_000),
+    });
+    // One everyone approved was ended by nobody too.
+    const all = withCostApproval(withCostApproval(proposed(), GRACE, 1, NOW)!, LINUS, 1, NOW)!;
+    expect(lapsedCost(approvedCost(all, LINUS, NOW), 'member_joined', after(1_000))).toMatchObject({
+      status: 'cancelled',
+      decidedBy: null,
+      decidedAt: after(1_000),
+      reason: null,
+    });
+    const cancelled = cancelledCost(proposed(), ADA, 'Not needed.', NOW);
+    expect(failure(() => lapsedCost(cancelled, 'member_joined', NOW))).toEqual(
+      expect.objectContaining({ code: 'cost_ended' }),
+    );
+  });
+
+  it('lapses when the team changes or the project is cancelled; once completed, only while open', () => {
+    const lapsing = Object.fromEntries(
+      COST_LAPSE_REASONS.map((reason) => [
+        reason,
+        COST_STATUSES.filter((status) => costLapses({ status }, reason)),
+      ]),
+    );
+    expect(lapsing).toEqual({
+      member_joined: ['open', 'approved'],
+      member_left: ['open', 'approved'],
+      project_completed: ['open'],
+      project_cancelled: ['open', 'approved'],
+    });
+    expect(COST_STATUSES.filter((status) => costUnreleased({ status }))).toEqual([
+      'open',
+      'approved',
+    ]);
+  });
+});

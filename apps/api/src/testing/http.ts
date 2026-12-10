@@ -140,6 +140,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     pledges: memoryProjects.pledges,
     collection: memoryProjects.collection,
     cancelRequests: memoryProjects.cancelRequests,
+    costs: memoryProjects.costs,
     ops: memoryProjects.ops,
     chat: memoryProjects.chat,
     reads: memoryProjects.reads,

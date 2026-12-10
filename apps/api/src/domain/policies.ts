@@ -145,6 +145,13 @@ export const POLICY = {
   'cancel_request.create': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'cancel_request.decide': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
   'cancel_request.withdraw': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
+  // Shared costs (#42): everyone who works in the project reads them, and answers them by hand in
+  // the web app: counters, approves or declines. Only whoever created a task proposes what its
+  // work costs, and only they, or an owner, cancel it before its money is released.
+  'cost.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'cost.propose': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
+  'cost.respond': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  'cost.cancel': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;

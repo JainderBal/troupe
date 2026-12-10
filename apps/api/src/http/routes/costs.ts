@@ -1,0 +1,460 @@
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import {
+  COST_LAPSE_REASONS,
+  COST_STATUSES,
+  type CostShareInput,
+  MAX_COST_PURPOSE_LENGTH,
+  MAX_COST_REASON_LENGTH,
+} from '../../domain/costs.js';
+import { MAX_MEMBERS } from '../../domain/invitations.js';
+import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
+import { TOTAL_BPS } from '../../domain/split.js';
+import type { CostService, CostView } from '../../services/costs.js';
+import { actorOf } from '../middleware/authentication.js';
+import { PageQuerySchema, problemResponses } from '../schemas.js';
+import type { AppEnv } from '../types.js';
+
+const BY_HAND =
+  'By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every ' +
+  'change to a cost.';
+
+const CostShareSchema = z
+  .object({
+    userId: z.uuid(),
+    amountCents: z.number().int().openapi({ description: 'What they pay, in cents: 0 or more.' }),
+  })
+  .openapi('CostShare');
+
+const CostApprovalSchema = z
+  .object({
+    userId: z.uuid(),
+    at: z.iso.datetime(),
+  })
+  .openapi('CostApproval');
+
+const CostSchema = z
+  .object({
+    id: z.uuid(),
+    projectId: z.uuid(),
+    taskId: z
+      .uuid()
+      .nullable()
+      .openapi({ description: 'The task whose work it pays for; null once that task is deleted.' }),
+    proposedBy: z.uuid().openapi({ description: 'Whoever created the task, who proposed it.' }),
+    purpose: z.string().openapi({ description: 'What the money is for.' }),
+    totalCents: z.number().int(),
+    currency: z
+      .enum(SUPPORTED_CURRENCIES)
+      .openapi({ description: 'The currency of the agreement in force when it was proposed.' }),
+    deadline: z.iso.datetime().openapi({ description: 'By when every share is to be paid.' }),
+    buyerId: z.uuid().openapi({
+      description: 'The member who pays the vendor, and receives what the others paid.',
+    }),
+    receiptRequired: z
+      .boolean()
+      .openapi({ description: 'Whether the buyer shows a receipt once the money is released.' }),
+    shares: z.array(CostShareSchema).openapi({
+      description:
+        'One for each owner and member, in the order they joined, adding up to the total: zero ' +
+        'for anyone who pays none of it.',
+    }),
+    version: z.number().int().openapi({
+      description: '1, then one more with each counter-offer. Approving names it.',
+    }),
+    versionBy: z.uuid().openapi({ description: 'Who proposed this version.' }),
+    approvals: z.array(CostApprovalSchema).openapi({
+      description: 'Who approved this version, in order: whoever proposed it first.',
+    }),
+    awaiting: z.array(z.uuid()).openapi({
+      description: 'Who has yet to approve this version; empty once the cost is no longer open.',
+    }),
+    status: z.enum(COST_STATUSES).openapi({
+      description:
+        '`open` while everyone with a share decides; `approved` once all of them approved the ' +
+        'same version, after which it stays as it is; `declined` by one of them; `cancelled` by ' +
+        'whoever proposed it, an owner, or Troupe when the team changed or the project ended.',
+    }),
+    decidedBy: z
+      .uuid()
+      .nullable()
+      .openapi({
+        description:
+          'Who ended it: the last to approve, whoever declined, or whoever cancelled it. Null ' +
+          'while open, and when Troupe cancelled it.',
+      }),
+    decidedAt: z.iso.datetime().nullable(),
+    reason: z
+      .string()
+      .nullable()
+      .openapi({ description: 'Why it was declined or cancelled, as they wrote it.' }),
+    lapseReason: z
+      .enum(COST_LAPSE_REASONS)
+      .nullable()
+      .openapi({
+        description:
+          'Why Troupe cancelled it: someone joined or left the work, or the project was ' +
+          'completed while it was open, or cancelled.',
+      }),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .openapi('Cost', {
+    description:
+      "A shared cost (#42): what a task's work costs, and what each owner and member pays of it. " +
+      'Members pay it, never backers.',
+  });
+
+const CostPageSchema = z
+  .object({ items: z.array(CostSchema), nextCursor: z.string().nullable() })
+  .openapi('CostPage');
+
+const CostShareInputSchema = z
+  .strictObject({
+    userId: z.uuid().openapi({ description: 'An owner or member of the project.' }),
+    amountCents: z.number().int().optional().openapi({
+      description: 'What they pay, in cents: 0 or more. Give this, or `bps`, for every share.',
+      example: 2_500,
+    }),
+    bps: z
+      .number()
+      .int()
+      .optional()
+      .openapi({
+        description:
+          `Their part of the total, in basis points: 0 to ${TOTAL_BPS}. Troupe turns these into ` +
+          'amounts that add up to the total to the cent, the leftover cents to the largest parts.',
+        example: 5_000,
+      }),
+  })
+  .openapi('CostShareInput');
+
+const termFields = {
+  purpose: z.string().openapi({
+    description: `What the money is for, on one line: 1 to ${MAX_COST_PURPOSE_LENGTH} characters.`,
+    example: 'Studio rental for the shoot',
+  }),
+  totalCents: z
+    .number()
+    .int()
+    .openapi({
+      description:
+        'What it costs in all, in cents: from one unit of the currency to what the deployment ' +
+        'allows (`COST_MAX_CENTS`, 10,000 units unless set).',
+      example: 50_000,
+    }),
+  deadline: z.iso.datetime().openapi({
+    description: 'By when every share is to be paid: 1 to 60 days away.',
+    example: '2027-01-15T18:00:00Z',
+  }),
+  buyerId: z.uuid().openapi({
+    description: 'The owner or member who pays the vendor: whoever proposes it if left out.',
+  }),
+  receiptRequired: z.boolean().openapi({
+    description: 'Whether the buyer shows a receipt once the money is released: yes if left out.',
+  }),
+  shares: z
+    .array(CostShareInputSchema)
+    .max(MAX_MEMBERS)
+    .openapi({
+      description:
+        'One for each owner and member, all as amounts that add up to the total, or all as ' +
+        `basis points that add up to ${TOTAL_BPS}. One member covers it all with zeros for the rest.`,
+    }),
+};
+
+const CostInputSchema = z
+  .strictObject({
+    taskId: z.uuid().openapi({ description: 'A task you created, whose work the money is for.' }),
+    purpose: termFields.purpose,
+    totalCents: termFields.totalCents,
+    deadline: termFields.deadline,
+    buyerId: termFields.buyerId.optional(),
+    receiptRequired: termFields.receiptRequired.optional(),
+    shares: termFields.shares,
+  })
+  .openapi('CostInput');
+
+const CostCounterSchema = z
+  .strictObject({
+    basedOnVersion: z
+      .number()
+      .int()
+      .openapi({
+        description:
+          'The version you answer, as you read it: one superseded meanwhile is 409 ' +
+          '`cost_version_superseded`.',
+      }),
+    purpose: termFields.purpose.optional(),
+    totalCents: termFields.totalCents.optional(),
+    deadline: termFields.deadline.optional(),
+    buyerId: termFields.buyerId.optional(),
+    receiptRequired: termFields.receiptRequired.optional(),
+    shares: termFields.shares.optional(),
+  })
+  .openapi('CostCounter', {
+    description: 'What the next version changes: anything left out stays as it was.',
+  });
+
+const versionField = z
+  .number()
+  .int()
+  .openapi({
+    description:
+      'The version you answer, as you read it: one superseded by a counter-offer meanwhile is 409 ' +
+      '`cost_version_superseded`.',
+  });
+
+const reasonField = z.string().openapi({
+  description: `Why, for everyone in the project to read: 1 to ${MAX_COST_REASON_LENGTH} characters.`,
+  example: 'We can borrow the gear instead.',
+});
+
+const CostVersionSchema = z.strictObject({ version: versionField }).openapi('CostApprovalInput');
+
+const CostDeclineSchema = z
+  .strictObject({ version: versionField, reason: reasonField })
+  .openapi('CostDecline');
+
+const CostCancelSchema = z.strictObject({ reason: reasonField }).openapi('CostCancel');
+
+const ProjectParamsSchema = z.object({
+  projectId: z.uuid().openapi({ param: { name: 'projectId', in: 'path' } }),
+});
+
+const CostParamsSchema = ProjectParamsSchema.extend({
+  costId: z.uuid().openapi({ param: { name: 'costId', in: 'path' } }),
+});
+
+const CostsQuerySchema = PageQuerySchema.extend({
+  status: z
+    .enum(COST_STATUSES)
+    .optional()
+    .openapi({ description: 'Only costs in this state: `open` for those still to decide.' }),
+});
+
+const PATH = '/api/v1/projects/{projectId}/costs';
+
+const costResponse = (description: string) => ({
+  description,
+  content: { 'application/json': { schema: CostSchema } },
+});
+
+const jsonBody = <T extends z.ZodType>(schema: T) => ({
+  required: true,
+  content: { 'application/json': { schema } },
+});
+
+const WRITE_PROBLEMS = problemResponses(400, 401, 403, 404, 409, 422, 429, 502);
+
+const listCosts = createRoute({
+  method: 'get',
+  path: PATH,
+  tags: ['Costs'],
+  summary: "A project's shared costs",
+  description: 'Newest first, for everyone who works in the project.',
+  request: { params: ProjectParamsSchema, query: CostsQuerySchema },
+  responses: {
+    200: {
+      description: 'A page of costs.',
+      content: { 'application/json': { schema: CostPageSchema } },
+    },
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
+  },
+});
+
+const getCost = createRoute({
+  method: 'get',
+  path: `${PATH}/{costId}`,
+  tags: ['Costs'],
+  summary: 'A shared cost',
+  description: 'For everyone who works in the project. 404 `cost_not_found` for none by that id.',
+  request: { params: CostParamsSchema },
+  responses: {
+    200: costResponse('The cost.'),
+    ...problemResponses(400, 401, 403, 404, 429, 502),
+  },
+});
+
+const proposeCost = createRoute({
+  method: 'post',
+  path: PATH,
+  tags: ['Costs'],
+  summary: "Propose what a task's work costs",
+  description:
+    'Only whoever created the task (403 `not_allowed` for anyone else; 404 `task_not_found` for ' +
+    'none), once the project is active (409 `project_forming`). It takes the currency of the ' +
+    'agreement in force. Every owner and member has a share, zero for anyone who pays none of ' +
+    'it, and the shares add up to the total: otherwise 422 `cost_invalid`, as for a total, ' +
+    'deadline or buyer out of bounds. Whoever proposes it approves it; it is approved once ' +
+    'everyone with a share approved the same version, and nobody pays before. Working alone, ' +
+    `it is approved at once. ${BY_HAND}`,
+  request: { params: ProjectParamsSchema, body: jsonBody(CostInputSchema) },
+  responses: {
+    201: costResponse('The cost: `approved` already when you work in the project alone.'),
+    ...WRITE_PROBLEMS,
+  },
+});
+
+const counterCost = createRoute({
+  method: 'post',
+  path: `${PATH}/{costId}/counter`,
+  tags: ['Costs'],
+  summary: 'Answer a cost with a counter-offer',
+  description:
+    'Anyone who works in the project, while the cost is open (409 `cost_not_open`), answering ' +
+    'the version they read. The next version changes what you send, keeps the rest, and is ' +
+    'checked again as a whole (422 `cost_invalid`; `counter_unchanged` when it changes nothing). ' +
+    `Every approval of the version before is gone: only yours counts. ${BY_HAND}`,
+  request: { params: CostParamsSchema, body: jsonBody(CostCounterSchema) },
+  responses: {
+    200: costResponse('The cost at its next version.'),
+    ...WRITE_PROBLEMS,
+  },
+});
+
+const approveCost = createRoute({
+  method: 'post',
+  path: `${PATH}/{costId}/approve`,
+  tags: ['Costs'],
+  summary: 'Approve a cost',
+  description:
+    'Anyone who works in the project, approving the version they read, while the cost is open ' +
+    '(409 `cost_not_open`). The last approval approves the cost, once: from then on it stays as ' +
+    `it is. Approving again changes nothing. ${BY_HAND}`,
+  request: { params: CostParamsSchema, body: jsonBody(CostVersionSchema) },
+  responses: {
+    200: costResponse('The cost: `approved` once yours was the last approval.'),
+    ...WRITE_PROBLEMS,
+  },
+});
+
+const declineCost = createRoute({
+  method: 'post',
+  path: `${PATH}/{costId}/decline`,
+  tags: ['Costs'],
+  summary: 'Decline a cost',
+  description:
+    'Anyone who works in the project, declining the version they read, with why, while the ' +
+    'cost is open (409 `cost_not_open`), even after approving it: one decline ends the cost. ' +
+    `Whoever proposed the version counters it or cancels the cost instead (409 \`own_version\`). ${BY_HAND}`,
+  request: { params: CostParamsSchema, body: jsonBody(CostDeclineSchema) },
+  responses: {
+    200: costResponse('The declined cost.'),
+    ...WRITE_PROBLEMS,
+  },
+});
+
+const cancelCost = createRoute({
+  method: 'post',
+  path: `${PATH}/{costId}/cancel`,
+  tags: ['Costs'],
+  summary: 'Cancel a cost',
+  description:
+    'Whoever proposed it, or an owner (403 `not_allowed` for anyone else), with why, before its ' +
+    `money is released: a cost that ended already is 409 \`cost_ended\`. ${BY_HAND}`,
+  request: { params: CostParamsSchema, body: jsonBody(CostCancelSchema) },
+  responses: {
+    200: costResponse('The cancelled cost.'),
+    ...WRITE_PROBLEMS,
+  },
+});
+
+function iso(at: Date | null): string | null {
+  return at?.toISOString() ?? null;
+}
+
+function toCost({ cost, awaiting }: CostView): z.infer<typeof CostSchema> {
+  return {
+    id: cost.id,
+    projectId: cost.projectId,
+    taskId: cost.taskId,
+    proposedBy: cost.proposedBy,
+    purpose: cost.purpose,
+    totalCents: cost.totalCents,
+    currency: cost.currency,
+    deadline: cost.deadline.toISOString(),
+    buyerId: cost.buyerId,
+    receiptRequired: cost.receiptRequired,
+    shares: cost.shares.map(({ userId, amountCents }) => ({ userId, amountCents })),
+    version: cost.version,
+    versionBy: cost.versionBy,
+    approvals: cost.approvals.map(({ userId, at }) => ({ userId, at: at.toISOString() })),
+    awaiting: [...awaiting],
+    status: cost.status,
+    decidedBy: cost.decidedBy,
+    decidedAt: iso(cost.decidedAt),
+    reason: cost.reason,
+    lapseReason: cost.lapseReason,
+    createdAt: cost.createdAt.toISOString(),
+    updatedAt: cost.updatedAt.toISOString(),
+  };
+}
+
+/** A share as sent: only the fields given, as the domain tells amounts from basis points. */
+function shareOf(share: z.infer<typeof CostShareInputSchema>): CostShareInput {
+  return {
+    userId: share.userId,
+    ...(share.amountCents === undefined ? {} : { amountCents: share.amountCents }),
+    ...(share.bps === undefined ? {} : { bps: share.bps }),
+  };
+}
+
+/** Shared costs (#42): proposed for tasks, and approved by everyone, by hand. */
+export function registerCostRoutes(app: OpenAPIHono<AppEnv>, costs: CostService): void {
+  app.openapi(listCosts, async (c) => {
+    const page = await costs.list(actorOf(c), c.req.valid('param').projectId, c.req.valid('query'));
+    return c.json({ items: page.items.map(toCost), nextCursor: page.nextCursor }, 200);
+  });
+
+  app.openapi(getCost, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    return c.json(toCost(await costs.get(actorOf(c), projectId, costId)), 200);
+  });
+
+  app.openapi(proposeCost, async (c) => {
+    const { projectId } = c.req.valid('param');
+    const { deadline, shares, buyerId, receiptRequired, ...rest } = c.req.valid('json');
+    const view = await costs.propose(actorOf(c), projectId, {
+      ...rest,
+      deadline: new Date(deadline),
+      shares: shares.map(shareOf),
+      ...(buyerId === undefined ? {} : { buyerId }),
+      ...(receiptRequired === undefined ? {} : { receiptRequired }),
+    });
+    return c.json(toCost(view), 201);
+  });
+
+  app.openapi(counterCost, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    const { basedOnVersion, purpose, totalCents, deadline, buyerId, receiptRequired, shares } =
+      c.req.valid('json');
+    const view = await costs.counter(actorOf(c), projectId, costId, {
+      basedOnVersion,
+      ...(purpose === undefined ? {} : { purpose }),
+      ...(totalCents === undefined ? {} : { totalCents }),
+      ...(deadline === undefined ? {} : { deadline: new Date(deadline) }),
+      ...(buyerId === undefined ? {} : { buyerId }),
+      ...(receiptRequired === undefined ? {} : { receiptRequired }),
+      ...(shares === undefined ? {} : { shares: shares.map(shareOf) }),
+    });
+    return c.json(toCost(view), 200);
+  });
+
+  app.openapi(approveCost, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    const view = await costs.approve(actorOf(c), projectId, costId, c.req.valid('json'));
+    return c.json(toCost(view), 200);
+  });
+
+  app.openapi(declineCost, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    const view = await costs.decline(actorOf(c), projectId, costId, c.req.valid('json'));
+    return c.json(toCost(view), 200);
+  });
+
+  app.openapi(cancelCost, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    const view = await costs.cancel(actorOf(c), projectId, costId, c.req.valid('json'));
+    return c.json(toCost(view), 200);
+  });
+}

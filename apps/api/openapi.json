@@ -900,7 +900,11 @@
                 "cancel_request.read",
                 "cancel_request.create",
                 "cancel_request.decide",
-                "cancel_request.withdraw"
+                "cancel_request.withdraw",
+                "cost.read",
+                "cost.propose",
+                "cost.respond",
+                "cost.cancel"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -967,7 +971,11 @@
                 "cancel_request.read",
                 "cancel_request.create",
                 "cancel_request.decide",
-                "cancel_request.withdraw"
+                "cancel_request.withdraw",
+                "cost.read",
+                "cost.propose",
+                "cost.respond",
+                "cost.cancel"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -8546,6 +8554,397 @@
         },
         "required": [
           "requestId"
+        ],
+        "additionalProperties": false
+      },
+      "CostPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Cost"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "Cost": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "taskId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The task whose work it pays for; null once that task is deleted."
+          },
+          "proposedBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whoever created the task, who proposed it."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What the money is for."
+          },
+          "totalCents": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "description": "The currency of the agreement in force when it was proposed."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "By when every share is to be paid."
+          },
+          "buyerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The member who pays the vendor, and receives what the others paid."
+          },
+          "receiptRequired": {
+            "type": "boolean",
+            "description": "Whether the buyer shows a receipt once the money is released."
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostShare"
+            },
+            "description": "One for each owner and member, in the order they joined, adding up to the total: zero for anyone who pays none of it."
+          },
+          "version": {
+            "type": "integer",
+            "description": "1, then one more with each counter-offer. Approving names it."
+          },
+          "versionBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who proposed this version."
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostApproval"
+            },
+            "description": "Who approved this version, in order: whoever proposed it first."
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who has yet to approve this version; empty once the cost is no longer open."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "approved",
+              "declined",
+              "cancelled"
+            ],
+            "description": "`open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended."
+          },
+          "decidedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who ended it: the last to approve, whoever declined, or whoever cancelled it. Null while open, and when Troupe cancelled it."
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it was declined or cancelled, as they wrote it."
+          },
+          "lapseReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "member_joined",
+              "member_left",
+              "project_completed",
+              "project_cancelled",
+              null
+            ],
+            "description": "Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "taskId",
+          "proposedBy",
+          "purpose",
+          "totalCents",
+          "currency",
+          "deadline",
+          "buyerId",
+          "receiptRequired",
+          "shares",
+          "version",
+          "versionBy",
+          "approvals",
+          "awaiting",
+          "status",
+          "decidedBy",
+          "decidedAt",
+          "reason",
+          "lapseReason",
+          "createdAt",
+          "updatedAt"
+        ],
+        "description": "A shared cost (#42): what a task's work costs, and what each owner and member pays of it. Members pay it, never backers."
+      },
+      "CostShare": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What they pay, in cents: 0 or more."
+          }
+        },
+        "required": [
+          "userId",
+          "amountCents"
+        ]
+      },
+      "CostApproval": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "at"
+        ]
+      },
+      "CostInput": {
+        "type": "object",
+        "properties": {
+          "taskId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A task you created, whose work the money is for."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What the money is for, on one line: 1 to 200 characters.",
+            "example": "Studio rental for the shoot"
+          },
+          "totalCents": {
+            "type": "integer",
+            "description": "What it costs in all, in cents: from one unit of the currency to what the deployment allows (`COST_MAX_CENTS`, 10,000 units unless set).",
+            "example": 50000
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "By when every share is to be paid: 1 to 60 days away.",
+            "example": "2027-01-15T18:00:00Z"
+          },
+          "buyerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The owner or member who pays the vendor: whoever proposes it if left out."
+          },
+          "receiptRequired": {
+            "type": "boolean",
+            "description": "Whether the buyer shows a receipt once the money is released: yes if left out."
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostShareInput"
+            },
+            "maxItems": 20,
+            "description": "One for each owner and member, all as amounts that add up to the total, or all as basis points that add up to 10000. One member covers it all with zeros for the rest."
+          }
+        },
+        "required": [
+          "taskId",
+          "purpose",
+          "totalCents",
+          "deadline",
+          "shares"
+        ],
+        "additionalProperties": false
+      },
+      "CostShareInput": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "An owner or member of the project."
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What they pay, in cents: 0 or more. Give this, or `bps`, for every share.",
+            "example": 2500
+          },
+          "bps": {
+            "type": "integer",
+            "description": "Their part of the total, in basis points: 0 to 10000. Troupe turns these into amounts that add up to the total to the cent, the leftover cents to the largest parts.",
+            "example": 5000
+          }
+        },
+        "required": [
+          "userId"
+        ],
+        "additionalProperties": false
+      },
+      "CostCounter": {
+        "type": "object",
+        "properties": {
+          "basedOnVersion": {
+            "type": "integer",
+            "description": "The version you answer, as you read it: one superseded meanwhile is 409 `cost_version_superseded`."
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What the money is for, on one line: 1 to 200 characters.",
+            "example": "Studio rental for the shoot"
+          },
+          "totalCents": {
+            "type": "integer",
+            "description": "What it costs in all, in cents: from one unit of the currency to what the deployment allows (`COST_MAX_CENTS`, 10,000 units unless set).",
+            "example": 50000
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "By when every share is to be paid: 1 to 60 days away.",
+            "example": "2027-01-15T18:00:00Z"
+          },
+          "buyerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The owner or member who pays the vendor: whoever proposes it if left out."
+          },
+          "receiptRequired": {
+            "type": "boolean",
+            "description": "Whether the buyer shows a receipt once the money is released: yes if left out."
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostShareInput"
+            },
+            "maxItems": 20,
+            "description": "One for each owner and member, all as amounts that add up to the total, or all as basis points that add up to 10000. One member covers it all with zeros for the rest."
+          }
+        },
+        "required": [
+          "basedOnVersion"
+        ],
+        "additionalProperties": false,
+        "description": "What the next version changes: anything left out stays as it was."
+      },
+      "CostApprovalInput": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The version you answer, as you read it: one superseded by a counter-offer meanwhile is 409 `cost_version_superseded`."
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "CostDecline": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "The version you answer, as you read it: one superseded by a counter-offer meanwhile is 409 `cost_version_superseded`."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, for everyone in the project to read: 1 to 1000 characters.",
+            "example": "We can borrow the gear instead."
+          }
+        },
+        "required": [
+          "version",
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "CostCancel": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why, for everyone in the project to read: 1 to 1000 characters.",
+            "example": "We can borrow the gear instead."
+          }
+        },
+        "required": [
+          "reason"
         ],
         "additionalProperties": false
       },
@@ -26247,6 +26646,893 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CancelRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs": {
+      "get": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "A project's shared costs",
+        "description": "Newest first, for everyone who works in the project.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "approved",
+                "declined",
+                "cancelled"
+              ],
+              "description": "Only costs in this state: `open` for those still to decide."
+            },
+            "required": false,
+            "description": "Only costs in this state: `open` for those still to decide.",
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of costs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Propose what a task's work costs",
+        "description": "Only whoever created the task (403 `not_allowed` for anyone else; 404 `task_not_found` for none), once the project is active (409 `project_forming`). It takes the currency of the agreement in force. Every owner and member has a share, zero for anyone who pays none of it, and the shares add up to the total: otherwise 422 `cost_invalid`, as for a total, deadline or buyer out of bounds. Whoever proposes it approves it; it is approved once everyone with a share approved the same version, and nobody pays before. Working alone, it is approved at once. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The cost: `approved` already when you work in the project alone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}": {
+      "get": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "A shared cost",
+        "description": "For everyone who works in the project. 404 `cost_not_found` for none by that id.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cost.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}/counter": {
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Answer a cost with a counter-offer",
+        "description": "Anyone who works in the project, while the cost is open (409 `cost_not_open`), answering the version they read. The next version changes what you send, keeps the rest, and is checked again as a whole (422 `cost_invalid`; `counter_unchanged` when it changes nothing). Every approval of the version before is gone: only yours counts. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostCounter"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cost at its next version.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}/approve": {
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Approve a cost",
+        "description": "Anyone who works in the project, approving the version they read, while the cost is open (409 `cost_not_open`). The last approval approves the cost, once: from then on it stays as it is. Approving again changes nothing. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostApprovalInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cost: `approved` once yours was the last approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}/decline": {
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Decline a cost",
+        "description": "Anyone who works in the project, declining the version they read, with why, while the cost is open (409 `cost_not_open`), even after approving it: one decline ends the cost. Whoever proposed the version counters it or cancels the cost instead (409 `own_version`). By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostDecline"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The declined cost.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}/cancel": {
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Cancel a cost",
+        "description": "Whoever proposed it, or an owner (403 `not_allowed` for anyone else), with why, before its money is released: a cost that ended already is 409 `cost_ended`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostCancel"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The cancelled cost.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
                 }
               }
             }

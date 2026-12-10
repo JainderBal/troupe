@@ -343,12 +343,14 @@ describe('ProjectService', () => {
       const created = await project(ada, grace);
 
       // An owner hands in only the work of tasks assigned to them (#33), escalates only their own
-      // (#35), and withdraws only the request to cancel they made (#99).
+      // (#35), withdraws only the request to cancel they made (#99), and proposes costs only for
+      // the tasks they created (#42).
       const ownersOwn: Action[] = [
         'submission.create',
         'submission.escalate',
         'message.edit',
         'cancel_request.withdraw',
+        'cost.propose',
       ];
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',
@@ -378,6 +380,8 @@ describe('ProjectService', () => {
           'campaign.read',
           'cancel_request.read',
           'cancel_request.decide',
+          'cost.read',
+          'cost.respond',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
@@ -415,9 +419,9 @@ describe('ProjectService', () => {
         ownActions: ['terms.withdraw'],
       });
       await setStatus(created.id, 'done');
-      // Reading, the campaign and a request to cancel too (#97, #99), taking the page (#90) or
-      // yourself off it (#92) out of reach, and the money, which still comes and goes once the
-      // work is over (#39).
+      // Reading, the campaign, a request to cancel and the costs too (#97, #99, #42), taking the
+      // page (#90) or yourself off it (#92) out of reach, and the money, which still comes and goes
+      // once the work is over (#39).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -431,6 +435,7 @@ describe('ProjectService', () => {
           'money.reconcile',
           'campaign.read',
           'cancel_request.read',
+          'cost.read',
         ],
       });
     });

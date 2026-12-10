@@ -19,6 +19,10 @@ import {
   MemoryShipByWarningRepository,
 } from '../repositories/memory/cancel-requests.js';
 import { CancelRequestLapser } from '../services/cancel-request-lapser.js';
+import { CostLapser } from '../services/cost-lapser.js';
+import { CostService } from '../services/costs.js';
+import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
+import { MemoryCostRepository } from '../repositories/memory/costs.js';
 import { CancelRequestService } from '../services/cancel-requests.js';
 import { CollectionService } from '../services/collection.js';
 import { PledgeService } from '../services/pledges.js';
@@ -166,6 +170,8 @@ export function createMemoryProjects(
     events,
     clock: deps.clock,
   });
+  const costRepository = new MemoryCostRepository(store, unitOfWork);
+  const costLapser = new CostLapser({ costs: costRepository, events, clock: deps.clock });
   const agreementRepository = new MemoryAgreementRepository(store, unitOfWork);
   const roleRepository = new MemoryRoleRepository(store);
   const taskRepository = new MemoryTaskRepository(store);
@@ -198,6 +204,7 @@ export function createMemoryProjects(
       events,
       approvals,
       cancelRequests: cancelLapser,
+      costs: costLapser,
       ids: deps.ids,
     }),
     ...deps,
@@ -232,6 +239,7 @@ export function createMemoryProjects(
     authz,
     proposals,
     cancelRequests: cancelLapser,
+    costs: costLapser,
     events,
     ...deps,
   });
@@ -478,6 +486,7 @@ export function createMemoryProjects(
     events,
     proposals,
     cancelRequests: cancelLapser,
+    costs: costLapser,
     tasks: new TaskUnassigner({
       tasks: taskRepository,
       ops: opsRepository,
@@ -663,8 +672,20 @@ export function createMemoryProjects(
     ledger: ledgerRepository,
     cancelRequests: cancelRequestRepository,
     lapser: cancelLapser,
+    costs: costLapser,
     warnings: shipByWarningRepository,
     proposals,
+    events,
+    ...deps,
+  });
+  const costs = new CostService({
+    unitOfWork,
+    authz,
+    costs: costRepository,
+    tasks: taskRepository,
+    memberships: repositories.memberships,
+    agreements: agreementRepository,
+    maxCents: DEFAULT_COST_MAX_CENTS,
     events,
     ...deps,
   });
@@ -747,6 +768,8 @@ export function createMemoryProjects(
     cancelRequests,
     cancelRequestRepository,
     shipByWarningRepository,
+    costs,
+    costRepository,
     pledgeJobs,
     ledger,
     ledgerJobs,

@@ -39,6 +39,7 @@ import type { MembershipRepository, ProjectRepository } from '../repositories/pr
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertWebActor, type Authz } from './authz.js';
 import type { CancelRequestLapser } from './cancel-request-lapser.js';
+import type { CostLapser } from './cost-lapser.js';
 import type { EventRecorder, NewEvent } from './events.js';
 import type { ProposalCanceller } from './terms.js';
 
@@ -79,6 +80,8 @@ export interface CancelRequestServiceDeps {
   readonly ledger: Pick<LedgerRepository, 'paidOut'>;
   readonly cancelRequests: CancelRequestRepository;
   readonly lapser: CancelRequestLapser;
+  /** Cancels the shared costs not yet released (#42): nothing more is made. */
+  readonly costs: Pick<CostLapser, 'lapse'>;
   readonly warnings: ShipByWarningRepository;
   readonly proposals: ProposalCanceller;
   readonly ids: IdGenerator;
@@ -440,7 +443,8 @@ export class CancelRequestService {
   /**
    * Cancels the project and its campaign, in the caller's unit, under both locks: the request
    * that did it is kept as approved, or, when the 90-day rule did, the one open lapses. The page
-   * closes and an open terms proposal is cancelled: the project is read-only from now on. The
+   * closes, an open terms proposal is cancelled and so is every shared cost not yet released
+   * (#42): the project is read-only from now on. The
    * collection sweep settles the campaign next, at once.
    */
   async #cancel(
@@ -451,13 +455,14 @@ export class CancelRequestService {
     at: Date,
     shipBy: string | null = null,
   ): Promise<void> {
-    const { projects, campaigns, cancelRequests, lapser, proposals, events } = this.#deps;
+    const { projects, campaigns, cancelRequests, lapser, costs, proposals, events } = this.#deps;
     const page = project.pageStatus === 'open' ? closePage(project, at) : {};
     await projects.update({ ...transition(project, 'cancel', at), ...page });
     await campaigns.update(projectCancelledCampaign(campaign, request?.decidedBy ?? null, at));
     await proposals.cancelOpen(project.id, actor, 'project_cancelled');
     if (request === null) await lapser.lapseOpen(project.id, actor, 'project_cancelled');
     else await cancelRequests.update(request);
+    await costs.lapse(project.id, actor, 'project_cancelled');
     const recorded: NewEvent[] = [
       {
         type: 'project.cancelled',

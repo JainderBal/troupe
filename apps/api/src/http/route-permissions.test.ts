@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paymentMetadata } from '../domain/ledger.js';
 import { openCancelRequest } from '../testing/cancel-requests.js';
+import { openCost } from '../testing/costs.js';
 import { createTestApp } from '../testing/http.js';
 import { signedInAs } from '../testing/identity.js';
 import { addMember } from '../testing/projects.js';
@@ -49,6 +50,10 @@ interface Ids {
   readonly incomeId: string;
   /** Ada's open request to cancel the project (#99). */
   readonly cancelRequestId: string;
+  /** A task the caller created, which they may propose a cost for (#42). */
+  readonly ownTaskId: string;
+  /** Ada's open cost, which she and Grace share (#42). */
+  readonly costId: string;
 }
 
 interface Expectation {
@@ -386,6 +391,35 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'owner',
     body: (ids) => ({ requestId: ids.cancelRequestId }),
   },
+  'GET /api/v1/projects/{projectId}/costs': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/costs/{costId}': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/costs': {
+    access: 'member',
+    body: (ids) => ({
+      taskId: ids.ownTaskId,
+      purpose: 'Studio rental',
+      totalCents: 10_000,
+      deadline: '2027-01-15T18:00:00Z',
+      shares: [{ userId: PARAMETER, amountCents: 10_000 }],
+    }),
+  },
+  'POST /api/v1/projects/{projectId}/costs/{costId}/counter': {
+    access: 'member',
+    body: () => ({ basedOnVersion: 1, purpose: 'Stage' }),
+  },
+  'POST /api/v1/projects/{projectId}/costs/{costId}/approve': {
+    access: 'member',
+    body: () => ({ version: 1 }),
+  },
+  'POST /api/v1/projects/{projectId}/costs/{costId}/decline': {
+    access: 'member',
+    body: () => ({ version: 1, reason: 'Too much.' }),
+  },
+  // Only whoever proposed it or an owner cancels: Ada, an owner, proposed it here.
+  'POST /api/v1/projects/{projectId}/costs/{costId}/cancel': {
+    access: 'owner',
+    body: () => ({ reason: 'Not needed.' }),
+  },
   'POST /api/v1/public/pages/{token}/pledges': {
     access: 'public',
     body: () => ({ email: 'backer@example.com', amountCents: 2_500 }),
@@ -461,6 +495,8 @@ function request(
     submissionId: PARAMETER,
     incomeId: PARAMETER,
     cancelRequestId: PARAMETER,
+    ownTaskId: PARAMETER,
+    costId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -478,6 +514,7 @@ function request(
     .replace('{fileId}', ids.fileId)
     .replace('{submissionId}', ids.submissionId)
     .replace('{incomeId}', ids.incomeId)
+    .replace('{costId}', ids.costId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -606,7 +643,8 @@ describe('route permissions', () => {
  * page, through which Margaret applied for the role with a file. Ada and Grace each have a task to
  * hand in, and handed in the work of another (Grace's also stand for Linus's). A backer paid into
  * the project through Stripe, Ada drafted its campaign, and asked to cancel the project (#99),
- * which completing it lapses. Linus is not in it.
+ * which completing it lapses. Ada proposed a cost, for a task of hers, that she and Grace share
+ * (#42), which completing it lapses too. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -745,6 +783,18 @@ async function matrixProject(operation: Operation) {
   const incomeId = recorded.income.id;
   expect((await call('ada', 'POST', 'campaign', CAMPAIGN)).status).toBe(201);
   const { id: cancelRequestId } = await openCancelRequest(projects, projectId, ada);
+  // A task each caller created, to propose a cost for (#42): Grace created each caller's ops task,
+  // Ada the review tasks. And Ada's open cost, for her task, which she and Grace share.
+  const ownTaskIds = new Map([
+    ['linus', taskIds.get('linus')!.taskId],
+    ['grace', taskIds.get('grace')!.taskId],
+    ['ada', reviewIds.get('ada')!.reviewTaskId],
+  ]);
+  const { id: costId } = await openCost(projects, projectId, {
+    proposedBy: ada,
+    taskId: ownTaskIds.get('ada')!,
+    memberIds: [ada, grace],
+  });
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -763,6 +813,8 @@ async function matrixProject(operation: Operation) {
         ...reviewIds.get(owner)!,
         incomeId,
         cancelRequestId,
+        ownTaskId: ownTaskIds.get(owner)!,
+        costId,
       }),
     );
   };

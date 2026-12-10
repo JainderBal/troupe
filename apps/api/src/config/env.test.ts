@@ -61,6 +61,7 @@ describe('loadConfig', () => {
       agentTokens: { pepper: null },
       stripe: null,
       anthropic: null,
+      costs: { maxCents: 1_000_000 },
       runWorker: false,
     });
   });
@@ -125,6 +126,10 @@ describe('loadConfig', () => {
       const config = loadConfig({ ...PRODUCTION, CLERK_JWT_KEY: value });
       expect(config.auth.mode === 'clerk' ? config.auth.jwtKey : undefined).toBe(pem);
     }
+  });
+
+  it('reads the most one shared cost may be (#42)', () => {
+    expect(loadConfig({ COST_MAX_CENTS: '250000' }).costs).toEqual({ maxCents: 250_000 });
   });
 
   it('reads the optional integrations when they are set', () => {
@@ -341,6 +346,9 @@ describe('loadConfig', () => {
     ['S3_REGION', 'US East', /region/],
     ['ANTHROPIC_API_KEY', 'abc', /Anthropic API key/],
     ['ANTHROPIC_MODEL', 'Claude Opus', /model id/],
+    ['COST_MAX_CENTS', '99', /at least 100/],
+    ['COST_MAX_CENTS', '100000001', /at most 100000000/],
+    ['COST_MAX_CENTS', '2500.5', /whole number/],
   ])('rejects %s=%s', (variable, value, message) => {
     expect(problemsOf({ [variable]: value })).toContainEqual({
       variable,

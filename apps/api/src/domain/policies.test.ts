@@ -102,6 +102,12 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'cancel_request.create': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'cancel_request.decide': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'cancel_request.withdraw': { owner: ROLE, member: ROLE, joining: ROLE },
+  // Shared costs (#42): everyone who works in the project reads and answers them; only a task's
+  // creator proposes what its work costs, and only they, or an owner, cancel a cost.
+  'cost.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'cost.propose': { owner: ROLE, member: ROLE, joining: ROLE },
+  'cost.respond': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'cost.cancel': { owner: ALLOWED, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -112,8 +118,8 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * how deliveries are approved (#33), approve a delivery or ask for changes to it (#34), or ask
  * for reviews of one or escalate it (#35), reconcile the ledger with Stripe (#39), which can
  * record income, draft or launch a campaign (#97), or ask for, decide on or even read a request
- * to cancel the project (#99). Making agent tokens is no project action: the token service
- * refuses agents itself.
+ * to cancel the project (#99), or propose, answer or cancel a shared cost (#42). Making agent
+ * tokens is no project action: the token service refuses agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -151,13 +157,16 @@ const PERSON_ONLY: readonly Action[] = [
   'cancel_request.create',
   'cancel_request.decide',
   'cancel_request.withdraw',
+  'cost.propose',
+  'cost.respond',
+  'cost.cancel',
 ];
 
 /**
  * Actions that still work once a project is done or cancelled (#99): reading it, its work, its
  * page, its applications (#93) and its chat, taking the page out of reach (#90), taking yourself
- * off it (#92), and its money, which can still come in (#39), its campaign (#97) and the request
- * that cancelled it.
+ * off it (#92), and its money, which can still come in (#39), its campaign (#97), the request
+ * that cancelled it, and its shared costs (#42).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
@@ -171,6 +180,7 @@ const OPEN_WHEN_DONE: readonly Action[] = [
   'money.reconcile',
   'campaign.read',
   'cancel_request.read',
+  'cost.read',
 ];
 
 describe('the permission policy', () => {
@@ -276,6 +286,8 @@ describe('the permission policy', () => {
         'message.delete',
         'asset.delete',
         'cancel_request.withdraw',
+        'cost.propose',
+        'cost.cancel',
       ]);
       expect(permissions.actions).not.toContain('project.update');
     });
@@ -292,12 +304,14 @@ describe('permissionsOf', () => {
   it('lists what an owner, a member, a joining member and an agent may do', () => {
     // An owner hands in only the work assigned to them (#33), escalates only their own (#35), and
     // edits only their own messages.
-    // An owner withdraws only the request to cancel they made (#99).
+    // An owner withdraws only the request to cancel they made (#99), and proposes costs only for
+    // the tasks they created (#42).
     const ownersOwn: Action[] = [
       'submission.create',
       'submission.escalate',
       'message.edit',
       'cancel_request.withdraw',
+      'cost.propose',
     ];
     expect(permissionsOf(subject())).toEqual({
       actions: ACTIONS.filter((action) => !ownersOwn.includes(action)),
@@ -325,6 +339,8 @@ describe('permissionsOf', () => {
         'campaign.read',
         'cancel_request.read',
         'cancel_request.decide',
+        'cost.read',
+        'cost.respond',
       ],
       ownActions: [
         'terms.withdraw',
@@ -338,6 +354,8 @@ describe('permissionsOf', () => {
         'message.delete',
         'asset.delete',
         'cancel_request.withdraw',
+        'cost.propose',
+        'cost.cancel',
       ],
     });
     // The project, its roles, members and terms, and nothing of the work (#94).
@@ -409,6 +427,7 @@ describe('permissionsOf', () => {
         'money.reconcile',
         'campaign.read',
         'cancel_request.read',
+        'cost.read',
       ],
       ownActions: [],
     });

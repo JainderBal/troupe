@@ -52,6 +52,7 @@ import {
   PostgresShipByWarningRepository,
 } from './infra/db/cancel-request-repository.js';
 import { PostgresPledgeRepository } from './infra/db/pledge-repository.js';
+import { PostgresCostRepository } from './infra/db/cost-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
@@ -135,6 +136,7 @@ import {
   MemoryShipByWarningRepository,
 } from './repositories/memory/cancel-requests.js';
 import { MemoryPledgeRepository } from './repositories/memory/pledges.js';
+import { MemoryCostRepository } from './repositories/memory/costs.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
@@ -170,6 +172,7 @@ import type {
   ShipByWarningRepository,
 } from './repositories/cancel-requests.js';
 import type { PledgeRepository } from './repositories/pledges.js';
+import type { CostRepository } from './repositories/costs.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
 import type { TaskRepository } from './repositories/tasks.js';
@@ -242,6 +245,8 @@ import { CollectionService, collectionEventHandlers } from './services/collectio
 import { CampaignService } from './services/campaigns.js';
 import { CancelRequestLapser } from './services/cancel-request-lapser.js';
 import { CancelRequestService } from './services/cancel-requests.js';
+import { CostLapser } from './services/cost-lapser.js';
+import { CostService } from './services/costs.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -738,6 +743,11 @@ function createCancelRequestRepository(persistence: Persistence): CancelRequestR
   return new MemoryCancelRequestRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createCostRepository(persistence: Persistence): CostRepository {
+  if (persistence.kind === 'postgres') return new PostgresCostRepository(persistence.unitOfWork);
+  return new MemoryCostRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createShipByWarningRepository(persistence: Persistence): ShipByWarningRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresShipByWarningRepository(persistence.unitOfWork);
@@ -1042,6 +1052,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     events,
     clock,
   });
+  const costRepository = createCostRepository(persistence);
+  const costLapser = new CostLapser({ costs: costRepository, events, clock });
   const agreementRepository = createAgreementRepository(persistence);
   const campaignRepository = createCampaignRepository(persistence);
   const pledgeRepository = createPledgeRepository(persistence);
@@ -1078,6 +1090,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       ids,
       approvals,
       cancelRequests: cancelLapser,
+      costs: costLapser,
     }),
     ids,
     clock,
@@ -1097,6 +1110,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     authz,
     proposals,
     cancelRequests: cancelLapser,
+    costs: costLapser,
     events,
     clock,
     logger,
@@ -1293,6 +1307,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     events,
     proposals,
     cancelRequests: cancelLapser,
+    costs: costLapser,
     tasks: new TaskUnassigner({
       tasks: taskRepository,
       ops: opsRepository,
@@ -1535,8 +1550,22 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ledger: ledgerRepository,
     cancelRequests: cancelRequestRepository,
     lapser: cancelLapser,
+    costs: costLapser,
     warnings: createShipByWarningRepository(persistence),
     proposals,
+    ids,
+    events,
+    clock,
+    logger,
+  });
+  const costs = new CostService({
+    unitOfWork,
+    authz,
+    costs: costRepository,
+    tasks: taskRepository,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    maxCents: config.costs.maxCents,
     ids,
     events,
     clock,
@@ -1705,6 +1734,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     pledges,
     collection,
     cancelRequests,
+    costs,
     ops,
     chat,
     reads,

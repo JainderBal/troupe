@@ -2920,7 +2920,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§52).
+its column (§53).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3178,7 +3178,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§52);
+application and with its project, each through an index leading with its column (§53);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3265,7 +3265,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§52). `release_day` joins both notification type checks.
+leading with those columns (§53). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3367,7 +3367,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§52). Lists read the
+revision with its submission, through indexes leading with those columns (§53). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3466,10 +3466,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§52). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§53). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§52).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§53).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3606,7 +3606,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§52). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§53). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3915,7 +3915,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§52); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§53); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4222,7 +4222,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§52).
+`ended_by` doesn't cascade (§53).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4288,8 +4288,9 @@ flowchart TD
   checks again that the campaign collected and that nobody was paid out. Then the project is
   `cancelled` (`cancelledAt`) and its page closed; the campaign is `cancelled`, `endedBy` the
   member whose approval was the last, and unsettled again (`settledAt` null); an open terms
-  proposal is cancelled (`terms.cancelled`, reason `project_cancelled`); and the request is
-  `approved`, `decidedBy` that member. Two last approvals at once take turns on the project's
+  proposal is cancelled (`terms.cancelled`, reason `project_cancelled`), and so is every shared
+  cost not yet released (`cost.cancelled`, §52); and the request is `approved`, `decidedBy` that
+  member. Two last approvals at once take turns on the project's
   lock, so the project is cancelled once. Nothing in the unit calls Stripe.
 - **Read-only.** A cancelled project still reads, to everyone who worked in it and in its ledger,
   and changes no more: its details, its terms, its tasks, completing it and asking again are 409
@@ -4310,7 +4311,7 @@ flowchart TD
 - **What's owed.** The ledger page (§47) adds `refundsOwed`: per currency, what the paid pledges of
   a failed or cancelled campaign have still to get back, and how many backers, leaving out
   disputed payments, which the backer's bank settles (§50). It is empty once every refund is made.
-- **Costs stay.** Backers' money never repays the costs members paid (#43).
+- **Costs stay members'.** Backers' money never repays the costs members paid (#43).
 
 ### The 90-day rule
 
@@ -4347,7 +4348,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§52).
+keys don't cascade (§53).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4362,7 +4363,127 @@ time zones; `test/cancel-requests.pg.test.ts` two last approvals at once, in Pos
 refunds owed; `src/jobs/cancel-requests.test.ts` the sweep's schedule; and the notifications',
 emails', permissions' and route matrix's own tests what cancelling adds to them.
 
-## 52. Conventions
+## 52. Shared costs (#42)
+
+Some work costs money: a studio, gear, travel. Whoever created the task proposes what it costs and
+how everyone shares it, and the cost is approved only once every owner and member has approved the
+same version, by hand ([ADR 0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)).
+Backers' money never pays a cost: members pay their shares (#43), and the terms say whether costs
+are repaid first when the project pays out (§40, #40).
+
+```mermaid
+flowchart TD
+  creator["The task's creator, in the web app"] -->|POST …/costs| open["open: version 1, approved by its proposer"]
+  open -->|POST …/approve, by each owner and member| open
+  open -->|POST …/counter: the next version, approved only by whoever countered| open
+  open -->|the last approval of a version| approved["approved"]
+  open -->|POST …/decline, by anyone but the version's proposer| declined["declined"]
+  open -->|POST …/cancel, by its proposer or an owner| cancelled["cancelled"]
+  approved -->|POST …/cancel| cancelled
+  open -->|the team changes, or the project ends| lapsed["cancelled by Troupe, saying why"]
+  approved -->|the team changes, or the project is cancelled| lapsed
+```
+
+### Proposing
+
+- **For a task you created.** `POST /api/v1/projects/{projectId}/costs` with
+  `{ taskId, purpose, totalCents, deadline, buyerId?, receiptRequired?, shares }` answers 201 with
+  the cost open, version 1, approved by whoever proposed it. Only the task's creator proposes for
+  it, owners included (403 `not_allowed`; an unknown task is 404 `task_not_found`), and only in an
+  active project (409 `project_forming` or `project_done`). The currency is the agreement's (§40).
+- **The terms.** `purpose` is one line of 1 to 200 characters. `totalCents` is from one unit of the
+  currency to `COST_MAX_CENTS`, in whole cents. `deadline`, by when every share is to be paid
+  (#43), is 1 to 60 days away. `buyerId`, who pays the vendor and gets the money once it is
+  released (#44), works in the project: whoever proposes it when left out. `receiptRequired` is
+  true when left out.
+- **A share each.** The shares name every owner and member once, and nobody still joining (§39),
+  who isn't part of costs. They are all amounts in cents, 0 or more, that add up to the total, or
+  all basis points that add up to 10,000, which `allocate` (§4) turns into amounts that add up to
+  the total to the cent. A zero share lets one member cover the whole cost. They are kept in the
+  order everyone joined. Every rule broken is reported at once: 422 `cost_invalid`.
+- **The most a cost is.** `COST_MAX_CENTS`, from 100 to 100,000,000, is 1,000,000 cents (10,000
+  units of the currency) unless set.
+
+### Deciding
+
+- **Everyone approves the same version.** `POST …/costs/{costId}/approve` with `{ version }` adds
+  the caller's approval; approving again changes nothing. Once everyone with a share has approved
+  the version, the cost is `approved`, `decidedBy` whoever approved last. Proposing approves, so a
+  cost an owner working alone proposes is approved at once. Two last approvals at once take turns
+  on the project's lock, then the cost's, so the cost is approved once.
+- **A counter-offer starts over.** `POST …/counter` with `{ basedOnVersion, … }` changes any of the
+  terms, leaving out what stays as it was, and makes the next version, approved only by whoever
+  countered: everyone else approves again. A counter-offer that changes nothing is 422
+  (`counter_unchanged`).
+- **The version you read.** Answering a version that a counter-offer replaced meanwhile is 409
+  `cost_version_superseded`, with the current version in `details`. Countering, approving or
+  declining a cost that is no longer open is 409 `cost_not_open`.
+- **Declining ends it.** `POST …/decline` with `{ version, reason }` ends the cost, from anyone with
+  a share but the version's own proposer (409 `own_version`), who cancels instead. A reason is 1 to
+  1,000 characters (422 `cost_reason_invalid`).
+- **Cancelling.** `POST …/cancel` with `{ reason }` ends an open or approved cost, by whoever
+  proposed it or an owner (403 `not_allowed`). A cost that ended is 409 `cost_ended`.
+- **By hand only.** No Claude Code reads, proposes or decides on a cost: no MCP tool offers one
+  yet (#45), an agent token is 401 `agent_token_not_accepted` on these routes as on every REST
+  route (§28), and the service refuses any agent with 403 `agent_not_allowed`.
+
+### When the team or the project changes
+
+A cost asks the team as it is. When the team changes or the project ends, Troupe cancels the costs
+not yet released, in the same unit as the change, by nobody (`decidedBy` null) and saying why
+(`lapseReason`):
+
+| What happens                                                    | `lapseReason`       | Costs cancelled                                     |
+| --------------------------------------------------------------- | ------------------- | --------------------------------------------------- |
+| Someone still joining becomes a member, through new terms (§39) | `member_joined`     | Open and approved                                   |
+| An owner or member leaves, or is removed                        | `member_left`       | Open and approved                                   |
+| The project is completed (§19)                                  | `project_completed` | Open only: approved costs are still paid (#43, #44) |
+| The project is cancelled, by hand or by the 90-day rule (§51)   | `project_cancelled` | Open and approved                                   |
+
+Someone still joining who leaves changes nothing. Deleting a task keeps its costs, without the task
+(`taskId` null).
+
+| Endpoint                                                   | Who                  | Does                                       |
+| ---------------------------------------------------------- | -------------------- | ------------------------------------------ |
+| `GET /api/v1/projects/{projectId}/costs`                   | owners, members      | Newest first, a page at a time; `?status=` |
+| `GET /api/v1/projects/{projectId}/costs/{costId}`          | owners, members      | One cost                                   |
+| `POST /api/v1/projects/{projectId}/costs`                  | the task's creator   | 201, a cost open                           |
+| `POST /api/v1/projects/{projectId}/costs/{costId}/counter` | owners, members      | `{ basedOnVersion, … }`: the next version  |
+| `POST /api/v1/projects/{projectId}/costs/{costId}/approve` | owners, members      | `{ version }`: approves                    |
+| `POST /api/v1/projects/{projectId}/costs/{costId}/decline` | owners, members      | `{ version, reason }`: ends it             |
+| `POST /api/v1/projects/{projectId}/costs/{costId}/cancel`  | its proposer, owners | `{ reason }`: ends it                      |
+
+Each answers with the cost and `awaiting`: who has a share and hasn't approved its version yet, in
+the order they joined. The policy (§15) adds `cost.read` (owners and members, still in a done
+project), `cost.propose` (owners and members, `own`: for the tasks they created), `cost.respond`
+(owners and members: countering, approving and declining) and `cost.cancel` (owners, and members
+`own`: the costs they proposed).
+
+Events, to members, each with the cost and its version: `cost.proposed` (with the task, total and
+currency), `cost.countered` (with the version it answered and the total), `cost.member_approved`
+(with who), `cost.approved` (with the total, currency and buyer), `cost.declined` and
+`cost.cancelled` (with `lapseReason`, null when a person cancelled it). They reach the activity feed
+(§20) and realtime (§25); none is a notification yet.
+
+Migration `0048_shared_costs` adds `costs`, `cost_shares` (one per person and cost, in order) and
+`cost_approvals` (one per person, cost and version: a counter-offer's version starts with no
+approvals but its proposer's, and the earlier versions' stay as the record of who approved what).
+Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
+`costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
+total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
+buys, approves or decides is a person, so those keys don't cascade (§53).
+
+Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
+cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
+paging and the costs not yet released, on memory and Postgres, with Postgres's checks and
+cascades; `src/services/costs.test.ts` proposing, countering, unanimity, two approvals at once,
+declining, cancelling, reading, every refusal, Claude Code and each lapse;
+`src/services/cancel-requests.test.ts` a cancelled project's costs; `test/costs.pg.test.ts` two
+last approvals at once, and an approval racing a counter-offer, in Postgres;
+`src/http/routes/costs.test.ts` the routes, their refusals and an agent token; and the
+configuration's, permissions' and route matrix's own tests what costs add to them.
+
+## 53. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -4378,7 +4499,7 @@ emails', permissions' and route matrix's own tests what cancelling adds to them.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 53. Decision records
+## 54. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -4414,3 +4535,4 @@ emails', permissions' and route matrix's own tests what cancelling adds to them.
 | [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)              | Pledges save a card, charged at the deadline              |
 | [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)       | Pledges charged by a sweep, each payment kept first       |
 | [0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md) | Funded projects cancelled by everyone, or the 90-day rule |
+| [0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)            | Shared costs approved by everyone, per version            |
