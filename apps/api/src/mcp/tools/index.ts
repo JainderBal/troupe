@@ -9,6 +9,7 @@ import { noteTools } from './notes.js';
 import { projectTools } from './projects.js';
 import { proposalTools } from './proposals.js';
 import { roleTools } from './roles.js';
+import { submissionTools } from './submissions.js';
 import { taskTools } from './tasks.js';
 
 /** Every tool the MCP endpoint offers, in the order agents see them. */
@@ -21,6 +22,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
     ...kitTools(services),
     ...briefTools(services),
     ...taskTools(services),
+    ...submissionTools(services),
     ...noteTools(services),
     ...chatTools(services),
     ...proposalTools(services),
