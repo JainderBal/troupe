@@ -2,12 +2,14 @@ import type { z } from 'zod';
 import type { SessionEffect } from '../services/agent-activity.js';
 import type { AgentCaller, AgentCallService } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
+import type { AgentReviewService } from '../services/agent-reviews.js';
 import type { AgentWorkService } from '../services/agent-work.js';
 import type { ApplicantNoteService } from '../services/applicant-notes.js';
 import type { ApplicationService } from '../services/applications.js';
 import type { AssetService } from '../services/assets.js';
 import type { BriefService } from '../services/briefs.js';
 import type { ChatService } from '../services/chat.js';
+import type { CheckService } from '../services/checks.js';
 import type { KitService } from '../services/kits.js';
 import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
@@ -21,6 +23,7 @@ import type { TaskService } from '../services/tasks.js';
 /** The services tools call: all of Troupe an agent can reach. */
 export interface McpServices {
   readonly agentCalls: AgentCallService;
+  readonly agentReviews: AgentReviewService;
   readonly agentTokens: AgentTokenService;
   readonly agentWork: AgentWorkService;
   readonly applicantNotes: ApplicantNoteService;
@@ -28,6 +31,7 @@ export interface McpServices {
   readonly assets: AssetService;
   readonly briefs: BriefService;
   readonly chat: ChatService;
+  readonly checks: CheckService;
   readonly kits: KitService;
   readonly notes: NoteService;
   readonly profiles: ProfileService;

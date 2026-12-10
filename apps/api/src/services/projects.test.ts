@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Conflict, Forbidden, InvalidState, NotFound, Validation } from '../domain/errors.js';
-import { ACTIONS } from '../domain/policies.js';
+import { type Action, ACTIONS } from '../domain/policies.js';
 import type { Project } from '../domain/projects.js';
 import type { Actor } from '../domain/users.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
@@ -319,13 +319,13 @@ describe('ProjectService', () => {
       const [ada, grace] = [await signIn('ada'), await signIn('grace')];
       const created = await project(ada, grace);
 
-      // An owner hands in only the work of tasks assigned to them (#33).
+      // An owner hands in only the work of tasks assigned to them (#33), and escalates only their
+      // own (#35).
+      const ownersOwn: Action[] = ['submission.create', 'submission.escalate', 'message.edit'];
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',
-        actions: ACTIONS.filter(
-          (action) => action !== 'submission.create' && action !== 'message.edit',
-        ),
-        ownActions: ['submission.create', 'message.edit'],
+        actions: ACTIONS.filter((action) => !ownersOwn.includes(action)),
+        ownActions: ownersOwn,
       });
       expect(await memory.projects.permissions(grace, created.id)).toMatchObject({
         role: 'member',
@@ -340,6 +340,7 @@ describe('ProjectService', () => {
           'terms.propose',
           'terms.respond',
           'task.create',
+          'submission.agent_review',
           'task.propose',
           'note.add',
           'message.post',
@@ -348,7 +349,7 @@ describe('ProjectService', () => {
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
-      // person's kit (#52).
+      // person's kit (#52), and reviews teammates' work as advice (#35).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -357,6 +358,7 @@ describe('ProjectService', () => {
           'application.read',
           'application.note',
           'task.update',
+          'submission.agent_review',
           'task.propose',
           'note.add',
           'message.post',

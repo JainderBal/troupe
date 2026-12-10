@@ -17,6 +17,7 @@ import type {
 import { UnitOfWorkRequiredError } from '../unit-of-work.js';
 import { AGENT_SESSIONS } from './agent-sessions.js';
 import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
+import { AGENT_REVIEW_REQUESTS, AGENT_REVIEWS } from './agent-reviews.js';
 import { APPLICANT_NOTES } from './applicant-notes.js';
 import { KIT_TEMPLATES, MEMBER_KITS, RELEASE_REMINDERS } from './kits.js';
 import { APPLICATIONS } from './applications.js';
@@ -29,6 +30,7 @@ import { PAGE_VISITORS, PAGE_VISITS } from './page-visits.js';
 import { ROLES } from './roles.js';
 import {
   REVIEW_POLICIES,
+  SUBMISSION_ESCALATIONS,
   SUBMISSION_REVIEWS,
   SUBMISSION_REVISIONS,
   SUBMISSIONS,
@@ -90,6 +92,9 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #submissionRevisions: MemoryTable<ProjectRow>;
   readonly #reviewPolicies: MemoryTable<ProjectRow>;
   readonly #submissionReviews: MemoryTable<ProjectRow>;
+  readonly #submissionEscalations: MemoryTable<ProjectRow>;
+  readonly #agentReviewRequests: MemoryTable<ProjectRow>;
+  readonly #agentReviews: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -126,6 +131,9 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#submissionRevisions = new MemoryTable(store, SUBMISSION_REVISIONS);
     this.#reviewPolicies = new MemoryTable(store, REVIEW_POLICIES);
     this.#submissionReviews = new MemoryTable(store, SUBMISSION_REVIEWS);
+    this.#submissionEscalations = new MemoryTable(store, SUBMISSION_ESCALATIONS);
+    this.#agentReviewRequests = new MemoryTable(store, AGENT_REVIEW_REQUESTS);
+    this.#agentReviews = new MemoryTable(store, AGENT_REVIEWS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -204,6 +212,9 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#submissionRevisions,
       this.#reviewPolicies,
       this.#submissionReviews,
+      this.#submissionEscalations,
+      this.#agentReviewRequests,
+      this.#agentReviews,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;

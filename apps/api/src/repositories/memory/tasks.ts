@@ -17,7 +17,13 @@ import { AGENT_SESSIONS } from './agent-sessions.js';
 import { MemoryAssetTables } from './assets.js';
 import { NOTES } from './notes.js';
 import type { MemoryStore } from './store.js';
-import { SUBMISSION_REVIEWS, SUBMISSION_REVISIONS, SUBMISSIONS } from './submissions.js';
+import { AGENT_REVIEW_REQUESTS, AGENT_REVIEWS } from './agent-reviews.js';
+import {
+  SUBMISSION_ESCALATIONS,
+  SUBMISSION_REVIEWS,
+  SUBMISSION_REVISIONS,
+  SUBMISSIONS,
+} from './submissions.js';
 import { MemoryTable } from './table.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 
@@ -57,8 +63,11 @@ export class MemoryTaskRepository implements TaskRepository {
   readonly #proposals: MemoryTable<TaskProposal>;
   readonly #sessions: MemoryTable<AgentSession>;
   readonly #submissions: MemoryTable<{ readonly id: string; readonly taskId: string }>;
-  readonly #revisions: MemoryTable<{ readonly id: string; readonly submissionId: string }>;
-  readonly #reviews: MemoryTable<{ readonly id: string; readonly submissionId: string }>;
+  /** What goes with a submission: its revisions, reviews (#34), escalations and checks (#35). */
+  readonly #ofSubmissions: readonly MemoryTable<{
+    readonly id: string;
+    readonly submissionId: string;
+  }>[];
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -75,8 +84,13 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#proposals = new MemoryTable(store, TASK_PROPOSALS);
     this.#sessions = new MemoryTable(store, AGENT_SESSIONS);
     this.#submissions = new MemoryTable(store, SUBMISSIONS);
-    this.#revisions = new MemoryTable(store, SUBMISSION_REVISIONS);
-    this.#reviews = new MemoryTable(store, SUBMISSION_REVIEWS);
+    this.#ofSubmissions = [
+      SUBMISSION_REVISIONS,
+      SUBMISSION_REVIEWS,
+      SUBMISSION_ESCALATIONS,
+      AGENT_REVIEW_REQUESTS,
+      AGENT_REVIEWS,
+    ].map((name) => new MemoryTable(store, name));
   }
 
   nextNumber(projectId: string): Promise<number> {
@@ -168,11 +182,10 @@ export class MemoryTaskRepository implements TaskRepository {
     }
     for (const submission of this.#submissions.all()) {
       if (submission.taskId !== id) continue;
-      for (const revision of this.#revisions.all()) {
-        if (revision.submissionId === submission.id) this.#revisions.delete(revision.id);
-      }
-      for (const review of this.#reviews.all()) {
-        if (review.submissionId === submission.id) this.#reviews.delete(review.id);
+      for (const table of this.#ofSubmissions) {
+        for (const row of table.all()) {
+          if (row.submissionId === submission.id) table.delete(row.id);
+        }
       }
       this.#submissions.delete(submission.id);
     }

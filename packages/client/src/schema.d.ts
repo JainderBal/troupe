@@ -8200,7 +8200,7 @@ export interface paths {
         put?: never;
         /**
          * Review work handed in
-         * @description Owners only, by hand in the web app: no agent reviews. Name the revision you reviewed; only its latest is reviewed (409 `stale_revision`, with `details.currentRevision`). `request_changes` needs a comment: it sends the work back, and its task moves to the top of `in_progress`. An approval counts for its revision alone, once per owner (409 `already_approved`). Once as many owners as the review policy asks approve it, other than its submitter, it is approved: its task moves to `done` and its part counts as delivered. A project's only owner approves their own work when the policy allows it, and the approval is flagged (403 `self_approval_off` when it does not); any other submitter is reviewed by other owners (403 `own_submission`). Send an Idempotency-Key so a retry does not review it twice.
+         * @description Owners only, by hand in the web app: no agent reviews. Name the revision you reviewed; only its latest is reviewed (409 `stale_revision`, with `details.currentRevision`). `request_changes` needs a comment: it sends the work back, and its task moves to the top of `in_progress`. An approval counts for its revision alone, once per owner (409 `already_approved`). Once as many owners as the review policy asks approve it, other than its submitter, it is approved: its task moves to `done` and its part counts as delivered. A project's only owner approves their own work when the policy allows it, and the approval is flagged (403 `self_approval_off` when it does not); any other submitter is reviewed by other owners (403 `own_submission`). While the rule checks find something blocking in the revision, approving it waits for its submitter to escalate it (409 `blocking_findings`, with the codes in `details.codes`); asking for changes never waits. Send an Idempotency-Key so a retry does not review it twice.
          */
         post: {
             parameters: {
@@ -8336,6 +8336,414 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["Deliverables"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/findings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * See what the rule checks find in work handed in
+         * @description Troupe's rules read the latest revision under the agreement in force: a deliverable the agreement doesn't have blocks approval; falling short of a deliverable's quantity, or a first hand-in after the task's or the deliverable's due date (in the project's time zone), is a warning; going past the quantity is info, and so is each link, which Troupe never opens.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    submissionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Its checks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Checks"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/escalate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask the owners to decide despite the checks
+         * @description Its submitter only, by hand in the web app, once per revision (409 `already_escalated`), while the work is open for review and the rules find something blocking in its latest revision (409 `nothing_to_escalate`). The owners then approve it or ask for changes as usual, and the approval that approves it records the findings it overrode. Approvals already given that meet the rule approve it at once. A new revision is checked afresh.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    submissionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The submission as it is now, and its checks. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EscalationOutcome"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/review-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask teammates' Claude Code to review work handed in
+         * @description Its submitter or an owner, by hand in the web app. Every other member whose Claude Code is connected then sees the request (`list_review_requests`) while the work is open for review, and may post one review of each revision: advice, never an approval. Asking again gives the request made already.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    submissionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The request made already. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReviewRequest"];
+                    };
+                };
+                /** @description The request, made now. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReviewRequest"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/agent-reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read teammates' Claude Code reviews of work handed in */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    submissionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The request for reviews, and the reviews. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AgentReviewList"];
                     };
                 };
                 /** @description The request does not match the API contract. */
@@ -15055,12 +15463,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -16662,6 +17070,96 @@ export interface components {
             pieces: number;
             /** Format: date-time */
             approvedAt: string;
+        };
+        /** @description The rule checks on a submission's latest revision. */
+        Checks: {
+            /** Format: uuid */
+            submissionId: string;
+            /** @description Its latest revision, which the rules read. */
+            revision: number;
+            deliverable: components["schemas"]["Deliverable"] & (Record<string, never> | null);
+            /** @description What Troupe's rules find in it now, under the agreement in force: worked out on every read, so a new revision or a new agreement shows at once. */
+            findings: components["schemas"]["Finding"][];
+            /**
+             * @description The codes of its blocking findings, each once.
+             * @example [
+             *       "deliverable_not_agreed"
+             *     ]
+             */
+            blocking: string[];
+            /** @description Whether approval waits: something blocks it, and its submitter has not escalated this revision. */
+            held: boolean;
+            /** @description Its submitter's escalation of the latest revision; or null. */
+            escalation: {
+                /** @description The blocking findings it overrides. */
+                codes: string[];
+                escalatedBy: components["schemas"]["Person"];
+                /** Format: date-time */
+                createdAt: string;
+            } | null;
+        };
+        /** @description Something a check found in a delivery. */
+        Finding: {
+            /**
+             * @description `rules`, Troupe's own checks; or `agent`, a teammate's Claude Code.
+             * @enum {string}
+             */
+            source: "rules" | "agent";
+            /**
+             * @description Only a `blocking` finding from the rules holds approval, until the submitter escalates the work.
+             * @enum {string}
+             */
+            severity: "blocking" | "warning" | "info";
+            /** @example incomplete */
+            code: string;
+            /**
+             * @description From `agent`, the agent's own words: show them as text.
+             * @example This brings its deliverable to 2 of the 3 pieces it asks for.
+             */
+            message: string;
+            /**
+             * @description What in the delivery it is about, as `links.0`; null for all of it.
+             * @example null
+             */
+            target: string | null;
+        };
+        EscalationOutcome: {
+            submission: components["schemas"]["SubmissionSummary"] & unknown;
+            checks: components["schemas"]["Checks"];
+        };
+        /** @description A request that teammates' Claude Code review a submission: one per submission, open while the work is open for review. */
+        ReviewRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            submissionId: string;
+            requestedBy: components["schemas"]["Person"] & unknown;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AgentReviewList: {
+            request: components["schemas"]["ReviewRequest"] & (Record<string, never> | null);
+            /** @description Every revision's, the latest first. */
+            items: components["schemas"]["AgentReview"][];
+        };
+        /** @description A teammate's Claude Code review of one revision: advice, which never approves work or holds its approval. */
+        AgentReview: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            submissionId: string;
+            /**
+             * @description The revision it is about.
+             * @example 1
+             */
+            revision: number;
+            reviewer: components["schemas"]["Person"] & unknown;
+            /** @enum {string} */
+            verdict: "pass" | "fail";
+            /** @description Each from `agent`, as posted. */
+            findings: components["schemas"]["Finding"][];
+            /** Format: date-time */
+            createdAt: string;
         };
         AgreementPage: {
             items: components["schemas"]["Agreement"][];

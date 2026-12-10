@@ -138,6 +138,20 @@ describe.each(ERAS)('handing in work, %s era', (era) => {
         via: 'claude_code',
         submittedAt: expect.any(String) as string,
       },
+      // The rule checks (#35): Troupe never opens the link, so a person checks it.
+      checks: {
+        findings: [
+          {
+            severity: 'info',
+            code: 'link_unchecked',
+            message: 'Troupe never opens links: check this one yourself.',
+            target: 'links.0',
+          },
+        ],
+        blocking: [],
+        held: false,
+        escalated: false,
+      },
     });
     // Handing in finishes the session start_work opened, every call in between counted.
     const { items } = (await api('GET', `/api/v1/projects/${film}/agent-activity`, 'ada')) as {
@@ -222,12 +236,16 @@ describe.each(ERAS)('handing in work, %s era', (era) => {
       ),
     ).toMatchObject({ status: 'open', latest: { links: [{ untrusted: CUT }] } });
 
-    // Only people review work, approve it, ask for changes, withdraw it or change how it is
-    // reviewed (#34).
+    // Only people approve work, ask for changes, withdraw it or change how it is reviewed (#34).
+    // Agents review a teammate's work only as advice (#35).
     const names = (await grace.listTools()).tools.map(({ name }) => name);
     expect(names).toEqual(expect.arrayContaining(['request_upload', 'complete_upload']));
-    expect(
-      names.filter((name) => /approv|withdraw|review|request_changes|changes/.test(name)),
-    ).toEqual([]);
+    expect(names.filter((name) => /approv|withdraw|request_changes|changes/.test(name))).toEqual(
+      [],
+    );
+    expect(names.filter((name) => name.includes('review'))).toEqual([
+      'list_review_requests',
+      'post_review_findings',
+    ]);
   });
 });

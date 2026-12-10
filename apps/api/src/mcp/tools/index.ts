@@ -8,6 +8,7 @@ import { kitTools } from './kits.js';
 import { noteTools } from './notes.js';
 import { projectTools } from './projects.js';
 import { proposalTools } from './proposals.js';
+import { reviewTools } from './reviews.js';
 import { roleTools } from './roles.js';
 import { submissionTools } from './submissions.js';
 import { taskTools } from './tasks.js';
@@ -23,6 +24,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
     ...briefTools(services),
     ...taskTools(services),
     ...submissionTools(services),
+    ...reviewTools(services),
     ...noteTools(services),
     ...chatTools(services),
     ...proposalTools(services),

@@ -1,3 +1,4 @@
+import { alreadyEscalated, type Escalation } from '../../domain/checks.js';
 import { alreadyApproved, type ApprovedDelivery, type Review } from '../../domain/reviews.js';
 import type { ReviewPolicy, Revision, Submission } from '../../domain/submissions.js';
 import { isActive, submissionNotFound } from '../../domain/submissions.js';
@@ -11,6 +12,7 @@ export const SUBMISSIONS = 'submissions';
 export const SUBMISSION_REVISIONS = 'submission_revisions';
 export const REVIEW_POLICIES = 'review_policies';
 export const SUBMISSION_REVIEWS = 'submission_reviews';
+export const SUBMISSION_ESCALATIONS = 'submission_escalations';
 
 /** A revision, keyed `<submissionId>:<number>`, with its project for a project's deletion. */
 type RevisionRow = Revision & { readonly id: string; readonly projectId: string };
@@ -18,6 +20,8 @@ type RevisionRow = Revision & { readonly id: string; readonly projectId: string 
 type PolicyRow = ReviewPolicy & { readonly id: string };
 /** A review, with its project for a project's deletion. */
 type ReviewRow = Review & { readonly projectId: string };
+/** An escalation, keyed `<submissionId>:<revision>`, with its project. */
+type EscalationRow = Escalation & { readonly id: string; readonly projectId: string };
 
 function revisionRow(revision: Revision, projectId: string): RevisionRow {
   return { ...revision, id: `${revision.submissionId}:${revision.number}`, projectId };
@@ -32,12 +36,14 @@ export class MemorySubmissionRepository implements SubmissionRepository {
   readonly #revisions: MemoryTable<RevisionRow>;
   readonly #policies: MemoryTable<PolicyRow>;
   readonly #reviews: MemoryTable<ReviewRow>;
+  readonly #escalations: MemoryTable<EscalationRow>;
 
   constructor(store: MemoryStore) {
     this.#submissions = new MemoryTable(store, SUBMISSIONS);
     this.#revisions = new MemoryTable(store, SUBMISSION_REVISIONS);
     this.#policies = new MemoryTable(store, REVIEW_POLICIES);
     this.#reviews = new MemoryTable(store, SUBMISSION_REVIEWS);
+    this.#escalations = new MemoryTable(store, SUBMISSION_ESCALATIONS);
   }
 
   insert(submission: Submission, revision: Revision): Promise<void> {
@@ -173,6 +179,23 @@ export class MemorySubmissionRepository implements SubmissionRepository {
         .sort(newestNotesFirst)
         .map(({ projectId: _projectId, ...review }) => review),
     );
+  }
+
+  insertEscalation(escalation: Escalation): Promise<void> {
+    const id = `${escalation.submissionId}:${String(escalation.revision)}`;
+    // As Postgres's key on a revision's escalation would.
+    if (this.#escalations.get(id) !== null) return Promise.reject(alreadyEscalated());
+    const submission = this.#submissions.get(escalation.submissionId);
+    if (submission === null) return Promise.reject(submissionNotFound());
+    this.#escalations.insert({ ...escalation, id, projectId: submission.projectId });
+    return Promise.resolve();
+  }
+
+  escalation(submissionId: string, revision: number): Promise<Escalation | null> {
+    const row = this.#escalations.get(`${submissionId}:${String(revision)}`);
+    if (row === null) return Promise.resolve(null);
+    const { id: _id, projectId: _projectId, ...escalation } = row;
+    return Promise.resolve(escalation);
   }
 
   list(projectId: string, query: SubmissionQuery): Promise<Submission[]> {

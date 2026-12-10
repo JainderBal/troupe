@@ -5,6 +5,7 @@ import {
   foreignKey,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -12,6 +13,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { AgentVerdict } from '../../../domain/agent-reviews.js';
+import type { Finding } from '../../../domain/checks.js';
 import type { ReviewDecision } from '../../../domain/reviews.js';
 import type { SubmissionStatus, WithdrawReason } from '../../../domain/submissions.js';
 import type { ActorChannel } from '../../../domain/users.js';
@@ -173,6 +176,93 @@ export const submissionReviews = pgTable(
     check(
       'submission_reviews_self_approval_check',
       sql`not ${table.selfApproval} or ${table.decision} = 'approve'`,
+    ),
+  ],
+);
+
+/**
+ * A submitter's escalation of one revision (#35): the owners decide on it despite what the rules
+ * found, once per revision. It goes with its revision.
+ */
+export const submissionEscalations = pgTable(
+  'submission_escalations',
+  {
+    submissionId: uuid().notNull(),
+    revision: integer().notNull(),
+    escalatedBy: uuid()
+      .notNull()
+      .references(() => users.id),
+    /** The blocking findings it overrides, by code. */
+    codes: text().array().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'submission_escalations_pkey',
+      columns: [table.submissionId, table.revision],
+    }),
+    foreignKey({
+      name: 'submission_escalations_revision_fk',
+      columns: [table.submissionId, table.revision],
+      foreignColumns: [submissionRevisions.submissionId, submissionRevisions.number],
+    }).onDelete('cascade'),
+    check('submission_escalations_codes_check', sql`cardinality(${table.codes}) between 1 and 20`),
+  ],
+);
+
+/** A request that teammates' Claude Code review a submission (#35): one per submission. */
+export const agentReviewRequests = pgTable(
+  'agent_review_requests',
+  {
+    id: uuid().primaryKey(),
+    submissionId: uuid()
+      .notNull()
+      .references(() => submissions.id, { onDelete: 'cascade' }),
+    requestedBy: uuid()
+      .notNull()
+      .references(() => users.id),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [uniqueIndex('agent_review_requests_submission_idx').on(table.submissionId)],
+);
+
+/**
+ * A teammate's Claude Code review of one revision (#35), kept as it was posted: advice, once per
+ * member and revision. It goes with its revision.
+ */
+export const agentReviews = pgTable(
+  'agent_reviews',
+  {
+    id: uuid().primaryKey(),
+    submissionId: uuid().notNull(),
+    revision: integer().notNull(),
+    reviewerId: uuid()
+      .notNull()
+      .references(() => users.id),
+    verdict: text().$type<AgentVerdict>().notNull(),
+    findings: jsonb().$type<Finding[]>().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'agent_reviews_revision_fk',
+      columns: [table.submissionId, table.revision],
+      foreignColumns: [submissionRevisions.submissionId, submissionRevisions.number],
+    }).onDelete('cascade'),
+    // Each member's Claude Code reviews a revision once, even twice at the same moment; this
+    // also serves a submission's reviews, and what a deleted revision takes.
+    uniqueIndex('agent_reviews_reviewer_idx').on(
+      table.submissionId,
+      table.revision,
+      table.reviewerId,
+    ),
+    check('agent_reviews_verdict_check', sql`${table.verdict} in ('pass', 'fail')`),
+    check('agent_reviews_revision_check', sql`${table.revision} >= 1`),
+    // Up to 20 findings, and a failing review says why. A case, so a findings value that is not
+    // an array fails the check rather than the length function.
+    check(
+      'agent_reviews_findings_check',
+      sql`case when jsonb_typeof(${table.findings}) = 'array' then jsonb_array_length(${table.findings}) <= 20 and (${table.verdict} = 'pass' or jsonb_array_length(${table.findings}) >= 1) else false end`,
     ),
   ],
 );

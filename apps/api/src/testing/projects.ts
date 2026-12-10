@@ -20,6 +20,7 @@ import { MemoryRoleRepository } from '../repositories/memory/roles.js';
 import { MemoryApplicantNoteRepository } from '../repositories/memory/applicant-notes.js';
 import { MemoryKitRepository } from '../repositories/memory/kits.js';
 import { MemorySubmissionRepository } from '../repositories/memory/submissions.js';
+import { MemoryAgentReviewRepository } from '../repositories/memory/agent-reviews.js';
 import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -56,6 +57,8 @@ import { RoleService } from '../services/roles.js';
 import { ApplicantNoteService } from '../services/applicant-notes.js';
 import { KitService } from '../services/kits.js';
 import { Approvals, ReviewService } from '../services/reviews.js';
+import { CheckService, Checks } from '../services/checks.js';
+import { AgentReviewService } from '../services/agent-reviews.js';
 import { SubmissionService, TaskSubmissions } from '../services/submissions.js';
 import { ApplicationService } from '../services/applications.js';
 import { MembershipService } from '../services/memberships.js';
@@ -126,6 +129,22 @@ export function createMemoryProjects(
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock: deps.clock });
   const agreementRepository = new MemoryAgreementRepository(store, unitOfWork);
   const roleRepository = new MemoryRoleRepository(store);
+  const taskRepository = new MemoryTaskRepository(store);
+  const submissionRepository = new MemorySubmissionRepository(store);
+  const checks = new Checks({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    projects: projectRepository,
+    agreements: agreementRepository,
+  });
+  const approvals = new Approvals({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    memberships: membershipRepository,
+    checks,
+    events,
+    ...deps,
+  });
   const terms = new TermsService({
     unitOfWork,
     terms: termsRepository,
@@ -137,6 +156,7 @@ export function createMemoryProjects(
       agreements: agreementRepository,
       memberships: membershipRepository,
       events,
+      approvals,
       ids: deps.ids,
     }),
     ...deps,
@@ -197,8 +217,6 @@ export function createMemoryProjects(
     visits: pageVisitRepository,
     clock: deps.clock,
   });
-  const taskRepository = new MemoryTaskRepository(store);
-  const submissionRepository = new MemorySubmissionRepository(store);
   const taskSubmissions = new TaskSubmissions({
     submissions: submissionRepository,
     tasks: taskRepository,
@@ -236,13 +254,6 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
-  const approvals = new Approvals({
-    submissions: submissionRepository,
-    tasks: taskRepository,
-    memberships: membershipRepository,
-    events,
-    ...deps,
-  });
   const submissions = new SubmissionService({
     unitOfWork,
     authz,
@@ -263,7 +274,29 @@ export function createMemoryProjects(
     memberships: membershipRepository,
     agreements: agreementRepository,
     users,
+    checks,
     approvals,
+    events,
+    ...deps,
+  });
+  const checkService = new CheckService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    users,
+    checks,
+    approvals,
+    events,
+    ...deps,
+  });
+  const agentReviews = new AgentReviewService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    agentReviews: new MemoryAgentReviewRepository(store),
+    tasks: taskRepository,
+    users,
     events,
     ...deps,
   });
@@ -507,6 +540,8 @@ export function createMemoryProjects(
     ops,
     submissions,
     reviews,
+    checks: checkService,
+    agentReviews,
     chat,
     reads,
     realtime,

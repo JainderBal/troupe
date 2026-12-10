@@ -45,6 +45,7 @@ import { PostgresRoleRepository } from './infra/db/role-repository.js';
 import { PostgresApplicantNoteRepository } from './infra/db/applicant-note-repository.js';
 import { PostgresKitRepository } from './infra/db/kit-repository.js';
 import { PostgresSubmissionRepository } from './infra/db/submission-repository.js';
+import { PostgresAgentReviewRepository } from './infra/db/agent-review-repository.js';
 import { PostgresApplicationRepository } from './infra/db/application-repository.js';
 import { PostgresPageVisitRepository } from './infra/db/page-visit-repository.js';
 import { anthropicBriefClient, ClaudeBriefWriter } from './infra/claude-brief-writer.js';
@@ -112,6 +113,7 @@ import { MemoryRoleRepository } from './repositories/memory/roles.js';
 import { MemoryApplicantNoteRepository } from './repositories/memory/applicant-notes.js';
 import { MemoryKitRepository } from './repositories/memory/kits.js';
 import { MemorySubmissionRepository } from './repositories/memory/submissions.js';
+import { MemoryAgentReviewRepository } from './repositories/memory/agent-reviews.js';
 import { MemoryApplicationRepository } from './repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from './repositories/memory/page-visits.js';
 import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
@@ -141,6 +143,7 @@ import type { RoleRepository } from './repositories/roles.js';
 import type { ApplicantNoteRepository } from './repositories/applicant-notes.js';
 import type { KitRepository } from './repositories/kits.js';
 import type { SubmissionRepository } from './repositories/submissions.js';
+import type { AgentReviewRepository } from './repositories/agent-reviews.js';
 import type { ApplicationRepository } from './repositories/applications.js';
 import type { PageVisitRepository } from './repositories/page-visits.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
@@ -187,6 +190,8 @@ import { BriefService } from './services/briefs.js';
 import { ProjectContextService } from './services/project-context.js';
 import { TaskProposalService } from './services/task-proposals.js';
 import { Approvals, ReviewService } from './services/reviews.js';
+import { CheckService, Checks } from './services/checks.js';
+import { AgentReviewService } from './services/agent-reviews.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -420,6 +425,14 @@ function createSubmissionRepository(persistence: Persistence): SubmissionReposit
     return new PostgresSubmissionRepository(persistence.unitOfWork);
   }
   return new MemorySubmissionRepository(persistence.store);
+}
+
+/** Requests for teammates' Claude Code reviews, and the reviews (#35). */
+function createAgentReviewRepository(persistence: Persistence): AgentReviewRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresAgentReviewRepository(persistence.unitOfWork);
+  }
+  return new MemoryAgentReviewRepository(persistence.store);
 }
 
 /** Invitations to projects, in the unit of work's database. */
@@ -854,6 +867,23 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
   const agreementRepository = createAgreementRepository(persistence);
   const roleRepository = createRoleRepository(persistence);
+  const taskRepository = createTaskRepository(persistence);
+  const submissionRepository = createSubmissionRepository(persistence);
+  const checks = new Checks({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    projects: projectRepositories.projects,
+    agreements: agreementRepository,
+  });
+  const approvals = new Approvals({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    memberships: projectRepositories.memberships,
+    checks,
+    events,
+    clock,
+    logger,
+  });
   const terms = new TermsService({
     unitOfWork,
     terms: termsRepository,
@@ -866,6 +896,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       memberships: projectRepositories.memberships,
       events,
       ids,
+      approvals,
     }),
     ids,
     clock,
@@ -888,9 +919,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
-  const taskRepository = createTaskRepository(persistence);
   const opsRepository = createOpsRepository(persistence);
-  const submissionRepository = createSubmissionRepository(persistence);
   const taskSubmissions = new TaskSubmissions({
     submissions: submissionRepository,
     tasks: taskRepository,
@@ -935,14 +964,6 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
-  const approvals = new Approvals({
-    submissions: submissionRepository,
-    tasks: taskRepository,
-    memberships: projectRepositories.memberships,
-    events,
-    clock,
-    logger,
-  });
   const submissions = new SubmissionService({
     unitOfWork,
     authz,
@@ -965,7 +986,32 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     memberships: projectRepositories.memberships,
     agreements: agreementRepository,
     users,
+    checks,
     approvals,
+    events,
+    ids,
+    clock,
+    logger,
+  });
+  const checkService = new CheckService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    users,
+    checks,
+    approvals,
+    events,
+    clock,
+    logger,
+  });
+  const agentReviews = new AgentReviewService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    agentReviews: createAgentReviewRepository(persistence),
+    tasks: taskRepository,
+    users,
     events,
     ids,
     clock,
@@ -1285,6 +1331,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const mcp = createMcpEndpoint(
     {
       agentCalls,
+      agentReviews,
       agentTokens,
       agentWork,
       applicantNotes,
@@ -1292,6 +1339,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       assets,
       briefs,
       chat,
+      checks: checkService,
       kits,
       notes,
       profiles,
@@ -1336,6 +1384,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     kits,
     submissions,
     reviews,
+    checks: checkService,
+    agentReviews,
     activity,
     tasks,
     taskProposals,

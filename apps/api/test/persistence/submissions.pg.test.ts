@@ -34,7 +34,7 @@ const CUT = 'https://youtu.be/nightmarket';
 const array = (values: readonly string[]) => `{${values.join(',')}}`;
 
 describe('submissions in Postgres', () => {
-  it('refuse a status, withdrawal, revision, review or review policy outside the rules', async () => {
+  it('refuse a status, withdrawal, revision, review, escalation, review request, Claude Code review or review policy outside the rules', async () => {
     const { users, projects, tasks } = await harness();
     const { db } = testDatabase.database;
     const at = new Date('2026-12-09T10:00:00.000Z');
@@ -178,6 +178,60 @@ describe('submissions in Postgres', () => {
       expect(await refused(review({ decision: 'request_changes', comment }))).toBeUndefined();
     }
 
+    // Escalations (#35): of a revision that exists, once, overriding 1 to 20 codes.
+    const escalation = ({ number = 1, codes = ['deliverable_not_agreed'] } = {}) => sql`
+      insert into submission_escalations (submission_id, revision, escalated_by, codes, created_at)
+      values (${submissionId}, ${number}, ${userId}, ${array(codes)}::text[], ${at})`;
+    expect(await refused(escalation({ codes: [] }))).toBe('23514');
+    expect(
+      await refused(
+        escalation({ codes: Array.from({ length: 21 }, (_, i) => `code_${String(i)}`) }),
+      ),
+    ).toBe('23514');
+    expect(await refused(escalation({ number: 3 }))).toBe('23503');
+    expect(await refused(escalation())).toBeUndefined();
+    expect(await refused(escalation())).toBe('23505');
+    expect(await refused(escalation({ number: 2 }))).toBeUndefined();
+
+    // Requests for Claude Code reviews: one per submission.
+    const reviewRequest = (submission: string) => sql`
+      insert into agent_review_requests (id, submission_id, requested_by, created_at)
+      values (${randomUUID()}, ${submission}, ${userId}, ${at})`;
+    expect(await refused(reviewRequest(randomUUID()))).toBe('23503');
+    expect(await refused(reviewRequest(submissionId))).toBeUndefined();
+    expect(await refused(reviewRequest(submissionId))).toBe('23505');
+
+    // Claude Code reviews: of a revision that exists, once per member, a failing one saying why.
+    const finding = {
+      source: 'agent',
+      severity: 'warning',
+      code: 'audio_clipping',
+      message: 'Clips at 0:42.',
+      target: null,
+    };
+    const agentReview = ({
+      number = 1,
+      verdict = 'pass',
+      findings = [] as unknown,
+      reviewer = userId,
+    } = {}) => sql`
+      insert into agent_reviews
+        (id, submission_id, revision, reviewer_id, verdict, findings, created_at)
+      values (${randomUUID()}, ${submissionId}, ${number}, ${reviewer}, ${verdict},
+              ${JSON.stringify(findings)}::jsonb, ${at})`;
+    expect(await refused(agentReview({ verdict: 'maybe' }))).toBe('23514');
+    expect(await refused(agentReview({ number: 0 }))).toBe('23514');
+    expect(await refused(agentReview({ verdict: 'fail' }))).toBe('23514');
+    expect(
+      await refused(agentReview({ findings: Array.from({ length: 21 }, () => finding) })),
+    ).toBe('23514');
+    expect(await refused(agentReview({ findings: { finding } }))).toBe('23514');
+    expect(await refused(agentReview({ number: 3 }))).toBe('23503');
+    expect(await refused(agentReview({ reviewer: randomUUID() }))).toBe('23503');
+    expect(await refused(agentReview({ verdict: 'fail', findings: [finding] }))).toBeUndefined();
+    expect(await refused(agentReview())).toBe('23505');
+    expect(await refused(agentReview({ number: 2 }))).toBeUndefined();
+
     const policy = (version: number, approvals: number) => sql`
       insert into review_policies
         (project_id, required_owner_approvals, allow_sole_owner_self_approval, updated_by,
@@ -196,6 +250,9 @@ describe('submissions in Postgres', () => {
         'submissions',
         'submission_revisions',
         'submission_reviews',
+        'submission_escalations',
+        'agent_review_requests',
+        'agent_reviews',
       ]),
     ).toEqual([]);
   });

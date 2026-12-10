@@ -97,6 +97,12 @@ export const POLICY = {
   // Owners review deliveries (#34), by hand: approving one earns its share (#40). Whose approval
   // counts, and whether a submitter may approve their own, is the review policy's rule.
   'submission.review': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  // Checks (#35): the submitter or an owner asks teammates' Claude Code to review a delivery, and
+  // any member's Claude Code posts its review, which is advice. Escalating work the rules hold
+  // back is its submitter's ask of the owners, made by hand.
+  'submission.request_agent_review': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
+  'submission.agent_review': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  'submission.escalate': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
   // How deliveries are approved (#34) is for owners, who approve them.
   'review_policy.update': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Task proposals (#29): anyone proposes work; deciding on a proposal is making a task, so it
@@ -145,8 +151,9 @@ export function inWorkspace(role: Role): boolean {
  * decide on a proposal. An owner's may read the project's applications and keep notes on them
  * (#96), but never decide on one. Anyone's may rewrite their own kit's texts and mark their part
  * posted (#52), but not the template. An assignee's may hand in a task's work (#33), but never
- * withdraw or approve it. Anything else, such as accepting terms or applicants, approving work,
- * managing members or touching money, needs the creator in the web app.
+ * withdraw or approve it, and anyone's may post a review of a teammate's delivery when one is
+ * asked for (#35), which is advice. Anything else, such as accepting terms or applicants,
+ * approving work, managing members or touching money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -160,6 +167,7 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'application.note',
   'kit.edit',
   'submission.create',
+  'submission.agent_review',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */

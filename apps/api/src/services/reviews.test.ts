@@ -254,6 +254,8 @@ describe('ReviewService', () => {
             approvedBy: [ada.userId, alan.userId],
             selfApproval: false,
             reviewId: second.review.review.id,
+            // The checks held nothing (#35).
+            overrode: [],
           },
         },
       ]);
@@ -487,6 +489,7 @@ describe('ReviewService', () => {
             approvedBy: [ada.userId, alan.userId],
             selfApproval: false,
             reviewId: null,
+            overrode: [],
           },
         },
       ]);

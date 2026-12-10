@@ -21,6 +21,8 @@ import type { RealtimeService } from '../services/realtime.js';
 import type { BriefService } from '../services/briefs.js';
 import type { NoteService } from '../services/notes.js';
 import type { ReviewService } from '../services/reviews.js';
+import type { CheckService } from '../services/checks.js';
+import type { AgentReviewService } from '../services/agent-reviews.js';
 import type { SubmissionService } from '../services/submissions.js';
 import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
@@ -125,6 +127,8 @@ export interface HttpDeps {
   readonly submissions: SubmissionService;
   /** Owners' reviews of deliveries, and what they deliver (#34). */
   readonly reviews: ReviewService;
+  readonly checks: CheckService;
+  readonly agentReviews: AgentReviewService;
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;

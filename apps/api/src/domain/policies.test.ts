@@ -67,6 +67,12 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'submission.withdraw': { owner: ALLOWED, member: ROLE, joining: ROLE },
   // Owners approve the work, or ask for changes (#34); never the submitter, as the service checks.
   'submission.review': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // `own`: a member asks for reviews of their own submissions (#35).
+  'submission.request_agent_review': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // Any member's Claude Code reviews a teammate's work, as advice; never its own person's.
+  'submission.agent_review': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  // `own` for everyone: only a submission's submitter escalates it.
+  'submission.escalate': { owner: ROLE, member: ROLE, joining: ROLE },
   'review_policy.update': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'task.propose': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'note.add': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
@@ -87,8 +93,8 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * change or end the project, see or change who can reach its page, write the kit's template
  * (#52) or its roles, decide on an application (#96), put its person on the page or take them off
  * it, manage members or invitations, negotiate terms, lift a review, withdraw a delivery or say
- * how deliveries are approved (#33), or approve a delivery or ask for changes to it (#34). Money
- * adds its own as it arrives. Making agent tokens is no project action: the token service refuses
+ * how deliveries are approved (#33), approve a delivery or ask for changes to it (#34), or ask
+ * for reviews of one or escalate it (#35). Money adds its own as it arrives. Making agent tokens is no project action: the token service refuses
  * agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
@@ -116,6 +122,8 @@ const PERSON_ONLY: readonly Action[] = [
   'task.waive_review',
   'submission.withdraw',
   'submission.review',
+  'submission.request_agent_review',
+  'submission.escalate',
   'review_policy.update',
 ];
 
@@ -175,7 +183,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it('lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit and hand in work', () => {
+  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work and review teammates' work", () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -188,6 +196,7 @@ describe('the permission policy', () => {
       'application.note',
       'kit.edit',
       'submission.create',
+      'submission.agent_review',
     ]);
   });
 
@@ -223,6 +232,8 @@ describe('the permission policy', () => {
         'task.delete',
         'submission.create',
         'submission.withdraw',
+        'submission.request_agent_review',
+        'submission.escalate',
         'message.edit',
         'message.delete',
         'asset.delete',
@@ -240,12 +251,12 @@ describe('inWorkspace', () => {
 
 describe('permissionsOf', () => {
   it('lists what an owner, a member, a joining member and an agent may do', () => {
-    // An owner hands in only the work assigned to them (#33), and edits only their own messages.
+    // An owner hands in only the work assigned to them (#33), escalates only their own (#35), and
+    // edits only their own messages.
+    const ownersOwn: Action[] = ['submission.create', 'submission.escalate', 'message.edit'];
     expect(permissionsOf(subject())).toEqual({
-      actions: ACTIONS.filter(
-        (action) => action !== 'submission.create' && action !== 'message.edit',
-      ),
-      ownActions: ['submission.create', 'message.edit'],
+      actions: ACTIONS.filter((action) => !ownersOwn.includes(action)),
+      ownActions: ownersOwn,
     });
     expect(permissionsOf(subject({ role: 'member' }))).toEqual({
       actions: [
@@ -259,6 +270,7 @@ describe('permissionsOf', () => {
         'terms.propose',
         'terms.respond',
         'task.create',
+        'submission.agent_review',
         'task.propose',
         'note.add',
         'message.post',
@@ -271,6 +283,8 @@ describe('permissionsOf', () => {
         'task.delete',
         'submission.create',
         'submission.withdraw',
+        'submission.request_agent_review',
+        'submission.escalate',
         'message.edit',
         'message.delete',
         'asset.delete',
@@ -297,12 +311,14 @@ describe('permissionsOf', () => {
         'application.read',
         'application.note',
         'task.update',
+        'submission.agent_review',
         'task.propose',
         'note.add',
         'message.post',
         'asset.add',
       ],
-      // It hands in the work assigned to its person (#33), never withdraws it.
+      // It hands in the work assigned to its person (#33), never withdraws or escalates it, and
+      // reviews teammates' work as advice (#35).
       ownActions: ['submission.create'],
     });
     // Within the person's role: a member's agent moves only their own tasks.
@@ -311,6 +327,7 @@ describe('permissionsOf', () => {
         'project.read',
         'workspace.read',
         'kit.edit',
+        'submission.agent_review',
         'task.propose',
         'note.add',
         'message.post',

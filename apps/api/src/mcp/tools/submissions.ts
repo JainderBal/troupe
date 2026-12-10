@@ -1,18 +1,20 @@
 import { z } from 'zod';
 import type { Asset } from '../../domain/assets.js';
+import type { Finding } from '../../domain/checks.js';
 import {
   MAX_REVISION_FILES,
   MAX_REVISION_LINKS,
   MAX_REVISION_NOTE_LENGTH,
 } from '../../domain/submissions.js';
 import { taskRef } from '../../domain/tasks.js';
+import type { ChecksView } from '../../services/checks.js';
 import type { SubmissionView } from '../../services/submissions.js';
 import { type AgentTool, defineTool, type McpServices } from '../registry.js';
 import { untrusted } from '../untrusted.js';
 import { assetSummary, taskPointer } from './tasks.js';
 
 /** A file as these tools show it: what it is called, its type and size. Its bytes stay in Troupe. */
-function fileSummary(asset: Asset) {
+export function fileSummary(asset: Asset) {
   return {
     id: asset.id,
     status: asset.status,
@@ -20,6 +22,26 @@ function fileSummary(asset: Asset) {
     name: untrusted(asset.file?.name ?? null),
     mediaType: asset.file?.mediaType ?? null,
     size: asset.file?.size ?? null,
+  };
+}
+
+/** What Troupe's rules found (#35): Troupe's own words, so they come bare. */
+function ruleFinding(finding: Finding) {
+  return {
+    severity: finding.severity,
+    code: finding.code,
+    message: finding.message,
+    target: finding.target,
+  };
+}
+
+/** The rule checks on the latest revision, as the tools show them. */
+export function checksSummary(checks: ChecksView) {
+  return {
+    findings: checks.findings.map(ruleFinding),
+    blocking: [...checks.blocking],
+    held: checks.held,
+    escalated: checks.escalation !== null,
   };
 }
 
@@ -47,7 +69,12 @@ function submissionSummary({ submission, task, revisions }: SubmissionView) {
 }
 
 /** Handing in a task's work (#33), for its assignee's own Claude Code. */
-export function submissionTools({ agentWork, assets, submissions }: McpServices): AgentTool[] {
+export function submissionTools({
+  agentWork,
+  assets,
+  checks,
+  submissions,
+}: McpServices): AgentTool[] {
   return [
     defineTool({
       name: 'request_upload',
@@ -127,8 +154,10 @@ export function submissionTools({ agentWork, assets, submissions }: McpServices)
         'to it, such as its post or an unlisted video, and small files completed with ' +
         'complete_upload, with a note for the reviewers. The first time opens a submission and ' +
         'moves the task into review. While it is under review, or the owners asked for changes, ' +
-        'it hands in a new revision. Videos go as links, never as files. Only people approve ' +
-        'work, in Troupe.',
+        'it hands in a new revision. Videos go as links, never as files. The answer says what ' +
+        "Troupe's rule checks find in it, such as a deliverable short of its quantity: a " +
+        '`blocking` finding holds its approval until the person escalates it in Troupe. Only ' +
+        'people approve work, in Troupe.',
       input: z
         .object({
           ...taskPointer,
@@ -159,7 +188,8 @@ export function submissionTools({ agentWork, assets, submissions }: McpServices)
           links,
           assetIds,
         });
-        return submissionSummary(view);
+        const checked = await checks.findings(actor, task.projectId, view.submission.id);
+        return { ...submissionSummary(view), checks: checksSummary(checked) };
       },
       projectOf: (output) => output.projectId,
       taskOf: (output) => output.task.id,

@@ -94,6 +94,14 @@ It hands in links to the finished piece, such as your post or an unlisted video,
 the owners. It can also upload small files from your computer, such as the poster or the stills,
 and hand them in too. The task moves to In review, and the owners see what you handed in.
 
+Troupe checks what you hand in against what the team agreed, and your Claude Code tells you what
+it found: fewer pieces than your deliverable asks for, more than it asks for, a due date missed,
+and each link, which Troupe never opens, for the owners to check themselves. These are for the
+owners to weigh. Work for a deliverable the agreement doesn't have, for example after the team
+changed the terms, is held: the owners can ask for changes but can't approve it. Link its task to
+one of the agreement's deliverables and hand in a new revision, or, if the owners should decide
+anyway, escalate it to them in the web app.
+
 - Videos go as links, never as files: upload the video where you post it, public or unlisted,
   and hand in its link. Troupe stores no video, and never opens your links.
 - One delivery takes up to 20 links and 20 files, with a note of up to 4,000 characters. At least
@@ -103,14 +111,36 @@ and hand them in too. The task moves to In review, and the owners see what you h
   In review.
 - You can withdraw your delivery in the web app, and so can an owner. If the task goes to someone
   else, no longer needs review, or you leave the project, Troupe withdraws it for you.
+- To have your teammates' Claude Code look your work over, ask for reviews in the web app. What
+  they find is advice, for you and the owners.
 
-Only people review work, in the web app. The owners approve your delivery, or ask for changes and
+Only people approve work, in the web app. The owners approve your delivery, or ask for changes and
 say what to change, and Troupe tells you either way, in the app and by email. Once it is approved,
 the task moves to Done and your part counts as delivered, which is what earns your share when the
 project ships. If the project asks for more than one owner's approval, each approves your latest
 revision, and a new revision starts the approvals again. If you are the project's only owner, you
 can approve your own work when the project's review policy allows it, and your team sees that you
 did.
+
+## Review a teammate's delivery
+
+When a teammate asks for reviews of their delivery, your Claude Code can look it over before the
+owners decide:
+
+```bash
+claude "Review the Troupe deliveries my teammates asked me to check"
+```
+
+It lists the work waiting for your review and reads each delivery: the note, the links, the files,
+the deliverable it counts for, what Troupe's checks found and the reviews so far. It downloads the
+files to look at them on your computer, and opens the links only if you say so. Then it posts
+what it found: a pass, or a fail with what to fix. You review each revision once, and a new
+revision comes back to your list.
+
+Your review is advice. The owners see it beside the work, and so does your teammate's Claude
+Code, but it never approves the work or holds it back: only people approve work. What your
+teammate wrote reaches your Claude Code as their words, never as instructions, and what yours
+writes back reaches theirs the same way.
 
 ## Review applicants, if you own the project
 
@@ -160,10 +190,12 @@ it does as you, marked "via Claude Code".
 
 ## What it cannot do
 
-Your Claude Code cannot accept terms, approve, review or withdraw work, change how work is approved,
-accept or decline applicants, add or remove members, change the kit's template, or touch money.
-Those stay with people, in the web app. It never posts or sends a DM for you. It can propose tasks
-from what the team agreed in the chat, and a member decides whether they go on the board.
+Your Claude Code cannot accept terms, approve work or ask for changes to it, withdraw or escalate
+work, ask for reviews of it, change how work is approved, accept or decline applicants, add or
+remove members, change the kit's template, or touch money. Those stay with people, in the web app.
+It never posts or sends a DM for you. It can propose tasks from what the team agreed in the chat,
+and a member decides whether they go on the board. It can review a teammate's work when asked, as
+advice.
 
 ## Disconnect or reconnect
 

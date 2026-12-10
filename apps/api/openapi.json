@@ -868,6 +868,9 @@
                 "submission.create",
                 "submission.withdraw",
                 "submission.review",
+                "submission.request_agent_review",
+                "submission.agent_review",
+                "submission.escalate",
                 "review_policy.update",
                 "task.propose",
                 "note.add",
@@ -922,6 +925,9 @@
                 "submission.create",
                 "submission.withdraw",
                 "submission.review",
+                "submission.request_agent_review",
+                "submission.agent_review",
+                "submission.escalate",
                 "review_policy.update",
                 "task.propose",
                 "note.add",
@@ -5217,6 +5223,281 @@
           "approvedAt"
         ],
         "description": "Approved work that counts towards a deliverable."
+      },
+      "Checks": {
+        "type": "object",
+        "properties": {
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "description": "Its latest revision, which the rules read."
+          },
+          "deliverable": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Deliverable"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The agreed deliverable it counts for, as the agreement in force has it; null when it counts for none, or for one the agreement doesn't have."
+              }
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "description": "What Troupe's rules find in it now, under the agreement in force: worked out on every read, so a new revision or a new agreement shows at once."
+          },
+          "blocking": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The codes of its blocking findings, each once.",
+            "example": [
+              "deliverable_not_agreed"
+            ]
+          },
+          "held": {
+            "type": "boolean",
+            "description": "Whether approval waits: something blocks it, and its submitter has not escalated this revision."
+          },
+          "escalation": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "codes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "The blocking findings it overrides."
+              },
+              "escalatedBy": {
+                "$ref": "#/components/schemas/Person"
+              },
+              "createdAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "codes",
+              "escalatedBy",
+              "createdAt"
+            ],
+            "description": "Its submitter's escalation of the latest revision; or null."
+          }
+        },
+        "required": [
+          "submissionId",
+          "revision",
+          "deliverable",
+          "findings",
+          "blocking",
+          "held",
+          "escalation"
+        ],
+        "description": "The rule checks on a submission's latest revision."
+      },
+      "Finding": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "rules",
+              "agent"
+            ],
+            "description": "`rules`, Troupe's own checks; or `agent`, a teammate's Claude Code."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "blocking",
+              "warning",
+              "info"
+            ],
+            "description": "Only a `blocking` finding from the rules holds approval, until the submitter escalates the work."
+          },
+          "code": {
+            "type": "string",
+            "example": "incomplete"
+          },
+          "message": {
+            "type": "string",
+            "description": "From `agent`, the agent's own words: show them as text.",
+            "example": "This brings its deliverable to 2 of the 3 pieces it asks for."
+          },
+          "target": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What in the delivery it is about, as `links.0`; null for all of it.",
+            "example": null
+          }
+        },
+        "required": [
+          "source",
+          "severity",
+          "code",
+          "message",
+          "target"
+        ],
+        "description": "Something a check found in a delivery."
+      },
+      "EscalationOutcome": {
+        "type": "object",
+        "properties": {
+          "submission": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SubmissionSummary"
+              },
+              {
+                "description": "The submission as it is now: approved, when the approvals given meet the rule."
+              }
+            ]
+          },
+          "checks": {
+            "$ref": "#/components/schemas/Checks"
+          }
+        },
+        "required": [
+          "submission",
+          "checks"
+        ]
+      },
+      "ReviewRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedBy": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Its submitter, or an owner."
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "submissionId",
+          "requestedBy",
+          "createdAt"
+        ],
+        "description": "A request that teammates' Claude Code review a submission: one per submission, open while the work is open for review."
+      },
+      "AgentReviewList": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ReviewRequest"
+              },
+              {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "description": "The request for reviews, once someone made it; null before."
+              }
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentReview"
+            },
+            "description": "Every revision's, the latest first."
+          }
+        },
+        "required": [
+          "request",
+          "items"
+        ]
+      },
+      "AgentReview": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "submissionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": "integer",
+            "description": "The revision it is about.",
+            "example": 1
+          },
+          "reviewer": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "The member whose Claude Code posted it."
+              }
+            ]
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "pass",
+              "fail"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "description": "Each from `agent`, as posted."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "submissionId",
+          "revision",
+          "reviewer",
+          "verdict",
+          "findings",
+          "createdAt"
+        ],
+        "description": "A teammate's Claude Code review of one revision: advice, which never approves work or holds its approval."
       },
       "AgreementPage": {
         "type": "object",
@@ -18059,7 +18340,7 @@
           "Reviews"
         ],
         "summary": "Review work handed in",
-        "description": "Owners only, by hand in the web app: no agent reviews. Name the revision you reviewed; only its latest is reviewed (409 `stale_revision`, with `details.currentRevision`). `request_changes` needs a comment: it sends the work back, and its task moves to the top of `in_progress`. An approval counts for its revision alone, once per owner (409 `already_approved`). Once as many owners as the review policy asks approve it, other than its submitter, it is approved: its task moves to `done` and its part counts as delivered. A project's only owner approves their own work when the policy allows it, and the approval is flagged (403 `self_approval_off` when it does not); any other submitter is reviewed by other owners (403 `own_submission`). Send an Idempotency-Key so a retry does not review it twice.",
+        "description": "Owners only, by hand in the web app: no agent reviews. Name the revision you reviewed; only its latest is reviewed (409 `stale_revision`, with `details.currentRevision`). `request_changes` needs a comment: it sends the work back, and its task moves to the top of `in_progress`. An approval counts for its revision alone, once per owner (409 `already_approved`). Once as many owners as the review policy asks approve it, other than its submitter, it is approved: its task moves to `done` and its part counts as delivered. A project's only owner approves their own work when the policy allows it, and the approval is flagged (403 `self_approval_off` when it does not); any other submitter is reviewed by other owners (403 `own_submission`). While the rule checks find something blocking in the revision, approving it waits for its submitter to escalate it (409 `blocking_findings`, with the codes in `details.codes`); asking for changes never waits. Send an Idempotency-Key so a retry does not review it twice.",
         "parameters": [
           {
             "schema": {
@@ -18305,6 +18586,435 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Deliverables"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/findings": {
+      "get": {
+        "tags": [
+          "Checks"
+        ],
+        "summary": "See what the rule checks find in work handed in",
+        "description": "Troupe's rules read the latest revision under the agreement in force: a deliverable the agreement doesn't have blocks approval; falling short of a deliverable's quantity, or a first hand-in after the task's or the deliverable's due date (in the project's time zone), is a warning; going past the quantity is info, and so is each link, which Troupe never opens.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "submissionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Checks"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/escalate": {
+      "post": {
+        "tags": [
+          "Checks"
+        ],
+        "summary": "Ask the owners to decide despite the checks",
+        "description": "Its submitter only, by hand in the web app, once per revision (409 `already_escalated`), while the work is open for review and the rules find something blocking in its latest revision (409 `nothing_to_escalate`). The owners then approve it or ask for changes as usual, and the approval that approves it records the findings it overrode. Approvals already given that meet the rule approve it at once. A new revision is checked afresh.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "submissionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submission as it is now, and its checks.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EscalationOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/review-requests": {
+      "post": {
+        "tags": [
+          "Checks"
+        ],
+        "summary": "Ask teammates' Claude Code to review work handed in",
+        "description": "Its submitter or an owner, by hand in the web app. Every other member whose Claude Code is connected then sees the request (`list_review_requests`) while the work is open for review, and may post one review of each revision: advice, never an approval. Asking again gives the request made already.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "submissionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request made already.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRequest"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The request, made now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/submissions/{submissionId}/agent-reviews": {
+      "get": {
+        "tags": [
+          "Checks"
+        ],
+        "summary": "Read teammates' Claude Code reviews of work handed in",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "submissionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request for reviews, and the reviews.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentReviewList"
                 }
               }
             }

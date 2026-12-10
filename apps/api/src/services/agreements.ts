@@ -16,12 +16,15 @@ import type { AgreementRepository } from '../repositories/agreements.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import type { ApprovalSettler } from './submissions.js';
 
 export interface AgreementRecorderDeps {
   readonly agreements: AgreementRepository;
   readonly memberships: MembershipRepository;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
+  /** Work the checks held for a deliverable the old agreement lacked may now be approved (#35). */
+  readonly approvals: ApprovalSettler;
 }
 
 /**
@@ -29,6 +32,8 @@ export interface AgreementRecorderDeps {
  * the unit that accepts them, under the project's lock, so versions are numbered one at a time
  * and accepted terms always have their agreement. In the same unit (ADR 0012), every joining
  * member the agreement names becomes a member (#94): from then on they see the plan and the work.
+ * Then work open for review whose approvals were given, and which the checks held only for a
+ * deliverable the agreement now has, is approved (#35).
  */
 export class AgreementRecorder {
   readonly #deps: AgreementRecorderDeps;
@@ -38,7 +43,7 @@ export class AgreementRecorder {
   }
 
   async record(proposal: TermsProposal, actor: EventActor, at: Date): Promise<Agreement> {
-    const { agreements, memberships, events, ids } = this.#deps;
+    const { agreements, memberships, events, ids, approvals } = this.#deps;
     const previous = await agreements.current(proposal.projectId);
     const agreement = agreementFrom(proposal, previous, ids.next(), at);
     await agreements.insert(agreement);
@@ -72,6 +77,7 @@ export class AgreementRecorder {
         },
       });
     }
+    await approvals.settle(agreement.projectId, actor);
     return agreement;
   }
 }
