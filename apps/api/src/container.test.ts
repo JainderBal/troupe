@@ -9,9 +9,12 @@ import {
   createEmailSender,
   createIdentityProvider,
   createIdentityWebhooks,
+  createPayments,
+  createPaymentWebhooks,
   httpSettings,
   runsJobs,
 } from './container.js';
+import type { PaymentEndpoint } from './ports/payments.js';
 import { ClaudeBriefWriter } from './infra/claude-brief-writer.js';
 import { ClerkIdentityProvider } from './infra/clerk-identity.js';
 import { ClerkWebhookReceiver } from './infra/clerk-webhooks.js';
@@ -20,6 +23,7 @@ import { DevIdentityProvider } from './infra/dev-identity.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { startHttpServer } from './http/server.js';
 import { ResendEmailSender } from './infra/resend-email.js';
+import { StripePayments } from './infra/stripe.js';
 import { TemplateBriefWriter } from './infra/template-brief-writer.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
 import { MemoryStore } from './repositories/memory/store.js';
@@ -30,8 +34,15 @@ import { RecordingEmailSender } from './testing/email.js';
 import { FixedClock } from './testing/fixed-clock.js';
 import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
+import { FakePayments, paymentEvent } from './testing/payments.js';
 import { SequentialIds } from './testing/sequential-ids.js';
 import { SseReader } from './testing/sse.js';
+import {
+  stripeEventBody,
+  stripeSigned,
+  TEST_SECRET_KEY,
+  TEST_WEBHOOK_SECRETS,
+} from './testing/stripe.js';
 import { AGREED_EVENTS, agreeEvenly } from './testing/terms.js';
 
 describe('createContainer', () => {
@@ -639,6 +650,9 @@ describe('createContainer', () => {
     expect(runsJobs(postgres, 'worker')).toBe(true);
     expect(runsJobs(combined, 'api')).toBe(true);
     expect(runsJobs(combined, 'worker')).toBe(true);
+    // A script, such as stripe:replay, only enqueues.
+    for (const config of [memory, postgres, combined])
+      expect(runsJobs(config, 'script')).toBe(false);
   });
 
   it('derives HTTP settings from the configuration', () => {
@@ -748,6 +762,110 @@ describe('createContainer', () => {
         displayName: 'ada',
       });
       expect((await container.app.request('/api/v1/me')).status).toBe(401);
+    } finally {
+      await container.close();
+    }
+  });
+
+  it('calls Stripe only with a key, and takes its webhooks only with their secrets', async () => {
+    const at = new Date();
+    const event = paymentEvent();
+    const body = stripeEventBody(event);
+    const receive = (env: Record<string, string>, endpoint: PaymentEndpoint) =>
+      createPaymentWebhooks(testConfig(env)).receive(
+        endpoint,
+        stripeSigned(body, { at, secret: TEST_WEBHOOK_SECRETS[endpoint] }),
+        body,
+        at,
+      );
+    const secrets = {
+      STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.platform,
+      STRIPE_CONNECT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.connect,
+    };
+
+    expect(createPayments(testConfig())).toBeNull();
+    expect(createPayments(testConfig({ STRIPE_SECRET_KEY: TEST_SECRET_KEY }))).toBeInstanceOf(
+      StripePayments,
+    );
+    // Without a key, Stripe is off, and the secrets alone take nothing.
+    expect(await receive(secrets, 'platform')).toEqual({ ok: false, reason: 'unconfigured' });
+    expect(await receive({ STRIPE_SECRET_KEY: TEST_SECRET_KEY }, 'platform')).toEqual({
+      ok: false,
+      reason: 'unconfigured',
+    });
+    expect(await receive({ STRIPE_SECRET_KEY: TEST_SECRET_KEY, ...secrets }, 'platform')).toEqual({
+      ok: true,
+      event,
+    });
+  });
+
+  it('warns at start about a Stripe webhook endpoint with no secret', async () => {
+    const stripeWarnings = async (env: Record<string, string>) => {
+      const logger = new MemoryLogger();
+      await createContainer(testConfig(env), { logger }).close();
+      return logger.entries
+        .filter((entry) => entry.level === 'warn' && entry.message.startsWith('STRIPE_'))
+        .map((entry) => entry.message);
+    };
+
+    expect(await stripeWarnings({})).toEqual([]);
+    expect(await stripeWarnings({ STRIPE_SECRET_KEY: TEST_SECRET_KEY })).toEqual([
+      'STRIPE_WEBHOOK_SECRET is not set: /api/webhooks/stripe refuses every event',
+      'STRIPE_CONNECT_WEBHOOK_SECRET is not set: /api/webhooks/stripe/connect refuses every event',
+    ]);
+    expect(
+      await stripeWarnings({
+        STRIPE_SECRET_KEY: TEST_SECRET_KEY,
+        STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.platform,
+        STRIPE_CONNECT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.connect,
+      }),
+    ).toEqual([]);
+  });
+
+  it("stores Stripe's events from its webhooks, and runs them with its jobs", async () => {
+    const clock = new FixedClock('2026-12-09T10:00:00.000Z');
+    const handled: string[] = [];
+    const container = createContainer(
+      testConfig({
+        STRIPE_SECRET_KEY: TEST_SECRET_KEY,
+        STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.platform,
+        STRIPE_CONNECT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.connect,
+      }),
+      {
+        clock,
+        logger: new MemoryLogger(),
+        payments: new FakePayments(),
+        stripeEventHandlers: [
+          {
+            name: 'ledger',
+            types: ['checkout.session.completed'],
+            handle: (event) => {
+              handled.push(event.id);
+              return Promise.resolve();
+            },
+          },
+        ],
+      },
+    );
+    const queue = container.jobs;
+    if (!(queue instanceof MemoryJobQueue)) throw new Error('expected the memory job queue');
+    try {
+      await container.start();
+      const body = stripeEventBody(paymentEvent());
+      const response = await container.app.request('/api/webhooks/stripe', {
+        method: 'POST',
+        headers: stripeSigned(body, { at: clock.now(), secret: TEST_WEBHOOK_SECRETS.platform }),
+        body,
+      });
+      expect(response.status).toBe(204);
+      expect(handled).toEqual([]);
+
+      expect(await queue.drain()).toMatchObject({ completed: 1, failed: 0 });
+      expect(handled).toEqual(['evt_test_1']);
+      expect(await container.stripeEvents.replay('evt_test_1')).toMatchObject({
+        status: 'processed',
+        attempts: 2,
+      });
     } finally {
       await container.close();
     }

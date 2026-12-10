@@ -2910,7 +2910,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§46).
+its column (§47).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3167,7 +3167,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§46);
+application and with its project, each through an index leading with its column (§47);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3254,7 +3254,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§46). `release_day` joins both notification type checks.
+leading with those columns (§47). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38), and
 `PageVisitRepository.memberTotal` sums a member's days.
 
@@ -3355,7 +3355,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§46). Lists read the
+revision with its submission, through indexes leading with those columns (§47). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3454,10 +3454,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§46). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§47). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§46).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§47).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3594,7 +3594,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§46). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§47). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3611,7 +3611,99 @@ marked and its file downloaded, posting its findings once, and the submitter's r
 before an owner approves by hand. The persistence contracts run both stores, and Postgres refuses
 rows that break the rules.
 
-## 46. Conventions
+## 46. Stripe's webhooks (#36)
+
+Stripe reports every money movement through webhooks, which can come late, twice or out of order,
+to a URL anyone can call. Troupe checks each delivery, stores the event with the job that handles
+it, and answers before doing any work
+([ADR 0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)).
+
+```mermaid
+flowchart TD
+  stripe["Stripe, in test mode"] -->|a delivery| check["Signature over the raw body"]
+  check -->|bad, old, or no secret| refused["400, nothing stored"]
+  check -->|live mode| live["400 webhook_livemode_refused"]
+  check -->|good| unit["One unit: the event, pending, and its job"]
+  unit --> answered["204"]
+  unit -.->|after it commits| job["The stripe.event job"]
+  job -->|no handler for its type| ignored["Ignored"]
+  job -->|its handlers succeed| processed["Processed"]
+  job -->|a handler throws| retried["Retried with backoff, its error kept"]
+  retried -->|the tenth attempt fails| failed["Failed, until replayed"]
+```
+
+- **Two endpoints.** `POST /api/webhooks/stripe` takes events on Troupe's own account, signed with
+  `STRIPE_WEBHOOK_SECRET`; `POST /api/webhooks/stripe/connect` events on members' connected
+  accounts (#37), signed with `STRIPE_CONNECT_WEBHOOK_SECRET`. Both are public, and not for the
+  web app. Without `STRIPE_SECRET_KEY`, Stripe is off and both refuse every delivery, as does an
+  endpoint whose secret is missing; the API warns at start about a missing secret.
+- **Checked before read.** The official SDK checks `Stripe-Signature` over the exact bytes, with
+  five minutes' tolerance. The body must then be a Stripe event: an `evt_…` id, a dotted type and
+  `data.object`. A Connect event must name its account, and a platform event must not. The SDK's
+  error is never logged, since it can quote part of the secret.
+
+| Answer                          | When                                                                |
+| ------------------------------- | ------------------------------------------------------------------- |
+| 204                             | The event is stored with its job, or was stored already             |
+| 400 `webhook_signature_invalid` | No signature, a wrong or older one, or an endpoint without a secret |
+| 400 `webhook_payload_invalid`   | Signed, but not an event this endpoint takes                        |
+| 400 `webhook_livemode_refused`  | A live-mode event: Troupe runs in Stripe test mode only             |
+| 413, 429                        | Too large, or too many from one address, as for any request         |
+
+- **Stored once.** `stripe_events` keeps one row per event, by Stripe's id: where it came in, its
+  type and account, the payload as Stripe sent it, when Stripe created it and when it arrived, its
+  status (`pending`, `processed`, `ignored` or `failed`), its attempts and its last error. The row
+  and its job, keyed by the event's id, are written in one unit (§9), so a repeat delivery finds
+  the row and adds nothing. Live events never get in, so there is no livemode column.
+- **The dispatcher.** The `stripe.event` job runs, outside any unit, the handlers registered for
+  the event's type, in order (`STRIPE_EVENT_HANDLERS` in `container.ts`). With none, the event is
+  ignored; when they all succeed, it is processed. When one throws, the attempt is counted, its
+  error kept as `<handler>: <message>` (one line, at most 1,000 characters), and the job retries
+  30 seconds later, doubling: ten attempts over about four hours. Stripe never delivers an event
+  again once Troupe answered 204, so the job is what retries. After the last attempt the event is
+  failed.
+- **What handlers promise.** A handler can run twice and in any order: it reads the current state
+  of what the event is about, from the payload or from Stripe, before acting, and never calls
+  Stripe inside a unit. None handles anything yet; #37 adds the first.
+- **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
+  again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
+  on a host. An event Troupe doesn't have is read back from Stripe, from the platform or the
+  connected account given, and stored first. A replay is a last attempt: when it fails, the event
+  is failed and its job leaves it alone. It exits 1 when a handler fails or the event can't be
+  found, and refuses memory data. It runs as a `script` process, which enqueues like the API but
+  never works jobs.
+- **Kept for 30 days.** The maintenance job deletes events processed or ignored more than 30 days
+  ago, as long as Stripe keeps them: a payload can name the people who paid. Failed and pending
+  events stay until they are handled.
+- **The ports.** `PaymentWebhooks` checks deliveries with the secrets alone; `Payments` calls
+  Stripe with the key, and is null without one. The adapter (`infra/stripe.ts`) pins API version
+  `2026-11-18.endive`, retries a call twice, gives up after 20 seconds and sends Stripe no
+  telemetry. So far it only reads events back (`retrieveEvent`); each feature adds the calls it
+  needs, with a contract test against stripe-mock.
+
+Locally, the Stripe CLI forwards test-mode events from both kinds of endpoint to the API:
+
+```bash
+stripe listen --forward-to localhost:4000/api/webhooks/stripe \
+  --forward-connect-to localhost:4000/api/webhooks/stripe/connect
+```
+
+It prints one signing secret for both: set `STRIPE_WEBHOOK_SECRET` and
+`STRIPE_CONNECT_WEBHOOK_SECRET` to it, with a test-mode `STRIPE_SECRET_KEY`. Then
+`stripe trigger checkout.session.completed` sends an event through.
+
+Tests: `src/infra/stripe.test.ts` the signature (missing, wrong, from the other endpoint, the
+tolerance at 300 and 301 seconds, a tampered body), the events each endpoint takes, and the
+adapter's calls through a recording HTTP client; `src/infra/stripe.docker.test.ts` the adapter
+against stripe-mock; `src/services/stripe-events.test.ts` intake (stored once, every refusal
+storing nothing), the dispatcher (ignored, processed, retries with doubling backoff and the last
+error, failed after the tenth attempt) and replays (again, failed, read back from Stripe, not
+found, without a key, live mode); `src/http/routes/webhooks.test.ts` both routes' answers;
+`src/container.test.ts` and `src/container.pg.test.ts` an event stored by the API and handled by
+the worker, once; `src/stripe-replay.pg.test.ts` the command, run as an operator would. The
+persistence contracts run both stores, and Postgres refuses rows that break the rules.
+
+## 47. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3627,33 +3719,34 @@ rows that break the rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 47. Decision records
+## 48. Decision records
 
-| ADR                                                                 | Decision                                         |
-| ------------------------------------------------------------------- | ------------------------------------------------ |
-| [0001](adr/0001-layered-architecture.md)                            | Layered architecture                             |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)           | Money in cents, splits in bps                    |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)           | Unit of work and contract tests                  |
-| [0004](adr/0004-idempotency-keys.md)                                | Idempotency keys: claim, then store after        |
-| [0005](adr/0005-jobs-in-postgres.md)                                | Background jobs in Postgres with pg-boss         |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)                  | Number outbox events at relay time               |
-| [0007](adr/0007-transactional-job-enqueue.md)                       | Enqueue jobs in the unit's transaction           |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)                  | Bearer Clerk sessions, local user records        |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)            | Clerk webhooks: mark once, apply if newer        |
-| [0010](adr/0010-one-permission-policy.md)                           | One permission policy, checked in services       |
-| [0011](adr/0011-hashed-link-tokens.md)                              | Hashed link tokens, kept out of URLs             |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)         | Agreements frozen in the accepting unit          |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)               | Activity keeps its event's audience              |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)                | Fractional ranks for board order                 |
-| [0015](adr/0015-realtime-reads-the-outbox.md)                       | Realtime reads the outbox, woken by hints        |
-| [0016](adr/0016-files-go-straight-to-storage.md)                    | Files go straight to storage, then checked       |
-| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)    | Notifications per person, decided at delivery    |
-| [0018](adr/0018-personal-agent-tokens.md)                           | Personal agent tokens, peppered, only at /mcp    |
-| [0019](adr/0019-stateless-mcp-tools-call-services.md)               | Stateless MCP; tools call services, audited      |
-| [0020](adr/0020-task-numbers-from-a-counter-row.md)                 | Task numbers per project, from a counter row     |
-| [0021](adr/0021-agents-propose-people-decide.md)                    | Agents propose tasks; people decide              |
-| [0022](adr/0022-agent-sessions-from-tool-calls.md)                  | Agent sessions come from tool calls              |
-| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)    | Briefs: Troupe's facts, a checked writer's words |
-| [0024](adr/0024-v0-on-free-plans.md)                                | v0 on free plans: one process, explicit opt-outs |
-| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)            | Page tokens in the link's path, stored as is     |
-| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md) | Delivery checks read fresh, held until escalated |
+| ADR                                                                 | Decision                                          |
+| ------------------------------------------------------------------- | ------------------------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                            | Layered architecture                              |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)           | Money in cents, splits in bps                     |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)           | Unit of work and contract tests                   |
+| [0004](adr/0004-idempotency-keys.md)                                | Idempotency keys: claim, then store after         |
+| [0005](adr/0005-jobs-in-postgres.md)                                | Background jobs in Postgres with pg-boss          |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)                  | Number outbox events at relay time                |
+| [0007](adr/0007-transactional-job-enqueue.md)                       | Enqueue jobs in the unit's transaction            |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)                  | Bearer Clerk sessions, local user records         |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)            | Clerk webhooks: mark once, apply if newer         |
+| [0010](adr/0010-one-permission-policy.md)                           | One permission policy, checked in services        |
+| [0011](adr/0011-hashed-link-tokens.md)                              | Hashed link tokens, kept out of URLs              |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)         | Agreements frozen in the accepting unit           |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)               | Activity keeps its event's audience               |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)                | Fractional ranks for board order                  |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                       | Realtime reads the outbox, woken by hints         |
+| [0016](adr/0016-files-go-straight-to-storage.md)                    | Files go straight to storage, then checked        |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)    | Notifications per person, decided at delivery     |
+| [0018](adr/0018-personal-agent-tokens.md)                           | Personal agent tokens, peppered, only at /mcp     |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)               | Stateless MCP; tools call services, audited       |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)                 | Task numbers per project, from a counter row      |
+| [0021](adr/0021-agents-propose-people-decide.md)                    | Agents propose tasks; people decide               |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)                  | Agent sessions come from tool calls               |
+| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)    | Briefs: Troupe's facts, a checked writer's words  |
+| [0024](adr/0024-v0-on-free-plans.md)                                | v0 on free plans: one process, explicit opt-outs  |
+| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)            | Page tokens in the link's path, stored as is      |
+| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md) | Delivery checks read fresh, held until escalated  |
+| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)      | Stripe events stored first, then handled by a job |

@@ -2,6 +2,7 @@ import { AGENT_CALL_RETENTION_MS } from '../domain/agent-calls.js';
 import { ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS } from '../domain/notifications.js';
 import { VISIT_WINDOW_MS } from '../domain/public-pages.js';
+import { STRIPE_EVENT_RETENTION_MS } from '../domain/stripe-events.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { Logger } from '../ports/logger.js';
@@ -13,6 +14,7 @@ import type { NotificationRepository } from '../repositories/notifications.js';
 import type { OutboxRepository, ProcessedEventRepository } from '../repositories/outbox.js';
 import type { PageVisitRepository } from '../repositories/page-visits.js';
 import type { StreamTicketRepository } from '../repositories/realtime.js';
+import type { StripeEventRepository } from '../repositories/stripe-events.js';
 import type { ProcessedWebhookRepository } from '../repositories/webhooks.js';
 import { EMAIL_RETENTION_MS } from './email/email-service.js';
 import { WEBHOOK_RETENTION_MS } from './user-sync.js';
@@ -33,6 +35,7 @@ export interface MaintenanceDeps {
   readonly agentTokens: AgentTokenRepository;
   readonly agentToolCalls: AgentToolCallRepository;
   readonly pageVisits: PageVisitRepository;
+  readonly stripeEvents: StripeEventRepository;
   readonly logger: Logger;
 }
 
@@ -49,6 +52,7 @@ export interface PurgeResult {
   readonly agentToolCalls: number;
   readonly pageVisitors: number;
   readonly pageVisitSalts: number;
+  readonly stripeEvents: number;
 }
 
 /** Housekeeping the worker runs on a schedule, so tables only hold rows that still matter. */
@@ -67,7 +71,8 @@ export class MaintenanceService {
    * `NOTIFICATION_RETENTION_MS` ago, agent tokens revoked or expired more than
    * `ENDED_TOKEN_RETENTION_MS` ago, agents' tool calls made more than `AGENT_CALL_RETENTION_MS`
    * ago, page visitors (#92) counted more than `VISIT_WINDOW_MS` ago, whom nothing needs any more,
-   * and the visitor salts of days (UTC) before today.
+   * the visitor salts of days (UTC) before today, and Stripe events (#36) processed or ignored more
+   * than `STRIPE_EVENT_RETENTION_MS` ago. Failed and pending events stay until they are handled.
    */
   async purgeExpired(): Promise<PurgeResult> {
     const now = this.#deps.clock.now();
@@ -86,6 +91,7 @@ export class MaintenanceService {
       agentToolCalls,
       pageVisitors,
       pageVisitSalts,
+      stripeEvents,
     ] = await Promise.all([
       this.#deps.idempotencyStore.purgeExpired(now),
       this.#deps.rateLimitStore.purgeExpired(now),
@@ -99,6 +105,7 @@ export class MaintenanceService {
       this.#deps.agentToolCalls.purgeBefore(before(AGENT_CALL_RETENTION_MS)),
       this.#deps.pageVisits.purgeVisitors(before(VISIT_WINDOW_MS)),
       this.#deps.pageVisits.purgeSalts(now.toISOString().slice(0, 10)),
+      this.#deps.stripeEvents.purgeFinishedBefore(before(STRIPE_EVENT_RETENTION_MS)),
     ]);
     const result = {
       idempotencyKeys,
@@ -113,6 +120,7 @@ export class MaintenanceService {
       agentToolCalls,
       pageVisitors,
       pageVisitSalts,
+      stripeEvents,
     };
     this.#deps.logger.info(result, 'expired rows purged');
     return result;

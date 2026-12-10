@@ -9,6 +9,7 @@ import type { KitService } from '../services/kits.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
 import type { NotificationService } from '../services/notifications.js';
+import type { StripeEventService } from '../services/stripe-events.js';
 
 /** The services job handlers may call. The composition root builds them. */
 export interface JobServices {
@@ -23,4 +24,5 @@ export interface JobServices {
   readonly agentTokens: AgentTokenService;
   readonly briefs: BriefService;
   readonly kits: KitService;
+  readonly stripeEvents: StripeEventService;
 }

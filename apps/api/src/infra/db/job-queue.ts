@@ -12,8 +12,11 @@ import type { Logger } from '../../ports/logger.js';
 import { logJobFailure } from '../job-failures.js';
 import type { TransactionClient } from './unit-of-work.js';
 
-/** The API only enqueues; the worker also runs jobs, fires schedules and cleans up old jobs. */
-export type JobQueueRole = 'api' | 'worker';
+/**
+ * The API and scripts only enqueue; the worker also runs jobs, fires schedules and cleans up old
+ * jobs.
+ */
+export type JobQueueRole = 'api' | 'worker' | 'script';
 
 export interface PgBossJobQueueOptions {
   /** A direct connection (not through a transaction pooler), like migrations use. */

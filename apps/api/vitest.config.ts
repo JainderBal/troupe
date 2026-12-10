@@ -3,8 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
-    // Postgres suites need Docker and run with vitest.postgres.config.ts (node --run test:pg).
-    exclude: ['test/fixtures/**', 'node_modules/**', '**/*.pg.test.ts'],
+    // Suites that need Docker (Postgres, stripe-mock) run with vitest.postgres.config.ts
+    // (node --run test:pg).
+    exclude: ['test/fixtures/**', 'node_modules/**', '**/*.pg.test.ts', '**/*.docker.test.ts'],
     environment: 'node',
     coverage: {
       provider: 'v8',
@@ -14,9 +15,10 @@ export default defineConfig({
         'src/testing/**',
         // Covered by the Postgres suites, which have their own thresholds.
         'src/infra/db/**',
-        // Process entry points: exercised by the smoke script, not unit tests.
+        // Process entry points: exercised by the smoke script and the Postgres suites.
         'src/main.ts',
         'src/worker.ts',
+        'src/stripe-replay.ts',
       ],
       reporter: ['text-summary', 'html'],
       thresholds: {

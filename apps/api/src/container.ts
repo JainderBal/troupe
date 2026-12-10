@@ -39,6 +39,7 @@ import { PostgresOpsRepository } from './infra/db/ops-repository.js';
 import { PostgresChatRepository } from './infra/db/chat-repository.js';
 import { PostgresReadRepository } from './infra/db/read-repository.js';
 import { PostgresStreamTicketRepository } from './infra/db/stream-ticket-repository.js';
+import { PostgresStripeEventRepository } from './infra/db/stripe-event-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
@@ -68,6 +69,7 @@ import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
 import { ResendEmailSender } from './infra/resend-email.js';
 import { S3ObjectStorage } from './infra/s3-storage.js';
+import { StripePayments, StripeWebhookReceiver } from './infra/stripe.js';
 import { systemClock } from './infra/system-clock.js';
 import { UuidV7Generator } from './infra/uuid-v7.js';
 import { registerJobs } from './jobs/definition.js';
@@ -82,6 +84,7 @@ import type { IdentityProvider, IdentityWebhooks } from './ports/identity.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
+import type { PaymentWebhooks, Payments } from './ports/payments.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
 import type { RealtimeHub } from './ports/realtime.js';
 import type { LocalObjectEndpoints, ObjectStorage } from './ports/storage.js';
@@ -107,6 +110,7 @@ import { MemoryOpsRepository } from './repositories/memory/ops.js';
 import { MemoryChatRepository } from './repositories/memory/chat.js';
 import { MemoryReadRepository } from './repositories/memory/reads.js';
 import { MemoryStreamTicketRepository } from './repositories/memory/realtime.js';
+import { MemoryStripeEventRepository } from './repositories/memory/stripe-events.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
@@ -129,6 +133,7 @@ import type { OpsRepository } from './repositories/ops.js';
 import type { ChatRepository } from './repositories/chat.js';
 import type { ReadRepository } from './repositories/reads.js';
 import type { StreamTicketRepository } from './repositories/realtime.js';
+import type { StripeEventRepository } from './repositories/stripe-events.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
 import type { TaskRepository } from './repositories/tasks.js';
@@ -192,6 +197,7 @@ import { TaskProposalService } from './services/task-proposals.js';
 import { Approvals, ReviewService } from './services/reviews.js';
 import { CheckService, Checks } from './services/checks.js';
 import { AgentReviewService } from './services/agent-reviews.js';
+import { type StripeEventHandler, StripeEventService } from './services/stripe-events.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -222,6 +228,8 @@ export interface Container {
   readonly identity: IdentityService;
   /** Follows profile changes and deletions reported by Clerk's webhooks. */
   readonly userSync: UserSyncService;
+  /** Stripe's events (#36): webhook intake, the dispatcher the worker runs, and replays. */
+  readonly stripeEvents: StripeEventService;
   /** Live event streams (#23). End them (`endAll`) before the HTTP server shuts down. */
   readonly realtime: RealtimeService;
   readonly app: OpenAPIHono<AppEnv>;
@@ -236,9 +244,11 @@ export interface Container {
 }
 
 /**
- * The API serves requests and enqueues jobs; the worker runs them. Both build the same container.
+ * The API serves requests and enqueues jobs; the worker runs them. A script, such as
+ * `stripe:replay` (#36), does one thing and exits: it enqueues, and runs no jobs. All three build
+ * the same container.
  */
-export type ProcessRole = 'api' | 'worker';
+export type ProcessRole = 'api' | 'worker' | 'script';
 
 /** Replacements for tests and scripts. */
 export interface ContainerOverrides {
@@ -259,14 +269,19 @@ export interface ContainerOverrides {
   readonly realtimeHeartbeatMs?: number;
   /** Replaces the brief writer picked from configuration (Claude or the template), for tests. */
   readonly briefWriter?: BriefWriter;
+  /** Replaces Stripe's API (or its absence, without a key), for tests. */
+  readonly payments?: Payments | null;
+  /** Replaces the Stripe event handlers features register (#36), for tests. */
+  readonly stripeEventHandlers?: readonly StripeEventHandler[];
 }
 
 /**
  * Whether this process runs jobs. The worker does; so does the API with memory data, since jobs
  * then live in its own memory and no worker can reach them, and with `RUN_WORKER`, on hosts that
- * have no worker service (#32).
+ * have no worker service (#32). A script never does.
  */
 export function runsJobs(config: Config, role: ProcessRole): boolean {
+  if (role === 'script') return false;
   return role === 'worker' || config.data.driver === 'memory' || config.runWorker;
 }
 
@@ -634,6 +649,37 @@ function createProcessedWebhookRepository(persistence: Persistence): ProcessedWe
   return new MemoryProcessedWebhookRepository(persistence.store, persistence.unitOfWork);
 }
 
+/** Stripe events (#36), in the unit of work's database. */
+function createStripeEventRepository(persistence: Persistence): StripeEventRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresStripeEventRepository(persistence.unitOfWork);
+  }
+  return new MemoryStripeEventRepository(persistence.store, persistence.unitOfWork);
+}
+
+/**
+ * Stripe's webhooks (#36), each endpoint with its own signing secret. Without a key Stripe is off,
+ * and both endpoints refuse every delivery, as does an endpoint whose secret is not set.
+ */
+export function createPaymentWebhooks(config: Config): PaymentWebhooks {
+  return new StripeWebhookReceiver({
+    platform: config.stripe?.webhookSecret?.reveal() ?? null,
+    connect: config.stripe?.connectWebhookSecret?.reveal() ?? null,
+  });
+}
+
+/** Stripe's API, in test mode, when a key is configured; otherwise none, and payments are off. */
+export function createPayments(config: Config): Payments | null {
+  if (config.stripe === null) return null;
+  return new StripePayments({ secretKey: config.stripe.secretKey.reveal() });
+}
+
+/**
+ * What each feature does with Stripe's events: features register their handlers here (#37
+ * onwards). An event no handler takes is stored and ignored.
+ */
+export const STRIPE_EVENT_HANDLERS: readonly StripeEventHandler[] = [];
+
 /**
  * Clerk's webhooks when a signing secret is configured (always in production). Otherwise none,
  * and every delivery is refused.
@@ -685,6 +731,15 @@ function warnAboutTurnedOffFeatures(config: Config, logger: Logger): void {
     logger.warn(
       {},
       'STORAGE_DRIVER=none: uploads answer 503 storage_not_configured; links still work',
+    );
+  }
+  if (config.stripe !== null && config.stripe.webhookSecret === null) {
+    logger.warn({}, 'STRIPE_WEBHOOK_SECRET is not set: /api/webhooks/stripe refuses every event');
+  }
+  if (config.stripe !== null && config.stripe.connectWebhookSecret === null) {
+    logger.warn(
+      {},
+      'STRIPE_CONNECT_WEBHOOK_SECRET is not set: /api/webhooks/stripe/connect refuses every event',
     );
   }
 }
@@ -1251,6 +1306,17 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
   });
   const streamTickets = createStreamTicketRepository(persistence);
+  const stripeEventRepository = createStripeEventRepository(persistence);
+  const stripeEvents = new StripeEventService({
+    unitOfWork,
+    stripeEvents: stripeEventRepository,
+    webhooks: createPaymentWebhooks(config),
+    payments: overrides.payments === undefined ? createPayments(config) : overrides.payments,
+    jobs,
+    handlers: overrides.stripeEventHandlers ?? STRIPE_EVENT_HANDLERS,
+    clock,
+    logger,
+  });
   const maintenance = new MaintenanceService({
     clock,
     idempotencyStore,
@@ -1264,6 +1330,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agentTokens: agentTokenRepository,
     agentToolCalls: agentToolCallRepository,
     pageVisits,
+    stripeEvents: stripeEventRepository,
     logger,
   });
 
@@ -1369,6 +1436,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     email,
     identity,
     userSync,
+    stripeEvents,
     profiles,
     projects,
     members,
@@ -1424,6 +1492,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     email,
     identity,
     userSync,
+    stripeEvents,
     realtime,
     app,
     start() {
@@ -1444,6 +1513,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           agentTokens,
           briefs,
           kits,
+          stripeEvents,
         });
         await listener?.start();
         relayLoop.start();

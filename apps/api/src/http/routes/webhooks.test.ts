@@ -12,7 +12,15 @@ import { FixedClock } from '../../testing/fixed-clock.js';
 import { createTestApp } from '../../testing/http.js';
 import { createMemoryIdentity, StubIdentityProvider } from '../../testing/identity.js';
 import { MemoryLogger } from '../../testing/memory-logger.js';
+import { paymentEvent } from '../../testing/payments.js';
 import { SequentialIds } from '../../testing/sequential-ids.js';
+import {
+  createMemoryStripeEvents,
+  stripeEventBody,
+  stripeSigned,
+  TEST_WEBHOOK_SECRETS,
+} from '../../testing/stripe.js';
+import type { PaymentEndpoint } from '../../ports/payments.js';
 import type { Problem } from '../problem.js';
 
 const secret = webhookSecret();
@@ -133,5 +141,135 @@ describe('POST /api/webhooks/clerk', () => {
       body: webhook.body,
     });
     expect(response.status).toBe(400);
+  });
+});
+
+describe('POST /api/webhooks/stripe and /api/webhooks/stripe/connect', () => {
+  const paths: Readonly<Record<PaymentEndpoint, string>> = {
+    platform: '/api/webhooks/stripe',
+    connect: '/api/webhooks/stripe/connect',
+  };
+
+  function setupStripe(options: Parameters<typeof createTestApp>[0] = {}) {
+    const test = createTestApp(options);
+    const { app, clock } = test;
+    const post = (
+      endpoint: PaymentEndpoint,
+      body: string,
+      { secret = TEST_WEBHOOK_SECRETS[endpoint], signed = true } = {},
+    ) =>
+      app.request(paths[endpoint], {
+        method: 'POST',
+        headers: signed
+          ? stripeSigned(body, { at: clock.now(), secret })
+          : { 'Content-Type': 'application/json' },
+        body,
+      });
+    return { ...test, post };
+  }
+
+  it('stores a signed event, checked against the exact bytes sent, and answers 204', async () => {
+    const { post, stripe } = setupStripe();
+    const event = paymentEvent();
+    // Spacing a parser would drop: the signature must be checked before any parsing.
+    const body = JSON.stringify(event.payload, null, 2);
+
+    const response = await post('platform', body);
+
+    expect(response.status).toBe(204);
+    expect(await stripe.stripeEvents.get(event.id)).toMatchObject({
+      endpoint: 'platform',
+      status: 'pending',
+    });
+    // Answered before any handling: the job has not run.
+    expect(stripe.jobs.jobs).toMatchObject([{ name: 'stripe.event', state: 'created' }]);
+  });
+
+  it("stores a connected account's event from the Connect endpoint", async () => {
+    const { post, stripe } = setupStripe();
+    const event = paymentEvent({ type: 'account.updated', account: 'acct_1Ada' });
+
+    expect((await post('connect', stripeEventBody(event))).status).toBe(204);
+
+    expect(await stripe.stripeEvents.get(event.id)).toMatchObject({
+      endpoint: 'connect',
+      account: 'acct_1Ada',
+    });
+  });
+
+  it('answers 204 to a repeated delivery, and stores the event once', async () => {
+    const { post, stripe, clock } = setupStripe();
+    const body = stripeEventBody(paymentEvent());
+
+    expect((await post('platform', body)).status).toBe(204);
+    clock.advance({ minutes: 1 });
+    expect((await post('platform', body)).status).toBe(204);
+
+    expect(stripe.jobs.jobs).toHaveLength(1);
+  });
+
+  it('refuses a forged delivery with 400, and stores nothing', async () => {
+    const { post, stripe } = setupStripe();
+    const body = stripeEventBody(paymentEvent());
+
+    const responses = [
+      await post('platform', body, { signed: false }),
+      await post('platform', body, { secret: TEST_WEBHOOK_SECRETS.connect }),
+    ];
+
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+      expect(await problemOf(response)).toMatchObject({
+        code: 'webhook_signature_invalid',
+        detail: 'The webhook signature is missing, does not match, or is too old.',
+      });
+    }
+    expect(stripe.jobs.jobs).toEqual([]);
+  });
+
+  it('refuses with 400 a signed delivery it cannot read, or one sent to the wrong endpoint', async () => {
+    const { post, stripe } = setupStripe();
+
+    const responses = [
+      await post('platform', '{"id": "evt_test_1"'),
+      // A platform event, at the Connect endpoint.
+      await post('connect', stripeEventBody(paymentEvent())),
+    ];
+
+    for (const response of responses) {
+      expect(response.status).toBe(400);
+      expect((await problemOf(response)).code).toBe('webhook_payload_invalid');
+    }
+    expect(await stripe.stripeEvents.get('evt_test_1')).toBeNull();
+  });
+
+  it('refuses a live-mode event with 400, and stores nothing', async () => {
+    const { post, stripe } = setupStripe();
+    const event = paymentEvent({ livemode: true });
+
+    const response = await post('platform', stripeEventBody(event));
+
+    expect(response.status).toBe(400);
+    expect(await problemOf(response)).toMatchObject({
+      code: 'webhook_livemode_refused',
+      detail: 'The event is from live mode, and Troupe runs in Stripe test mode only.',
+    });
+    expect(await stripe.stripeEvents.get(event.id)).toBeNull();
+  });
+
+  it('refuses every delivery when the endpoints have no signing secrets', async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const stripe = createMemoryStripeEvents({
+      clock,
+      ids: new SequentialIds(),
+      logger: new MemoryLogger(),
+      secrets: { platform: null, connect: null },
+    });
+    const { post } = setupStripe({ stripe });
+    const event = paymentEvent({ account: 'acct_1Ada' });
+
+    expect((await post('platform', stripeEventBody(paymentEvent()))).status).toBe(400);
+    expect((await post('connect', stripeEventBody(event))).status).toBe(400);
+    expect(stripe.jobs.jobs).toEqual([]);
   });
 });

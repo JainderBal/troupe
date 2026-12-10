@@ -13,11 +13,13 @@ import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
+import { MemoryStripeEventRepository } from '../repositories/memory/stripe-events.js';
 import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
 import { AGENT_CALL_RETENTION_MS, type AgentToolCall } from '../domain/agent-calls.js';
 import { type AgentToken, ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
 import { NOTIFICATION_RETENTION_MS, type Notification } from '../domain/notifications.js';
 import { VISIT_WINDOW_MS } from '../domain/public-pages.js';
+import { STRIPE_EVENT_RETENTION_MS } from '../domain/stripe-events.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
@@ -48,6 +50,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger,
     });
 
@@ -80,6 +83,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: 0,
       pageVisitors: 0,
       pageVisitSalts: 0,
+      stripeEvents: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -110,6 +114,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -155,6 +160,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
@@ -183,6 +189,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();
@@ -225,6 +232,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ticket = (hash: string, expiresAt: string) =>
@@ -260,6 +268,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -309,6 +318,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens,
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -360,6 +370,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls,
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -402,6 +413,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits,
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const visit = (visitorKey: string) =>
@@ -423,5 +435,57 @@ describe('MaintenanceService.purgeExpired', () => {
     // The visitor still within their hour is still counted once.
     expect(await visit('second')).toBe(false);
     expect(await visit('first')).toBe(true);
+  });
+
+  it('deletes Stripe events handled longer ago than the retention period (#36)', async () => {
+    const clock = new FixedClock('2026-02-01T10:00:00.000Z');
+    const store = new MemoryStore();
+    const uow = new MemoryUnitOfWork(store, new MemoryLogger());
+    const stripeEvents = new MemoryStripeEventRepository(store, uow);
+    const service = new MaintenanceService({
+      clock,
+      idempotencyStore: new MemoryIdempotencyStore(),
+      rateLimitStore: new MemoryRateLimitStore(),
+      outbox: new MemoryOutboxRepository(store, uow),
+      processed: new MemoryProcessedEventRepository(store, uow),
+      emails: new MemoryEmailRepository(store, uow),
+      processedWebhooks: new MemoryProcessedWebhookRepository(store, uow),
+      streamTickets: new MemoryStreamTicketRepository(store),
+      notifications: new MemoryNotificationRepository(store),
+      agentTokens: new MemoryAgentTokenRepository(store),
+      agentToolCalls: new MemoryAgentToolCallRepository(store),
+      pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents,
+      logger: new MemoryLogger(),
+    });
+    const storeEvent = (id: string) =>
+      uow.run(() =>
+        stripeEvents.insert({
+          id,
+          endpoint: 'platform',
+          type: 'checkout.session.completed',
+          account: null,
+          payload: {},
+          createdAt: clock.now(),
+          receivedAt: clock.now(),
+        }),
+      );
+    for (const id of ['evt_handled', 'evt_failed', 'evt_pending']) await storeEvent(id);
+    await stripeEvents.recordAttempt('evt_handled', { status: 'processed', at: clock.now() });
+    await stripeEvents.recordAttempt('evt_failed', {
+      status: 'failed',
+      error: 'The ledger was locked.',
+      final: true,
+    });
+
+    clock.advance({ ms: STRIPE_EVENT_RETENTION_MS });
+    expect(await service.purgeExpired()).toMatchObject({ stripeEvents: 0 });
+    clock.advance({ ms: 1 });
+    expect(await service.purgeExpired()).toMatchObject({ stripeEvents: 1 });
+
+    expect(await stripeEvents.get('evt_handled')).toBeNull();
+    // Failed and pending events wait for someone to handle them.
+    expect(await stripeEvents.get('evt_failed')).not.toBeNull();
+    expect(await stripeEvents.get('evt_pending')).not.toBeNull();
   });
 });

@@ -25,9 +25,9 @@
    corepack pnpm test:pg
    ```
 
-   They start a Postgres 16 container with Testcontainers. To use an existing server instead,
-   such as the one from `docker compose up -d`, set
-   `TEST_DATABASE_URL=postgres://troupe@localhost:5432/troupe`.
+   They start a Postgres 16 container with Testcontainers, and stripe-mock for the Stripe
+   adapter's suite (`*.docker.test.ts`). To use an existing Postgres server instead, such as the
+   one from `docker compose up -d`, set `TEST_DATABASE_URL=postgres://troupe@localhost:5432/troupe`.
 
 5. **Open a pull request** whose description says `Closes #<issue-number>`, and fill in the
    checklist from the template.

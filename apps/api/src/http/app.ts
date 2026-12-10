@@ -201,7 +201,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerNotificationRoutes(app, deps.notifications);
   registerAgentTokenRoutes(app, deps.agentTokens);
   registerClaudeCodeRoutes(app, deps);
-  registerWebhookRoutes(app, deps.userSync);
+  registerWebhookRoutes(app, deps.userSync, deps.stripeEvents);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
 
   app.doc31(OPENAPI_PATH, openApiConfig);
