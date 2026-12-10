@@ -1,13 +1,22 @@
 import { InvalidState, NotFound } from '../domain/errors.js';
 import { stripeEventError } from '../domain/stripe-events.js';
 import type { Clock } from '../ports/clock.js';
+import type { RequestHeaders } from '../ports/identity.js';
+import type { JobQueue } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
-import type { Payments } from '../ports/payments.js';
+import type { PaymentEndpoint, PaymentWebhooks, Payments } from '../ports/payments.js';
 import type { StoredStripeEvent, StripeEventRepository } from '../repositories/stripe-events.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 
 /** The job that runs a stored event's handlers. */
 export const STRIPE_EVENT_QUEUE = 'stripe.event';
+
+/**
+ * What became of a webhook delivery: a new event `stored` with its job, a `duplicate` of one stored
+ * already, or nothing stored because its signature was `refused` (or the endpoint has no secret),
+ * its body was `invalid`, or it came from `livemode`.
+ */
+export type StripeWebhookOutcome = 'stored' | 'duplicate' | 'refused' | 'invalid' | 'livemode';
 
 /**
  * What a feature does with the Stripe events of some types (#37 onwards). It must be safe to run
@@ -26,8 +35,11 @@ export interface StripeEventHandler {
 export interface StripeEventServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly stripeEvents: StripeEventRepository;
+  /** Checks deliveries. An endpoint without a signing secret refuses every one. */
+  readonly webhooks: PaymentWebhooks;
   /** Null without a Stripe key: a replay then can't fetch an event Troupe doesn't have. */
   readonly payments: Payments | null;
+  readonly jobs: JobQueue;
   /** Every feature's handlers. An event no handler takes is ignored. */
   readonly handlers: readonly StripeEventHandler[];
   readonly clock: Clock;
@@ -35,15 +47,62 @@ export interface StripeEventServiceDeps {
 }
 
 /**
- * Stripe's events (#36). The job runs the handlers of a stored event's type, outside any unit,
- * and retries them with backoff until they succeed or its attempts run out. Operators can replay
- * an event.
+ * Stripe's events (#36). A webhook delivery is checked, then stored with the job that handles it,
+ * in one unit. The job runs the handlers of the event's type, outside any unit, and retries them
+ * with backoff until they succeed or its attempts run out. Operators can replay an event.
  */
 export class StripeEventService {
   readonly #deps: StripeEventServiceDeps;
 
   constructor(deps: StripeEventServiceDeps) {
     this.#deps = deps;
+  }
+
+  /**
+   * Takes one webhook delivery to `endpoint`. Stripe's signature over the exact `body` is checked
+   * first, and a live-mode event is refused, since Troupe runs in test mode only. A new event is
+   * then stored, pending, with the job that runs its handlers, in one unit; a delivery of an event
+   * stored already changes nothing. It never calls Stripe, so it answers quickly.
+   */
+  async receive(
+    endpoint: PaymentEndpoint,
+    headers: RequestHeaders,
+    body: string,
+  ): Promise<StripeWebhookOutcome> {
+    const { webhooks, unitOfWork, stripeEvents, jobs, clock, logger } = this.#deps;
+    const now = clock.now();
+    const receipt = await webhooks.receive(endpoint, headers, body, now);
+    if (!receipt.ok) {
+      logger.warn(
+        { provider: webhooks.provider, endpoint, reason: receipt.reason },
+        'stripe webhook refused',
+      );
+      return receipt.reason === 'payload' ? 'invalid' : 'refused';
+    }
+    const { event } = receipt;
+    const fields = { eventId: event.id, type: event.type, endpoint };
+    if (event.livemode) {
+      logger.warn({ ...fields, reason: 'livemode' }, 'stripe webhook refused');
+      return 'livemode';
+    }
+    const stored = await unitOfWork.run(async () => {
+      const inserted = await stripeEvents.insert({
+        id: event.id,
+        endpoint,
+        type: event.type,
+        account: event.account,
+        payload: event.payload,
+        createdAt: event.createdAt,
+        receivedAt: now,
+      });
+      if (inserted) {
+        await jobs.enqueue(STRIPE_EVENT_QUEUE, { eventId: event.id }, { key: event.id });
+      }
+      return inserted;
+    });
+    const outcome = stored ? 'stored' : 'duplicate';
+    logger.info({ ...fields, outcome }, 'stripe webhook received');
+    return outcome;
   }
 
   /**

@@ -26097,6 +26097,96 @@
         }
       }
     },
+    "/api/webhooks/stripe": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "summary": "Receive a Stripe webhook",
+        "description": "Stripe calls this with events on Troupe's own account (#36). Stripe's signature over the exact body is checked first, with five minutes' tolerance, and live-mode events are refused: Troupe runs in Stripe test mode only. A new event is stored with the job that handles it, and the answer comes before any handling. A repeat delivery changes nothing. Not for the web app.",
+        "responses": {
+          "204": {
+            "description": "Stored, or stored already."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/webhooks/stripe/connect": {
+      "post": {
+        "tags": [
+          "Webhooks"
+        ],
+        "security": [],
+        "summary": "Receive a Stripe webhook about members' accounts",
+        "description": "Stripe calls this with events on members' connected accounts (#36), signed with the Connect endpoint's own secret. Stripe's signature over the exact body is checked first, with five minutes' tolerance, and live-mode events are refused: Troupe runs in Stripe test mode only. A new event is stored with the job that handles it, and the answer comes before any handling. A repeat delivery changes nothing. Not for the web app.",
+        "responses": {
+          "204": {
+            "description": "Stored, or stored already."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body is too large.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/dev/mailbox": {
       "get": {
         "tags": [

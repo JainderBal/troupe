@@ -18,6 +18,7 @@ import {
   type MemoryProjectsOptions,
 } from './projects.js';
 import { SequentialIds } from './sequential-ids.js';
+import { createMemoryStripeEvents, type MemoryStripeEvents } from './stripe.js';
 import { TEST_WEB_ORIGIN } from './web-origin.js';
 
 export { TEST_WEB_ORIGIN };
@@ -56,6 +57,11 @@ export interface TestAppOptions {
   readonly localFiles?: LocalObjectEndpoints | null;
   /** What the deployment leaves out, such as email or file storage (#32). */
   readonly projects?: MemoryProjectsOptions;
+  /**
+   * Stripe's events (#36). Default: over the identity's store, with the test secrets and no
+   * handlers.
+   */
+  readonly stripe?: MemoryStripeEvents;
 }
 
 export interface TestApp {
@@ -66,6 +72,8 @@ export interface TestApp {
   readonly identity: MemoryIdentity;
   /** The app's projects, for tests to set up what the API cannot do yet. */
   readonly projects: MemoryProjects;
+  /** The app's Stripe events and their jobs. */
+  readonly stripe: MemoryStripeEvents;
 }
 
 /**
@@ -82,6 +90,15 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     { clock, ids, logger },
     options.projects,
   );
+  const stripe =
+    options.stripe ??
+    createMemoryStripeEvents({
+      clock,
+      ids,
+      logger,
+      store: memoryIdentity.store,
+      unitOfWork: memoryIdentity.unitOfWork,
+    });
   const deps: HttpDeps = {
     clock,
     ids,
@@ -92,6 +109,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     email: options.email ?? memoryProjects.mail.email,
     identity: memoryIdentity.identity,
     userSync: memoryIdentity.userSync,
+    stripeEvents: stripe.service,
     profiles: memoryIdentity.profiles,
     projects: memoryProjects.projects,
     members: memoryProjects.members,
@@ -160,5 +178,6 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     logger,
     identity: memoryIdentity,
     projects: memoryProjects,
+    stripe,
   };
 }

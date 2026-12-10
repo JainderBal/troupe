@@ -39,6 +39,7 @@ import type { PublicPageService } from '../services/public-pages.js';
 import type { RoleService } from '../services/roles.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectService } from '../services/projects.js';
+import type { StripeEventService } from '../services/stripe-events.js';
 import type { UserSyncService } from '../services/user-sync.js';
 import type { ReadinessService } from '../services/readiness.js';
 
@@ -104,6 +105,7 @@ export interface HttpDeps {
   readonly email: EmailService;
   readonly identity: IdentityService;
   readonly userSync: UserSyncService;
+  readonly stripeEvents: StripeEventService;
   readonly profiles: ProfileService;
   readonly projects: ProjectService;
   readonly members: MembershipService;

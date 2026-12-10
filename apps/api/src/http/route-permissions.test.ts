@@ -68,6 +68,8 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /readyz': { access: 'public' },
   'GET /api/v1/meta': { access: 'public' },
   'POST /api/webhooks/clerk': { access: 'public' },
+  'POST /api/webhooks/stripe': { access: 'public' },
+  'POST /api/webhooks/stripe/connect': { access: 'public' },
   'GET /api/dev/mailbox': { access: 'public' },
   'DELETE /api/dev/mailbox': { access: 'public' },
   'GET /api/v1/me': { access: 'signed-in' },

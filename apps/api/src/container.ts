@@ -69,7 +69,7 @@ import { createPinoLogger } from './infra/pino-logger.js';
 import { PollingLoop } from './infra/polling-loop.js';
 import { ResendEmailSender } from './infra/resend-email.js';
 import { S3ObjectStorage } from './infra/s3-storage.js';
-import { StripePayments } from './infra/stripe.js';
+import { StripePayments, StripeWebhookReceiver } from './infra/stripe.js';
 import { systemClock } from './infra/system-clock.js';
 import { UuidV7Generator } from './infra/uuid-v7.js';
 import { registerJobs } from './jobs/definition.js';
@@ -84,7 +84,7 @@ import type { IdentityProvider, IdentityWebhooks } from './ports/identity.js';
 import type { IdGenerator } from './ports/ids.js';
 import type { JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
-import type { Payments } from './ports/payments.js';
+import type { PaymentWebhooks, Payments } from './ports/payments.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
 import type { RealtimeHub } from './ports/realtime.js';
 import type { LocalObjectEndpoints, ObjectStorage } from './ports/storage.js';
@@ -228,7 +228,7 @@ export interface Container {
   readonly identity: IdentityService;
   /** Follows profile changes and deletions reported by Clerk's webhooks. */
   readonly userSync: UserSyncService;
-  /** Stripe's events (#36): the dispatcher the worker runs, and replays for operators. */
+  /** Stripe's events (#36): webhook intake, the dispatcher the worker runs, and replays. */
   readonly stripeEvents: StripeEventService;
   /** Live event streams (#23). End them (`endAll`) before the HTTP server shuts down. */
   readonly realtime: RealtimeService;
@@ -657,6 +657,17 @@ function createStripeEventRepository(persistence: Persistence): StripeEventRepos
   return new MemoryStripeEventRepository(persistence.store, persistence.unitOfWork);
 }
 
+/**
+ * Stripe's webhooks (#36), each endpoint with its own signing secret. Without a key Stripe is off,
+ * and both endpoints refuse every delivery, as does an endpoint whose secret is not set.
+ */
+export function createPaymentWebhooks(config: Config): PaymentWebhooks {
+  return new StripeWebhookReceiver({
+    platform: config.stripe?.webhookSecret?.reveal() ?? null,
+    connect: config.stripe?.connectWebhookSecret?.reveal() ?? null,
+  });
+}
+
 /** Stripe's API, in test mode, when a key is configured; otherwise none, and payments are off. */
 export function createPayments(config: Config): Payments | null {
   if (config.stripe === null) return null;
@@ -720,6 +731,15 @@ function warnAboutTurnedOffFeatures(config: Config, logger: Logger): void {
     logger.warn(
       {},
       'STORAGE_DRIVER=none: uploads answer 503 storage_not_configured; links still work',
+    );
+  }
+  if (config.stripe !== null && config.stripe.webhookSecret === null) {
+    logger.warn({}, 'STRIPE_WEBHOOK_SECRET is not set: /api/webhooks/stripe refuses every event');
+  }
+  if (config.stripe !== null && config.stripe.connectWebhookSecret === null) {
+    logger.warn(
+      {},
+      'STRIPE_CONNECT_WEBHOOK_SECRET is not set: /api/webhooks/stripe/connect refuses every event',
     );
   }
 }
@@ -1290,7 +1310,9 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const stripeEvents = new StripeEventService({
     unitOfWork,
     stripeEvents: stripeEventRepository,
+    webhooks: createPaymentWebhooks(config),
     payments: overrides.payments === undefined ? createPayments(config) : overrides.payments,
+    jobs,
     handlers: overrides.stripeEventHandlers ?? STRIPE_EVENT_HANDLERS,
     clock,
     logger,
@@ -1414,6 +1436,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     email,
     identity,
     userSync,
+    stripeEvents,
     profiles,
     projects,
     members,
