@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
+import { alreadyEscalated, type Escalation } from '../../domain/checks.js';
 import { alreadyApproved, type ApprovedDelivery, type Review } from '../../domain/reviews.js';
 import {
   ACTIVE_SUBMISSION_STATUSES,
@@ -11,6 +12,7 @@ import type { SubmissionQuery, SubmissionRepository } from '../../repositories/s
 import { constraintOf, SQLSTATE, sqlStateOf } from './errors.js';
 import {
   reviewPolicies,
+  submissionEscalations,
   submissionReviews,
   submissionRevisions,
   submissions,
@@ -148,6 +150,37 @@ export class PostgresSubmissionRepository implements SubmissionRepository {
       .from(submissionReviews)
       .where(eq(submissionReviews.submissionId, submissionId))
       .orderBy(desc(submissionReviews.createdAt), desc(submissionReviews.id));
+  }
+
+  async insertEscalation(escalation: Escalation): Promise<void> {
+    try {
+      await this.#uow
+        .executor()
+        .insert(submissionEscalations)
+        .values({ ...escalation, codes: [...escalation.codes] });
+    } catch (error) {
+      if (
+        sqlStateOf(error) === SQLSTATE.uniqueViolation &&
+        constraintOf(error) === 'submission_escalations_pkey'
+      ) {
+        throw alreadyEscalated();
+      }
+      throw error;
+    }
+  }
+
+  async escalation(submissionId: string, revision: number): Promise<Escalation | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(submissionEscalations)
+      .where(
+        and(
+          eq(submissionEscalations.submissionId, submissionId),
+          eq(submissionEscalations.revision, revision),
+        ),
+      );
+    return row ?? null;
   }
 
   list(projectId: string, query: SubmissionQuery): Promise<Submission[]> {

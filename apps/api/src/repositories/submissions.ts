@@ -1,3 +1,4 @@
+import type { Escalation } from '../domain/checks.js';
 import type { TimePosition } from '../domain/pagination.js';
 import type { ApprovedDelivery, Review } from '../domain/reviews.js';
 import type {
@@ -54,6 +55,14 @@ export interface SubmissionRepository {
   insertReview(review: Review): Promise<void>;
   /** A submission's reviews, the latest first. */
   reviews(submissionId: string): Promise<Review[]>;
+  /**
+   * Saves a submitter's escalation of a revision (#35).
+   *
+   * @throws Conflict `already_escalated` for the same revision again
+   */
+  insertEscalation(escalation: Escalation): Promise<void>;
+  /** The escalation of one of a submission's revisions, or null. */
+  escalation(submissionId: string, revision: number): Promise<Escalation | null>;
   /**
    * A project's submissions, newest first (ties by id, highest first), from just before `before`,
    * up to `limit + 1`.
