@@ -1091,8 +1091,8 @@ are a member.
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
    `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
    `application.note` (§41), `kit.edit` (§42), `submission.create` (§43),
-   `submission.agent_review` (§45), `cost.read`, `cost.propose` and `cost.remind` (§52), and
-   `money.read` (§56), and then only as the role allows, so a member's agent moves only the tasks
+   `submission.agent_review` (§45), `cost.read`, `cost.propose` and `cost.remind` (§52),
+   `money.read` (§56) and `offer.read` (§57), and then only as the role allows, so a member's agent moves only the tasks
    its person made or is assigned, hands in only the work of tasks assigned to them, reviews only
    teammates' work, proposes costs only for the tasks its person made, and only an owner's reads
    applications. Accepting terms, approving work or asking for changes (§44), withdrawing or
@@ -2922,7 +2922,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§57).
+its column (§58).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3180,7 +3180,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§57);
+application and with its project, each through an index leading with its column (§58);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3267,7 +3267,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§57). `release_day` joins both notification type checks.
+leading with those columns (§58). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3369,7 +3369,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§57). Lists read the
+revision with its submission, through indexes leading with those columns (§58). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3468,10 +3468,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§57). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§58). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§57).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§58).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3608,7 +3608,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§57). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§58). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3755,10 +3755,10 @@ flowchart TD
   compare -->|still differs| mismatch["A mismatch: the owners are told"]
 ```
 
-- **Whose income.** Every PaymentIntent Troupe creates, for a sale (#38), a pledge (#98) or a
+- **Whose income.** Every PaymentIntent Troupe creates, for a sale (§57), a pledge (#98) or a
   settle-up (#100), carries its tag in metadata: `troupe_project_id`, `troupe_income_kind`
   (`pledge`, `sale` or `settle_up`), `troupe_source_key` (the revenue source it counts under,
-  §40), and, when there are, `troupe_origin_id` (the pledge, sale or settle-up) and
+  §40), and, when there are, `troupe_origin_id` (the pledge, offer or settle-up) and
   `troupe_ref_code` (the member whose link brought the payer, §42). A payment without the tag
   isn't Troupe's, such as one made in Stripe's Dashboard, and is passed over. One whose tag is
   malformed is logged and not recorded; when the tag still names a project, the next
@@ -3920,7 +3920,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§57); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§58); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4227,7 +4227,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§57).
+`ended_by` doesn't cascade (§58).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4353,7 +4353,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§57).
+keys don't cascade (§58).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4520,7 +4520,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§57).
+buys, approves or decides is a person, so those keys don't cascade (§58).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4658,7 +4658,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§57). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§58). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4807,7 +4807,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§57). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§58). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5037,7 +5037,7 @@ moves no money.
 
 ### What it shows, in each currency
 
-- **Income**, in all, by kind (pledges, §49; sales, #38; settle-ups, #100), and by each source of
+- **Income**, in all, by kind (pledges, §49; sales, §57; settle-ups, #100), and by each source of
   the terms (§40), each as a flow: payments, gross, fees (the payments' own, and their refunds' and
   disputes'), refunded (less refunds that failed), disputed (less what disputes gave back), and
   net. The sources are those of the terms in force, then those only older versions name, then any
@@ -5118,7 +5118,127 @@ the one proposed next, a range, access and earnings; `src/http/routes/money.test
 the file's headers, ranges, access and agent tokens; `src/mcp/tools/money.test.ts` the tool; and
 the policy's, the MCP server's and the route matrix's own tests.
 
-## 57. Conventions
+## 57. Selling after release (#38)
+
+Once a project is done, its owners sell what it made from its page: a course, a preset pack, a
+zine, tickets. Buyers pay on Stripe's Checkout, through the link of the member who shared it or
+none. Each sale is income of a source of the terms paid through Troupe (§40), recorded by the
+ledger (§47) with that member's ref code, and split at the next payout (§55)
+([ADR 0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Ada as Ada, owner
+  actor Buyer
+  participant API as Troupe API
+  participant Worker as Troupe worker
+  participant Stripe
+  Ada->>API: POST …/offers, a draft, any time
+  Ada->>API: POST …/offers/{offerId}/activate, once the project is done
+  API-->>Worker: offer.sync, once the unit commits
+  Worker->>Stripe: save product troupe_offer_…, make a price for what it charges
+  Buyer->>API: POST /api/v1/public/pages/{token}/checkout, offerId and ref
+  API->>Stripe: a Checkout in payment mode for the offer's price, with Troupe's tag
+  API-->>Buyer: checkoutUrl
+  Buyer->>Stripe: email and card
+  Stripe-->>API: payment_intent.succeeded (§46)
+  Note over API: the ledger records a sale under the offer's source, with the ref code (§47)
+```
+
+### Offers
+
+- **What an offer is.** A title of 1 to 120 characters on one line, a description of up to 2,000
+  (empty is none), a price from 1 to 10,000 units of the currency in whole cents, an https link to
+  land on once paid (none sends buyers back to the page), and the key of the terms' source its
+  sales count under (none means the agreement's only one paid through Troupe). Every rule broken
+  is reported at once (422 `offer_invalid`). A project has at most 50, archived ones included (409
+  `too_many_offers`).
+- **Draft, active, archived.** Owners write drafts before the project is done or after, but not
+  once it is cancelled (409 `project_cancelled`). An offer goes on sale (`active`) only in a done
+  project (409 `project_not_done`): what is sold is the finished thing, and backing (§49) pays for
+  what isn't finished yet. A done project is never cancelled (§51) and its terms no longer change,
+  so nothing moves an offer's currency or source under it, and no sale is owed back because its
+  project was cancelled. Going on sale takes a source paid through Troupe (409 `sales_not_agreed`;
+  `sales_source_unclear` when there are several and the offer names none) and the agreement's
+  currency, fixed the first time. Archiving takes an offer off the page (409 `offer_archived` when
+  it is already); it can go on sale again.
+- **Changes.** Its words, price and landing link change at any time, on sale too, as of the
+  version in If-Match (412 `stale_version`): new Checkouts take them. Its source changes only off
+  sale (409 `offer_on_sale`). The same fields again change nothing.
+- **Who.** Owners write offers, put them on sale and take them off, in the web app only (403
+  `agent_not_allowed`). Everyone who works in the project reads them (`offer.read`), in the web
+  app or through their own Claude Code with `list_offers` (§29), read only, the owners' texts and
+  the landing link marked untrusted. Someone still joining reads none (403 `not_allowed`).
+  `offer.edit`, `offer.activate` and `offer.archive` are of the `ledger` kind (§15), so they go on
+  in a done project; the service refuses a cancelled one itself.
+
+### In Stripe
+
+- **A product under Troupe's own id.** Going on sale, and any change while on sale, queues
+  `offer.sync`. The job saves the offer's product as `troupe_offer_{offerId}`: it renames the one
+  Stripe has, or makes it, so a retry never makes a second, whatever the title is by then. Then it
+  makes a price for what the offer charges, keyed by the offer, its currency and the amount.
+  Prices never change in Stripe: a new amount is a new price, and an amount the offer charged
+  before finds the price made for it while Stripe keeps the key, a day. Troupe keeps the product,
+  the price, what it charges and the version it was made for, only while the offer is still at
+  that version (`OfferRepository.recordSync`), so an owner's change while Stripe answered queues
+  its own sync. The job runs up to ten times, a minute apart, then doubling. A buyer who comes
+  before it has them made at once.
+- **The Checkout.** `POST /api/v1/public/pages/{token}/checkout` takes `offerId` and the link's
+  `ref`, with no sign-in. The page must be open (404 `page_not_found`) and the offer on sale on it
+  (404 `offer_not_found` for a draft, an archived offer, another project's or none). Troupe opens
+  Stripe's Checkout in payment mode for the offer's price, with no customer: Stripe asks the buyer
+  for an email, and Troupe never sees the card. It expires within the hour. The payment carries
+  Troupe's tag (§47): `sale`, the offer's source, the offer as `troupe_origin_id`, and the ref code
+  when it is a current member's; any other is dropped, as on the page (§37). Buyers land on the
+  offer's link once they have paid, or back on the page with `?bought={offerId}`; cancelling goes
+  back to the page. The answer, `{ checkoutUrl }`, carries the page's headers (§37) and
+  `Cache-Control: no-store`, so no cache and no idempotent replay keeps it, and it is never
+  logged. Each address starts at most 20 purchases an hour (`PURCHASES_PER_HOUR`), besides the
+  page's own limit (429 `rate_limited`).
+- **Recorded as income.** The ledger records the sale from its payment (§47): income of kind
+  `sale` under the offer's source, with the ref code, and the buyer's email and country for owners.
+  The money page (§56) counts it in sales and in the buyers the member's link brought, and the next
+  payout splits it (§55). A Checkout opened before its offer was archived still takes its payment
+  within the hour it stays open, and that sale counts like any other.
+- **On the page.** The public page (§37) lists the offers on sale, oldest first, with their id,
+  title, description, price and currency.
+
+| Endpoint                                                      | Who              | Does                                    |
+| ------------------------------------------------------------- | ---------------- | --------------------------------------- |
+| `GET /api/v1/projects/{projectId}/offers`                     | owners, members  | `{ items }`, oldest first, archived too |
+| `POST /api/v1/projects/{projectId}/offers`                    | owners           | writes a draft, 201 with its ETag       |
+| `GET /api/v1/projects/{projectId}/offers/{offerId}`           | owners, members  | the offer, with its ETag                |
+| `PATCH /api/v1/projects/{projectId}/offers/{offerId}`         | owners           | changes it, as of If-Match              |
+| `POST /api/v1/projects/{projectId}/offers/{offerId}/activate` | owners           | puts it on sale, as of If-Match         |
+| `POST /api/v1/projects/{projectId}/offers/{offerId}/archive`  | owners           | takes it off the page, as of If-Match   |
+| `POST /api/v1/public/pages/{token}/checkout`                  | anyone with link | `{ checkoutUrl }`, 201                  |
+
+An offer shows its fields, its status, currency and source, when it went on sale and when it was
+archived, who wrote it and its version: never Stripe's ids. Events, to members, each with the
+offer, its version and title: `offer.created`, `offer.updated`, `offer.activated` (with its price
+and currency) and `offer.archived`, all in the activity feed (§20).
+
+Migration `0052_offers` adds `offers`, with an index leading with its project, then when it was
+written. Checks keep its status, title, description, price, https link, source key and currency in
+range; a currency and a source exactly when it went on sale; an archived offer's time; and Stripe's
+product and price made together, the product under Troupe's id, the price an id of Stripe's and
+charging a price in range, for a version the offer has had. Its project's key cascades, through
+the index; its writer's doesn't (§58).
+
+Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
+that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
+Postgres, its checks and its cascade; `src/services/offers.test.ts` writing, going on sale, the
+product and price made once when Stripe's answers are lost, a new price for new buyers, a change
+racing the job, buying through a member's link into the ledger, refs that are no member's, the job
+beaten by a buyer, what isn't on sale, archiving and the page; `src/http/routes/offers.test.ts` the
+routes, versions, the Checkout's headers and the purchase limit; `src/mcp/tools/offers.test.ts`
+`list_offers`; `src/jobs/offers.test.ts` the job; `src/infra/stripe.test.ts` and
+`src/infra/stripe.docker.test.ts` the product, the price and a Checkout that sells a price; and the
+policy's, the MCP server's and the route matrix's own tests.
+
+## 58. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5134,7 +5254,7 @@ the policy's, the MCP server's and the route matrix's own tests.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 58. Decision records
+## 59. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -5174,3 +5294,4 @@ the policy's, the MCP server's and the route matrix's own tests.
 | [0034](adr/0034-shares-paid-through-checkout-held-until-released.md)         | Shares paid through Checkout, held until released         |
 | [0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)      | Cost money released per share, or refunded less fees      |
 | [0036](adr/0036-payouts-approved-by-everyone-sent-by-jobs.md)                | Payouts approved by everyone, sent by jobs                |
+| [0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)          | Sales only once done, through Troupe's own prices         |
