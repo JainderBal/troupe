@@ -21,6 +21,20 @@ describe('scrubText', () => {
         expect(scrubbed).not.toMatch(/@[a-z]+\./);
       }),
     );
+    // Any address RFC 5322 allows, such as ones with `!`, `{` or `'` before the `@`.
+    fc.assert(
+      fc.property(fc.emailAddress(), around, (address, [before, after]) => {
+        const local = address.slice(0, address.lastIndexOf('@'));
+        const scrubbed = scrubText(`${before}${address}${after}`);
+        expect(scrubbed).not.toContain(address);
+        expect(scrubbed).not.toContain(`${local}@`);
+      }),
+      { numRuns: 1_000 },
+    );
+    expect(scrubText("no reply from o'brien@example.com today")).toBe(
+      'no reply from [email] today',
+    );
+    expect(scrubText('bounced: ada@bücher.de, ådä@example.com')).toBe('bounced: [email], [email]');
   });
 
   it('never lets a known kind of key or token through', () => {
@@ -78,6 +92,21 @@ describe('scrubText', () => {
     expect(scrubText('internationalization_settings_unavailable')).toBe(
       'internationalization_settings_unavailable',
     );
+  });
+
+  it('takes time in proportion to the text, however long', () => {
+    const length = 200_000;
+    const texts = [
+      ...['a', 'a.', '1.2.3.', 'http://', 'a@', "o'", 'ab:'].map((unit) =>
+        unit.repeat(length / unit.length),
+      ),
+      `a@${'b'.repeat(length)}`,
+      `https://${'a'.repeat(length)}`,
+    ];
+    const started = performance.now();
+    for (const text of texts) scrubText(text);
+    // Reading these once takes milliseconds; reading them once from each character took minutes.
+    expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   it('is idempotent', () => {

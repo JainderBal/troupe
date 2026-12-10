@@ -3,9 +3,16 @@
  * tracker. Errors should hold no personal data in the first place; this is the second line.
  */
 
-/** A URL keeps its scheme, host and path; its query and fragment can hold tickets and tokens. */
-const URL_TAIL = /(https?:\/\/[^\s?#"'<>]+)[?#][^\s"'<>]*/g;
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g;
+/** A word, as far as a URL can reach: up to a space, a quote or an angle bracket. */
+const WORD = /[^\s"'<>]+/g;
+const URL_START = /https?:\/\//;
+/**
+ * An email address: before the `@`, the characters RFC 5322 allows there; after it, letters and
+ * digits of any script. A match starts only where a run of those characters starts, so a long run
+ * is read once rather than once from each of its characters.
+ */
+const EMAIL =
+  /(?<![\p{L}\p{N}!#$%&'*+/=?^_`{|}~.-])[\p{L}\p{N}!#$%&'*+/=?^_`{|}~.-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const CREDENTIALS = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 /** `password=…`, `"token": "…"` and the like; a credential with its scheme is handled above. */
 const KEYED_SECRET =
@@ -19,9 +26,13 @@ const LONG_RUN = /[A-Za-z0-9_-]{20,}/g;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const IPV6_CANDIDATE = /(?<![\w:])[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,7}(?![\w:])/gi;
 
+/**
+ * `text` without what it must not carry out of the process. Each pattern reads the text in time
+ * in proportion to its length, so a long message can't hold up the process.
+ */
 export function scrubText(text: string): string {
   return text
-    .replace(URL_TAIL, '$1')
+    .replace(WORD, withoutUrlTail)
     .replace(EMAIL, '[email]')
     .replace(CREDENTIALS, '$1 [redacted]')
     .replace(KEYED_SECRET, '$1$2[redacted]')
@@ -32,6 +43,14 @@ export function scrubText(text: string): string {
     .replace(IPV6_CANDIDATE, (candidate) =>
       candidate.includes('::') || candidate.split(':').length >= 5 ? '[ip]' : candidate,
     );
+}
+
+/** A URL keeps its scheme, host and path; its query and fragment can hold tickets and tokens. */
+function withoutUrlTail(word: string): string {
+  const url = word.search(URL_START);
+  if (url === -1) return word;
+  const tail = word.slice(url).search(/[?#]/);
+  return tail === -1 ? word : word.slice(0, url + tail);
 }
 
 /**
