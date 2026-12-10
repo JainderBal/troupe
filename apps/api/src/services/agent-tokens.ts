@@ -268,7 +268,11 @@ export class AgentTokenService {
     if (status !== 'active') return refuse(status);
     const person = await users.get(token.userId);
     if (person === null || person.deletedAt !== null) return refuse('deleted');
-    await agentTokens.touch(token.id, now, new Date(now.getTime() - LAST_USED_PRECISION_MS));
+    if (token.lastUsedAt === null) {
+      await this.#firstUse(token, now);
+    } else {
+      await agentTokens.touch(token.id, now, new Date(now.getTime() - LAST_USED_PRECISION_MS));
+    }
     const actor: Actor =
       token.projectId === null
         ? { userId: token.userId, via: 'claude_code' }
@@ -303,9 +307,25 @@ export class AgentTokenService {
     return deleted;
   }
 
+  /**
+   * Records a token's first use, once however many calls race to it, and tells its person (#57):
+   * a use they didn't make is the sign of a stolen token.
+   */
+  async #firstUse(token: AgentToken, at: Date): Promise<void> {
+    const { unitOfWork, agentTokens } = this.#deps;
+    await unitOfWork.run(async () => {
+      if (!(await agentTokens.markFirstUse(token.id, at))) return;
+      await this.#record(
+        'agent_token.first_used',
+        { userId: token.userId, via: 'claude_code' },
+        token,
+      );
+    });
+  }
+
   /** On its person's own stream only: a token belongs to no project's feed. */
   async #record(
-    type: 'agent_token.created' | 'agent_token.revoked',
+    type: 'agent_token.created' | 'agent_token.first_used' | 'agent_token.revoked',
     actor: EventActor,
     token: AgentToken,
     reason?: 'revoked' | 'left_project',

@@ -111,6 +111,16 @@ export class PostgresAgentTokenRepository implements AgentTokenRepository {
       );
   }
 
+  async markFirstUse(id: string, at: Date): Promise<boolean> {
+    const updated = await this.#uow
+      .transaction('AgentTokenRepository.markFirstUse')
+      .update(agentTokens)
+      .set({ lastUsedAt: at })
+      .where(and(eq(agentTokens.id, id), isNull(agentTokens.lastUsedAt)))
+      .returning({ id: agentTokens.id });
+    return updated.length === 1;
+  }
+
   async purgeEndedBefore(before: Date): Promise<number> {
     const result = await this.#uow
       .executor()

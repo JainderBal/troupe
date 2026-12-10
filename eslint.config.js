@@ -37,6 +37,9 @@ export default defineConfig(
       '@typescript-eslint/switch-exhaustiveness-check': 'error',
       eqeqeq: ['error', 'always'],
       'no-console': 'error',
+      // No code is ever built from text at run time (ASVS 1.3.2, #57).
+      'no-eval': 'error',
+      'no-new-func': 'error',
     },
   },
   {

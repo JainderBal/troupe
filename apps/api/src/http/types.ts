@@ -29,6 +29,7 @@ import type { MoneyService } from '../services/money.js';
 import type { OfferService } from '../services/offers.js';
 import type { SettleUpService } from '../services/settle-ups.js';
 import type { CreditService } from '../services/credits.js';
+import type { SecurityEventService } from '../services/security-events.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
@@ -86,6 +87,8 @@ export interface HttpSettings {
   readonly webOrigins: readonly string[];
   /** Largest accepted request body, in bytes. */
   readonly bodyLimitBytes: number;
+  /** How long a request may run before it is answered with a 504 (#57); see `requestTimeout`. */
+  readonly requestTimeoutMs: number;
   /**
    * How many proxies in front of the API append to `X-Forwarded-For` (0: the header is ignored).
    * The client address is that many entries from the right; see `clientAddress`.
@@ -173,6 +176,7 @@ export interface HttpDeps {
   /** What receivers of settled-up sources declare and pay in (#100). */
   readonly settleUps: SettleUpService;
   readonly credits: CreditService;
+  readonly securityEvents: SecurityEventService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;

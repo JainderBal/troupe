@@ -15086,6 +15086,99 @@
           "items"
         ]
       },
+      "SecurityEventPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SecurityEvent"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "SecurityEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the event it records."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "agent_token.created",
+              "agent_token.first_used",
+              "agent_token.revoked",
+              "payout_account.created",
+              "payout_account.updated",
+              "payout.member_approved",
+              "cost.member_approved",
+              "project.cancel_approved",
+              "member.role_changed"
+            ],
+            "description": "What happened: an agent token made, first used or revoked; your payout account made or changed; a payout, a cost or cancelling a project approved by you; your role changed.",
+            "example": "agent_token.first_used"
+          },
+          "projectId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The project it happened in; null for your tokens and your payout account."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"; null only if the account is gone."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through someone's own Claude Code, or `system` when Troupe did it (Stripe reporting a change, a token revoked because you left)."
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": {},
+            "description": "The event's facts, by type: a token's id, shown prefix and scope; an account's status; the payout, cost or request approved; the role before and after. Never secrets."
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "projectId",
+          "actor",
+          "via",
+          "details",
+          "occurredAt"
+        ],
+        "description": "One entry of your security log: something to recognize, or to act on if not."
+      },
       "AgentSessionPage": {
         "type": "object",
         "properties": {
@@ -38169,6 +38262,103 @@
           },
           "404": {
             "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/security-events": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List your security events",
+        "description": "What happened to your keys and money, newest first: your agent tokens made, first used and revoked, your payout account made and changed, the payouts, costs and cancellations you approved, and changes to your role in a project. Anything you did not do is worth acting on: revoke the token, or tell the project.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of your security log.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityEventPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
             "content": {
               "application/problem+json": {
                 "schema": {

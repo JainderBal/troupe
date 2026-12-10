@@ -13,5 +13,6 @@ agentTokenContract('memory', () => {
     users: new MemoryUserRepository(store, uow),
     projects: new MemoryProjectRepository(store, uow),
     agentTokens: new MemoryAgentTokenRepository(store),
+    unitOfWork: uow,
   });
 });

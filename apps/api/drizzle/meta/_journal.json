@@ -386,6 +386,13 @@
       "when": 1796914806201,
       "tag": "0054_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "7",
+      "when": 1796916593445,
+      "tag": "0055_security_events",
+      "breakpoints": true
     }
   ]
 }

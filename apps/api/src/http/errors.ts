@@ -106,6 +106,7 @@ const HTTP_EXCEPTION_CODES: Readonly<Record<number, { code: string; title: strin
   400: { code: 'malformed_request', title: 'Bad request' },
   401: { code: 'unauthenticated', title: 'Unauthenticated' },
   413: { code: 'payload_too_large', title: 'Payload too large' },
+  504: { code: 'request_timeout', title: 'Request timed out' },
 };
 
 export function errorHandler(baseLogger: Logger): ErrorHandler<AppEnv> {

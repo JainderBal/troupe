@@ -20612,6 +20612,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/security-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your security events
+         * @description What happened to your keys and money, newest first: your agent tokens made, first used and revoked, your payout account made and changed, the payouts, costs and cancellations you approved, and changes to your role in a project. Anything you did not do is worth acting on: revoke the token, or tell the project.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of your security log. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SecurityEventPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/agent-activity": {
         parameters: {
             query?: never;
@@ -26895,6 +26984,41 @@ export interface components {
         };
         AgentTokenList: {
             items: components["schemas"]["AgentToken"][];
+        };
+        SecurityEventPage: {
+            items: components["schemas"]["SecurityEvent"][];
+            nextCursor: string | null;
+        };
+        /** @description One entry of your security log: something to recognize, or to act on if not. */
+        SecurityEvent: {
+            /**
+             * Format: uuid
+             * @description The id of the event it records.
+             */
+            id: string;
+            /**
+             * @description What happened: an agent token made, first used or revoked; your payout account made or changed; a payout, a cost or cancelling a project approved by you; your role changed.
+             * @example agent_token.first_used
+             * @enum {string}
+             */
+            type: "agent_token.created" | "agent_token.first_used" | "agent_token.revoked" | "payout_account.created" | "payout_account.updated" | "payout.member_approved" | "cost.member_approved" | "project.cancel_approved" | "member.role_changed";
+            /**
+             * Format: uuid
+             * @description The project it happened in; null for your tokens and your payout account.
+             */
+            projectId: string | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through someone's own Claude Code, or `system` when Troupe did it (Stripe reporting a change, a token revoked because you left).
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /** @description The event's facts, by type: a token's id, shown prefix and scope; an account's status; the payout, cost or request approved; the role before and after. Never secrets. */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Format: date-time */
+            occurredAt: string;
         };
         AgentSessionPage: {
             items: components["schemas"]["AgentSession"][];

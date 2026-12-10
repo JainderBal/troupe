@@ -17,6 +17,7 @@ import {
 } from '../domain/errors.js';
 import { createTestApp, TEST_WEB_ORIGIN } from '../testing/http.js';
 import { signedInAs } from '../testing/identity.js';
+import { DOCS_PATH, OPENAPI_PATH } from './openapi.js';
 import type { HttpSettings } from './types.js';
 
 const WEB_ORIGIN = TEST_WEB_ORIGIN;
@@ -93,6 +94,30 @@ describe('createApp', () => {
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('x-frame-options')).toBe('DENY');
     expect(response.headers.get('ratelimit-limit')).toBe('100');
+  });
+
+  it('keeps browsers to HTTPS for a year, and lets nothing in an answer run (#57)', async () => {
+    for (const path of [
+      '/api/v1/meta',
+      '/api/v1/me',
+      '/api/v1/nowhere',
+      OPENAPI_PATH,
+      '/healthz',
+    ]) {
+      const response = await ctx.app.request(path);
+      expect(response.headers.get('strict-transport-security'), path).toBe(
+        'max-age=31536000; includeSubDomains',
+      );
+      expect(response.headers.get('content-security-policy'), path).toBe(
+        "default-src 'none'; frame-ancestors 'none'; sandbox",
+      );
+      expect(response.headers.get('referrer-policy'), path).toBe('no-referrer');
+    }
+    // The API's reference is a page, and loads its viewer.
+    const docs = await ctx.app.request(DOCS_PATH);
+    expect(docs.status).toBe(200);
+    expect(docs.headers.get('content-security-policy')).toBeNull();
+    expect(docs.headers.get('x-frame-options')).toBe('DENY');
   });
 
   it('keeps a well-formed incoming request id and replaces a bad one', async () => {
