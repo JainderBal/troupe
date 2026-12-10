@@ -1038,55 +1038,60 @@ joining (§39) reads the project and takes part in its terms; `workspace.read`, 
 the work (the board, chat, files, notes, the feed, briefs, ops and invitations), waits until they
 are a member.
 
-| Action               | Owner | Member | Joining | Kind    |
-| -------------------- | ----- | ------ | ------- | ------- |
-| `project.read`       | yes   | yes    | yes     | read    |
-| `workspace.read`     | yes   | yes    | no      | read    |
-| `project.update`     | yes   | no     | no      | write   |
-| `project.delete`     | yes   | no     | no      | write   |
-| `project.activate`   | yes   | no     | no      | write   |
-| `project.complete`   | yes   | no     | no      | write   |
-| `project.leave`      | yes   | yes    | yes     | write   |
-| `page.read`          | yes   | no     | no      | read    |
-| `page.open`          | yes   | no     | no      | write   |
-| `page.close`         | yes   | no     | no      | privacy |
-| `kit.manage`         | yes   | no     | no      | write   |
-| `kit.edit`           | yes   | yes    | yes     | write   |
-| `role.manage`        | yes   | no     | no      | write   |
-| `application.read`   | yes   | no     | no      | read    |
-| `application.note`   | yes   | no     | no      | write   |
-| `application.decide` | yes   | no     | no      | write   |
-| `member.manage`      | yes   | no     | no      | write   |
-| `member.show`        | yes   | yes    | no      | write   |
-| `member.hide`        | yes   | yes    | yes     | privacy |
-| `invite.create`      | yes   | no     | no      | write   |
-| `invite.suggest`     | yes   | yes    | no      | write   |
-| `terms.propose`      | yes   | yes    | yes     | write   |
-| `terms.respond`      | yes   | yes    | yes     | write   |
-| `terms.withdraw`     | yes   | own    | own     | write   |
-| `task.create`        | yes   | yes    | no      | write   |
-| `task.update`        | yes   | own    | no      | write   |
-| `task.delete`        | yes   | own    | no      | write   |
-| `task.waive_review`  | yes   | no     | no      | write   |
-| `task.propose`       | yes   | yes    | no      | write   |
-| `note.add`           | yes   | yes    | no      | write   |
-| `message.post`       | yes   | yes    | no      | write   |
-| `message.edit`       | own   | own    | no      | write   |
-| `message.delete`     | yes   | own    | no      | write   |
-| `chat.mark_read`     | yes   | yes    | no      | read    |
-| `asset.add`          | yes   | yes    | no      | write   |
-| `asset.delete`       | yes   | own    | no      | write   |
-| `brief.create`       | yes   | no     | no      | write   |
+| Action                 | Owner | Member | Joining | Kind    |
+| ---------------------- | ----- | ------ | ------- | ------- |
+| `project.read`         | yes   | yes    | yes     | read    |
+| `workspace.read`       | yes   | yes    | no      | read    |
+| `project.update`       | yes   | no     | no      | write   |
+| `project.delete`       | yes   | no     | no      | write   |
+| `project.activate`     | yes   | no     | no      | write   |
+| `project.complete`     | yes   | no     | no      | write   |
+| `project.leave`        | yes   | yes    | yes     | write   |
+| `page.read`            | yes   | no     | no      | read    |
+| `page.open`            | yes   | no     | no      | write   |
+| `page.close`           | yes   | no     | no      | privacy |
+| `kit.manage`           | yes   | no     | no      | write   |
+| `kit.edit`             | yes   | yes    | yes     | write   |
+| `role.manage`          | yes   | no     | no      | write   |
+| `application.read`     | yes   | no     | no      | read    |
+| `application.note`     | yes   | no     | no      | write   |
+| `application.decide`   | yes   | no     | no      | write   |
+| `member.manage`        | yes   | no     | no      | write   |
+| `member.show`          | yes   | yes    | no      | write   |
+| `member.hide`          | yes   | yes    | yes     | privacy |
+| `invite.create`        | yes   | no     | no      | write   |
+| `invite.suggest`       | yes   | yes    | no      | write   |
+| `terms.propose`        | yes   | yes    | yes     | write   |
+| `terms.respond`        | yes   | yes    | yes     | write   |
+| `terms.withdraw`       | yes   | own    | own     | write   |
+| `task.create`          | yes   | yes    | no      | write   |
+| `task.update`          | yes   | own    | no      | write   |
+| `task.delete`          | yes   | own    | no      | write   |
+| `task.waive_review`    | yes   | no     | no      | write   |
+| `submission.create`    | own   | own    | no      | write   |
+| `submission.withdraw`  | yes   | own    | no      | write   |
+| `review_policy.update` | yes   | no     | no      | write   |
+| `task.propose`         | yes   | yes    | no      | write   |
+| `note.add`             | yes   | yes    | no      | write   |
+| `message.post`         | yes   | yes    | no      | write   |
+| `message.edit`         | own   | own    | no      | write   |
+| `message.delete`       | yes   | own    | no      | write   |
+| `chat.mark_read`       | yes   | yes    | no      | read    |
+| `asset.add`            | yes   | yes    | no      | write   |
+| `asset.delete`         | yes   | own    | no      | write   |
+| `brief.create`         | yes   | no     | no      | write   |
 
 `decide` checks, in order:
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
    `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
-   `application.note` (§41) and `kit.edit` (§42), and then only as the role allows, so a member's
-   agent moves only the tasks its person made or is assigned, and only an owner's reads
-   applications. Accepting terms, approving work, deciding on applications, managing members, the
-   kit's template and money need the creator in the web app: 403 `agent_not_allowed`.
+   `application.note` (§41), `kit.edit` (§42) and `submission.create` (§43), and then only as the
+   role allows, so a member's agent moves only the tasks its person made or is assigned, hands in
+   only the work of tasks assigned to them, and only an owner's reads applications. Accepting
+   terms, approving or withdrawing work, deciding on applications, managing members, the kit's
+   template, the review policy and money need the creator in the web app: 403
+   `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -1162,9 +1167,9 @@ the owners and members who work in it (§39).
 
 Events: `member.role_changed` goes to everyone; `member.left` (with the reason: `left`,
 `removed` or `account_deleted`) goes by user id to whoever remains and to the member who left,
-who is no longer a member. Ending a membership unassigns the member's tasks (§21) and checklist
-items (§22) in the same unit. Later features react to `member.left` to clean up after the member: withdraw submissions
-(#33), deactivate links.
+who is no longer a member. Ending a membership withdraws the work the member had under review
+(§43), and unassigns their tasks (§21) and checklist items (§22), in the same unit. Later
+features react to `member.left` to clean up after the member, such as deactivating links.
 
 ## 17. Invitations (#15)
 
@@ -1475,12 +1480,12 @@ member also has a lane: everything in the project that is theirs to do.
 - **Columns.** `todo`, `in_progress`, `blocked`, `in_review`, `done`. People move tasks between
   them, except where review decides:
 
-  | Move                                   | Rule                                                                                                |
-  | -------------------------------------- | --------------------------------------------------------------------------------------------------- |
-  | Into `blocked`                         | Needs a reason (422 `blocked_reason_required`), kept while it stays blocked, dropped when it leaves |
-  | Into `in_review`                       | Only by submitting its work (#33): 409 `submission_required`                                        |
-  | Out of `in_review`                     | Only by its review ending (#34, #35): 409 `task_in_review`; reordering within the column is fine    |
-  | Into `done`, for a task needing review | Only through review: 409 `review_required`                                                          |
+  | Move                                   | Rule                                                                                                              |
+  | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+  | Into `blocked`                         | Needs a reason (422 `blocked_reason_required`), kept while it stays blocked, dropped when it leaves               |
+  | Into `in_review`                       | Only by handing in its work (§43): 409 `submission_required`                                                      |
+  | Out of `in_review`                     | Only by its review (#34), or its work withdrawn (§43): 409 `task_in_review`; reordering within the column is fine |
+  | Into `done`, for a task needing review | Only through review: 409 `review_required`                                                                        |
 
   A new task starts in `todo` unless it says otherwise, and only where a move from `todo` could
   take it. A task keeps when it last moved into `done` (`doneAt`, #31), set exactly while it is
@@ -1498,7 +1503,8 @@ member also has a lane: everything in the project that is theirs to do.
   moment never share a rank. ADR 0014 explains the choice. A move that leaves a task where it is
   changes nothing.
 - **Who may change what.** Any member adds tasks. Members change and move the tasks they created
-  or are assigned to, and delete the ones they created; owners any task. Only owners turn off
+  or are assigned to, and delete the ones they created; owners any task, except one with work
+  under review or approved (409 `task_has_submission`, §43). Only owners turn off
   `requiresReview` (`task.waive_review`), because the review guards what was agreed. A change
   names the version it was made against (`If-Match`, §8); a move does not, since it only places
   the task. Members' own Claude Code reads the board (`project.read`); its task tools come with
@@ -1514,8 +1520,8 @@ member also has a lane: everything in the project that is theirs to do.
   `coalesce(due_date, '9999-12-31')`, then id). Open statuses unless one is asked for.
 - **My lane.** The caller's open tasks in one project, soonest due first (up to 100, with
   `moreTasks` when there are more), and the deliverables they agreed to under the current
-  agreement, each with every task linked to it in board order. Submissions (#33) and content
-  (#51) join it later.
+  agreement, each with every task linked to it in board order. The work they handed in is listed
+  by submitter (§43).
 
 | Endpoint                                                                                     | Who             | Result                                  |
 | -------------------------------------------------------------------------------------------- | --------------- | --------------------------------------- |
@@ -2241,9 +2247,9 @@ ops' own services, so their rules, the policy and its allowlist hold as they do 
 - **Finishing.** `finish_work` is one unit, all or nothing: each link is kept as a link asset and
   attached to the task, the summary is posted in the task's thread carrying them, and the task
   moves to the top of `done`. A task that needs review, or is in review, stays where it is, and
-  the result says `needsReview`; its work is submitted for review (#33). Anything refused along
-  the way (a link that is not http or https, a task the person may not move) keeps nothing, not
-  even the message.
+  the result says `needsReview`; its work is handed in with `submit_deliverable` (§43). Anything
+  refused along the way (a link that is not http or https, a task the person may not move) keeps
+  nothing, not even the message.
 - **What tools show.** Tasks come with their reference, state and people's text marked untrusted
   (§29), and whether they are assigned to the person; messages with their author, channel and
   attachments; the brief with the project's plan, the agreed deliverable the task works towards,
@@ -2896,7 +2902,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§43).
+its column (§44).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3153,7 +3159,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§43);
+application and with its project, each through an index leading with its column (§44);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3240,7 +3246,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§43). `release_day` joins both notification type checks.
+leading with those columns (§44). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38), and
 `PageVisitRepository.memberTotal` sums a member's days.
 
@@ -3255,7 +3261,107 @@ their kit, rewriting a caption that shows as `claude_code` in the web app, and m
 posted, with a template that tries to steer it coming back marked. The persistence contract runs
 both stores, and Postgres refuses rows that break the rules.
 
-## 43. Conventions
+## 43. Delivering each member's part (#33)
+
+Each member makes their own part of the project. A task that needs review is done once its work
+passes review: its assignee hands the work in, by hand or through their own Claude Code, and the
+owners review it (#34). An approved delivery is what earns the member's share when the project
+ships (#40). The proof is links to the finished piece and small files. Troupe never opens the
+links, and stores no video.
+
+- **A submission.** One task's work, handed in by its assignee: `open` for review,
+  `changes_requested` once owners ask for changes (#34), then `approved` or `withdrawn`. A task
+  has one under way (open, or with changes asked for) at most, so what follows is a revision (409
+  `submission_exists`, with `details.submissionId`). It counts for the deliverable its task works
+  towards (§21), as of its latest revision, so review can count each member's agreed parts. A
+  withdrawn one says why: `withdrawn` by its submitter or an owner, or by Troupe when its task
+  went to someone else (`reassigned`), no longer needs review (`review_waived`), or its submitter
+  left (`submitter_left`).
+- **A revision.** Each handing-in, kept as it was: a note (Markdown, up to 4,000 characters in
+  code points), up to 20 https links of up to 2,048 characters, up to 20 of the project's files,
+  and how it came (`via`). A link or a file is the proof (`proof_required`), each given once
+  (`link_repeated`, `file_repeated`). Files are the project's and complete (`file_not_found`,
+  `file_incomplete`), and files rather than links (`not_a_file`); a video goes as a link, never as
+  a file (`video_file`). Every rule broken comes back at once (422 `submission_invalid`). Files
+  are kept by id, so one deleted since is left out when read. A submission takes up to 50
+  revisions (409 `revision_limit`).
+- **Who.** Only a task's assignee hands in its work, and only its submitter sends revisions, by
+  hand or through their own Claude Code (`submission.create`, `own`), for a task that needs review
+  (409 `review_not_required`) and isn't done (409 `task_done`). The submitter or an owner
+  withdraws it, in the web app (`submission.withdraw`). The project's owners and members read
+  every submission (`workspace.read`); someone joining waits until they are a member (§39).
+- **The board.** Handing in moves the task to the top of `in_review`, past the board's rules
+  (§21), and records `task.moved`; a revision of work in review leaves it where it is. No move by
+  hand takes a task into or out of review (409 `submission_required`, `task_in_review`).
+  Withdrawing moves a task in review back to the top of `in_progress`; one whose changes were
+  asked for is at work already, and stays.
+- **Withdrawn by Troupe.** In the unit of the change itself: a task given to someone else, or
+  whose review an owner turned off (§21), has its work under way withdrawn and goes back to work,
+  and a member who leaves (§16) has theirs withdrawn before their tasks are unassigned. A task
+  with work under review or approved can't be deleted (409 `task_has_submission`): what was handed
+  in, and what it earns, stays. Withdrawn work goes with its task.
+- **The review policy.** How many owners approve each delivery (#34), from 1 to 10 and no more
+  than the project has (422 `review_policy_invalid`), and whether a project's only owner may
+  approve their own. Until the owners change it, it is Troupe's own (one approval; yes), at
+  version 1, with no row. Owners change it in the web app (`review_policy.update`) as of the
+  version they loaded (`If-Match`, 412 `stale_version`); the same policy again changes nothing.
+- **Claude Code.** `submission.create` joins the agents' allowlist (§15), so a member's own Claude
+  Code uploads small files to the task's project and hands in the work of their own tasks.
+  Withdrawing work and the review policy stay with people (403 `agent_not_allowed`), and no tool
+  approves anything. `submit_deliverable` opens a submission, or sends a revision of the one
+  under way, and finishes the agent's session on the task (§32). `finish_work` sends a task that
+  needs review to it, and the server's instructions add that videos go as links and only people
+  approve. The note, links and file names come back marked untrusted.
+- **Not yet.** No notification: owners hear of deliveries with review (#34). The events reach the
+  feed (§20).
+
+| Tool                 | Reads only | What it does                                                                    |
+| -------------------- | ---------- | ------------------------------------------------------------------------------- |
+| `request_upload`     | no         | Plans a small file's upload to the task's project: its id, and where to send it |
+| `complete_upload`    | no         | Checks the file that arrived, and adds it to the project's files                |
+| `submit_deliverable` | no         | Hands in the work: a new submission, or a revision of the one under way         |
+
+| Route                                                                    | Who                   | Does                                       |
+| ------------------------------------------------------------------------ | --------------------- | ------------------------------------------ |
+| `GET /api/v1/projects/{projectId}/review-policy`                         | members               | The review policy, its version as the ETag |
+| `PATCH /api/v1/projects/{projectId}/review-policy`                       | owners                | Changes it, as of `If-Match`               |
+| `POST /api/v1/projects/{projectId}/submissions`                          | the assignee          | Hands in a task's work (201)               |
+| `GET /api/v1/projects/{projectId}/submissions`                           | members               | Newest first, by status, task or submitter |
+| `GET /api/v1/projects/{projectId}/submissions/{submissionId}`            | members               | With every revision, the latest first      |
+| `POST /api/v1/projects/{projectId}/submissions/{submissionId}/revisions` | the submitter         | A new revision (201)                       |
+| `POST /api/v1/projects/{projectId}/submissions/{submissionId}/withdraw`  | the submitter, owners | Withdraws it                               |
+
+"Members" are the project's owners and members, not someone joining.
+
+| Event                   | Audience | Payload                                                                        |
+| ----------------------- | -------- | ------------------------------------------------------------------------------ |
+| `submission.opened`     | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `deliverableKey` |
+| `submission.revised`    | members  | the same                                                                       |
+| `submission.withdrawn`  | members  | `submissionId`, `taskId`, `title`, `submittedBy`, `reason`                     |
+| `review_policy.updated` | members  | `version`, `fields`                                                            |
+
+**In Postgres.** Migration `0039_submissions` adds three tables. `submissions` keeps each task's
+work, with a reason exactly while withdrawn, and one under way per task through a partial unique
+index (`submissions_task_active_idx`), so two people handing in at once can't both open one.
+`submission_revisions` keeps each revision under its submission and number, its links and file
+ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
+key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
+asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
+revision with its submission, through indexes leading with those columns (§44). Lists read the
+project's index backwards (§23's Paging).
+
+Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
+as a table, the revision cap and the review policy's range; `src/services/submissions.test.ts`
+handing in and the board, one under way per task, who hands in, revises and withdraws, files and
+video links, withdrawal by reassigning, by lifting review and by leaving, the delete refusal,
+reads and pages, and the review policy; `src/http/routes/submissions.test.ts` the routes' shapes,
+problems and ETags, and the route matrix all seven; `src/mcp/tools/submissions.test.ts`, in both
+protocol eras, an assignee's Claude Code uploading a file and handing in the work and a revision
+as `claude_code`, its session finished, and refused a video file and a task that isn't its
+person's. The persistence contract runs both stores, and Postgres refuses rows that break the
+rules.
+
+## 44. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3271,7 +3377,7 @@ both stores, and Postgres refuses rows that break the rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 44. Decision records
+## 45. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |

@@ -76,10 +76,35 @@ finds the task by its number, then:
 - starts work: the task moves to In progress, and your teammates see your Claude Code on it
 - posts progress and questions in the task's thread
 - leaves notes for whoever works on the task next
-- finishes: it keeps links to the finished work, posts a summary and moves the task to done, or
-  leaves it for review when the task needs one
+- finishes: it keeps links to the finished work, posts a summary and moves the task to done, or,
+  when the task needs review, hands the work in for review (see below)
 
 In a Claude Code session that is already open, just ask: `Work on Troupe task T-12`.
+
+## Deliver your part
+
+A task that needs review is done once the project's owners approve its work. When your part is
+ready, your Claude Code hands it in for you:
+
+```bash
+claude "Hand in my work on Troupe task T-12: the trailer is up as an unlisted video"
+```
+
+It hands in links to the finished piece, such as your post or an unlisted video, with a note for
+the owners. It can also upload small files from your computer, such as the poster or the stills,
+and hand them in too. The task moves to In review, and the owners see what you handed in.
+
+- Videos go as links, never as files: upload the video where you post it, public or unlisted,
+  and hand in its link. Troupe stores no video, and never opens your links.
+- One delivery takes up to 20 links and 20 files, with a note of up to 4,000 characters. At least
+  one link or file is the proof.
+- To send a new version, for example once the owners ask for changes, ask your Claude Code to
+  hand it in again: it adds a revision to the same delivery, up to 50, and the task goes back to
+  In review.
+- You can withdraw your delivery in the web app, and so can an owner. If the task goes to someone
+  else, no longer needs review, or you leave the project, Troupe withdraws it for you.
+
+Only people approve work, in the web app.
 
 ## Review applicants, if you own the project
 
@@ -129,10 +154,10 @@ it does as you, marked "via Claude Code".
 
 ## What it cannot do
 
-Your Claude Code cannot accept terms, approve or review work, accept or decline applicants, add
-or remove members, change the kit's template, or touch money. Those stay with people, in the web
-app. It never posts or sends a DM for you. It can propose tasks from what the team agreed in the
-chat, and a member decides whether they go on the board.
+Your Claude Code cannot accept terms, approve, review or withdraw work, change how work is approved,
+accept or decline applicants, add or remove members, change the kit's template, or touch money.
+Those stay with people, in the web app. It never posts or sends a DM for you. It can propose tasks
+from what the team agreed in the chat, and a member decides whether they go on the board.
 
 ## Disconnect or reconnect
 
