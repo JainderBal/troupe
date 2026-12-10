@@ -330,6 +330,7 @@ describe('ProjectService', () => {
           'project.read',
           'workspace.read',
           'project.leave',
+          'kit.edit',
           'member.show',
           'member.hide',
           'invite.suggest',
@@ -343,11 +344,13 @@ describe('ProjectService', () => {
           'asset.add',
         ],
       });
-      // An owner's agent also reviews applicants (#96), and never decides on one.
+      // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
+      // person's kit (#52).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
           'workspace.read',
+          'kit.edit',
           'application.read',
           'application.note',
           'task.update',
@@ -357,12 +360,20 @@ describe('ProjectService', () => {
           'asset.add',
         ],
       });
-      // Someone still joining (#94): the project, its roles, members and terms, and leaving.
+      // Someone still joining (#94): the project, its roles, members and terms, their kit (#52),
+      // and leaving.
       const alan = await signIn('alan');
       await addMember(memory, created.id, alan.userId, 'joining');
       expect(await memory.projects.permissions(alan, created.id)).toEqual({
         role: 'joining',
-        actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
+        actions: [
+          'project.read',
+          'project.leave',
+          'kit.edit',
+          'member.hide',
+          'terms.propose',
+          'terms.respond',
+        ],
         ownActions: ['terms.withdraw'],
       });
       await setStatus(created.id, 'done');

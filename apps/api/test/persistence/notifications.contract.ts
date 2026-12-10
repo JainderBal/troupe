@@ -295,6 +295,7 @@ export function notificationContract(
           roleId: randomUUID(),
           roleTitle: null,
         },
+        release_day: { releaseDate: '2027-03-12' },
         application_accepted: {
           applicationId: randomUUID(),
           roleId: randomUUID(),

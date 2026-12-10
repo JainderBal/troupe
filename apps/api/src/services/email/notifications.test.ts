@@ -5,6 +5,7 @@ import {
   applicationReceivedEmail,
   assignmentEmail,
   mentionEmail,
+  releaseDayEmail,
   suggestionEmail,
   termsWaitingEmail,
 } from './notifications.js';
@@ -130,12 +131,35 @@ describe('notification emails', () => {
     );
   });
 
+  it('reminds a member of release day, naming no one, and that they post their part themselves', () => {
+    const rendered = renderEmail(releaseDayEmail, {
+      projectTitle: 'Spring & Summer',
+      releaseDate: '2027-03-12',
+      url: common.url,
+      settingsUrl: common.settingsUrl,
+    });
+    expect(rendered.subject).toBe("It's release day for Spring & Summer");
+    expect(rendered.text).toContain(
+      'Today, 2027-03-12, everyone in "Spring & Summer" posts their own part. Once yours is up, ' +
+        'mark it as posted on Troupe, with its link, so the team sees it.',
+    );
+    expect(rendered.text).toContain('\nhttps://app.troupe.test/notifications\n');
+    expect(rendered.html).toContain('everyone in <strong>Spring &amp; Summer</strong> posts');
+    expect(rendered.text).not.toContain('Lovelace');
+  });
+
   it('says why it was sent, and where to choose which arrive', () => {
     for (const rendered of [
       renderEmail(mentionEmail, { ...common, place: 'project' }),
       renderEmail(termsWaitingEmail, { ...common, version: 1 }),
       renderEmail(applicationReceivedEmail, { ...common, roleTitle: 'Editor' }),
       renderEmail(applicationAcceptedEmail, { ...common, roleTitle: 'Editor' }),
+      renderEmail(releaseDayEmail, {
+        projectTitle: 'Spring & Summer',
+        releaseDate: '2027-03-12',
+        url: common.url,
+        settingsUrl: common.settingsUrl,
+      }),
       renderEmail(applicationDeclinedEmail, {
         projectTitle: 'Spring & Summer',
         roleTitle: 'Editor',

@@ -165,6 +165,24 @@ export function pageVisitContract(name: string, create: () => Promise<PageVisitH
       expect(await harness.visits.list(other, '2026-11-01')).toEqual([]);
     });
 
+    it("totals the visits each member's link brought, all days together (#52)", async () => {
+      let visitor = 0;
+      for (const [day, memberId] of [
+        ['2026-11-29', grace],
+        ['2026-11-30', grace],
+        ['2026-11-30', grace],
+        ['2026-11-30', null],
+        ['2026-12-01', ada],
+      ] as const) {
+        visitor += 1;
+        await count(visit({ day, memberId, visitorKey: `t${String(visitor)}` }));
+      }
+
+      expect(await harness.visits.memberTotal(film, grace)).toBe(3);
+      expect(await harness.visits.memberTotal(film, ada)).toBe(1);
+      expect(await harness.visits.memberTotal(other, grace)).toBe(0);
+    });
+
     it('counts one of two visits at once from one visitor', async () => {
       const results = await Promise.all([count(visit()), count(visit({ at: minutes(1) }))]);
       expect(results.filter(Boolean)).toHaveLength(1);

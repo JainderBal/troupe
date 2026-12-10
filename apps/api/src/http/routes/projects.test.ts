@@ -236,6 +236,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'project.read',
         'workspace.read',
         'project.leave',
+        'kit.edit',
         'member.show',
         'member.hide',
         'invite.suggest',
@@ -268,7 +269,14 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
 
     expect(await response.json()).toEqual({
       role: 'joining',
-      actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
+      actions: [
+        'project.read',
+        'project.leave',
+        'kit.edit',
+        'member.hide',
+        'terms.propose',
+        'terms.respond',
+      ],
       ownActions: ['terms.withdraw'],
     });
   });

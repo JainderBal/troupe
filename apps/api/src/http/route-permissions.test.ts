@@ -276,6 +276,20 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'owner',
     body: () => ({ body: 'Strong reel.' }),
   },
+  'GET /api/v1/projects/{projectId}/kit': { access: 'joining' },
+  'PUT /api/v1/projects/{projectId}/kit/template': {
+    access: 'owner',
+    body: () => ({ autoDmKeyword: null, dmText: null, pitchCaption: null, releaseCaption: null }),
+  },
+  'PATCH /api/v1/projects/{projectId}/kit/me': {
+    access: 'joining',
+    body: () => ({ dmText: 'Hello: {link}' }),
+  },
+  'POST /api/v1/projects/{projectId}/kit/me/release-post': {
+    access: 'joining',
+    body: () => ({ url: 'https://example.com/post' }),
+  },
+  'GET /api/v1/projects/{projectId}/kit/release': { access: 'joining' },
   'GET /api/v1/me/notifications': { access: 'signed-in' },
   'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },
   'POST /api/v1/me/notifications/{notificationId}/read': { access: 'signed-in' },
