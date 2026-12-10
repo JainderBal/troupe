@@ -1753,6 +1753,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       campaigns,
       chat,
       checks: checkService,
+      costs,
       kits,
       notes,
       profiles,

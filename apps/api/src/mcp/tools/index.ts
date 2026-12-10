@@ -5,6 +5,7 @@ import { applicationTools } from './applications.js';
 import { briefTools } from './briefs.js';
 import { campaignTools } from './campaigns.js';
 import { chatTools } from './chat.js';
+import { costTools } from './costs.js';
 import { kitTools } from './kits.js';
 import { noteTools } from './notes.js';
 import { projectTools } from './projects.js';
@@ -23,6 +24,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
     ...applicationTools(services),
     ...kitTools(services),
     ...campaignTools(services),
+    ...costTools(services),
     ...briefTools(services),
     ...taskTools(services),
     ...submissionTools(services),
