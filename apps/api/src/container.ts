@@ -1199,6 +1199,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       agentCalls,
       agentTokens,
       agentWork,
+      applicantNotes,
+      applications,
       briefs,
       chat,
       notes,

@@ -123,6 +123,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
         agentCalls: memoryProjects.agentCalls,
         agentTokens: memoryProjects.agentTokens,
         agentWork: memoryProjects.agentWork,
+        applicantNotes: memoryProjects.applicantNotes,
+        applications: memoryProjects.applications,
         briefs: memoryProjects.briefs,
         chat: memoryProjects.chat,
         notes: memoryProjects.notes,
