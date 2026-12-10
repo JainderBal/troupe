@@ -23,6 +23,12 @@ export interface AgentTokenRepository {
   deleteForUser(userId: string): Promise<number>;
   /** Records that the token was used at `at`, unless a use since `since` was recorded already. */
   touch(id: string, at: Date, since: Date): Promise<void>;
+  /**
+   * Records the token's first use at `at`. Returns false, and records nothing, when a use was
+   * recorded already, so only one caller learns it was the first (#57). In the unit of work that
+   * records the event saying so.
+   */
+  markFirstUse(id: string, at: Date): Promise<boolean>;
   /** Deletes tokens revoked, or expired, before `before`. Returns how many. */
   purgeEndedBefore(before: Date): Promise<number>;
 }

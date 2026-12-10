@@ -94,6 +94,13 @@ export class MemoryAgentTokenRepository implements AgentTokenRepository {
     return Promise.resolve();
   }
 
+  markFirstUse(id: string, at: Date): Promise<boolean> {
+    const row = this.#rows.get(id);
+    if (row === null || row.lastUsedAt !== null) return Promise.resolve(false);
+    this.#rows.update({ ...row, lastUsedAt: at });
+    return Promise.resolve(true);
+  }
+
   purgeEndedBefore(before: Date): Promise<number> {
     return Promise.resolve(this.#deleteWhere((row) => endedBefore(row, before)));
   }
