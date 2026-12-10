@@ -12,6 +12,7 @@ import {
 } from '../repositories/memory/ledger.js';
 import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-accounts.js';
 import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
+import { MemoryOfferRepository } from '../repositories/memory/offers.js';
 import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
 import { CampaignService } from '../services/campaigns.js';
 import {
@@ -32,12 +33,14 @@ import { CostHistory } from '../services/cost-history.js';
 import { CostLapser } from '../services/cost-lapser.js';
 import { CostReleaseService } from '../services/cost-releases.js';
 import { reverseTransferJob, sendPayoutJob } from '../jobs/payouts.js';
+import { syncOfferJob } from '../jobs/offers.js';
 import {
   MemoryPayoutRepository,
   MemoryPayoutUnwindRepository,
   MemoryTransferRepository,
 } from '../repositories/memory/payouts.js';
 import { MoneyService } from '../services/money.js';
+import { OfferService } from '../services/offers.js';
 import { PayoutService } from '../services/payouts.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
@@ -170,6 +173,7 @@ export function createMemoryProjects(
   const payoutAccountRepository = new MemoryPayoutAccountRepository(store, unitOfWork);
   const campaignRepository = new MemoryCampaignRepository(store, unitOfWork);
   const pledgeRepository = new MemoryPledgeRepository(store, unitOfWork);
+  const offerRepository = new MemoryOfferRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
@@ -312,6 +316,7 @@ export function createMemoryProjects(
     visits: pageVisitRepository,
     campaigns: campaignRepository,
     pledges: pledgeRepository,
+    offers: offerRepository,
     clock: deps.clock,
   });
   const taskSubmissions = new TaskSubmissions({
@@ -808,6 +813,21 @@ export function createMemoryProjects(
     unwinds: unwindRepository,
     previews: payouts,
   });
+  // Offers' job (#38): a test registers its handler to run it.
+  const offerJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [syncOfferJob] });
+  const offers = new OfferService({
+    unitOfWork,
+    authz,
+    offers: offerRepository,
+    projects: projectRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    payments,
+    jobs: offerJobs,
+    events,
+    ...deps,
+    webUrl: TEST_WEB_ORIGIN,
+  });
 
   return {
     projects,
@@ -894,6 +914,9 @@ export function createMemoryProjects(
     costReleases,
     payouts,
     money,
+    offers,
+    offerRepository,
+    offerJobs,
     payoutRepository,
     transferRepository,
     unwindRepository,

@@ -1,5 +1,6 @@
 import { type PageCampaign, pageCampaign } from '../domain/campaigns.js';
 import { parseRefCode } from '../domain/memberships.js';
+import { pageOffers } from '../domain/offers.js';
 import type { Project } from '../domain/projects.js';
 import {
   isPageToken,
@@ -11,6 +12,7 @@ import {
 import { localTime } from '../domain/timezones.js';
 import type { Clock } from '../ports/clock.js';
 import type { CampaignRepository } from '../repositories/campaigns.js';
+import type { OfferRepository } from '../repositories/offers.js';
 import type { PageVisitRepository } from '../repositories/page-visits.js';
 import type { PledgeRepository } from '../repositories/pledges.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
@@ -27,6 +29,8 @@ export interface PublicPageServiceDeps {
   /** The live campaign (#97), and what its pledges add up to. */
   readonly campaigns: CampaignRepository;
   readonly pledges: PledgeRepository;
+  /** What a done project sells (#38). */
+  readonly offers: OfferRepository;
   readonly clock: Clock;
 }
 
@@ -63,18 +67,19 @@ export class PublicPageService {
    * @throws NotFound `page_not_found` for a draft, closed, rotated or unknown page, alike
    */
   async view(token: string, visitor: Visitor): Promise<PublicPage> {
-    const { projects, memberships, roles } = this.#deps;
+    const { projects, memberships, roles, offers } = this.#deps;
     const project = isPageToken(token) ? await projects.getByPageToken(token) : null;
     if (project?.pageStatus !== 'open') throw pageNotFound();
-    const [members, projectRoles, campaign] = await Promise.all([
+    const [members, projectRoles, campaign, projectOffers] = await Promise.all([
       memberships.list(project.id),
       roles.list(project.id),
       this.#campaign(project.id),
+      offers.list(project.id),
     ]);
     if (!members.some(({ user }) => user.id === visitor.userId)) {
       await this.#count(project, visitor);
     }
-    return publicPage(project, members, projectRoles, campaign);
+    return publicPage(project, members, projectRoles, campaign, pageOffers(projectOffers));
   }
 
   /**
