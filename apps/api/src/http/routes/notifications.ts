@@ -375,6 +375,49 @@ const CostReceiptOverdueSchema = z
       "weeks ago and hasn't shown what they spent (#44). No actor: Troupe tells them.",
   });
 
+const PayoutProposedSchema = z
+  .object({
+    ...common,
+    type: z.literal('payout_proposed'),
+    data: z.object({
+      payoutId: z.uuid(),
+      number: z.number().int().openapi({ description: 'The payout: 1, 2, 3, … in the project.' }),
+      statementVersion: z.number().int().openapi({
+        description: 'The version of its statement that waits for your approval.',
+      }),
+      heldCents: z.number().int().openapi({
+        description: 'What the project holds to pay out, in cents of the payout currency.',
+      }),
+      currency: z.enum(SUPPORTED_CURRENCIES),
+    }),
+  })
+  .openapi('PayoutProposedNotification', {
+    description:
+      "To everyone who works in a completed project: a payout's statement waits for their " +
+      'approval, by hand (#40), again with each new version. The actor is the owner who ' +
+      'proposed it; none when Troupe did, as the project was completed, or restated it.',
+  });
+
+const PayoutHeldSchema = z
+  .object({
+    ...common,
+    type: z.literal('payout_held'),
+    data: z.object({
+      payoutId: z.uuid(),
+      transferId: z.uuid(),
+      amountCents: z
+        .number()
+        .int()
+        .openapi({ description: 'What the transfer sends you, in cents.' }),
+      currency: z.enum(SUPPORTED_CURRENCIES),
+    }),
+  })
+  .openapi('PayoutHeldNotification', {
+    description:
+      'To a member whose transfer from an approved payout waits until their payout account can ' +
+      'receive money (#40), and again two weeks on. No actor: Troupe holds it.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -398,6 +441,8 @@ const NotificationSchema = z
     ContributionReminderSchema,
     CostReleaseHeldSchema,
     CostReceiptOverdueSchema,
+    PayoutProposedSchema,
+    PayoutHeldSchema,
   ])
   .openapi('Notification');
 
