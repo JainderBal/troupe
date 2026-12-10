@@ -12,6 +12,18 @@ interface DeliverableBody {
   dueDate: string | null;
 }
 
+type PayLineBody =
+  | { userId: string; kind: 'share'; bps: number }
+  | { userId: string; kind: 'fixed'; cents: number }
+  | { userId: string; kind: 'credit' };
+
+interface SourceBody {
+  key: string;
+  label: string;
+  kind: string;
+  receiverId: string | null;
+}
+
 interface ProposalBody {
   id: string;
   version: number;
@@ -20,9 +32,15 @@ interface ProposalBody {
   status: string;
   startDate: string | null;
   endDate: string | null;
+  releaseDate: string | null;
   notes: string | null;
   deliverables: DeliverableBody[];
-  split: { userId: string; bps: number }[];
+  split: PayLineBody[];
+  currency: string;
+  sources: SourceBody[];
+  costsRepaidFirst: boolean;
+  conceptOwnerId: string;
+  leaverRule: string;
   acceptances: { userId: string; acceptedAt: string }[];
   awaiting: string[];
   createdAt: string;
@@ -85,6 +103,7 @@ describe('terms routes', () => {
       status: 'open',
       startDate: '2026-04-01',
       endDate: '2026-04-30',
+      releaseDate: null,
       notes: 'One film.',
       deliverables: [
         {
@@ -96,9 +115,22 @@ describe('terms routes', () => {
         },
       ],
       split: [
-        { userId: ada, bps: 6_000 },
-        { userId: grace, bps: 4_000 },
+        { userId: ada, kind: 'share', bps: 6_000 },
+        { userId: grace, kind: 'share', bps: 4_000 },
       ],
+      // The money terms left out take their defaults; the idea is the creator's.
+      currency: 'usd',
+      sources: [
+        {
+          key: 'own_channels',
+          label: "Each member's own channels",
+          kind: 'kept',
+          receiverId: null,
+        },
+      ],
+      costsRepaidFirst: true,
+      conceptOwnerId: ada,
+      leaverRule: 'keep_approved',
       acceptances: [{ userId: grace, acceptedAt: expect.any(String) as string }],
       awaiting: [ada],
       createdAt: expect.any(String) as string,
@@ -152,10 +184,131 @@ describe('terms routes', () => {
       terms({ split: [{ userId: 'x', bps: 10_000, note: 'mine' }] }),
     );
     expect(nested.status).toBe(400);
+    // A fixed line has cents, not basis points; a source is one of three kinds.
+    for (const body of [
+      terms({ split: [{ userId: 'x', kind: 'fixed', bps: 10_000 }] }),
+      terms({ sources: [{ label: 'Ads', kind: 'ads' }] }),
+      terms({ leaverRule: 'keep_everything' }),
+    ]) {
+      expect((await call('POST', base, 'grace', body)).status).toBe(400);
+    }
 
     for (const version of ['latest', '0', '1.5']) {
       expect((await call('GET', `${base}/${version}`, 'grace')).status).toBe(400);
     }
+  });
+
+  it('proposes how the money works, and says it back', async () => {
+    const { propose, terms, ada, grace } = await setup();
+
+    const proposal = await propose(
+      'grace',
+      terms({
+        split: [
+          { userId: ada, kind: 'share', bps: 10_000 },
+          { userId: grace, kind: 'fixed', cents: 50_000 },
+        ],
+        releaseDate: '2026-05-01',
+        currency: 'EUR',
+        sources: [
+          { label: 'Pre-orders', kind: 'through_troupe' },
+          { label: 'The shared upload', kind: 'settled_up', receiverId: grace },
+        ],
+        costsRepaidFirst: false,
+        conceptOwnerId: grace,
+        leaverRule: 'forfeit',
+      }),
+    );
+
+    expect(proposal).toMatchObject({
+      split: [
+        { userId: ada, kind: 'share', bps: 10_000 },
+        { userId: grace, kind: 'fixed', cents: 50_000 },
+      ],
+      releaseDate: '2026-05-01',
+      currency: 'eur',
+      sources: [
+        { label: 'Pre-orders', kind: 'through_troupe', receiverId: null },
+        { label: 'The shared upload', kind: 'settled_up', receiverId: grace },
+      ],
+      costsRepaidFirst: false,
+      conceptOwnerId: grace,
+      leaverRule: 'forfeit',
+    });
+  });
+
+  it('refuses terms with no share, or a settled-up source with no member to land with', async () => {
+    const { call, base, terms, idOf, ada, grace } = await setup();
+
+    const noShare = await call(
+      'POST',
+      base,
+      'grace',
+      terms({
+        split: [
+          { userId: ada, kind: 'fixed', cents: 10_000 },
+          { userId: grace, kind: 'credit' },
+        ],
+      }),
+    );
+    expect(noShare.status).toBe(422);
+    expect(await problemOf(noShare)).toMatchObject({
+      code: 'terms_invalid',
+      errors: [{ path: 'split', code: 'share_missing' }],
+    });
+
+    const linus = await idOf('linus');
+    for (const [source, code] of [
+      [{ label: 'The shared upload', kind: 'settled_up' }, 'receiver_missing'],
+      [{ label: 'The shared upload', kind: 'settled_up', receiverId: linus }, 'not_a_member'],
+    ] as const) {
+      const response = await call('POST', base, 'grace', terms({ sources: [source] }));
+      expect(response.status).toBe(422);
+      expect(await problemOf(response)).toMatchObject({
+        code: 'terms_invalid',
+        errors: [{ path: 'sources.0.receiverId', code }],
+      });
+    }
+  });
+
+  it("drafts the terms from what the members' roles offer", async () => {
+    const { call, projects, projectId, idOf, ada, grace } = await setup();
+    const created = await call('POST', `/api/v1/projects/${projectId}/roles`, 'ada', {
+      title: 'Editor',
+      pay: { kind: 'fixed', cents: 30_000, currency: 'gbp' },
+    });
+    expect(created.status).toBe(201);
+    const { id: roleId } = (await created.json()) as { id: string };
+    const linus = await idOf('linus');
+    await addMember(projects, projectId, linus, 'joining', roleId);
+
+    const response = await call('GET', `/api/v1/projects/${projectId}/terms/draft`, 'linus');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      startDate: null,
+      endDate: null,
+      releaseDate: null,
+      notes: null,
+      deliverables: [],
+      split: [
+        { userId: ada, kind: 'share', bps: 5_000 },
+        { userId: grace, kind: 'share', bps: 5_000 },
+        { userId: linus, kind: 'fixed', cents: 30_000 },
+      ],
+      currency: 'gbp',
+      sources: [
+        {
+          key: 'own_channels',
+          label: "Each member's own channels",
+          kind: 'kept',
+          receiverId: null,
+        },
+      ],
+      costsRepaidFirst: true,
+      conceptOwnerId: ada,
+      leaverRule: 'keep_approved',
+    });
   });
 
   it('answers only the open version: accepting a superseded one is a 409', async () => {
@@ -256,9 +409,14 @@ describe('terms routes', () => {
       endDate: { from: '2026-04-30', to: '2026-05-15' },
       notes: null,
       split: [
-        { userId: ada, from: 6_000, to: 5_000 },
-        { userId: grace, from: 4_000, to: 5_000 },
+        { userId: ada, from: { kind: 'share', bps: 6_000 }, to: { kind: 'share', bps: 5_000 } },
+        { userId: grace, from: { kind: 'share', bps: 4_000 }, to: { kind: 'share', bps: 5_000 } },
       ],
+      currency: null,
+      sources: [],
+      costsRepaidFirst: null,
+      conceptOwnerId: null,
+      leaverRule: null,
     });
     expect(diff.deliverables.map(({ key, change, fields }) => [key, change, fields])).toEqual([
       [film.key, 'changed', ['dueDate']],

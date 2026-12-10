@@ -73,6 +73,7 @@ describe('agreement routes', () => {
       effectiveFrom: clock.now().toISOString(),
       startDate: null,
       endDate: null,
+      releaseDate: null,
       notes: null,
       deliverables: [
         {
@@ -84,9 +85,21 @@ describe('agreement routes', () => {
         },
       ],
       split: [
-        { userId: ada, bps: 6_000 },
-        { userId: grace, bps: 4_000 },
+        { userId: ada, kind: 'share', bps: 6_000 },
+        { userId: grace, kind: 'share', bps: 4_000 },
       ],
+      currency: 'usd',
+      sources: [
+        {
+          key: 'own_channels',
+          label: "Each member's own channels",
+          kind: 'kept',
+          receiverId: null,
+        },
+      ],
+      costsRepaidFirst: true,
+      conceptOwnerId: ada,
+      leaverRule: 'keep_approved',
       acceptedBy: [
         { userId: ada, acceptedAt: clock.now().toISOString() },
         { userId: grace, acceptedAt: clock.now().toISOString() },

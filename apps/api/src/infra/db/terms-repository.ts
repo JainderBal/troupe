@@ -9,10 +9,12 @@ import {
   type TermsRepository,
 } from '../../repositories/terms.js';
 import { constraintOf } from './errors.js';
+import { payLineColumns, sourceOf, splitLineOf } from './pay-lines.js';
 import {
   termsAcceptances,
   termsDeliverables,
   termsProposals,
+  termsSources,
   termsSplitLines,
 } from './schema/terms.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
@@ -35,7 +37,7 @@ export class PostgresTermsRepository implements TermsRepository {
 
   async insert(proposal: TermsProposal): Promise<void> {
     const db = this.#uow.transaction('TermsRepository.insert');
-    const { deliverables, split, acceptances, ...row } = proposal;
+    const { deliverables, split, sources, acceptances, ...row } = proposal;
     try {
       await db.insert(termsProposals).values(row);
     } catch (error) {
@@ -49,9 +51,20 @@ export class PostgresTermsRepository implements TermsRepository {
         );
     }
     if (split.length > 0) {
+      await db.insert(termsSplitLines).values(
+        split.map((line, position) => ({
+          proposalId: proposal.id,
+          position,
+          ...payLineColumns(line),
+        })),
+      );
+    }
+    if (sources.length > 0) {
       await db
-        .insert(termsSplitLines)
-        .values(split.map((line, position) => ({ proposalId: proposal.id, position, ...line })));
+        .insert(termsSources)
+        .values(
+          sources.map((source, position) => ({ proposalId: proposal.id, position, ...source })),
+        );
     }
     if (acceptances.length > 0) {
       await db
@@ -136,6 +149,11 @@ export class PostgresTermsRepository implements TermsRepository {
       .from(termsSplitLines)
       .where(inArray(termsSplitLines.proposalId, ids))
       .orderBy(asc(termsSplitLines.position));
+    const sources = await db
+      .select()
+      .from(termsSources)
+      .where(inArray(termsSources.proposalId, ids))
+      .orderBy(asc(termsSources.position));
     const acceptances = await db
       .select()
       .from(termsAcceptances)
@@ -152,9 +170,8 @@ export class PostgresTermsRepository implements TermsRepository {
           quantity,
           dueDate,
         })),
-      split: lines
-        .filter(({ proposalId }) => proposalId === row.id)
-        .map(({ userId, bps }) => ({ userId, bps })),
+      split: lines.filter(({ proposalId }) => proposalId === row.id).map(splitLineOf),
+      sources: sources.filter(({ proposalId }) => proposalId === row.id).map(sourceOf),
       acceptances: acceptances
         .filter(({ proposalId }) => proposalId === row.id)
         .map(({ userId, acceptedAt }) => ({ userId, acceptedAt })),

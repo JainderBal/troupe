@@ -7,10 +7,12 @@ import {
   agreementVersionTaken,
 } from '../../repositories/agreements.js';
 import { constraintOf } from './errors.js';
+import { payLineColumns, sourceOf, splitLineOf } from './pay-lines.js';
 import {
   agreementAcceptances,
   agreementDeliverables,
   agreements,
+  agreementSources,
   agreementSplitLines,
 } from './schema/agreements.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
@@ -33,7 +35,7 @@ export class PostgresAgreementRepository implements AgreementRepository {
 
   async insert(agreement: Agreement): Promise<void> {
     const db = this.#uow.transaction('AgreementRepository.insert');
-    const { deliverables, split, acceptedBy, ...row } = agreement;
+    const { deliverables, split, sources, acceptedBy, ...row } = agreement;
     try {
       await db.insert(agreements).values(row);
     } catch (error) {
@@ -48,7 +50,14 @@ export class PostgresAgreementRepository implements AgreementRepository {
     if (split.length > 0) {
       await db
         .insert(agreementSplitLines)
-        .values(split.map((line, position) => ({ agreementId, position, ...line })));
+        .values(
+          split.map((line, position) => ({ agreementId, position, ...payLineColumns(line) })),
+        );
+    }
+    if (sources.length > 0) {
+      await db
+        .insert(agreementSources)
+        .values(sources.map((source, position) => ({ agreementId, position, ...source })));
     }
     if (acceptedBy.length > 0) {
       await db
@@ -100,6 +109,11 @@ export class PostgresAgreementRepository implements AgreementRepository {
       .from(agreementSplitLines)
       .where(inArray(agreementSplitLines.agreementId, ids))
       .orderBy(asc(agreementSplitLines.position));
+    const sources = await db
+      .select()
+      .from(agreementSources)
+      .where(inArray(agreementSources.agreementId, ids))
+      .orderBy(asc(agreementSources.position));
     const acceptances = await db
       .select()
       .from(agreementAcceptances)
@@ -116,9 +130,8 @@ export class PostgresAgreementRepository implements AgreementRepository {
           quantity,
           dueDate,
         })),
-      split: lines
-        .filter(({ agreementId }) => agreementId === row.id)
-        .map(({ userId, bps }) => ({ userId, bps })),
+      split: lines.filter(({ agreementId }) => agreementId === row.id).map(splitLineOf),
+      sources: sources.filter(({ agreementId }) => agreementId === row.id).map(sourceOf),
       acceptedBy: acceptances
         .filter(({ agreementId }) => agreementId === row.id)
         .map(({ userId, acceptedAt }) => ({ userId, acceptedAt })),

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Conflict, Forbidden, InvalidState, NotFound, Validation } from '../domain/errors.js';
 import { encodeCursor } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
-import type { SplitLine } from '../domain/terms.js';
+import { defaultSource, type SplitLine } from '../domain/terms.js';
 import type { Actor } from '../domain/users.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
 import { FixedClock } from '../testing/fixed-clock.js';
@@ -43,7 +43,7 @@ describe('TermsService', () => {
 
   /** A split by actor: `[[ada, 6000], [grace, 4000]]`. */
   function split(...shares: [Actor, number][]): SplitLine[] {
-    return shares.map(([actor, bps]) => ({ userId: actor.userId, bps }));
+    return shares.map(([actor, bps]) => ({ userId: actor.userId, kind: 'share' as const, bps }));
   }
 
   function terms(overrides: Partial<ProposeInput> = {}): ProposeInput {
@@ -415,6 +415,62 @@ describe('TermsService', () => {
     });
   });
 
+  describe('money terms (#95)', () => {
+    it('names the creator as the concept owner, or the proposer once the creator left', async () => {
+      expect((await memory.terms.propose(grace, project.id, terms())).conceptOwnerId).toBe(
+        ada.userId,
+      );
+      await memory.terms.withdraw(grace, project.id, 1);
+      await addMember(memory, project.id, linus.userId, 'owner');
+      await memory.members.leave(ada, project.id);
+
+      const proposal = await memory.terms.propose(grace, project.id, {
+        ...terms({ split: split([grace, 6_000], [linus, 4_000]) }),
+        deliverables: [],
+      });
+
+      expect(proposal.conceptOwnerId).toBe(grace.userId);
+    });
+
+    it("drafts from each member's role offer, for anyone in the project to propose", async () => {
+      const maya = await signIn('maya');
+      const editor = await memory.roles.create(ada, project.id, {
+        title: 'Editor',
+        pay: { kind: 'share', bps: 1_500 },
+      });
+      const runner = await memory.roles.create(ada, project.id, {
+        title: 'Runner',
+        pay: { kind: 'fixed', cents: 20_000, currency: 'cad' },
+      });
+      await addMember(memory, project.id, linus.userId, 'joining', runner.id);
+      await addMember(memory, project.id, maya.userId, 'joining', editor.id);
+
+      const draft = await memory.terms.draft(maya, project.id);
+
+      expect(draft).toMatchObject({
+        split: [
+          { userId: ada.userId, kind: 'share', bps: 4_250 },
+          { userId: grace.userId, kind: 'share', bps: 4_250 },
+          { userId: linus.userId, kind: 'fixed', cents: 20_000 },
+          { userId: maya.userId, kind: 'share', bps: 1_500 },
+        ],
+        currency: 'cad',
+        sources: [defaultSource()],
+        conceptOwnerId: ada.userId,
+      });
+      // Proposed as it is, it is valid terms.
+      expect(await memory.terms.propose(ada, project.id, draft)).toMatchObject({
+        version: 1,
+        split: draft.split,
+        currency: 'cad',
+      });
+    });
+
+    it('keeps the draft from people outside the project', async () => {
+      await expect(memory.terms.draft(linus, project.id)).rejects.toBeInstanceOf(NotFound);
+    });
+  });
+
   describe('reading', () => {
     it('lists versions newest first, a page at a time, to members only', async () => {
       await memory.terms.propose(grace, project.id, terms());
@@ -451,6 +507,9 @@ describe('TermsService', () => {
         deliverables: [
           { key: film.key, userId: grace.userId, description: film.description, quantity: 2 },
         ],
+        currency: 'eur',
+        // The default source, sent back with its key, stays the same source.
+        sources: [defaultSource(), { label: 'Pre-orders', kind: 'through_troupe' }],
       });
 
       const diff = await memory.terms.diff(grace, project.id, 2);
@@ -462,8 +521,23 @@ describe('TermsService', () => {
         endDate: { from: '2026-04-30', to: '2026-05-15' },
         deliverables: [{ key: film.key, change: 'changed', fields: ['quantity'] }],
         split: [
-          { userId: ada.userId, from: 6_000, to: 5_000 },
-          { userId: grace.userId, from: 4_000, to: 5_000 },
+          {
+            userId: ada.userId,
+            from: { kind: 'share', bps: 6_000 },
+            to: { kind: 'share', bps: 5_000 },
+          },
+          {
+            userId: grace.userId,
+            from: { kind: 'share', bps: 4_000 },
+            to: { kind: 'share', bps: 5_000 },
+          },
+        ],
+        currency: { from: 'usd', to: 'eur' },
+        sources: [
+          {
+            change: 'added',
+            to: { label: 'Pre-orders', kind: 'through_troupe', receiverId: null },
+          },
         ],
       });
       expect(await memory.terms.diff(grace, project.id, 1, 2)).toMatchObject({

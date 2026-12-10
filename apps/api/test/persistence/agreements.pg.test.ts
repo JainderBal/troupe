@@ -9,6 +9,7 @@ import { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../../src/infra/db/user-repository.js';
 import { silentLogger } from '../../src/testing/memory-logger.js';
 import { useTestDatabase } from '../../src/testing/postgres.js';
+import { defaultMoneyTerms } from '../../src/testing/terms.js';
 import { agreementsContract } from './agreements.contract.js';
 
 const testDatabase = useTestDatabase();
@@ -69,7 +70,8 @@ describe('agreements in Postgres', () => {
       endDate: null,
       notes: 'Mine alone.',
       deliverables: [{ key: 'k', userId, description: 'A film', quantity: 1, dueDate: null }],
-      split: [{ userId, bps: 10_000 }],
+      split: [{ userId, kind: 'share' as const, bps: 10_000 }],
+      ...defaultMoneyTerms(userId),
     };
     const proposalId = randomUUID();
     await uow.run(async () => {
@@ -102,6 +104,7 @@ describe('agreements in Postgres', () => {
       sql`update agreements set notes = 'changed'`,
       sql`update agreement_deliverables set quantity = 9`,
       sql`update agreement_split_lines set bps = bps`,
+      sql`update agreement_sources set label = label`,
       sql`update agreement_acceptances set accepted_at = now()`,
     ]) {
       const error = await db.execute(statement).then(

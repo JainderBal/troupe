@@ -818,10 +818,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const termsRepository = createTermsRepository(persistence);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
   const agreementRepository = createAgreementRepository(persistence);
+  const roleRepository = createRoleRepository(persistence);
   const terms = new TermsService({
     unitOfWork,
     terms: termsRepository,
     memberships: projectRepositories.memberships,
+    roles: roleRepository,
     authz,
     events,
     agreements: new AgreementRecorder({
@@ -996,7 +998,6 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
-  const roleRepository = createRoleRepository(persistence);
   const roles = new RoleService({
     unitOfWork,
     roles: roleRepository,

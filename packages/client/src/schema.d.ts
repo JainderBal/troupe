@@ -3121,6 +3121,92 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/terms/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The terms a new proposal starts from
+         * @description Each member paid what their role offers, and the defaults for the rest. Change it as the team likes and send it as a new proposal; its shares need not add up yet. A counter-offer or an amendment starts from the version it builds on instead.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The starting terms. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TermsDraft"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/terms/proposals": {
         parameters: {
             query?: never;
@@ -13346,6 +13432,107 @@ export interface components {
             /** @description The token from the invitation link (after `#token=`). */
             token: string;
         };
+        TermsDraft: {
+            /**
+             * Format: date
+             * @example 2026-04-30
+             */
+            startDate: string | null;
+            /**
+             * Format: date
+             * @example 2026-04-30
+             */
+            endDate: string | null;
+            /**
+             * Format: date
+             * @description The day everyone posts their part.
+             * @example 2026-04-30
+             */
+            releaseDate: string | null;
+            notes: string | null;
+            deliverables: components["schemas"]["Deliverable"][];
+            /** @description A line for every member. Shares add up to 10,000 basis points. */
+            split: components["schemas"]["SplitLine"][];
+            /**
+             * @description Every amount in the terms is in it.
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description Every way the project makes money. */
+            sources: components["schemas"]["RevenueSource"][];
+            /** @description Whether approved costs are repaid before fixed amounts and shares. */
+            costsRepaidFirst: boolean;
+            /**
+             * Format: uuid
+             * @description Whose idea the project is, should it end without shipping.
+             */
+            conceptOwnerId: string;
+            /**
+             * @description What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`).
+             * @enum {string}
+             */
+            leaverRule: "keep_approved" | "forfeit";
+        };
+        Deliverable: {
+            /** @description Stays the same across versions; send it back to keep a deliverable. */
+            key: string;
+            /**
+             * Format: uuid
+             * @description The member who delivers it.
+             */
+            userId: string;
+            /** @example Edit the launch film */
+            description: string;
+            /** @example 1 */
+            quantity: number;
+            /**
+             * Format: date
+             * @example 2026-04-30
+             */
+            dueDate: string | null;
+        };
+        /** @description What the member is paid, at the end, from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents of the terms' currency, or `credit` only. */
+        SplitLine: {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "share";
+            /**
+             * @description Basis points: 10,000 is 100%.
+             * @example 5000
+             */
+            bps: number;
+        } | {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "fixed";
+            /** @example 50000 */
+            cents: number;
+        } | {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "credit";
+        };
+        /** @description One way the project makes money. */
+        RevenueSource: {
+            /** @description Stays the same across versions; send it back to keep a source. */
+            key: string;
+            /** @example Pre-orders */
+            label: string;
+            /**
+             * @description `through_troupe`: paid into Troupe and split there, such as backing, sales or tickets. `kept`: each member's own earnings on their own channel, with nothing to split. `settled_up`: lands with one member, the receiver, who pays it in to be split.
+             * @enum {string}
+             */
+            kind: "through_troupe" | "kept" | "settled_up";
+            /**
+             * Format: uuid
+             * @description The member a `settled_up` source lands with; null for the other kinds.
+             */
+            receiverId: string | null;
+        };
         TermsProposalPage: {
             items: components["schemas"]["TermsProposal"][];
             nextCursor: string | null;
@@ -13374,10 +13561,36 @@ export interface components {
              * @example 2026-04-30
              */
             endDate: string | null;
+            /**
+             * Format: date
+             * @description The day everyone posts their part.
+             * @example 2026-04-30
+             */
+            releaseDate: string | null;
             notes: string | null;
             deliverables: components["schemas"]["Deliverable"][];
-            /** @description A line for every member. */
+            /** @description A line for every member. Shares add up to 10,000 basis points. */
             split: components["schemas"]["SplitLine"][];
+            /**
+             * @description Every amount in the terms is in it.
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description Every way the project makes money. */
+            sources: components["schemas"]["RevenueSource"][];
+            /** @description Whether approved costs are repaid before fixed amounts and shares. */
+            costsRepaidFirst: boolean;
+            /**
+             * Format: uuid
+             * @description Whose idea the project is, should it end without shipping.
+             */
+            conceptOwnerId: string;
+            /**
+             * @description What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`).
+             * @enum {string}
+             */
+            leaverRule: "keep_approved" | "forfeit";
             acceptances: {
                 /** Format: uuid */
                 userId: string;
@@ -13391,33 +13604,7 @@ export interface components {
             /** Format: date-time */
             closedAt: string | null;
         };
-        Deliverable: {
-            /** @description Stays the same across versions; send it back to keep a deliverable. */
-            key: string;
-            /**
-             * Format: uuid
-             * @description The member who delivers it.
-             */
-            userId: string;
-            /** @example Edit the launch film */
-            description: string;
-            /** @example 1 */
-            quantity: number;
-            /**
-             * Format: date
-             * @example 2026-04-30
-             */
-            dueDate: string | null;
-        };
-        SplitLine: {
-            /** Format: uuid */
-            userId: string;
-            /**
-             * @description Basis points: 10,000 is 100%.
-             * @example 5000
-             */
-            bps: number;
-        };
+        /** @description The whole terms: a field left out takes its default, not the answered value. */
         NewTermsProposal: {
             /** @description The version this answers. Required while a proposal is open (a counter-offer names the open version); otherwise optional, to build on an earlier version. */
             basedOnVersion?: number;
@@ -13431,6 +13618,12 @@ export interface components {
              * @example 2026-04-30
              */
             endDate?: string | null;
+            /**
+             * Format: date
+             * @description The day everyone posts their part; not before the start date.
+             * @example 2026-04-30
+             */
+            releaseDate?: string | null;
             notes?: string | null;
             deliverables: {
                 /** @description A deliverable of the version built on; leave out for a new one. */
@@ -13446,12 +13639,63 @@ export interface components {
                  */
                 dueDate?: string | null;
             }[];
-            /** @description A share for every member, adding up to 10,000. */
-            split: {
+            /** @description A line for every member: a share, a fixed amount or a credit. Shares add up to 10,000 basis points, and at least one member is paid a share. */
+            split: ({
                 /** Format: uuid */
                 userId: string;
+                /**
+                 * @description The default.
+                 * @enum {string}
+                 */
+                kind?: "share";
+                /** @description 0 to 10,000. */
                 bps: number;
+            } | {
+                /** Format: uuid */
+                userId: string;
+                /** @enum {string} */
+                kind: "fixed";
+                /** @description At least 100: one unit of the currency. */
+                cents: number;
+            } | {
+                /** Format: uuid */
+                userId: string;
+                /** @enum {string} */
+                kind: "credit";
+            })[];
+            /**
+             * @description One of usd, cad, eur, gbp, aud. Default usd.
+             * @example usd
+             */
+            currency?: string;
+            /** @description At most 20. Default: one `kept` source, each member's own channels. Send the sources of the version you answer, with their keys, to keep them. */
+            sources?: {
+                /** @description A source of the version built on; leave out for a new one. */
+                key?: string;
+                label: string;
+                /**
+                 * @description `through_troupe`: paid into Troupe and split there, such as backing, sales or tickets. `kept`: each member's own earnings on their own channel, with nothing to split. `settled_up`: lands with one member, the receiver, who pays it in to be split.
+                 * @enum {string}
+                 */
+                kind: "through_troupe" | "kept" | "settled_up";
+                /**
+                 * Format: uuid
+                 * @description For a `settled_up` source, and only for one: the member it lands with.
+                 */
+                receiverId?: string | null;
             }[];
+            /** @description Default true. */
+            costsRepaidFirst?: boolean;
+            /**
+             * Format: uuid
+             * @description A member. Default: the project's creator, if still in it, else you.
+             */
+            conceptOwnerId?: string;
+            /**
+             * @description What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`). Default `keep_approved`.
+             * @enum {string}
+             */
+            leaverRule?: "keep_approved" | "forfeit";
         };
         TermsDiff: {
             fromVersion: number;
@@ -13480,6 +13724,18 @@ export interface components {
                  */
                 to: string | null;
             } | null;
+            releaseDate: {
+                /**
+                 * Format: date
+                 * @example 2026-04-30
+                 */
+                from: string | null;
+                /**
+                 * Format: date
+                 * @example 2026-04-30
+                 */
+                to: string | null;
+            } | null;
             notes: {
                 from: string | null;
                 to: string | null;
@@ -13492,14 +13748,57 @@ export interface components {
                 to: components["schemas"]["Deliverable"] & (Record<string, never> | null);
                 fields: ("userId" | "description" | "quantity" | "dueDate")[];
             }[];
-            /** @description Members whose share changed; a member missing from one side has 0 there. */
+            /** @description Members whose pay changed; null on the side a member is missing from. */
             split: {
                 /** Format: uuid */
                 userId: string;
-                from: number;
-                to: number;
+                from: components["schemas"]["MemberPay"];
+                to: components["schemas"]["MemberPay"];
             }[];
+            currency: {
+                /** @enum {string} */
+                from: "usd" | "cad" | "eur" | "gbp" | "aud";
+                /** @enum {string} */
+                to: "usd" | "cad" | "eur" | "gbp" | "aud";
+            } | null;
+            sources: {
+                key: string;
+                /** @enum {string} */
+                change: "added" | "removed" | "changed";
+                from: components["schemas"]["RevenueSource"] & (Record<string, never> | null);
+                to: components["schemas"]["RevenueSource"] & (Record<string, never> | null);
+                fields: ("label" | "kind" | "receiverId")[];
+            }[];
+            costsRepaidFirst: {
+                from: boolean;
+                to: boolean;
+            } | null;
+            conceptOwnerId: {
+                /** Format: uuid */
+                from: string;
+                /** Format: uuid */
+                to: string;
+            } | null;
+            leaverRule: {
+                /** @enum {string} */
+                from: "keep_approved" | "forfeit";
+                /** @enum {string} */
+                to: "keep_approved" | "forfeit";
+            } | null;
         };
+        /** @description What the member is paid, at the end, from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents of the terms' currency, or `credit` only. */
+        MemberPay: {
+            /** @enum {string} */
+            kind: "share";
+            bps: number;
+        } | {
+            /** @enum {string} */
+            kind: "fixed";
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "credit";
+        } | null;
         /** @description The project's unlisted page, as its owners see it: the pitch video and the description, for anyone with the link. The plan is never on it. */
         PitchPage: {
             /**
@@ -14157,10 +14456,36 @@ export interface components {
              * @example 2026-04-30
              */
             endDate: string | null;
+            /**
+             * Format: date
+             * @description The day everyone posts their part.
+             * @example 2026-04-30
+             */
+            releaseDate: string | null;
             notes: string | null;
             deliverables: components["schemas"]["Deliverable"][];
-            /** @description Shares in basis points. Members who joined since have none until an amendment names them; members who left keep theirs until one drops them. */
+            /** @description What each member is paid. Members who joined since have no line until an amendment names them; members who left keep theirs until one drops them. */
             split: components["schemas"]["SplitLine"][];
+            /**
+             * @description Every amount in the terms is in it.
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description Every way the project makes money. */
+            sources: components["schemas"]["RevenueSource"][];
+            /** @description Whether approved costs are repaid before fixed amounts and shares. */
+            costsRepaidFirst: boolean;
+            /**
+             * Format: uuid
+             * @description Whose idea the project is, should it end without shipping.
+             */
+            conceptOwnerId: string;
+            /**
+             * @description What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`).
+             * @enum {string}
+             */
+            leaverRule: "keep_approved" | "forfeit";
             acceptedBy: {
                 /** Format: uuid */
                 userId: string;

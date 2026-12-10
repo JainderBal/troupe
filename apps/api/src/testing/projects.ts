@@ -118,10 +118,12 @@ export function createMemoryProjects(
   const termsRepository = new MemoryTermsRepository(store, unitOfWork);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock: deps.clock });
   const agreementRepository = new MemoryAgreementRepository(store, unitOfWork);
+  const roleRepository = new MemoryRoleRepository(store);
   const terms = new TermsService({
     unitOfWork,
     terms: termsRepository,
     memberships: membershipRepository,
+    roles: roleRepository,
     authz,
     events,
     agreements: new AgreementRecorder({
@@ -174,7 +176,6 @@ export function createMemoryProjects(
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
-  const roleRepository = new MemoryRoleRepository(store);
   const roles = new RoleService({
     unitOfWork,
     roles: roleRepository,

@@ -53,9 +53,15 @@ export function agreementFrom(
     effectiveFrom,
     startDate: proposal.startDate,
     endDate: proposal.endDate,
+    releaseDate: proposal.releaseDate,
     notes: proposal.notes,
     deliverables: proposal.deliverables.map((item) => ({ ...item })),
     split: proposal.split.map((line) => ({ ...line })),
+    currency: proposal.currency,
+    sources: proposal.sources.map((source) => ({ ...source })),
+    costsRepaidFirst: proposal.costsRepaidFirst,
+    conceptOwnerId: proposal.conceptOwnerId,
+    leaverRule: proposal.leaverRule,
     acceptedBy: proposal.acceptances.map((acceptance) => ({ ...acceptance })),
   };
 }

@@ -12,6 +12,8 @@ import {
   coversMembers,
   diffTerms,
   parseTerms,
+  startingTerms,
+  type Terms,
   type TermsDiff,
   type TermsInput,
   type TermsProposal,
@@ -22,6 +24,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { MembershipRepository } from '../repositories/projects.js';
+import type { RoleRepository } from '../repositories/roles.js';
 import type { TermsRepository } from '../repositories/terms.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { AgreementRecorder } from './agreements.js';
@@ -32,6 +35,8 @@ export interface TermsServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly terms: TermsRepository;
   readonly memberships: MembershipRepository;
+  /** The roles members were picked for, whose offers new terms start from (#95). */
+  readonly roles: RoleRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
   /** Freezes accepted terms into the project's next agreement (#17). */
@@ -59,6 +64,11 @@ export interface ProposalsInput {
 export interface VersionDiff extends TermsDiff {
   readonly fromVersion: number;
   readonly toVersion: number;
+}
+
+/** Whose idea the project is when terms name nobody: its creator, if still in it, else `actor`. */
+function conceptOwner(createdBy: string, memberIds: readonly string[], actorId: string): string {
+  return memberIds.includes(createdBy) ? createdBy : actorId;
 }
 
 function proposalNotFound(): NotFound {
@@ -97,14 +107,18 @@ export class TermsService {
   async propose(actor: Actor, projectId: string, input: ProposeInput): Promise<TermsProposal> {
     const { unitOfWork, authz, terms, memberships, events, ids, clock, logger } = this.#deps;
     const proposal = await unitOfWork.run(async () => {
-      await authz.require(actor, projectId, 'terms.propose', { forUpdate: true });
+      const { project } = await authz.require(actor, projectId, 'terms.propose', {
+        forUpdate: true,
+      });
       const open = await terms.getOpen(projectId);
       const base = await this.#base(projectId, open, input.basedOnVersion);
       const memberIds = (await memberships.list(projectId)).map(({ user }) => user.id);
       const parsed = parseTerms(input, {
         memberIds,
         knownKeys: new Set(base?.deliverables.map(({ key }) => key) ?? []),
+        knownSourceKeys: new Set(base?.sources.map(({ key }) => key) ?? []),
         newKey: () => ids.next(),
+        defaultConceptOwnerId: conceptOwner(project.createdBy, memberIds, actor.userId),
       });
 
       const now = clock.now();
@@ -194,6 +208,28 @@ export class TermsService {
    */
   async withdraw(actor: Actor, projectId: string, version: number): Promise<TermsProposal> {
     return this.#close(actor, projectId, version, 'withdrawn');
+  }
+
+  /**
+   * The terms a new proposal starts from (#95): what each member's role offers (#91), and the
+   * defaults for the rest. A counter-offer or an amendment starts from the version it builds on.
+   * It reads only what the project's people already see, so it takes `project.read` like the
+   * other reads of the terms, and answers in a done project too.
+   */
+  async draft(actor: Actor, projectId: string): Promise<Terms> {
+    const { authz, memberships, roles } = this.#deps;
+    const { project } = await authz.require(actor, projectId, 'project.read');
+    const members = await memberships.list(projectId);
+    const offers = new Map((await roles.list(projectId)).map(({ id, pay }) => [id, pay]));
+    return startingTerms(
+      members.map(({ membership }) => ({ userId: membership.userId, roleId: membership.roleId })),
+      offers,
+      conceptOwner(
+        project.createdBy,
+        members.map(({ user }) => user.id),
+        actor.userId,
+      ),
+    );
   }
 
   /** The project's proposals, newest first. */

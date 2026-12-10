@@ -41,7 +41,7 @@ describe('agreements', () => {
   }
 
   function split(...shares: [Actor, number][]): SplitLine[] {
-    return shares.map(([actor, bps]) => ({ userId: actor.userId, bps }));
+    return shares.map(([actor, bps]) => ({ userId: actor.userId, kind: 'share' as const, bps }));
   }
 
   /** Proposes terms as `by` (building on `basedOnVersion`), then the others accept. */
@@ -64,11 +64,23 @@ describe('agreements', () => {
       .map(({ audience, payload }) => ({ audience, payload }));
   }
 
-  it('freezes the terms into version 1 when the last member accepts them', async () => {
+  it('freezes the terms into version 1, money terms and all, when the last member accepts', async () => {
     const proposal = await memory.terms.propose(grace, project.id, {
       notes: 'The launch.',
       deliverables: [{ userId: grace.userId, description: 'Edit the launch film' }],
-      split: split([ada, 6_000], [grace, 4_000]),
+      split: [
+        { userId: ada.userId, bps: 10_000 },
+        { userId: grace.userId, kind: 'fixed', cents: 50_000 },
+      ],
+      releaseDate: '2026-05-01',
+      currency: 'eur',
+      sources: [
+        { label: 'Pre-orders', kind: 'through_troupe' },
+        { label: 'The shared upload', kind: 'settled_up', receiverId: grace.userId },
+      ],
+      costsRepaidFirst: false,
+      conceptOwnerId: grace.userId,
+      leaverRule: 'forfeit',
     });
     await expect(memory.agreements.current(ada, project.id)).rejects.toMatchObject({
       code: 'agreement_not_found',
@@ -89,7 +101,16 @@ describe('agreements', () => {
       endDate: null,
       notes: 'The launch.',
       deliverables: proposal.deliverables,
-      split: split([ada, 6_000], [grace, 4_000]),
+      split: [
+        { userId: ada.userId, kind: 'share', bps: 10_000 },
+        { userId: grace.userId, kind: 'fixed', cents: 50_000 },
+      ],
+      releaseDate: '2026-05-01',
+      currency: 'eur',
+      sources: proposal.sources,
+      costsRepaidFirst: false,
+      conceptOwnerId: grace.userId,
+      leaverRule: 'forfeit',
       acceptedBy: [
         { userId: grace.userId, acceptedAt: proposal.createdAt },
         { userId: ada.userId, acceptedAt: clock.now() },

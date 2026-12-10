@@ -1320,6 +1320,251 @@
         ],
         "additionalProperties": false
       },
+      "TermsDraft": {
+        "type": "object",
+        "properties": {
+          "startDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30"
+          },
+          "endDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30"
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "The day everyone posts their part."
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deliverables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Deliverable"
+            }
+          },
+          "split": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SplitLine"
+            },
+            "description": "A line for every member. Shares add up to 10,000 basis points."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "description": "Every amount in the terms is in it.",
+            "example": "usd"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevenueSource"
+            },
+            "description": "Every way the project makes money."
+          },
+          "costsRepaidFirst": {
+            "type": "boolean",
+            "description": "Whether approved costs are repaid before fixed amounts and shares."
+          },
+          "conceptOwnerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whose idea the project is, should it end without shipping."
+          },
+          "leaverRule": {
+            "type": "string",
+            "enum": [
+              "keep_approved",
+              "forfeit"
+            ],
+            "description": "What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`)."
+          }
+        },
+        "required": [
+          "startDate",
+          "endDate",
+          "releaseDate",
+          "notes",
+          "deliverables",
+          "split",
+          "currency",
+          "sources",
+          "costsRepaidFirst",
+          "conceptOwnerId",
+          "leaverRule"
+        ]
+      },
+      "Deliverable": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Stays the same across versions; send it back to keep a deliverable."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The member who delivers it."
+          },
+          "description": {
+            "type": "string",
+            "example": "Edit the launch film"
+          },
+          "quantity": {
+            "type": "integer",
+            "example": 1
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30"
+          }
+        },
+        "required": [
+          "key",
+          "userId",
+          "description",
+          "quantity",
+          "dueDate"
+        ]
+      },
+      "SplitLine": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "bps": {
+                "type": "integer",
+                "description": "Basis points: 10,000 is 100%.",
+                "example": 5000
+              }
+            },
+            "required": [
+              "userId",
+              "kind",
+              "bps"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "cents": {
+                "type": "integer",
+                "example": 50000
+              }
+            },
+            "required": [
+              "userId",
+              "kind",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "credit"
+                ]
+              }
+            },
+            "required": [
+              "userId",
+              "kind"
+            ]
+          }
+        ],
+        "description": "What the member is paid, at the end, from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents of the terms' currency, or `credit` only."
+      },
+      "RevenueSource": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Stays the same across versions; send it back to keep a source."
+          },
+          "label": {
+            "type": "string",
+            "example": "Pre-orders"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "through_troupe",
+              "kept",
+              "settled_up"
+            ],
+            "description": "`through_troupe`: paid into Troupe and split there, such as backing, sales or tickets. `kept`: each member's own earnings on their own channel, with nothing to split. `settled_up`: lands with one member, the receiver, who pays it in to be split."
+          },
+          "receiverId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The member a `settled_up` source lands with; null for the other kinds."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind",
+          "receiverId"
+        ],
+        "description": "One way the project makes money."
+      },
       "TermsProposalPage": {
         "type": "object",
         "properties": {
@@ -1391,6 +1636,15 @@
             "format": "date",
             "example": "2026-04-30"
           },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "The day everyone posts their part."
+          },
           "notes": {
             "type": [
               "string",
@@ -1408,7 +1662,43 @@
             "items": {
               "$ref": "#/components/schemas/SplitLine"
             },
-            "description": "A line for every member."
+            "description": "A line for every member. Shares add up to 10,000 basis points."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "description": "Every amount in the terms is in it.",
+            "example": "usd"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevenueSource"
+            },
+            "description": "Every way the project makes money."
+          },
+          "costsRepaidFirst": {
+            "type": "boolean",
+            "description": "Whether approved costs are repaid before fixed amounts and shares."
+          },
+          "conceptOwnerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whose idea the project is, should it end without shipping."
+          },
+          "leaverRule": {
+            "type": "string",
+            "enum": [
+              "keep_approved",
+              "forfeit"
+            ],
+            "description": "What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`)."
           },
           "acceptances": {
             "type": "array",
@@ -1458,68 +1748,19 @@
           "status",
           "startDate",
           "endDate",
+          "releaseDate",
           "notes",
           "deliverables",
           "split",
+          "currency",
+          "sources",
+          "costsRepaidFirst",
+          "conceptOwnerId",
+          "leaverRule",
           "acceptances",
           "awaiting",
           "createdAt",
           "closedAt"
-        ]
-      },
-      "Deliverable": {
-        "type": "object",
-        "properties": {
-          "key": {
-            "type": "string",
-            "description": "Stays the same across versions; send it back to keep a deliverable."
-          },
-          "userId": {
-            "type": "string",
-            "format": "uuid",
-            "description": "The member who delivers it."
-          },
-          "description": {
-            "type": "string",
-            "example": "Edit the launch film"
-          },
-          "quantity": {
-            "type": "integer",
-            "example": 1
-          },
-          "dueDate": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date",
-            "example": "2026-04-30"
-          }
-        },
-        "required": [
-          "key",
-          "userId",
-          "description",
-          "quantity",
-          "dueDate"
-        ]
-      },
-      "SplitLine": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "bps": {
-            "type": "integer",
-            "description": "Basis points: 10,000 is 100%.",
-            "example": 5000
-          }
-        },
-        "required": [
-          "userId",
-          "bps"
         ]
       },
       "NewTermsProposal": {
@@ -1545,6 +1786,15 @@
             ],
             "format": "date",
             "example": "2026-04-30"
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "The day everyone posts their part; not before the start date."
           },
           "notes": {
             "type": [
@@ -1593,31 +1843,151 @@
           "split": {
             "type": "array",
             "items": {
+              "anyOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "share"
+                      ],
+                      "description": "The default."
+                    },
+                    "bps": {
+                      "type": "integer",
+                      "description": "0 to 10,000."
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "bps"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "fixed"
+                      ]
+                    },
+                    "cents": {
+                      "type": "integer",
+                      "description": "At least 100: one unit of the currency."
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "kind",
+                    "cents"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "userId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "credit"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "userId",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            },
+            "maxItems": 200,
+            "description": "A line for every member: a share, a fixed amount or a credit. Shares add up to 10,000 basis points, and at least one member is paid a share."
+          },
+          "currency": {
+            "type": "string",
+            "description": "One of usd, cad, eur, gbp, aud. Default usd.",
+            "example": "usd"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
               "type": "object",
               "properties": {
-                "userId": {
+                "key": {
                   "type": "string",
-                  "format": "uuid"
+                  "maxLength": 64,
+                  "description": "A source of the version built on; leave out for a new one."
                 },
-                "bps": {
-                  "type": "integer"
+                "label": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "through_troupe",
+                    "kept",
+                    "settled_up"
+                  ],
+                  "description": "`through_troupe`: paid into Troupe and split there, such as backing, sales or tickets. `kept`: each member's own earnings on their own channel, with nothing to split. `settled_up`: lands with one member, the receiver, who pays it in to be split."
+                },
+                "receiverId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "For a `settled_up` source, and only for one: the member it lands with."
                 }
               },
               "required": [
-                "userId",
-                "bps"
+                "label",
+                "kind"
               ],
               "additionalProperties": false
             },
-            "maxItems": 200,
-            "description": "A share for every member, adding up to 10,000."
+            "maxItems": 100,
+            "description": "At most 20. Default: one `kept` source, each member's own channels. Send the sources of the version you answer, with their keys, to keep them."
+          },
+          "costsRepaidFirst": {
+            "type": "boolean",
+            "description": "Default true."
+          },
+          "conceptOwnerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "A member. Default: the project's creator, if still in it, else you."
+          },
+          "leaverRule": {
+            "type": "string",
+            "enum": [
+              "keep_approved",
+              "forfeit"
+            ],
+            "description": "What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`). Default `keep_approved`."
           }
         },
         "required": [
           "deliverables",
           "split"
         ],
-        "additionalProperties": false
+        "additionalProperties": false,
+        "description": "The whole terms: a field left out takes its default, not the answered value."
       },
       "TermsDiff": {
         "type": "object",
@@ -1657,6 +2027,34 @@
             ]
           },
           "endDate": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-04-30"
+              },
+              "to": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "example": "2026-04-30"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "releaseDate": {
             "type": [
               "object",
               "null"
@@ -1782,10 +2180,10 @@
                   "format": "uuid"
                 },
                 "from": {
-                  "type": "integer"
+                  "$ref": "#/components/schemas/MemberPay"
                 },
                 "to": {
-                  "type": "integer"
+                  "$ref": "#/components/schemas/MemberPay"
                 }
               },
               "required": [
@@ -1794,7 +2192,166 @@
                 "to"
               ]
             },
-            "description": "Members whose share changed; a member missing from one side has 0 there."
+            "description": "Members whose pay changed; null on the side a member is missing from."
+          },
+          "currency": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string",
+                  "enum": [
+                    "added",
+                    "removed",
+                    "changed"
+                  ]
+                },
+                "from": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RevenueSource"
+                    },
+                    {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  ]
+                },
+                "to": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/RevenueSource"
+                    },
+                    {
+                      "type": [
+                        "object",
+                        "null"
+                      ]
+                    }
+                  ]
+                },
+                "fields": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "label",
+                      "kind",
+                      "receiverId"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "change",
+                "from",
+                "to",
+                "fields"
+              ]
+            }
+          },
+          "costsRepaidFirst": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "boolean"
+              },
+              "to": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "conceptOwnerId": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "to": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          },
+          "leaverRule": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "enum": [
+                  "keep_approved",
+                  "forfeit"
+                ]
+              },
+              "to": {
+                "type": "string",
+                "enum": [
+                  "keep_approved",
+                  "forfeit"
+                ]
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
           }
         },
         "required": [
@@ -1802,10 +2359,74 @@
           "toVersion",
           "startDate",
           "endDate",
+          "releaseDate",
           "notes",
           "deliverables",
-          "split"
+          "split",
+          "currency",
+          "sources",
+          "costsRepaidFirst",
+          "conceptOwnerId",
+          "leaverRule"
         ]
+      },
+      "MemberPay": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "bps": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "bps"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "credit"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "description": "What the member is paid, at the end, from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents of the terms' currency, or `credit` only."
       },
       "PitchPage": {
         "type": "object",
@@ -3423,6 +4044,15 @@
             "format": "date",
             "example": "2026-04-30"
           },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "The day everyone posts their part."
+          },
           "notes": {
             "type": [
               "string",
@@ -3440,7 +4070,43 @@
             "items": {
               "$ref": "#/components/schemas/SplitLine"
             },
-            "description": "Shares in basis points. Members who joined since have none until an amendment names them; members who left keep theirs until one drops them."
+            "description": "What each member is paid. Members who joined since have no line until an amendment names them; members who left keep theirs until one drops them."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "description": "Every amount in the terms is in it.",
+            "example": "usd"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevenueSource"
+            },
+            "description": "Every way the project makes money."
+          },
+          "costsRepaidFirst": {
+            "type": "boolean",
+            "description": "Whether approved costs are repaid before fixed amounts and shares."
+          },
+          "conceptOwnerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Whose idea the project is, should it end without shipping."
+          },
+          "leaverRule": {
+            "type": "string",
+            "enum": [
+              "keep_approved",
+              "forfeit"
+            ],
+            "description": "What a member who leaves keeps: the share their approved parts earned (`keep_approved`), or nothing (`forfeit`)."
           },
           "acceptedBy": {
             "type": "array",
@@ -3470,9 +4136,15 @@
           "effectiveFrom",
           "startDate",
           "endDate",
+          "releaseDate",
           "notes",
           "deliverables",
           "split",
+          "currency",
+          "sources",
+          "costsRepaidFirst",
+          "conceptOwnerId",
+          "leaverRule",
           "acceptedBy"
         ]
       },
@@ -10306,6 +10978,88 @@
           },
           "410": {
             "description": "No longer available: it expired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/terms/draft": {
+      "get": {
+        "tags": [
+          "Terms"
+        ],
+        "summary": "The terms a new proposal starts from",
+        "description": "Each member paid what their role offers, and the defaults for the rest. Change it as the team likes and send it as a new proposal; its shares need not add up yet. A counter-offer or an amendment starts from the version it builds on instead.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The starting terms.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TermsDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
             "content": {
               "application/problem+json": {
                 "schema": {
