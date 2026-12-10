@@ -588,6 +588,7 @@ describe('CostService', () => {
       expect(await memory.costs.get(linus, project.id, cost.id)).toEqual({
         cost,
         awaiting: [ada.userId, linus.userId],
+        contributions: [],
       });
       expect(await failure(() => memory.costs.get(ada, project.id, UNKNOWN))).toMatchObject({
         code: 'cost_not_found',

@@ -52,6 +52,7 @@ import {
   PostgresShipByWarningRepository,
 } from './infra/db/cancel-request-repository.js';
 import { PostgresPledgeRepository } from './infra/db/pledge-repository.js';
+import { PostgresContributionRepository } from './infra/db/contribution-repository.js';
 import { PostgresCostRepository } from './infra/db/cost-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
@@ -136,6 +137,7 @@ import {
   MemoryShipByWarningRepository,
 } from './repositories/memory/cancel-requests.js';
 import { MemoryPledgeRepository } from './repositories/memory/pledges.js';
+import { MemoryContributionRepository } from './repositories/memory/contributions.js';
 import { MemoryCostRepository } from './repositories/memory/costs.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
@@ -172,6 +174,7 @@ import type {
   ShipByWarningRepository,
 } from './repositories/cancel-requests.js';
 import type { PledgeRepository } from './repositories/pledges.js';
+import type { ContributionRepository } from './repositories/contributions.js';
 import type { CostRepository } from './repositories/costs.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
@@ -245,6 +248,11 @@ import { CollectionService, collectionEventHandlers } from './services/collectio
 import { CampaignService } from './services/campaigns.js';
 import { CancelRequestLapser } from './services/cancel-request-lapser.js';
 import { CancelRequestService } from './services/cancel-requests.js';
+import {
+  ContributionCanceller,
+  ContributionService,
+  contributionEventHandlers,
+} from './services/contributions.js';
 import { CostLapser } from './services/cost-lapser.js';
 import { CostService } from './services/costs.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
@@ -748,6 +756,13 @@ function createCostRepository(persistence: Persistence): CostRepository {
   return new MemoryCostRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createContributionRepository(persistence: Persistence): ContributionRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresContributionRepository(persistence.unitOfWork);
+  }
+  return new MemoryContributionRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createShipByWarningRepository(persistence: Persistence): ShipByWarningRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresShipByWarningRepository(persistence.unitOfWork);
@@ -794,12 +809,14 @@ export function stripeEventHandlers(services: {
   readonly payoutAccounts: PayoutAccountService;
   readonly pledges: PledgeService;
   readonly collection: CollectionService;
+  readonly contributions: ContributionService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
     ...payoutAccountEventHandlers(services.payoutAccounts),
     ...pledgeEventHandlers(services.pledges),
     ...collectionEventHandlers(services.collection),
+    ...contributionEventHandlers(services.contributions),
   ];
 }
 
@@ -1053,7 +1070,17 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
   });
   const costRepository = createCostRepository(persistence);
-  const costLapser = new CostLapser({ costs: costRepository, events, clock });
+  const contributionRepository = createContributionRepository(persistence);
+  const contributionCanceller = new ContributionCanceller({
+    contributions: contributionRepository,
+    jobs,
+  });
+  const costLapser = new CostLapser({
+    costs: costRepository,
+    canceller: contributionCanceller,
+    events,
+    clock,
+  });
   const agreementRepository = createAgreementRepository(persistence);
   const campaignRepository = createCampaignRepository(persistence);
   const pledgeRepository = createPledgeRepository(persistence);
@@ -1566,10 +1593,27 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     memberships: projectRepositories.memberships,
     agreements: agreementRepository,
     maxCents: config.costs.maxCents,
+    contributions: contributionRepository,
+    canceller: contributionCanceller,
+    jobs,
     ids,
     events,
     clock,
     logger,
+  });
+  const contributions = new ContributionService({
+    unitOfWork,
+    costs: costRepository,
+    contributions: contributionRepository,
+    projects: projectRepositories.projects,
+    ledger: ledgerRepository,
+    payments,
+    jobs,
+    ids,
+    events,
+    clock,
+    logger,
+    webUrl,
   });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
@@ -1580,7 +1624,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     jobs,
     handlers:
       overrides.stripeEventHandlers ??
-      stripeEventHandlers({ ledger, payoutAccounts, pledges, collection }),
+      stripeEventHandlers({ ledger, payoutAccounts, pledges, collection, contributions }),
     clock,
     logger,
   });
@@ -1735,6 +1779,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     collection,
     cancelRequests,
     costs,
+    contributions,
     ops,
     chat,
     reads,
@@ -1796,6 +1841,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           pledges,
           collection,
           cancelRequests,
+          contributions,
         });
         await listener?.start();
         relayLoop.start();

@@ -121,6 +121,7 @@ describe('shared costs in Postgres', () => {
       decidedAt: null,
       reason: null,
       lapseReason: null,
+      fundedAt: null,
       createdAt: at,
       updatedAt: at,
     };

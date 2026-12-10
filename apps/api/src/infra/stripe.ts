@@ -463,7 +463,7 @@ export class StripePayments implements Payments {
       .create(
         {
           mode: 'payment',
-          customer: checkout.customerId,
+          ...(checkout.customerId === null ? {} : { customer: checkout.customerId }),
           allowed_payment_method_types: ['card'],
           line_items: [
             {
@@ -482,6 +482,9 @@ export class StripePayments implements Payments {
           payment_intent_data: {
             description: checkout.description,
             metadata: { ...checkout.paymentMetadata },
+            ...(checkout.transferGroup === undefined
+              ? {}
+              : { transfer_group: checkout.transferGroup }),
           },
         },
         { idempotencyKey: checkout.idempotencyKey },
@@ -504,6 +507,8 @@ export class StripePayments implements Payments {
       paymentStatus: session.payment_status,
       paymentIntentId: idOf(session.payment_intent),
       metadata: session.metadata ?? {},
+      url: session.status === 'open' ? session.url : null,
+      expiresAt: fromSeconds(session.expires_at),
     };
   }
 

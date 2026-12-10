@@ -112,12 +112,13 @@ describe('cost routes', () => {
       decidedAt: null,
       reason: null,
       lapseReason: null,
+      fundedAt: null,
       createdAt: at,
       updatedAt: at,
     });
     const read = await call('GET', `${path}/${body.id}`, 'ada');
     expect(read.status).toBe(200);
-    expect(await read.json()).toEqual(body);
+    expect(await read.json()).toEqual({ ...body, contributions: [] });
     const listed = await call('GET', path, 'ada');
     expect(listed.status).toBe(200);
     expect(await listed.json()).toEqual({ items: [body], nextCursor: null });

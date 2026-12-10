@@ -1,4 +1,4 @@
-import { type Cost, costUnreleased } from '../../domain/costs.js';
+import { type Cost, type CostStatus, costUnreleased } from '../../domain/costs.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import { type CostQuery, type CostRepository, newestCostsFirst } from '../costs.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
@@ -72,6 +72,16 @@ export class MemoryCostRepository implements CostRepository {
         .all()
         .filter((cost) => cost.projectId === projectId && costUnreleased(cost))
         .sort((a, b) => newestCostsFirst(b, a)),
+    );
+  }
+
+  withStatus(status: CostStatus, limit: number): Promise<Cost[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((cost) => cost.status === status)
+        .sort((a, b) => newestCostsFirst(b, a))
+        .slice(0, limit),
     );
   }
 }

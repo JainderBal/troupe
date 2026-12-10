@@ -4,6 +4,7 @@ import { NotFound } from '../domain/errors.js';
 import { type DomainEvent, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import type { Invitation } from '../domain/invitations.js';
+import { formatMoney } from '../domain/money.js';
 import {
   NOTIFICATION_CREATED,
   type Notice,
@@ -50,6 +51,8 @@ import {
   applicationReceivedEmail,
   assignmentEmail,
   campaignEndedEmail,
+  contributionReminderEmail,
+  contributionRequestedEmail,
   cancelRequestedEmail,
   changesRequestedEmail,
   mentionEmail,
@@ -509,6 +512,22 @@ export class NotificationService {
         const data = { ...common, shipBy: content.data.shipBy, cancelOn: content.data.cancelOn };
         return (await email.queue({ to, template: shipByWarningEmail, data })).queued;
       }
+      case 'contribution_requested':
+      case 'contribution_reminder': {
+        const { purpose, amountCents, currency, payBy } = content.data;
+        const data = {
+          ...common,
+          url: `${webUrl}/contributions`,
+          purpose,
+          amount: formatMoney(amountCents, currency),
+          payBy,
+        };
+        const template =
+          content.type === 'contribution_requested'
+            ? contributionRequestedEmail
+            : contributionReminderEmail;
+        return (await email.queue({ to, template, data })).queued;
+      }
     }
   }
 
@@ -568,6 +587,10 @@ function shownActor(notification: Notification, actor: User | null): User | null
       return notification.data.by === 'members' ? actor : null;
     // Troupe warns them (#99).
     case 'ship_by_warning':
+      return null;
+    // Troupe asks them for their share of a cost, and reminds them (#43).
+    case 'contribution_requested':
+    case 'contribution_reminder':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':

@@ -23,6 +23,8 @@ import { KIT_TEMPLATES, MEMBER_KITS, RELEASE_REMINDERS } from './kits.js';
 import { APPLICATIONS } from './applications.js';
 import { MemoryAssetTables } from './assets.js';
 import { BRIEFS } from './briefs.js';
+import { CONTRIBUTIONS } from './contributions.js';
+import { COSTS } from './costs.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 import { NOTES } from './notes.js';
@@ -95,6 +97,8 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #submissionEscalations: MemoryTable<ProjectRow>;
   readonly #agentReviewRequests: MemoryTable<ProjectRow>;
   readonly #agentReviews: MemoryTable<ProjectRow>;
+  readonly #costs: MemoryTable<ProjectRow>;
+  readonly #contributions: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -134,6 +138,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#submissionEscalations = new MemoryTable(store, SUBMISSION_ESCALATIONS);
     this.#agentReviewRequests = new MemoryTable(store, AGENT_REVIEW_REQUESTS);
     this.#agentReviews = new MemoryTable(store, AGENT_REVIEWS);
+    this.#costs = new MemoryTable(store, COSTS);
+    this.#contributions = new MemoryTable(store, CONTRIBUTIONS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -178,8 +184,10 @@ export class MemoryProjectRepository implements ProjectRepository {
     // (their stored objects discarded), the notifications about it, the agent tokens limited to
     // it, its briefs, its roles and the applications to them (their files with the rest, and the
     // owners' notes on them), its page's visits and visitors, and its kit: the template, each
-    // member's own and release day's reminders, and its submissions with their revisions and its
-    // review policy.
+    // member's own and release day's reminders, its submissions with their revisions and its
+    // review policy, and its shared costs with the contributions asked for them (#42, #43).
+    // Only a forming project can be deleted, and it has no costs yet; this keeps the store
+    // honest all the same.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -215,6 +223,8 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#submissionEscalations,
       this.#agentReviewRequests,
       this.#agentReviews,
+      this.#costs,
+      this.#contributions,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;

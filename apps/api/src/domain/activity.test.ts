@@ -59,6 +59,16 @@ describe('activityFrom', () => {
     }
   });
 
+  it('makes no entry of asking a member for their share of a cost, or reminding them (#43)', () => {
+    const payload = { costId: OBJECT, contributionId: OBJECT };
+    for (const type of ['contribution.requested', 'contribution.reminded']) {
+      expect(activityFrom(event({ type, payload }))).toBeNull();
+    }
+    for (const type of ['contribution.paid', 'cost.funding', 'cost.funded']) {
+      expect(activityFrom(event({ type, payload }))).not.toBeNull();
+    }
+  });
+
   it.each(['message.posted', 'message.edited', 'message.deleted'])(
     'makes no entry of chat: %s is read in its channel',
     (type) => {

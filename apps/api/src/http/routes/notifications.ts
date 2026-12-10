@@ -1,6 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { CHANNEL_KINDS } from '../../domain/chat.js';
 import { EVENT_CHANNELS } from '../../domain/events.js';
+import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import {
   CAMPAIGN_OUTCOMES,
   CANCELLED_BY,
@@ -308,6 +309,31 @@ const ShipByWarningSchema = z
       'release date, stops it. No actor: Troupe warns them.',
   });
 
+const contributionData = z.object({
+  costId: z.uuid(),
+  contributionId: z.uuid().openapi({ description: 'Your share, which you pay from the app.' }),
+  purpose: z.string().openapi({ description: 'What the cost is for.' }),
+  amountCents: z.number().int().openapi({ description: 'Your share, in cents.' }),
+  currency: z.enum(SUPPORTED_CURRENCIES),
+  payBy: IsoDate.openapi({ description: "The cost's deadline, as the project's day." }),
+});
+
+const ContributionRequestedSchema = z
+  .object({ ...common, type: z.literal('contribution_requested'), data: contributionData })
+  .openapi('ContributionRequestedNotification', {
+    description:
+      'To a member with a share of a cost everyone approved, but its buyer: Troupe asks them to ' +
+      'pay it through Stripe (#43). No actor: Troupe asks them.',
+  });
+
+const ContributionReminderSchema = z
+  .object({ ...common, type: z.literal('contribution_reminder'), data: contributionData })
+  .openapi('ContributionReminderNotification', {
+    description:
+      "To a member whose share of a cost is still unpaid: once a day in the project's time zone, " +
+      'from the day after Troupe asked until its deadline (#43). No actor: Troupe reminds them.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -327,6 +353,8 @@ const NotificationSchema = z
     CancelRequestedSchema,
     ProjectCancelledSchema,
     ShipByWarningSchema,
+    ContributionRequestedSchema,
+    ContributionReminderSchema,
   ])
   .openapi('Notification');
 

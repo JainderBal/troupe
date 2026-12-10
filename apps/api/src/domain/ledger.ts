@@ -202,13 +202,17 @@ function draftsOf(move: BalanceMove, kind: LedgerEntryKind, feeKind: LedgerEntry
  * The entries that mirror everything that moved money for a charge: the payment and its fee;
  * each refund, a fee that came with it, and its money back if it failed; and each dispute's
  * withdrawal or reinstatement, and its fee. A balance transaction's entries add up to its net,
- * so an income's entries add up to what Stripe holds for it, to the cent.
+ * so an income's entries add up to what Stripe holds for it, to the cent. The payment is
+ * `income`, or a member's share of a cost paid in (`cost_contribution`, #43).
  *
  * @throws UnsupportedSettlement when Stripe settled any of it in a currency Troupe doesn't support
  */
-export function entryDraftsFor(moves: ChargeMoves): EntryDraft[] {
+export function entryDraftsFor(
+  moves: ChargeMoves,
+  payment: 'income' | 'cost_contribution' = 'income',
+): EntryDraft[] {
   const drafts: EntryDraft[] = [];
-  if (moves.balance !== null) drafts.push(...draftsOf(moves.balance, 'income', 'fee'));
+  if (moves.balance !== null) drafts.push(...draftsOf(moves.balance, payment, 'fee'));
   for (const refund of moves.refunds) {
     if (refund.balance !== null) drafts.push(...draftsOf(refund.balance, 'refund', 'refund_fee'));
     if (refund.failureBalance !== null) {

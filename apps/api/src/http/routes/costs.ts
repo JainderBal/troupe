@@ -9,7 +9,8 @@ import {
 import { MAX_MEMBERS } from '../../domain/invitations.js';
 import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import { TOTAL_BPS } from '../../domain/split.js';
-import type { CostService, CostView } from '../../services/costs.js';
+import { CONTRIBUTION_STATUSES } from '../../domain/contributions.js';
+import type { CostDetailView, CostService, CostView } from '../../services/costs.js';
 import { actorOf } from '../middleware/authentication.js';
 import { PageQuerySchema, problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
@@ -71,8 +72,10 @@ const CostSchema = z
     status: z.enum(COST_STATUSES).openapi({
       description:
         '`open` while everyone with a share decides; `approved` once all of them approved the ' +
-        'same version, after which it stays as it is; `declined` by one of them; `cancelled` by ' +
-        'whoever proposed it, an owner, or Troupe when the team changed or the project ended.',
+        'same version, after which it stays as it is; `funding` once Troupe asked each of them ' +
+        'but its buyer for their share (#43); `funded` once every share is paid; `declined` by ' +
+        'one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team ' +
+        'changed or the project ended.',
     }),
     decidedBy: z
       .uuid()
@@ -95,6 +98,9 @@ const CostSchema = z
           'Why Troupe cancelled it: someone joined or left the work, or the project was ' +
           'completed while it was open, or cancelled.',
       }),
+    fundedAt: z.iso.datetime().nullable().openapi({
+      description: 'When the last share was paid, or when it was approved with none to pay.',
+    }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
   })
@@ -103,6 +109,29 @@ const CostSchema = z
       "A shared cost (#42): what a task's work costs, and what each owner and member pays of it. " +
       'Members pay it, never backers.',
   });
+
+const CostContributionSchema = z
+  .object({
+    userId: z.uuid(),
+    amountCents: z.number().int().openapi({ description: 'What they were asked for, in cents.' }),
+    status: z.enum(CONTRIBUTION_STATUSES).openapi({
+      description:
+        '`requested` until they pay it; `paid`; `cancelled` when the cost ended before they ' +
+        'paid; `refunded` once what they paid went back to them.',
+    }),
+    paidAt: z.iso.datetime().nullable(),
+  })
+  .openapi('CostContribution', {
+    description: 'Who was asked for their share, and whether they paid it: never how they paid.',
+  });
+
+const CostDetailSchema = CostSchema.extend({
+  contributions: z.array(CostContributionSchema).openapi({
+    description:
+      'Once everyone approved it, what each member with a share was asked for, in join order: ' +
+      'everyone but its buyer, who pays the vendor. Empty before.',
+  }),
+}).openapi('CostDetail');
 
 const CostPageSchema = z
   .object({ items: z.array(CostSchema), nextCursor: z.string().nullable() })
@@ -267,10 +296,15 @@ const getCost = createRoute({
   path: `${PATH}/{costId}`,
   tags: ['Costs'],
   summary: 'A shared cost',
-  description: 'For everyone who works in the project. 404 `cost_not_found` for none by that id.',
+  description:
+    'For everyone who works in the project, with who has paid their share. 404 `cost_not_found` ' +
+    'for none by that id.',
   request: { params: CostParamsSchema },
   responses: {
-    200: costResponse('The cost.'),
+    200: {
+      description: 'The cost.',
+      content: { 'application/json': { schema: CostDetailSchema } },
+    },
     ...problemResponses(400, 401, 403, 404, 429, 502),
   },
 });
@@ -385,8 +419,21 @@ function toCost({ cost, awaiting }: CostView): z.infer<typeof CostSchema> {
     decidedAt: iso(cost.decidedAt),
     reason: cost.reason,
     lapseReason: cost.lapseReason,
+    fundedAt: iso(cost.fundedAt),
     createdAt: cost.createdAt.toISOString(),
     updatedAt: cost.updatedAt.toISOString(),
+  };
+}
+
+function toCostDetail(detail: CostDetailView): z.infer<typeof CostDetailSchema> {
+  return {
+    ...toCost(detail),
+    contributions: detail.contributions.map(({ userId, amountCents, status, paidAt }) => ({
+      userId,
+      amountCents,
+      status,
+      paidAt: iso(paidAt),
+    })),
   };
 }
 
@@ -408,7 +455,7 @@ export function registerCostRoutes(app: OpenAPIHono<AppEnv>, costs: CostService)
 
   app.openapi(getCost, async (c) => {
     const { projectId, costId } = c.req.valid('param');
-    return c.json(toCost(await costs.get(actorOf(c), projectId, costId)), 200);
+    return c.json(toCostDetail(await costs.get(actorOf(c), projectId, costId)), 200);
   });
 
   app.openapi(proposeCost, async (c) => {

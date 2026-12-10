@@ -19,6 +19,13 @@ import {
   MemoryShipByWarningRepository,
 } from '../repositories/memory/cancel-requests.js';
 import { CancelRequestLapser } from '../services/cancel-request-lapser.js';
+import {
+  expireContributionCheckoutJob,
+  fundCostJob,
+  settleContributionJob,
+} from '../jobs/contributions.js';
+import { MemoryContributionRepository } from '../repositories/memory/contributions.js';
+import { ContributionCanceller, ContributionService } from '../services/contributions.js';
 import { CostLapser } from '../services/cost-lapser.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
@@ -171,7 +178,23 @@ export function createMemoryProjects(
     clock: deps.clock,
   });
   const costRepository = new MemoryCostRepository(store, unitOfWork);
-  const costLapser = new CostLapser({ costs: costRepository, events, clock: deps.clock });
+  const contributionRepository = new MemoryContributionRepository(store, unitOfWork);
+  // Shared costs' jobs (#43): a test registers their handlers to run them.
+  const costJobs = new MemoryJobQueue({
+    ...deps,
+    unitOfWork,
+    queues: [fundCostJob, settleContributionJob, expireContributionCheckoutJob],
+  });
+  const contributionCanceller = new ContributionCanceller({
+    contributions: contributionRepository,
+    jobs: costJobs,
+  });
+  const costLapser = new CostLapser({
+    costs: costRepository,
+    canceller: contributionCanceller,
+    events,
+    clock: deps.clock,
+  });
   const agreementRepository = new MemoryAgreementRepository(store, unitOfWork);
   const roleRepository = new MemoryRoleRepository(store);
   const taskRepository = new MemoryTaskRepository(store);
@@ -686,7 +709,22 @@ export function createMemoryProjects(
     memberships: repositories.memberships,
     agreements: agreementRepository,
     maxCents: DEFAULT_COST_MAX_CENTS,
+    contributions: contributionRepository,
+    canceller: contributionCanceller,
+    jobs: costJobs,
     events,
+    ...deps,
+  });
+  const contributions = new ContributionService({
+    unitOfWork,
+    costs: costRepository,
+    contributions: contributionRepository,
+    projects: repositories.projects,
+    ledger: ledgerRepository,
+    payments,
+    jobs: costJobs,
+    events,
+    webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
 
@@ -770,6 +808,9 @@ export function createMemoryProjects(
     shipByWarningRepository,
     costs,
     costRepository,
+    contributions,
+    contributionRepository,
+    costJobs,
     pledgeJobs,
     ledger,
     ledgerJobs,

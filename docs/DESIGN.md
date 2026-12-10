@@ -2920,7 +2920,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§53).
+its column (§54).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3178,7 +3178,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§53);
+application and with its project, each through an index leading with its column (§54);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3265,7 +3265,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§53). `release_day` joins both notification type checks.
+leading with those columns (§54). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3367,7 +3367,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§53). Lists read the
+revision with its submission, through indexes leading with those columns (§54). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3466,10 +3466,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§53). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§54). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§53).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§54).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3606,7 +3606,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§53). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§54). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3682,8 +3682,9 @@ flowchart TD
   `payment_intent.succeeded`, `charge.refunded`, `charge.refund.updated`,
   `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`,
   `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger, and to
-  `checkout.session.completed` and `checkout.session.expired`, for pledges (§49). The Connect
-  endpoint listens to `account.updated`, for payout accounts (§48). An event of any other type
+  `checkout.session.completed` and `checkout.session.expired`, for pledges (§49) and shares of
+  costs (§53), with `checkout.session.async_payment_succeeded` for shares. The Connect endpoint
+  listens to `account.updated`, for payout accounts (§48). An event of any other type
   is stored and ignored.
 - **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
   again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
@@ -3915,7 +3916,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§53); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§54); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4222,7 +4223,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§53).
+`ended_by` doesn't cascade (§54).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4348,7 +4349,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§53).
+keys don't cascade (§54).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4368,7 +4369,7 @@ emails', permissions' and route matrix's own tests what cancelling adds to them.
 Some work costs money: a studio, gear, travel. Whoever created the task proposes what it costs and
 how everyone shares it, and the cost is approved only once every owner and member has approved the
 same version, by hand ([ADR 0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)).
-Backers' money never pays a cost: members pay their shares (#43), and the terms say whether costs
+Backers' money never pays a cost: members pay their shares (§53), and the terms say whether costs
 are repaid first when the project pays out (§40, #40).
 
 ```mermaid
@@ -4421,8 +4422,9 @@ flowchart TD
 - **Declining ends it.** `POST …/decline` with `{ version, reason }` ends the cost, from anyone with
   a share but the version's own proposer (409 `own_version`), who cancels instead. A reason is 1 to
   1,000 characters (422 `cost_reason_invalid`).
-- **Cancelling.** `POST …/cancel` with `{ reason }` ends an open or approved cost, by whoever
-  proposed it or an owner (403 `not_allowed`). A cost that ended is 409 `cost_ended`.
+- **Cancelling.** `POST …/cancel` with `{ reason }` ends a cost whose money isn't released yet:
+  open, approved, or collecting its shares (§53). Whoever proposed it or an owner cancels it (403
+  `not_allowed`). A cost that ended is 409 `cost_ended`.
 - **By hand only.** No Claude Code reads, proposes or decides on a cost: no MCP tool offers one
   yet (#45), an agent token is 401 `agent_token_not_accepted` on these routes as on every REST
   route (§28), and the service refuses any agent with 403 `agent_not_allowed`.
@@ -4433,12 +4435,12 @@ A cost asks the team as it is. When the team changes or the project ends, Troupe
 not yet released, in the same unit as the change, by nobody (`decidedBy` null) and saying why
 (`lapseReason`):
 
-| What happens                                                    | `lapseReason`       | Costs cancelled                                     |
-| --------------------------------------------------------------- | ------------------- | --------------------------------------------------- |
-| Someone still joining becomes a member, through new terms (§39) | `member_joined`     | Open and approved                                   |
-| An owner or member leaves, or is removed                        | `member_left`       | Open and approved                                   |
-| The project is completed (§19)                                  | `project_completed` | Open only: approved costs are still paid (#43, #44) |
-| The project is cancelled, by hand or by the 90-day rule (§51)   | `project_cancelled` | Open and approved                                   |
+| What happens                                                    | `lapseReason`       | Costs cancelled                                               |
+| --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------- |
+| Someone still joining becomes a member, through new terms (§39) | `member_joined`     | Every one not yet released (§53)                              |
+| An owner or member leaves, or is removed                        | `member_left`       | Every one not yet released (§53)                              |
+| The project is completed (§19)                                  | `project_completed` | Open only: the others are still paid (§53) and released (#44) |
+| The project is cancelled, by hand or by the 90-day rule (§51)   | `project_cancelled` | Every one not yet released (§53)                              |
 
 Someone still joining who leaves changes nothing. Deleting a task keeps its costs, without the task
 (`taskId` null).
@@ -4471,7 +4473,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§53).
+buys, approves or decides is a person, so those keys don't cascade (§54).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4483,7 +4485,141 @@ last approvals at once, and an approval racing a counter-offer, in Postgres;
 `src/http/routes/costs.test.ts` the routes, their refusals and an agent token; and the
 configuration's, permissions' and route matrix's own tests what costs add to them.
 
-## 53. Conventions
+## 53. Collecting shares (#43)
+
+Once everyone approves a cost (§52), Troupe asks each member for their share, and each pays it on
+Stripe's Checkout page. The money waits in Troupe's own Stripe account until the cost's rules
+release it to whoever buys it, or give it back (#44). It is the members' own money: backers' money
+never pays a cost
+([ADR 0034](adr/0034-shares-paid-through-checkout-held-until-released.md)).
+
+```mermaid
+flowchart TD
+  approved["cost approved (§52)"] -->|cost.fund, or the sweep 10 minutes later| ask{"does anyone but the buyer owe a share?"}
+  ask -->|no| funded["funded"]
+  ask -->|yes| funding["funding: a contribution requested of each"]
+  member["The member, in the web app"] -->|POST /api/v1/me/contributions/…/checkout| checkout["a Checkout, on Stripe's page"]
+  checkout -->|checkout.session.completed, paid, or async_payment_succeeded| paid["contribution paid"]
+  paid -->|the last share paid| funded
+  paid --> settle["contribution.settle: the payment and Stripe's fee into the ledger"]
+  sweep["contribution.sweep, hourly"] -->|once a project day, until the deadline| reminded["each unpaid member reminded"]
+  funding -->|the cost is cancelled, by hand or by Troupe| cancelled["requested contributions cancelled, their Checkouts expired"]
+```
+
+### Asking
+
+- **Once everyone approves.** The approval that makes a cost `approved` enqueues `cost.fund` in
+  the same unit, keyed by the cost. The job locks the project, then the cost, and, while the cost
+  is still `approved`, asks for a contribution of each share above zero, except the buyer's: the
+  buyer pays their own share to the vendor. The cost becomes `funding` (`cost.funding`, with how
+  many were asked), and each member asked hears of it (`contribution.requested`): what for, how
+  much, and by which day, the deadline as the project's own date. With nobody else owing anything,
+  the cost is `funded` at once.
+- **If the job never runs.** The hourly sweep asks for the shares of any cost still `approved` 10
+  minutes after its approval.
+- **One per person and cost.** Contributions name people, as shares do (ADR 0033).
+
+### Paying
+
+- **Your own pay link.** `POST /api/v1/me/contributions/{contributionId}/checkout` answers
+  `{ url, expiresAt }` with `Cache-Control: no-store`: Troupe hands the Checkout's page out and
+  never stores or logs it. Someone else's share, or an unknown one, is 404
+  `contribution_not_found`. Claude Code can't pay: the service refuses any agent with 403
+  `agent_not_allowed`, and an agent token is 401 `agent_token_not_accepted` (§28).
+- **One Checkout at a time.** A Checkout still open with more than 30 minutes left is read afresh
+  from Stripe and handed out again. Otherwise Troupe expires the one before and opens the next, so
+  only one takes payment. Each is an attempt the share counts under its lock (`payAttempts`) and
+  names in its idempotency key, `contribution:<id>:pay:<attempt>`, so two requests at once open
+  one Checkout, and the other is 409 `contribution_changed`.
+- **The Checkout.** Payment mode, on Troupe's own account: `Share of <purpose>`, the share's
+  amount in the cost's currency, and no Stripe customer, so Stripe asks for an email. The Checkout
+  and its payment carry `troupe_contribution_id` and `troupe_cost_id`, and the payment the transfer
+  group `cost_<id>`, for #44 to pay the buyer from. It lasts 24 hours and never past the cost's
+  deadline, but at least 31 minutes, a minute over the least Stripe allows. Stripe sends the
+  member back to `/contributions?paid=1` on the first `WEB_ORIGIN`, or `/contributions` when they
+  go back.
+- **What can't be paid.** A paid share is 409 `contribution_paid`, and one whose Checkout
+  completed while Stripe confirms the payment is 409 `contribution_processing`. A share no longer
+  asked for, or whose cost isn't `funding`, is 409 `contribution_closed`; one past the cost's
+  deadline, 409 `cost_deadline_passed`. Without `STRIPE_SECRET_KEY`, 409 `stripe_off`.
+- **Paid when Stripe says so.** Only Stripe's webhook (§46) pays a share: a payment-mode
+  `checkout.session.completed` that is paid, or `checkout.session.async_payment_succeeded`, from
+  Troupe's own endpoint. Troupe reads the Checkout afresh, then locks the project, the cost and
+  the share: the share is `paid` (`contribution.paid`), and the last share paid makes the cost
+  `funded`, with `fundedAt` (`cost.funded`). Two last payments at once take turns on the
+  project's lock, so the cost is funded once. Landing on `?paid=1` proves nothing.
+- **Into the ledger.** Each payment enqueues `contribution.settle`, keyed by the payment. Once
+  Stripe has settled the charge, the job records the payment and Stripe's fee in the ledger (§47)
+  as the member's `cost_contribution`, outside any income, and keeps the charge and the fee on the
+  share. Until then it fails, to run again. A share's payment carries no project tag, so the
+  ledger's own handlers and the reconciliation, which follow income, leave it alone.
+- **A payment the share didn't need.** A second payment of a share, or one made after it was no
+  longer asked for, is refunded by the same job, once, less the fee Stripe kept, as backers' are
+  (§51): its key names the payment and the amount. A disputed payment is left to the dispute.
+
+### Reminders
+
+The hourly `contribution.sweep` reminds each member whose share is still asked for, once a day in
+the project's time zone, from the day after Troupe asked until the deadline
+(`contribution.reminded`). It checks again under the cost's lock, then the share's, and the share
+keeps the day of its last reminder (`remindedOn`), so a member hears once a day however often the
+sweep runs. Asking and reminding are notifications (§27), `contribution_requested` and
+`contribution_reminder`, in the app and by email, linking to `/contributions`, and naming nobody
+as the one who asked. The activity feed (§20) leaves them out, and lists the cost asking for its
+shares and each share paid.
+
+### When a cost ends
+
+Cancelling a cost, by hand or by Troupe (§52), now also ends any cost still collecting
+(`funding`) or `funded`: in the same unit, each share still asked for is `cancelled`, with
+`cancelledAt`, and a job (`contribution.expire-checkout`) expires its Checkout after the unit. A
+Checkout paid meanwhile is refunded by the settle job, as a payment the share didn't need. Paid
+shares stay `paid` until #44 releases or refunds them. Completing the project keeps the costs
+collecting their shares.
+
+| Endpoint                                                  | Who                | Does                                                        |
+| --------------------------------------------------------- | ------------------ | ----------------------------------------------------------- |
+| `GET /api/v1/me/contributions`                            | signed in          | Your own shares, newest first, a page at a time; `?status=` |
+| `POST /api/v1/me/contributions/{contributionId}/checkout` | the share's member | `{ url, expiresAt }`: a Checkout to pay it                  |
+
+Each share listed shows its project's title, the cost's purpose, deadline, buyer and status, the
+amount and currency, its status (`requested`, `paid`, `refunded` from #44, or `cancelled`) and
+when it was paid or cancelled. A cost's detail (`GET …/costs/{costId}`, §52) now lists its
+contributions: whose, how much, whether paid and when. Neither shows how anyone paid.
+
+Events: `cost.funding` and `cost.funded` (with the total, currency and buyer) to members;
+`contribution.requested` and `contribution.reminded` (with the cost, the share, its purpose,
+amount, currency, deadline and day to pay by) to the member asked; and `contribution.paid` (with
+the cost, the member and the amount) to members.
+
+| Job                            | When                                  | Tries                              |
+| ------------------------------ | ------------------------------------- | ---------------------------------- |
+| `cost.fund`                    | A cost is approved                    | 5, from 30 seconds apart, doubling |
+| `contribution.settle`          | A share's payment is recorded         | 10, from a minute apart, doubling  |
+| `contribution.expire-checkout` | A share is no longer asked for        | 5, from a minute apart, doubling   |
+| `contribution.sweep`           | Every hour, at 41 past (`41 * * * *`) | Once: the next run takes over      |
+
+Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
+Checkout and payment one share's. A contribution goes with its cost and its project, through
+indexes leading with each, and its person doesn't cascade (§54). Checks keep its status, amount
+(above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
+share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
+was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
+later, and its status check takes `funding` and `funded`. Both notification type checks take the
+two new types.
+
+Tests: `src/domain/contributions.test.ts` asking, paying, the Checkout's life and reminders' days;
+`src/domain/costs.test.ts` funding; `test/persistence/contributions.*` contributions, one per
+person and cost, in the order asked, each member's own, paged and by status, and those still asked
+for, on memory and Postgres, with Postgres's checks and cascades;
+`src/services/contributions.test.ts` asking, Checkouts reused and replaced, paying once,
+settling, refunds, a cost ending, reminders by the project's day, listing and every refusal;
+`test/contributions.pg.test.ts` the last two shares paid at once, and one payment told twice, in
+Postgres; `src/http/routes/contributions.test.ts` the routes; `src/jobs/contributions.test.ts` the
+jobs; and the notifications', emails', activity's, container's, worker's and route matrix's own
+tests what shares add to them.
+
+## 54. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -4499,7 +4635,7 @@ configuration's, permissions' and route matrix's own tests what costs add to the
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 54. Decision records
+## 55. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -4536,3 +4672,4 @@ configuration's, permissions' and route matrix's own tests what costs add to the
 | [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)       | Pledges charged by a sweep, each payment kept first       |
 | [0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md) | Funded projects cancelled by everyone, or the 90-day rule |
 | [0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)            | Shared costs approved by everyone, per version            |
+| [0034](adr/0034-shares-paid-through-checkout-held-until-released.md)         | Shares paid through Checkout, held until released         |

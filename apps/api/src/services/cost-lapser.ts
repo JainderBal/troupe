@@ -2,10 +2,13 @@ import { type CostLapseReason, costLapses, lapsedCost } from '../domain/costs.js
 import type { EventActor } from '../domain/events.js';
 import type { Clock } from '../ports/clock.js';
 import type { CostRepository } from '../repositories/costs.js';
+import type { ContributionCanceller } from './contributions.js';
 import type { EventRecorder } from './events.js';
 
 export interface CostLapserDeps {
   readonly costs: CostRepository;
+  /** Stops asking for the shares of a cost that lapses (#43). */
+  readonly canceller: ContributionCanceller;
   readonly events: EventRecorder;
   readonly clock: Clock;
 }
@@ -25,11 +28,13 @@ export class CostLapser {
   }
 
   async lapse(projectId: string, actor: EventActor, reason: CostLapseReason): Promise<void> {
-    const { costs, events, clock } = this.#deps;
+    const { costs, canceller, events, clock } = this.#deps;
     const now = clock.now();
     for (const cost of await costs.unreleased(projectId, { forUpdate: true })) {
       if (!costLapses(cost, reason)) continue;
-      await costs.update(lapsedCost(cost, reason, now));
+      const lapsed = lapsedCost(cost, reason, now);
+      await costs.update(lapsed);
+      await canceller.cancel(lapsed, now);
       await events.record({
         type: 'cost.cancelled',
         projectId,

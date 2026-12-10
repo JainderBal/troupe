@@ -83,7 +83,7 @@ export interface FakeOffSessionPayment extends NewOffSessionPayment {
 /** A payment-mode Checkout (#98), with what it was opened with. */
 export interface FakePaymentCheckout extends PaymentCheckoutState {
   readonly url: string;
-  readonly customerId: string;
+  readonly customerId: string | null;
   readonly amountCents: number;
   readonly currency: string;
   readonly description: string;
@@ -91,6 +91,7 @@ export interface FakePaymentCheckout extends PaymentCheckoutState {
   readonly cancelUrl: string;
   readonly expiresAt: Date;
   readonly paymentMetadata: Readonly<Record<string, string>>;
+  readonly transferGroup: string | null;
 }
 
 /** A connected account as the fake keeps it: Stripe's state, and what it was made with. */
@@ -666,10 +667,10 @@ export class FakePayments implements Payments {
 
   createPaymentCheckout(input: NewPaymentCheckout): Promise<PaymentCheckout> {
     return Promise.resolve().then(() => {
-      this.#call(`createPaymentCheckout ${input.customerId}`);
+      this.#call(`createPaymentCheckout ${input.customerId ?? 'without a customer'}`);
       const made = this.#objectKeys.get(input.idempotencyKey);
       if (made === undefined) {
-        if (!this.customers.has(input.customerId)) {
+        if (input.customerId !== null && !this.customers.has(input.customerId)) {
           throw new Error(`The fake has no customer ${input.customerId}.`);
         }
         const id = this.#next('cs');
@@ -688,6 +689,7 @@ export class FakePayments implements Payments {
           cancelUrl: input.cancelUrl,
           expiresAt: input.expiresAt,
           paymentMetadata: { ...input.paymentMetadata },
+          transferGroup: input.transferGroup ?? null,
         });
         this.#objectKeys.set(input.idempotencyKey, id);
       }
@@ -702,15 +704,22 @@ export class FakePayments implements Payments {
     return checkout;
   }
 
-  /** The payer pays on a payment-mode Checkout's page, which completes it. Returns the payment. */
-  payCheckout(sessionId: string): string {
+  /**
+   * The payer pays on a payment-mode Checkout's page, which completes it. Returns the payment, which
+   * Stripe settles at once unless `feeCents` is null.
+   */
+  payCheckout(sessionId: string, options: { readonly feeCents?: number | null } = {}): string {
     const checkout = this.paymentCheckout(sessionId);
     if (checkout.status !== 'open') throw new Error(`Checkout ${sessionId} is ${checkout.status}.`);
     const payment = this.pay({
       amountCents: checkout.amountCents,
       currency: checkout.currency,
       metadata: checkout.paymentMetadata,
-      payerEmail: this.customers.get(checkout.customerId)?.email ?? null,
+      ...(options.feeCents === undefined ? {} : { feeCents: options.feeCents }),
+      payerEmail:
+        checkout.customerId === null
+          ? null
+          : (this.customers.get(checkout.customerId)?.email ?? null),
     });
     this.paymentCheckouts.set(sessionId, {
       ...checkout,
@@ -726,8 +735,16 @@ export class FakePayments implements Payments {
       this.#call(`retrievePaymentCheckout ${sessionId}`);
       const checkout = this.paymentCheckouts.get(sessionId);
       if (checkout === undefined) return null;
-      const { id, status, paymentStatus, paymentIntentId, metadata } = checkout;
-      return { id, status, paymentStatus, paymentIntentId, metadata };
+      const { id, status, paymentStatus, paymentIntentId, metadata, url, expiresAt } = checkout;
+      return {
+        id,
+        status,
+        paymentStatus,
+        paymentIntentId,
+        metadata,
+        url: status === 'open' ? url : null,
+        expiresAt,
+      };
     });
   }
 

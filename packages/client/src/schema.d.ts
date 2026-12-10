@@ -13294,7 +13294,7 @@ export interface paths {
                     /** @description The previous page's `nextCursor`, for the page after it. */
                     cursor?: string;
                     /** @description Only costs in this state: `open` for those still to decide. */
-                    status?: "open" | "approved" | "declined" | "cancelled";
+                    status?: "open" | "approved" | "funding" | "funded" | "declined" | "cancelled";
                 };
                 header?: never;
                 path: {
@@ -13496,7 +13496,7 @@ export interface paths {
         };
         /**
          * A shared cost
-         * @description For everyone who works in the project. 404 `cost_not_found` for none by that id.
+         * @description For everyone who works in the project, with who has paid their share. 404 `cost_not_found` for none by that id.
          */
         get: {
             parameters: {
@@ -13516,7 +13516,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["Cost"];
+                        "application/json": components["schemas"]["CostDetail"];
                     };
                 };
                 /** @description The request does not match the API contract. */
@@ -14022,6 +14022,202 @@ export interface paths {
                 };
                 /** @description Breaks a domain rule. */
                 422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/contributions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your shares of costs
+         * @description Newest first, across your projects. Never for an agent.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description Only shares in this state: `requested` for those still to pay. */
+                    status?: "requested" | "paid" | "refunded" | "cancelled";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of your shares. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContributionPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/contributions/{contributionId}/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay your share
+         * @description Stripe's page where you pay your share: the one already open while it has time left, or a new one, which closes the one before. Never stored or logged, and `Cache-Control: no-store`. 404 `contribution_not_found` for a share that is not yours; 409 `contribution_paid`, `contribution_processing` while Stripe confirms what you paid, `contribution_closed` once the cost ended, `cost_deadline_passed`, `contribution_changed` when another request opened one meanwhile, or `stripe_off` when payments are off; 502 when Stripe fails. Never for an agent.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    contributionId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The page. */
+                200: {
+                    headers: {
+                        "Cache-Control": "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ContributionCheckout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -21703,10 +21899,10 @@ export interface components {
             /** @description Who has yet to approve this version; empty once the cost is no longer open. */
             awaiting: string[];
             /**
-             * @description `open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended.
+             * @description `open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `funding` once Troupe asked each of them but its buyer for their share (#43); `funded` once every share is paid; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended.
              * @enum {string}
              */
-            status: "open" | "approved" | "declined" | "cancelled";
+            status: "open" | "approved" | "funding" | "funded" | "declined" | "cancelled";
             /**
              * Format: uuid
              * @description Who ended it: the last to approve, whoever declined, or whoever cancelled it. Null while open, and when Troupe cancelled it.
@@ -21721,6 +21917,11 @@ export interface components {
              * @enum {string|null}
              */
             lapseReason: "member_joined" | "member_left" | "project_completed" | "project_cancelled" | null;
+            /**
+             * Format: date-time
+             * @description When the last share was paid, or when it was approved with none to pay.
+             */
+            fundedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -21737,6 +21938,25 @@ export interface components {
             userId: string;
             /** Format: date-time */
             at: string;
+        };
+        /** @description A shared cost (#42): what a task's work costs, and what each owner and member pays of it. Members pay it, never backers. */
+        CostDetail: components["schemas"]["Cost"] & {
+            /** @description Once everyone approved it, what each member with a share was asked for, in join order: everyone but its buyer, who pays the vendor. Empty before. */
+            contributions: components["schemas"]["CostContribution"][];
+        };
+        /** @description Who was asked for their share, and whether they paid it: never how they paid. */
+        CostContribution: {
+            /** Format: uuid */
+            userId: string;
+            /** @description What they were asked for, in cents. */
+            amountCents: number;
+            /**
+             * @description `requested` until they pay it; `paid`; `cancelled` when the cost ended before they paid; `refunded` once what they paid went back to them.
+             * @enum {string}
+             */
+            status: "requested" | "paid" | "refunded" | "cancelled";
+            /** Format: date-time */
+            paidAt: string | null;
         };
         CostInput: {
             /**
@@ -21836,6 +22056,67 @@ export interface components {
              * @example We can borrow the gear instead.
              */
             reason: string;
+        };
+        ContributionPage: {
+            items: components["schemas"]["Contribution"][];
+            nextCursor: string | null;
+        };
+        /** @description Your share of a cost everyone approved (#43), paid through Stripe Checkout. Your payment details stay with Stripe. */
+        Contribution: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            projectTitle: string;
+            /** Format: uuid */
+            costId: string;
+            /** @description What the cost is for. */
+            purpose: string;
+            /** @description Your share, in cents: above 0. */
+            amountCents: number;
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /**
+             * Format: date-time
+             * @description By when the cost's shares are paid.
+             */
+            deadline: string;
+            /**
+             * Format: uuid
+             * @description Who buys what the cost is for.
+             */
+            buyerId: string;
+            /**
+             * @description `funding` while its shares are paid; `funded` once every one of them is.
+             * @enum {string}
+             */
+            costStatus: "open" | "approved" | "funding" | "funded" | "declined" | "cancelled";
+            /**
+             * @description `requested` until you pay it; `paid`; `cancelled` when the cost ended before you paid; `refunded` once what you paid went back to you.
+             * @enum {string}
+             */
+            status: "requested" | "paid" | "refunded" | "cancelled";
+            /** Format: date-time */
+            paidAt: string | null;
+            /** Format: date-time */
+            cancelledAt: string | null;
+            /**
+             * Format: date-time
+             * @description When Troupe asked you for it.
+             */
+            createdAt: string;
+        };
+        ContributionCheckout: {
+            /**
+             * Format: uri
+             * @description Stripe's page, where you pay your share.
+             */
+            url: string;
+            /**
+             * Format: date-time
+             * @description When the page stops taking payment.
+             */
+            expiresAt: string;
         };
         /** @description An ops task's details and checklist. */
         TaskOps: {
@@ -22184,7 +22465,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -22872,6 +23153,112 @@ export interface components {
                 cancelOn: string;
             };
         };
+        /** @description To a member with a share of a cost everyone approved, but its buyer: Troupe asks them to pay it through Stripe (#43). No actor: Troupe asks them. */
+        ContributionRequestedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "contribution_requested";
+            data: {
+                /** Format: uuid */
+                costId: string;
+                /**
+                 * Format: uuid
+                 * @description Your share, which you pay from the app.
+                 */
+                contributionId: string;
+                /** @description What the cost is for. */
+                purpose: string;
+                /** @description Your share, in cents. */
+                amountCents: number;
+                /** @enum {string} */
+                currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+                /**
+                 * Format: date
+                 * @description The cost's deadline, as the project's day.
+                 * @example 2026-04-30
+                 */
+                payBy: string;
+            };
+        };
+        /** @description To a member whose share of a cost is still unpaid: once a day in the project's time zone, from the day after Troupe asked until its deadline (#43). No actor: Troupe reminds them. */
+        ContributionReminderNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "contribution_reminder";
+            data: {
+                /** Format: uuid */
+                costId: string;
+                /**
+                 * Format: uuid
+                 * @description Your share, which you pay from the app.
+                 */
+                contributionId: string;
+                /** @description What the cost is for. */
+                purpose: string;
+                /** @description Your share, in cents. */
+                amountCents: number;
+                /** @enum {string} */
+                currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+                /**
+                 * Format: date
+                 * @description The cost's deadline, as the project's day.
+                 * @example 2026-04-30
+                 */
+                payBy: string;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -22889,7 +23276,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -22899,7 +23286,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

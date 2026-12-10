@@ -6,6 +6,12 @@ import { sweepBriefsJob, writeBriefJob } from './briefs.js';
 import { sweepShipByJob } from './cancel-requests.js';
 import { chargePledgeJob, refundPledgeJob, sweepCampaignsJob } from './collection.js';
 import { consumerJob, type EventConsumer } from './consumers.js';
+import {
+  expireContributionCheckoutJob,
+  fundCostJob,
+  settleContributionJob,
+  sweepContributionsJob,
+} from './contributions.js';
 import type { DefinedJob } from './definition.js';
 import { sendEmailJob } from './email.js';
 import { expireInvitationsJob } from './invitations.js';
@@ -48,6 +54,10 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     chargePledgeJob,
     refundPledgeJob,
     sweepShipByJob,
+    fundCostJob,
+    settleContributionJob,
+    expireContributionCheckoutJob,
+    sweepContributionsJob,
     ...consumers.map(consumerJob),
   ];
 }

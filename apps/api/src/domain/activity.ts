@@ -85,7 +85,9 @@ export function objectOf(
  * in its own column (#19), a checklist item elsewhere in its checklist (#20), a role elsewhere in
  * the project's list (#91). Chat messages (#21)
  * are read in their channel, so the feed does not repeat them. Release day's reminder (#52) and
- * the reminder to set up a payout account (#37) are for their people's notifications. Pledges
+ * the reminder to set up a payout account (#37) are for their people's notifications, and so are
+ * the asks and daily reminders to pay a share of a cost (#43): the feed lists the cost asking for
+ * its shares, and each share paid. Pledges
  * (#97) come and go too often to list one by one: the campaign shows what they add up to. They
  * all still reach the outbox, for anything that keeps a board or a conversation current, or tells
  * someone.
@@ -101,6 +103,8 @@ export const UNLISTED_TYPES: ReadonlySet<string> = new Set([
   'payout_account.needed',
   'pledge.activated',
   'pledge.cancelled',
+  'contribution.requested',
+  'contribution.reminded',
 ]);
 
 /**

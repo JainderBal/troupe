@@ -341,6 +341,45 @@ describe('noticeOf', () => {
     ).toThrow('no valid "cancelOn"');
   });
 
+  it.each([
+    ['contribution.requested', 'contribution_requested'],
+    ['contribution.reminded', 'contribution_reminder'],
+  ] as const)('tells only the member asked to pay a share of a cost (#43): %s', (type, notice) => {
+    const asked = {
+      costId: objectId,
+      contributionId: otherId,
+      userId: grace,
+      purpose: 'Studio rental',
+      amountCents: 10_000,
+      currency: 'usd',
+      deadline: '2026-03-15T09:00:00.000Z',
+      payBy: '2026-03-15',
+    };
+    const audience = { kind: 'users', userIds: [grace] } as const;
+    expect(noticeOf(event(type, asked, { via: 'system', audience }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: {
+        type: notice,
+        data: {
+          costId: objectId,
+          contributionId: otherId,
+          purpose: 'Studio rental',
+          amountCents: 10_000,
+          currency: 'usd',
+          payBy: '2026-03-15',
+        },
+      },
+      recipients: { kind: 'users', userIds: [grace] },
+    });
+    expect(() => noticeOf(event(type, { ...asked, currency: 'jpy' }))).toThrow(
+      'no valid "currency"',
+    );
+    expect(() => noticeOf(event(type, { ...asked, payBy: '15 March' }))).toThrow(
+      'no valid "payBy"',
+    );
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

@@ -7,6 +7,8 @@ import {
   campaignEndedEmail,
   cancelRequestedEmail,
   changesRequestedEmail,
+  contributionReminderEmail,
+  contributionRequestedEmail,
   mentionEmail,
   payoutAccountNeededEmail,
   projectCancelledEmail,
@@ -308,6 +310,38 @@ describe('notification emails', () => {
     expect(byRule.html).toContain(
       '<p>&quot;Spring &amp; Summer&quot; didn&#39;t ship within 90 days of its release date',
     );
+  });
+
+  it('asks a member to pay their share of a cost, then reminds them, never asking for a card (#43)', () => {
+    const share = {
+      ...common,
+      url: 'https://app.troupe.test/contributions',
+      purpose: 'Studio <rental>',
+      amount: '$100.00',
+      payBy: '2027-03-15',
+    };
+    const asked = renderEmail(contributionRequestedEmail, share);
+    expect(asked.subject).toBe('Pay your $100.00 share for Spring & Summer');
+    expect(asked.text).toContain(
+      'Everyone on "Spring & Summer" approved a shared cost: Studio <rental>. Your share is ' +
+        "$100.00, to pay by 2027-03-15. You pay on Stripe's page: Troupe never sees your card.",
+    );
+    expect(asked.text).toContain('Pay it here:\nhttps://app.troupe.test/contributions\n');
+    expect(asked.html).toContain(
+      '<p>Everyone on <strong>Spring &amp; Summer</strong> approved a shared cost: Studio ' +
+        '&lt;rental&gt;. Your share is <strong>$100.00</strong>, to pay by 2027-03-15.',
+    );
+    expect(asked.html).toContain('<a href="https://app.troupe.test/contributions">');
+
+    const reminded = renderEmail(contributionReminderEmail, share);
+    expect(reminded.subject).toBe('Your $100.00 share for Spring & Summer is unpaid');
+    expect(reminded.text).toContain(
+      'Your $100.00 share of a cost on "Spring & Summer" (Studio <rental>) is still unpaid. It is ' +
+        'due by 2027-03-15.',
+    );
+    expect(reminded.html).toContain('(Studio &lt;rental&gt;) is still unpaid');
+    // Troupe asks, not whoever approved last.
+    for (const rendered of [asked, reminded]) expect(rendered.text).not.toContain('Lovelace');
   });
 
   it('warns everyone in a funded project of the day Troupe cancels it unless it ships (#99)', () => {

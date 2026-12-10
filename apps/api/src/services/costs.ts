@@ -15,6 +15,7 @@ import {
   parseCost,
   withCostApproval,
 } from '../domain/costs.js';
+import type { ContributionStatus } from '../domain/contributions.js';
 import { InvalidState } from '../domain/errors.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import { inWorkspace } from '../domain/policies.js';
@@ -22,13 +23,16 @@ import { DEFAULT_CURRENCY } from '../domain/terms.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
+import type { JobQueue } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
+import type { ContributionRepository } from '../repositories/contributions.js';
 import type { CostRepository } from '../repositories/costs.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import { taskNotFound, type TaskRepository } from '../repositories/tasks.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertAllowed, assertWebActor, type Authz } from './authz.js';
+import { type ContributionCanceller, FUND_COST_QUEUE } from './contributions.js';
 import type { EventRecorder } from './events.js';
 
 /** A cost as the project's people see it. */
@@ -73,6 +77,12 @@ export interface CostServiceDeps {
   readonly agreements: Pick<AgreementRepository, 'current'>;
   /** The most one cost is: `COST_MAX_CENTS`. */
   readonly maxCents: number;
+  /** What each member was asked for, once the cost was approved (#43). */
+  readonly contributions: Pick<ContributionRepository, 'ofCost'>;
+  /** Stops asking for the shares of a cost that ends. */
+  readonly canceller: ContributionCanceller;
+  /** Asks for the shares of a cost everyone approved. */
+  readonly jobs: Pick<JobQueue, 'enqueue'>;
   readonly ids: IdGenerator;
   readonly events: EventRecorder;
   readonly clock: Clock;
@@ -85,6 +95,19 @@ function projectForming(): InvalidState {
     'Costs are proposed once the project is active: activate it first.',
     { details: { status: 'forming' } },
   );
+}
+
+/** What a member was asked for of a cost and whether they paid: never how they paid. */
+export interface CostContribution {
+  readonly userId: string;
+  readonly amountCents: number;
+  readonly status: ContributionStatus;
+  readonly paidAt: Date | null;
+}
+
+/** A cost with who has paid their share, once it asked for them (#43). */
+export interface CostDetailView extends CostView {
+  readonly contributions: readonly CostContribution[];
 }
 
 function view(cost: Cost): CostView {
@@ -121,13 +144,26 @@ export class CostService {
     return { ...listed, items: listed.items.map(view) };
   }
 
-  /** @throws NotFound `cost_not_found` */
-  async get(actor: Actor, projectId: string, costId: string): Promise<CostView> {
-    const { authz, costs } = this.#deps;
+  /**
+   * The cost, with what each member was asked for once everyone approved it and who has paid.
+   *
+   * @throws NotFound `cost_not_found`
+   */
+  async get(actor: Actor, projectId: string, costId: string): Promise<CostDetailView> {
+    const { authz, costs, contributions } = this.#deps;
     await authz.require(actor, projectId, 'cost.read');
     const cost = await costs.get(projectId, costId);
     if (cost === null) throw costNotFound();
-    return view(cost);
+    const asked = await contributions.ofCost(cost.id);
+    return {
+      ...view(cost),
+      contributions: asked.map(({ userId, amountCents, status, paidAt }) => ({
+        userId,
+        amountCents,
+        status,
+        paidAt,
+      })),
+    };
   }
 
   /**
@@ -311,13 +347,14 @@ export class CostService {
     input: CostCancelInput,
   ): Promise<CostView> {
     assertWebActor(actor);
-    const { unitOfWork, authz, costs, events, clock, logger } = this.#deps;
+    const { unitOfWork, authz, costs, canceller, events, clock, logger } = this.#deps;
     const cancelled = await unitOfWork.run(async () => {
       const access = await authz.require(actor, projectId, 'cost.read', { forUpdate: true });
       const cost = await this.#locked(projectId, costId);
       assertAllowed(actor, access, 'cost.cancel', { createdBy: cost.proposedBy });
       const next = cancelledCost(cost, actor.userId, input.reason, clock.now());
       await costs.update(next);
+      await canceller.cancel(next, next.updatedAt);
       await events.record({
         type: 'cost.cancelled',
         projectId,
@@ -331,9 +368,12 @@ export class CostService {
     return cancelled;
   }
 
-  /** The cost approved, once everyone with a share approved its version; else as it is. */
+  /**
+   * The cost approved, once everyone with a share approved its version, and its shares asked for
+   * after the unit (#43); else as it is.
+   */
   async #approveIfUnanimous(cost: Cost, actor: Actor): Promise<CostView> {
-    const { costs, events, clock } = this.#deps;
+    const { costs, jobs, events, clock } = this.#deps;
     if (!costUnanimous(cost)) return view(cost);
     const approved = approvedCost(cost, actor.userId, clock.now());
     await costs.update(approved);
@@ -350,6 +390,11 @@ export class CostService {
         buyerId: approved.buyerId,
       },
     });
+    await jobs.enqueue(
+      FUND_COST_QUEUE,
+      { projectId: approved.projectId, costId: approved.id },
+      { key: `cost-fund:${approved.id}` },
+    );
     return view(approved);
   }
 
