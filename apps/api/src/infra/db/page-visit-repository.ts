@@ -46,6 +46,15 @@ export class PostgresPageVisitRepository implements PageVisitRepository {
       .orderBy(desc(pageVisits.day), sql`${pageVisits.memberId} asc nulls first`);
   }
 
+  async memberTotal(projectId: string, memberId: string): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ total: sql<number>`coalesce(sum(${pageVisits.visits}), 0)::int` })
+      .from(pageVisits)
+      .where(and(eq(pageVisits.projectId, projectId), eq(pageVisits.memberId, memberId)));
+    return row?.total ?? 0;
+  }
+
   async salt(day: string, candidate: string): Promise<string> {
     const db = this.#uow.executor();
     await db.insert(pageVisitSalts).values({ day, salt: candidate }).onConflictDoNothing();

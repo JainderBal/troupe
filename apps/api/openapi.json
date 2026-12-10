@@ -847,6 +847,8 @@
                 "page.read",
                 "page.open",
                 "page.close",
+                "kit.manage",
+                "kit.edit",
                 "role.manage",
                 "application.read",
                 "application.note",
@@ -895,6 +897,8 @@
                 "page.read",
                 "page.open",
                 "page.close",
+                "kit.manage",
+                "kit.edit",
                 "role.manage",
                 "application.read",
                 "application.note",
@@ -4082,6 +4086,368 @@
         ],
         "additionalProperties": false
       },
+      "Kit": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "$ref": "#/components/schemas/KitTemplate"
+          },
+          "kit": {
+            "$ref": "#/components/schemas/MemberKit"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "visits": {
+                "type": "integer",
+                "description": "Visits to the page through the member’s link, from outside the project."
+              },
+              "applications": {
+                "type": "integer",
+                "description": "Applications made through the member’s link, whatever became of them."
+              }
+            },
+            "required": [
+              "visits",
+              "applications"
+            ],
+            "description": "What the member’s link brought in so far."
+          },
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "The day everyone posts their part, from the agreement in force; null without."
+          }
+        },
+        "required": [
+          "template",
+          "kit",
+          "counts",
+          "releaseDate"
+        ],
+        "description": "The caller's own pitch and release kit (#52), with the project's template. Troupe never posts, sends a DM, or opens the links members give it: members post their part themselves."
+      },
+      "KitTemplate": {
+        "type": "object",
+        "properties": {
+          "autoDmKeyword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one word people comment or send to get the DM; null for none.",
+            "example": "NIGHT"
+          },
+          "dmText": {
+            "type": "string",
+            "description": "The DM text. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "pitchCaption": {
+            "type": "string",
+            "description": "The pitch post's caption. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "releaseCaption": {
+            "type": "string",
+            "description": "The release post's caption. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The user who last changed it; null while it is still Troupe's own."
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Troupe's own template is version 1. Also sent as the ETag of the kit: send it back in If-Match to replace the template.",
+            "example": 2
+          }
+        },
+        "required": [
+          "autoDmKeyword",
+          "dmText",
+          "pitchCaption",
+          "releaseCaption",
+          "updatedBy",
+          "updatedAt",
+          "version"
+        ],
+        "description": "The project's kit template (#52), which its owners write: every member's texts start from it."
+      },
+      "MemberKit": {
+        "type": "object",
+        "properties": {
+          "membershipId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "refCode": {
+            "type": "string",
+            "description": "The member’s referral code."
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "The member’s own link to the page; null until the page first opens."
+          },
+          "pageStatus": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "open",
+              "closed"
+            ],
+            "description": "Whether the page the link opens is a draft, open, or closed."
+          },
+          "autoDmKeyword": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "texts": {
+            "type": "object",
+            "properties": {
+              "dmText": {
+                "$ref": "#/components/schemas/KitText"
+              },
+              "pitchCaption": {
+                "$ref": "#/components/schemas/KitText"
+              },
+              "releaseCaption": {
+                "$ref": "#/components/schemas/KitText"
+              }
+            },
+            "required": [
+              "dmText",
+              "pitchCaption",
+              "releaseCaption"
+            ]
+          },
+          "releasePostUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uri",
+            "description": "Where the member posted their part on release day: an https link that Troupe never opens. Show it as a link that opens outside the app."
+          },
+          "releasePostedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "via": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "web",
+              "claude_code",
+              null
+            ],
+            "description": "How the member last changed their kit: `web` in the app, `claude_code` by their own Claude Code; null while they never have."
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "membershipId",
+          "refCode",
+          "link",
+          "pageStatus",
+          "autoDmKeyword",
+          "texts",
+          "releasePostUrl",
+          "releasePostedAt",
+          "via",
+          "updatedAt"
+        ],
+        "description": "One member’s own kit: their link and their texts."
+      },
+      "KitText": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Ready to post, with the member’s link in it. Until the page first opens, `{link}` stays as written. Render it as untrusted text."
+          },
+          "written": {
+            "type": "string",
+            "description": "As written, with `{link}` where the link goes: what to edit and send back."
+          },
+          "own": {
+            "type": "boolean",
+            "description": "Whether the member wrote it, or it is the template's and follows it."
+          }
+        },
+        "required": [
+          "text",
+          "written",
+          "own"
+        ]
+      },
+      "KitTemplateInput": {
+        "type": "object",
+        "properties": {
+          "autoDmKeyword": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One word of letters and digits, up to 30; null or blank for none.",
+            "example": "NIGHT"
+          },
+          "dmText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2200 characters; null or blank for Troupe's own. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "pitchCaption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2200 characters; null or blank for Troupe's own. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "releaseCaption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2200 characters; null or blank for Troupe's own. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          }
+        },
+        "required": [
+          "autoDmKeyword",
+          "dmText",
+          "pitchCaption",
+          "releaseCaption"
+        ],
+        "additionalProperties": false
+      },
+      "MemberKitChanges": {
+        "type": "object",
+        "properties": {
+          "dmText": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member's own, up to 2200 characters; null or blank to go back to the template's. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "pitchCaption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member's own, up to 2200 characters; null or blank to go back to the template's. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          },
+          "releaseCaption": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The member's own, up to 2200 characters; null or blank to go back to the template's. `{link}` marks where the member’s own link goes: the page’s link with their referral code."
+          }
+        },
+        "additionalProperties": false,
+        "description": "Only the texts given change."
+      },
+      "ReleasePost": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "The https link to the member’s post, up to 2048 characters.",
+            "example": "https://www.youtube.com/watch?v=nightmarket"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "additionalProperties": false
+      },
+      "ReleaseBoard": {
+        "type": "object",
+        "properties": {
+          "releaseDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "The day everyone posts their part, from the agreement in force; null without."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "membershipId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "person": {
+                  "$ref": "#/components/schemas/Person"
+                },
+                "releasePostUrl": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uri",
+                  "description": "Where they posted their part: an https link that Troupe never opens. Show it as a link that opens outside the app."
+                },
+                "releasePostedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "membershipId",
+                "person",
+                "releasePostUrl",
+                "releasePostedAt"
+              ]
+            }
+          }
+        },
+        "required": [
+          "releaseDate",
+          "members"
+        ],
+        "description": "Who in the project has posted their part on release day, earliest joined first."
+      },
       "AgreementPage": {
         "type": "object",
         "properties": {
@@ -6478,6 +6844,9 @@
           },
           {
             "$ref": "#/components/schemas/ApplicationAcceptedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ReleaseDayNotification"
           }
         ],
         "discriminator": {
@@ -6490,7 +6859,8 @@
             "terms_waiting": "#/components/schemas/TermsWaitingNotification",
             "application_received": "#/components/schemas/ApplicationReceivedNotification",
             "application_declined": "#/components/schemas/ApplicationDeclinedNotification",
-            "application_accepted": "#/components/schemas/ApplicationAcceptedNotification"
+            "application_accepted": "#/components/schemas/ApplicationAcceptedNotification",
+            "release_day": "#/components/schemas/ReleaseDayNotification"
           }
         }
       },
@@ -7302,6 +7672,98 @@
         ],
         "description": "The project's owners accepted your application (#94): you are joining the project. The actor is the owner who accepted you. Once the team agrees terms that include you, you see the plan and the work."
       },
+      "ReleaseDayNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "release_day"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "releaseDate": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-04-30",
+                "description": "The release date, in the project's time zone."
+              }
+            },
+            "required": [
+              "releaseDate"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "It is the project's release day (#52), and you haven't marked your part as posted. The actor is null: Troupe reminds you, once, from 9:00 in the project's time zone."
+      },
       "NotificationCount": {
         "type": "object",
         "properties": {
@@ -7353,7 +7815,8 @@
               "terms_waiting",
               "application_received",
               "application_declined",
-              "application_accepted"
+              "application_accepted",
+              "release_day"
             ]
           },
           "inApp": {
@@ -7389,7 +7852,8 @@
                     "terms_waiting",
                     "application_received",
                     "application_declined",
-                    "application_accepted"
+                    "application_accepted",
+                    "release_day"
                   ]
                 },
                 "inApp": {
@@ -7409,7 +7873,7 @@
               "additionalProperties": false
             },
             "minItems": 1,
-            "maxItems": 8,
+            "maxItems": 9,
             "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
           }
         },
@@ -15121,6 +15585,582 @@
           },
           "422": {
             "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/kit": {
+      "get": {
+        "tags": [
+          "Kits"
+        ],
+        "summary": "Your pitch and release kit",
+        "description": "Your own link and texts, and what your link brought in, with the template. Everyone in the project has one, those still joining it too. The ETag is the template's version.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your kit.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/kit/template": {
+      "put": {
+        "tags": [
+          "Kits"
+        ],
+        "summary": "Replace the kit's template",
+        "description": "Owners only, in the web app, as of the version in If-Match. Each member’s texts that they kept follow it. Every rule broken is reported at once (422 `kit_invalid`). The same template again changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:W\\/)?\"([1-9][0-9]{0,8})\"$",
+              "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+              "example": "\"3\""
+            },
+            "required": true,
+            "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KitTemplateInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The template.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KitTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match version is stale.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/kit/me": {
+      "patch": {
+        "tags": [
+          "Kits"
+        ],
+        "summary": "Rewrite your own texts",
+        "description": "Each text given becomes your own; null or blank goes back to the template's. Also through your own Claude Code. Every rule broken is reported at once (422 `kit_invalid`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberKitChanges"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your kit.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/kit/me/release-post": {
+      "post": {
+        "tags": [
+          "Kits"
+        ],
+        "summary": "Mark your part posted",
+        "description": "On release day, once your part is up: its https link (422 `release_post_invalid` otherwise), which everyone in the project sees and Troupe never opens. Posting again moves the link.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReleasePost"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Your kit, posted.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Kit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/kit/release": {
+      "get": {
+        "tags": [
+          "Kits"
+        ],
+        "summary": "Who has posted their part",
+        "description": "Everyone in the project, and where each has posted their part on release day.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The release board.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseBoard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
             "content": {
               "application/problem+json": {
                 "schema": {

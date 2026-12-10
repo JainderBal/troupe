@@ -5,6 +5,7 @@ import type { BriefService } from '../services/briefs.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { InvitationService } from '../services/invitations.js';
+import type { KitService } from '../services/kits.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
 import type { NotificationService } from '../services/notifications.js';
@@ -21,4 +22,5 @@ export interface JobServices {
   readonly notifications: NotificationService;
   readonly agentTokens: AgentTokenService;
   readonly briefs: BriefService;
+  readonly kits: KitService;
 }

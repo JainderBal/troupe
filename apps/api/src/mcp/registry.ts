@@ -7,6 +7,7 @@ import type { ApplicantNoteService } from '../services/applicant-notes.js';
 import type { ApplicationService } from '../services/applications.js';
 import type { BriefService } from '../services/briefs.js';
 import type { ChatService } from '../services/chat.js';
+import type { KitService } from '../services/kits.js';
 import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectContextService } from '../services/project-context.js';
@@ -24,6 +25,7 @@ export interface McpServices {
   readonly applications: ApplicationService;
   readonly briefs: BriefService;
   readonly chat: ChatService;
+  readonly kits: KitService;
   readonly notes: NoteService;
   readonly profiles: ProfileService;
   readonly projectContext: ProjectContextService;

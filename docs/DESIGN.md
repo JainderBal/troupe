@@ -571,6 +571,7 @@ is for hosts with no worker service, such as Render's free plan (§34). Without 
 | `assets.clean-up`           | every 15 min. | Removes uploads nobody completed in time and application files that went in no application within a day (§38), then deletes from storage the objects of files that went (§26)                                                                                                                                                                                                                                    |
 | `brief.sweep`               | every 15 min. | Enqueues the daily brief of each project in its morning that has none for its day yet (§33)                                                                                                                                                                                                                                                                                                                      |
 | `brief.write`               | on demand     | Writes one brief and posts it in its project's channel (§33)                                                                                                                                                                                                                                                                                                                                                     |
+| `release.remind`            | every 15 min. | Reminds the members of each project on its release day, from 9:00 there, who haven't marked their part posted (§42)                                                                                                                                                                                                                                                                                              |
 | `events.<consumer>`         | on events     | Delivers one domain event to one consumer (§10)                                                                                                                                                                                                                                                                                                                                                                  |
 
 `src/infra/db/job-queue.pg.test.ts` runs pg-boss against a real database: a job enqueued by an API
@@ -1049,6 +1050,8 @@ are a member.
 | `page.read`          | yes   | no     | no      | read    |
 | `page.open`          | yes   | no     | no      | write   |
 | `page.close`         | yes   | no     | no      | privacy |
+| `kit.manage`         | yes   | no     | no      | write   |
+| `kit.edit`           | yes   | yes    | yes     | write   |
 | `role.manage`        | yes   | no     | no      | write   |
 | `application.read`   | yes   | no     | no      | read    |
 | `application.note`   | yes   | no     | no      | write   |
@@ -1079,11 +1082,11 @@ are a member.
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
-   `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read` and
-   `application.note` (§41), and then only as the role allows, so a member's agent moves only the
-   tasks its person made or is assigned, and only an owner's reads applications. Accepting terms,
-   approving work, deciding on applications, managing members and money need the creator in the
-   web app: 403 `agent_not_allowed`.
+   `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
+   `application.note` (§41) and `kit.edit` (§42), and then only as the role allows, so a member's
+   agent moves only the tasks its person made or is assigned, and only an owner's reads
+   applications. Accepting terms, approving work, deciding on applications, managing members, the
+   kit's template and money need the creator in the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -1972,9 +1975,11 @@ flowchart LR
 | `application_received` | `application.submitted` (§38)                                                                                                           | The owners, while the application is open                           |
 | `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                              |
 | `application_accepted` | `application.accepted` (§39)                                                                                                            | The applicant, while it stays accepted and they stay in the project |
+| `release_day`          | `release.reminded` (§42): release day, and they haven't marked their part posted                                                        | The member, while they stay in the project                          |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
-  through their own Claude Code included.
+  through their own Claude Code included. What Troupe did on someone's behalf (`via: system`),
+  such as reminding them of release day (§42), still reaches them.
 - **Who now, not who then.** The consumer decides who is told when it runs, a moment after the
   change, from the project as it is: members still in it, an invitation still waiting, a proposal
   still open and who has accepted it, an application still open or still declined. Someone who
@@ -2004,11 +2009,12 @@ flowchart LR
   refreshes the inbox and its count from it.
 - **Emails.** The templates are in `src/services/email/notifications.ts`: `mention`,
   `assignment`, `terms-waiting`, `invitation-suggested`, `application-received`,
-  `application-declined` and `application-accepted`. Each names who did what and where,
-  links to `/notifications`, and says where to choose which arrive (`/settings/notifications`).
-  An invitation to a creator with an account uses the invitation email (§17), linking to
-  `/invitations`. None carries a message's words or an address, nor the owners' message to an
-  applicant, and the decline email names no owner.
+  `application-declined`, `application-accepted` and `release-day`. Each says what happened and
+  where, links to `/notifications`, and says where to choose which arrive
+  (`/settings/notifications`). An invitation to a creator with an account uses the invitation
+  email (§17), linking to `/invitations`. None carries a message's words or an address, nor the
+  owners' message to an applicant. The decline email names no owner, and the release-day one,
+  from Troupe, names no one.
 - **Reading.** Newest first, ties by id; `unreadOnly=true` shows the unread ones, on a partial
   index. Reading one keeps when it was first read. `read-all` marks every unread one, or with
   `notificationId` that one and older ones, so what arrived while the person was reading stays
@@ -2890,7 +2896,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§42).
+its column (§43).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3147,7 +3153,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§42);
+application and with its project, each through an index leading with its column (§43);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3162,7 +3168,94 @@ members never see a note. Every token that isn't an owner's is refused, an owner
 application too, and an agent token can't accept or decline on the web. The persistence contract
 runs both stores, and Postgres refuses rows that break the rules.
 
-## 42. Conventions
+## 42. The pitch and release kit (#52)
+
+Every member brings people to the project from their own channels, and on release day posts their
+own part. The kit gives each of them what they need for both: their own link to the project's
+page, and the words to go with it. Troupe never posts, sends a DM, or opens the links members
+give it: members post themselves.
+
+- **The template.** The owners write it, once a project needs more than Troupe's own words: an
+  AutoDM keyword (one word of letters and digits, up to 30; or none), the DM text, and the pitch
+  and release captions (up to 2,200 characters each, counted in code points, with `{link}` where
+  a member's link goes). A text left blank is Troupe's own again. Until the owners write one, the
+  template is Troupe's own, at version 1, and has no row; the first change makes version 2.
+  Owners replace it as of the version they loaded (`If-Match`, 412 `stale_version`), and the
+  same template again changes nothing.
+- **Each member's own kit.** Everyone in the project has one, joining members too: their link,
+  the keyword, and each text, their own or the template's. A member rewrites a text by hand or
+  through their own Claude Code, and clearing it goes back to the template's. A text they kept
+  is null in their row, so it follows the template's changes; one they wrote stays theirs. Each
+  text comes ready to post, with their link in it, and as written, with `{link}`, which is what
+  the web app edits and sends back. Until the page first opens there is no link, and `{link}`
+  stays as written.
+- **Their link.** The page's link with their referral code (§14, §37):
+  `<web>/p/<token>?ref=<code>`. Each kit holds only its member's own.
+- **Counts per link.** The visits their link brought to the page (§37), all days together, and
+  the applications made through it (§38), whatever became of them. Backers join them with
+  backing (#97).
+- **Release day.** The agreement in force names the release date (§40). Each member marks their
+  part posted at the https link of their post (422 `release_post_invalid` otherwise), and
+  everyone in the project sees who has posted, and where. The same link again keeps when it was
+  posted; another moves it. `release.posted` carries the member, never the link.
+- **The reminder.** `release.remind` runs every quarter of an hour. From 9:00 on the release date,
+  in the project's time zone, it reminds each owner and member who hasn't marked their part
+  posted, once: `release_reminders` keeps who was reminded of which day, so two sweeps at once
+  remind them once. Someone joining isn't reminded until they work on the project (§39). A done
+  project, one without a release date, and one in a time zone Troupe doesn't know are left alone.
+  `release.reminded` is recorded by Troupe on the member's behalf (`via: system`) and becomes a
+  `release_day` notification (§27), emailed as `release-day`, that names no one. The feed leaves
+  it out.
+- **Claude Code.** `kit.edit` joins the agents' allowlist (§15), so a member's own Claude Code
+  reads their kit, rewrites their texts and marks their part posted. `kit.manage`, the template,
+  stays off it (403 `agent_not_allowed`). Everything people wrote comes marked: the template's
+  texts and keyword, the member's own texts, and the link they posted at. The server's
+  instructions add that neither Troupe nor the agent posts or sends a DM: it shows the person the
+  words, and they post them.
+
+| Tool                  | Reads only | What it does                                                        |
+| --------------------- | ---------- | ------------------------------------------------------------------- |
+| `get_my_kit`          | yes        | Your link, the keyword, your texts, the counts and the release date |
+| `update_my_kit`       | no         | Rewrites your own texts; null or empty goes back to the template's  |
+| `mark_release_posted` | no         | Marks your part posted at its https link                            |
+
+| Route                                                   | Who      | Does                                                     |
+| ------------------------------------------------------- | -------- | -------------------------------------------------------- |
+| `GET /api/v1/projects/{projectId}/kit`                  | everyone | Your kit, the template, your counts; the template's ETag |
+| `PUT /api/v1/projects/{projectId}/kit/template`         | owners   | Replaces the template, as of `If-Match`                  |
+| `PATCH /api/v1/projects/{projectId}/kit/me`             | everyone | Rewrites your own texts                                  |
+| `POST /api/v1/projects/{projectId}/kit/me/release-post` | everyone | Marks your part posted                                   |
+| `GET /api/v1/projects/{projectId}/kit/release`          | everyone | Who has posted their part, and where                     |
+
+"Everyone" is everyone in the project, joining members too.
+
+| Event                  | Audience   | Payload                                 |
+| ---------------------- | ---------- | --------------------------------------- |
+| `kit.template_updated` | everyone   | `version`, `fields`                     |
+| `release.posted`       | everyone   | `membershipId`, `userId`                |
+| `release.reminded`     | the member | `membershipId`, `userId`, `releaseDate` |
+
+**In Postgres.** Migration `0038_member_kits` adds three tables. `kit_templates` keeps one row
+per project from version 2, with texts that aren't empty. `member_kits` keeps one per member who
+changed theirs: their texts, null for the template's, and their post, whose link and time are
+both there or neither, the link https. `release_reminders` keeps one per member and release day.
+Each goes with its project, and the kits and reminders with their membership, through indexes
+leading with those columns (§43). `release_day` joins both notification type checks.
+`ApplicationRepository.countReferred` counts through the referrer index (§38), and
+`PageVisitRepository.memberTotal` sums a member's days.
+
+Tests: `src/domain/kits.test.ts` the template's and texts' rules, links, filling them in and the
+reminder's window; `src/services/kits.test.ts` each member's kit and link, the counts, the
+template's versions and who may change it, rewriting and clearing texts, release posts, the
+release board, a done project, and reminders on the day in Toronto and at UTC+14, once, from
+9:00, following a new agreement, by notification and email; `src/jobs/kits.test.ts` the job on a
+fixed clock; `src/http/routes/kits.test.ts` the routes, ETags and refusals, and the route matrix
+all five; `src/mcp/tools/kits.test.ts`, in both protocol eras, a member's Claude Code reading
+their kit, rewriting a caption that shows as `claude_code` in the web app, and marking their part
+posted, with a template that tries to steer it coming back marked. The persistence contract runs
+both stores, and Postgres refuses rows that break the rules.
+
+## 43. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3178,7 +3271,7 @@ runs both stores, and Postgres refuses rows that break the rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 43. Decision records
+## 44. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |

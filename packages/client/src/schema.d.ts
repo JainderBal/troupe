@@ -6852,6 +6852,531 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/kit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your pitch and release kit
+         * @description Your own link and texts, and what your link brought in, with the template. Everyone in the project has one, those still joining it too. The ETag is the template's version.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Your kit. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Kit"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/kit/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Replace the kit's template
+         * @description Owners only, in the web app, as of the version in If-Match. Each member’s texts that they kept follow it. Every rule broken is reported at once (422 `kit_invalid`). The same template again changes nothing.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["KitTemplateInput"];
+                };
+            };
+            responses: {
+                /** @description The template. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["KitTemplate"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/kit/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Rewrite your own texts
+         * @description Each text given becomes your own; null or blank goes back to the template's. Also through your own Claude Code. Every rule broken is reported at once (422 `kit_invalid`).
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["MemberKitChanges"];
+                };
+            };
+            responses: {
+                /** @description Your kit. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Kit"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/kit/me/release-post": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark your part posted
+         * @description On release day, once your part is up: its https link (422 `release_post_invalid` otherwise), which everyone in the project sees and Troupe never opens. Posting again moves the link.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ReleasePost"];
+                };
+            };
+            responses: {
+                /** @description Your kit, posted. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Kit"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/kit/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Who has posted their part
+         * @description Everyone in the project, and where each has posted their part on release day.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The release board. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ReleaseBoard"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/agreements": {
         parameters: {
             query?: never;
@@ -13505,12 +14030,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -14674,6 +15199,145 @@ export interface components {
              */
             body: string;
         };
+        /** @description The caller's own pitch and release kit (#52), with the project's template. Troupe never posts, sends a DM, or opens the links members give it: members post their part themselves. */
+        Kit: {
+            template: components["schemas"]["KitTemplate"];
+            kit: components["schemas"]["MemberKit"];
+            /** @description What the member’s link brought in so far. */
+            counts: {
+                /** @description Visits to the page through the member’s link, from outside the project. */
+                visits: number;
+                /** @description Applications made through the member’s link, whatever became of them. */
+                applications: number;
+            };
+            /**
+             * Format: date
+             * @description The day everyone posts their part, from the agreement in force; null without.
+             * @example 2026-04-30
+             */
+            releaseDate: string | null;
+        };
+        /** @description The project's kit template (#52), which its owners write: every member's texts start from it. */
+        KitTemplate: {
+            /**
+             * @description The one word people comment or send to get the DM; null for none.
+             * @example NIGHT
+             */
+            autoDmKeyword: string | null;
+            /** @description The DM text. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            dmText: string;
+            /** @description The pitch post's caption. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            pitchCaption: string;
+            /** @description The release post's caption. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            releaseCaption: string;
+            /**
+             * Format: uuid
+             * @description The user who last changed it; null while it is still Troupe's own.
+             */
+            updatedBy: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /**
+             * @description Troupe's own template is version 1. Also sent as the ETag of the kit: send it back in If-Match to replace the template.
+             * @example 2
+             */
+            version: number;
+        };
+        /** @description One member’s own kit: their link and their texts. */
+        MemberKit: {
+            /** Format: uuid */
+            membershipId: string;
+            /** @description The member’s referral code. */
+            refCode: string;
+            /**
+             * Format: uri
+             * @description The member’s own link to the page; null until the page first opens.
+             */
+            link: string | null;
+            /**
+             * @description Whether the page the link opens is a draft, open, or closed.
+             * @enum {string}
+             */
+            pageStatus: "draft" | "open" | "closed";
+            autoDmKeyword: string | null;
+            texts: {
+                dmText: components["schemas"]["KitText"];
+                pitchCaption: components["schemas"]["KitText"];
+                releaseCaption: components["schemas"]["KitText"];
+            };
+            /**
+             * Format: uri
+             * @description Where the member posted their part on release day: an https link that Troupe never opens. Show it as a link that opens outside the app.
+             */
+            releasePostUrl: string | null;
+            /** Format: date-time */
+            releasePostedAt: string | null;
+            /**
+             * @description How the member last changed their kit: `web` in the app, `claude_code` by their own Claude Code; null while they never have.
+             * @enum {string|null}
+             */
+            via: "web" | "claude_code" | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        KitText: {
+            /** @description Ready to post, with the member’s link in it. Until the page first opens, `{link}` stays as written. Render it as untrusted text. */
+            text: string;
+            /** @description As written, with `{link}` where the link goes: what to edit and send back. */
+            written: string;
+            /** @description Whether the member wrote it, or it is the template's and follows it. */
+            own: boolean;
+        };
+        KitTemplateInput: {
+            /**
+             * @description One word of letters and digits, up to 30; null or blank for none.
+             * @example NIGHT
+             */
+            autoDmKeyword: string | null;
+            /** @description Up to 2200 characters; null or blank for Troupe's own. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            dmText: string | null;
+            /** @description Up to 2200 characters; null or blank for Troupe's own. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            pitchCaption: string | null;
+            /** @description Up to 2200 characters; null or blank for Troupe's own. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            releaseCaption: string | null;
+        };
+        /** @description Only the texts given change. */
+        MemberKitChanges: {
+            /** @description The member's own, up to 2200 characters; null or blank to go back to the template's. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            dmText?: string | null;
+            /** @description The member's own, up to 2200 characters; null or blank to go back to the template's. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            pitchCaption?: string | null;
+            /** @description The member's own, up to 2200 characters; null or blank to go back to the template's. `{link}` marks where the member’s own link goes: the page’s link with their referral code. */
+            releaseCaption?: string | null;
+        };
+        ReleasePost: {
+            /**
+             * @description The https link to the member’s post, up to 2048 characters.
+             * @example https://www.youtube.com/watch?v=nightmarket
+             */
+            url: string;
+        };
+        /** @description Who in the project has posted their part on release day, earliest joined first. */
+        ReleaseBoard: {
+            /**
+             * Format: date
+             * @description The day everyone posts their part, from the agreement in force; null without.
+             * @example 2026-04-30
+             */
+            releaseDate: string | null;
+            members: {
+                /** Format: uuid */
+                membershipId: string;
+                person: components["schemas"]["Person"];
+                /**
+                 * Format: uri
+                 * @description Where they posted their part: an https link that Troupe never opens. Show it as a link that opens outside the app.
+                 */
+                releasePostUrl: string | null;
+                /** Format: date-time */
+                releasePostedAt: string | null;
+            }[];
+        };
         AgreementPage: {
             items: components["schemas"]["Agreement"][];
             nextCursor: string | null;
@@ -15612,7 +16276,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -15932,6 +16596,46 @@ export interface components {
                 roleTitle: string | null;
             };
         };
+        /** @description It is the project's release day (#52), and you haven't marked your part as posted. The actor is null: Troupe reminds you, once, from 9:00 in the project's time zone. */
+        ReleaseDayNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "release_day";
+            data: {
+                /**
+                 * Format: date
+                 * @description The release date, in the project's time zone.
+                 * @example 2026-04-30
+                 */
+                releaseDate: string;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -15949,7 +16653,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -15959,7 +16663,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

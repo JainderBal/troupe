@@ -57,6 +57,12 @@ export const POLICY = {
   'page.read': { owner: 'yes', member: 'no', joining: 'no', kind: 'read' },
   'page.open': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'page.close': { owner: 'yes', member: 'no', joining: 'no', kind: 'privacy' },
+  // The pitch and release kit (#52): owners write the template every member's kit starts from.
+  // Everyone in the project, joining members too, keeps their own copy of the texts and marks
+  // their part posted on release day, by hand or through their own Claude Code: all of a kit is
+  // public anyway, and each kit is only ever its person's own.
+  'kit.manage': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'kit.edit': { owner: 'yes', member: 'yes', joining: 'yes', kind: 'write' },
   // Open roles (#91): owners write them; members and agents read them with the project.
   'role.manage': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Applications (#93): owners read them, and keep notes on them (#96), by hand or through their
@@ -127,8 +133,9 @@ export function inWorkspace(role: Role): boolean {
  * role: read the project and its work, and work on tasks (#28): change and move them, post in
  * their threads and keep output links; propose tasks and add notes (#29), but never make a task or
  * decide on a proposal. An owner's may read the project's applications and keep notes on them
- * (#96), but never decide on one. Anything else, such as accepting terms or applicants, approving
- * work, managing members or touching money, needs the creator in the web app.
+ * (#96), but never decide on one. Anyone's may rewrite their own kit's texts and mark their part
+ * posted (#52), but not the template. Anything else, such as accepting terms or applicants,
+ * approving work, managing members or touching money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -140,6 +147,7 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'asset.add',
   'application.read',
   'application.note',
+  'kit.edit',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */

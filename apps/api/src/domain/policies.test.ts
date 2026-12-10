@@ -39,6 +39,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'page.read': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'page.open': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'page.close': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'kit.manage': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // Everyone keeps their own kit, joining members too: all of it is public (#52).
+  'kit.edit': { owner: ALLOWED, member: ALLOWED, joining: ALLOWED },
   'role.manage': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'application.read': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'application.note': { owner: ALLOWED, member: ROLE, joining: ROLE },
@@ -74,9 +77,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
 
 /**
  * What a creator's own Claude Code may never do (#26), however far the agents' allowlist grows:
- * change or end the project, see or change who can reach its page, write its roles, decide on an
- * application (#96), put its person on the page or take them off it, manage members or
- * invitations, negotiate terms, or lift a review.
+ * change or end the project, see or change who can reach its page, write the kit's template
+ * (#52) or its roles, decide on an application (#96), put its person on the page or take them off
+ * it, manage members or invitations, negotiate terms, or lift a review.
  * Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
  * service refuses agents itself.
  */
@@ -89,6 +92,7 @@ const PERSON_ONLY: readonly Action[] = [
   'page.read',
   'page.open',
   'page.close',
+  'kit.manage',
   'role.manage',
   'application.decide',
   'member.manage',
@@ -160,7 +164,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it('lets agents read, work on tasks, propose tasks, add notes, post, keep links and review applicants', () => {
+  it('lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants and keep their kit', () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -171,6 +175,7 @@ describe('the permission policy', () => {
       'asset.add',
       'application.read',
       'application.note',
+      'kit.edit',
     ]);
   });
 
@@ -230,6 +235,7 @@ describe('permissionsOf', () => {
         'project.read',
         'workspace.read',
         'project.leave',
+        'kit.edit',
         'member.show',
         'member.hide',
         'invite.suggest',
@@ -253,14 +259,22 @@ describe('permissionsOf', () => {
     });
     // The project, its roles, members and terms, and nothing of the work (#94).
     expect(permissionsOf(subject({ role: 'joining' }))).toEqual({
-      actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
+      actions: [
+        'project.read',
+        'project.leave',
+        'kit.edit',
+        'member.hide',
+        'terms.propose',
+        'terms.respond',
+      ],
       ownActions: ['terms.withdraw'],
     });
-    // An owner's agent also reviews applicants (#96).
+    // An owner's agent also reviews applicants (#96), and everyone's keeps their kit (#52).
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: [
         'project.read',
         'workspace.read',
+        'kit.edit',
         'application.read',
         'application.note',
         'task.update',
@@ -276,6 +290,7 @@ describe('permissionsOf', () => {
       actions: [
         'project.read',
         'workspace.read',
+        'kit.edit',
         'task.propose',
         'note.add',
         'message.post',
@@ -283,9 +298,9 @@ describe('permissionsOf', () => {
       ],
       ownActions: ['task.update'],
     });
-    // A joining member's agent reads what they read, and nothing else.
+    // A joining member's agent reads what they read, and keeps their kit.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'joining' }))).toEqual({
-      actions: ['project.read'],
+      actions: ['project.read', 'kit.edit'],
       ownActions: [],
     });
   });

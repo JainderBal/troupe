@@ -18,6 +18,7 @@ import { UnitOfWorkRequiredError } from '../unit-of-work.js';
 import { AGENT_SESSIONS } from './agent-sessions.js';
 import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
 import { APPLICANT_NOTES } from './applicant-notes.js';
+import { KIT_TEMPLATES, MEMBER_KITS, RELEASE_REMINDERS } from './kits.js';
 import { APPLICATIONS } from './applications.js';
 import { MemoryAssetTables } from './assets.js';
 import { BRIEFS } from './briefs.js';
@@ -76,6 +77,9 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #applicantNotes: MemoryTable<ProjectRow>;
   readonly #pageVisits: MemoryTable<ProjectRow>;
   readonly #pageVisitors: MemoryTable<ProjectRow>;
+  readonly #kitTemplates: MemoryTable<ProjectRow>;
+  readonly #memberKits: MemoryTable<ProjectRow>;
+  readonly #releaseReminders: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -105,6 +109,9 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#applicantNotes = new MemoryTable(store, APPLICANT_NOTES);
     this.#pageVisits = new MemoryTable(store, PAGE_VISITS);
     this.#pageVisitors = new MemoryTable(store, PAGE_VISITORS);
+    this.#kitTemplates = new MemoryTable(store, KIT_TEMPLATES);
+    this.#memberKits = new MemoryTable(store, MEMBER_KITS);
+    this.#releaseReminders = new MemoryTable(store, RELEASE_REMINDERS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -148,7 +155,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     // sessions and the proposals they came from, its chat and read markers, its files and links
     // (their stored objects discarded), the notifications about it, the agent tokens limited to
     // it, its briefs, its roles and the applications to them (their files with the rest, and the
-    // owners' notes on them), and its page's visits and visitors.
+    // owners' notes on them), its page's visits and visitors, and its kit: the template, each
+    // member's own and release day's reminders.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -174,6 +182,9 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#applicantNotes,
       this.#pageVisits,
       this.#pageVisitors,
+      this.#kitTemplates,
+      this.#memberKits,
+      this.#releaseReminders,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;

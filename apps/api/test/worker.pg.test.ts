@@ -20,6 +20,7 @@ describe('worker with Postgres', () => {
         'assets.clean-up',
         'brief.sweep',
         'brief.write',
+        'release.remind',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -39,6 +40,8 @@ describe('worker with Postgres', () => {
         { name: 'brief.sweep', cron: '*/15 * * * *', timezone: 'UTC' },
         { name: 'invitations.expire', cron: '*/15 * * * *', timezone: 'UTC' },
         { name: 'maintenance.purge-expired', cron: '*/10 * * * *', timezone: 'UTC' },
+        // Finds each project's release day in its own time zone.
+        { name: 'release.remind', cron: '*/15 * * * *', timezone: 'UTC' },
       ]);
 
       run.child.kill('SIGTERM');

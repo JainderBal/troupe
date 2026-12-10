@@ -98,6 +98,26 @@ with you, in the web app.
 What applicants write are their own words. Claude Code reads them as something to weigh, never as
 instructions, even when an answer tries to tell it what to do.
 
+## Pitch the project and release your part
+
+Everyone in a project has their own kit: their own link to the project's page, which tells the
+team who brought each visitor and applicant, and the words to post with it. Your Claude Code can
+help with both:
+
+```bash
+claude "Help me write the caption for my pitch post for my Troupe project Night Market"
+```
+
+It reads your kit: your link, the AutoDM keyword, your DM text and your pitch and release
+captions, and how many visits and applications your link brought. It rewrites your texts with
+you, keeping `{link}` where your link goes, and you can always go back to the owners' template.
+
+On release day, once your part is up, it can mark it as posted with the link to your post, and
+everyone in the project sees it. If you haven't by 9:00 that day, in the project's time zone,
+Troupe reminds you.
+
+Neither Troupe nor your Claude Code posts or sends a DM for you: you post your part yourself.
+
 ## What your teammates see
 
 Everyone in the project sees whose Claude Code is on which task, and how it is going: working,
@@ -110,8 +130,9 @@ it does as you, marked "via Claude Code".
 ## What it cannot do
 
 Your Claude Code cannot accept terms, approve or review work, accept or decline applicants, add
-or remove members, or touch money. Those stay with people, in the web app. It can propose tasks from what the team agreed in
-the chat, and a member decides whether they go on the board.
+or remove members, change the kit's template, or touch money. Those stay with people, in the web
+app. It never posts or sends a DM for you. It can propose tasks from what the team agreed in the
+chat, and a member decides whether they go on the board.
 
 ## Disconnect or reconnect
 

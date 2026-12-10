@@ -385,6 +385,21 @@ export function applicationContract(name: string, create: () => Promise<Applicat
       expect(await harness.applications.appliedSince(ada, minutes(1))).toEqual([]);
     });
 
+    it("counts the applications a member's link brought, whatever became of them (#52)", async () => {
+      await inserted(
+        application({ referredBy: referrer }),
+        closed(
+          application({ applicantId: grace, roleId: grip, referredBy: referrer }),
+          'declined',
+          owner,
+        ),
+        application({ applicantId: owner, projectId: album, roleId: singer }),
+      );
+
+      expect(await harness.applications.countReferred(referrer)).toBe(2);
+      expect(await harness.applications.countReferred(ownership.id)).toBe(0);
+    });
+
     it('knows when an owner is reviewing an applicant: an open application to their project', async () => {
       await inserted(application(), closed(application({ applicantId: grace }), 'declined', owner));
 

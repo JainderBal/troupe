@@ -26,6 +26,8 @@ export const NOTIFICATION_TYPES = [
   'application_declined',
   /** To the applicant: the owners accepted them, so they are joining the project (#94). */
   'application_accepted',
+  /** It's release day, and you haven't marked your part as posted (#52). */
+  'release_day',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -70,6 +72,11 @@ export interface ApplicationNoticeData {
   readonly roleTitle: string | null;
 }
 
+/** The day everyone releases their part, in the project's time zone (`YYYY-MM-DD`). */
+export interface ReleaseDayData {
+  readonly releaseDate: string;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -80,6 +87,7 @@ export interface NotificationDataByType {
   readonly application_received: ApplicationNoticeData;
   readonly application_declined: ApplicationNoticeData;
   readonly application_accepted: ApplicationNoticeData;
+  readonly release_day: ReleaseDayData;
 }
 
 /** A type with its data. */
@@ -152,6 +160,7 @@ export const NOTIFYING_EVENT_TYPES = [
   'application.submitted',
   'application.declined',
   'application.accepted',
+  'release.reminded',
   'member.left',
   'user.deleted',
 ] as const;
@@ -315,6 +324,17 @@ export function noticeOf(event: DomainEvent): Notice | null {
         event,
         { type: 'application_accepted', data },
         { kind: 'applicant', applicationId: data.applicationId, status: 'accepted' },
+      );
+    }
+    case 'release.reminded': {
+      const releaseDate = event.payload.releaseDate;
+      if (typeof releaseDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
+        throw malformed(event, 'releaseDate');
+      }
+      return notify(
+        event,
+        { type: 'release_day', data: { releaseDate } },
+        { kind: 'users', userIds: [idAt(event, 'userId')] },
       );
     }
     case 'member.left':

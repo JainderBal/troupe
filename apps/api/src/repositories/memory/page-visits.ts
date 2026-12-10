@@ -77,6 +77,15 @@ export class MemoryPageVisitRepository implements PageVisitRepository {
     );
   }
 
+  memberTotal(projectId: string, memberId: string): Promise<number> {
+    return Promise.resolve(
+      this.#visits
+        .all()
+        .filter((row) => row.projectId === projectId && row.memberId === memberId)
+        .reduce((total, row) => total + row.visits, 0),
+    );
+  }
+
   salt(day: string, candidate: string): Promise<string> {
     const stored = this.#salts.get(day);
     if (stored !== null) return Promise.resolve(stored.salt);

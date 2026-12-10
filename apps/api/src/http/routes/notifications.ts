@@ -12,6 +12,7 @@ import { actorOf } from '../middleware/authentication.js';
 import { PageQuerySchema, problemResponses } from '../schemas.js';
 import type { AppEnv } from '../types.js';
 import { PersonSchema, toPerson } from './invitations.js';
+import { IsoDate } from './terms.js';
 
 const RETENTION_DAYS = NOTIFICATION_RETENTION_MS / (24 * 60 * 60_000);
 
@@ -150,6 +151,22 @@ const ApplicationAcceptedSchema = z
       'see the plan and the work.',
   });
 
+const ReleaseDaySchema = z
+  .object({
+    ...common,
+    type: z.literal('release_day'),
+    data: z.object({
+      releaseDate: IsoDate.openapi({
+        description: "The release date, in the project's time zone.",
+      }),
+    }),
+  })
+  .openapi('ReleaseDayNotification', {
+    description:
+      "It is the project's release day (#52), and you haven't marked your part as posted. The " +
+      "actor is null: Troupe reminds you, once, from 9:00 in the project's time zone.",
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -160,6 +177,7 @@ const NotificationSchema = z
     ApplicationReceivedSchema,
     ApplicationDeclinedSchema,
     ApplicationAcceptedSchema,
+    ReleaseDaySchema,
   ])
   .openapi('Notification');
 

@@ -133,4 +133,10 @@ export class MemoryApplicationRepository implements ApplicationRepository {
         ),
     );
   }
+
+  countReferred(membershipId: string): Promise<number> {
+    return Promise.resolve(
+      this.#rows.all().filter(({ referredBy }) => referredBy === membershipId).length,
+    );
+  }
 }

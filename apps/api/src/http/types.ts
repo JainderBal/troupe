@@ -11,6 +11,7 @@ import type { AgentCaller } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { ClaudeCodeService } from '../services/claude-code.js';
 import type { ApplicantNoteService } from '../services/applicant-notes.js';
+import type { KitService } from '../services/kits.js';
 import type { ApplicationService } from '../services/applications.js';
 import type { AssetService } from '../services/assets.js';
 import type { ChatService } from '../services/chat.js';
@@ -116,6 +117,8 @@ export interface HttpDeps {
   readonly applications: ApplicationService;
   /** The owners' notes on applications (#96). */
   readonly applicantNotes: ApplicantNoteService;
+  /** Each member's pitch and release kit (#52). */
+  readonly kits: KitService;
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;

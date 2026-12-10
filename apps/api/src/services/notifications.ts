@@ -49,6 +49,7 @@ import {
   applicationReceivedEmail,
   assignmentEmail,
   mentionEmail,
+  releaseDayEmail,
   suggestionEmail,
   termsWaitingEmail,
 } from './email/notifications.js';
@@ -265,8 +266,10 @@ export class NotificationService {
       notice.recipients,
       await memberships.list(notice.projectId),
     );
-    // Nobody hears about what they did themselves, through their own Claude Code included.
-    const userIds = [...new Set(resolved.userIds)].filter((userId) => userId !== event.actorId);
+    // Nobody hears about what they did themselves, through their own Claude Code included. What
+    // Troupe did on their behalf, such as reminding them of release day (#52), isn't their doing.
+    const self = event.via === 'system' ? null : event.actorId;
+    const userIds = [...new Set(resolved.userIds)].filter((userId) => userId !== self);
     if (userIds.length === 0) return NOTHING;
     const people = new Map(
       (await users.getMany([...userIds, event.actorId])).map((user) => [user.id, user]),
@@ -446,6 +449,15 @@ export class NotificationService {
         const data = { ...common, roleTitle: content.data.roleTitle };
         return (await email.queue({ to, template: applicationAcceptedEmail, data })).queued;
       }
+      case 'release_day': {
+        const data = {
+          projectTitle: project.title,
+          releaseDate: content.data.releaseDate,
+          url: common.url,
+          settingsUrl: common.settingsUrl,
+        };
+        return (await email.queue({ to, template: releaseDayEmail, data })).queued;
+      }
     }
   }
 
@@ -487,6 +499,9 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
     case 'application_received':
       return { ...actor, handle: null, avatarUrl: null };
     case 'application_declined':
+      return null;
+    // Troupe reminds them (#52), on no one's behalf.
+    case 'release_day':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':

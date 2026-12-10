@@ -91,6 +91,7 @@ describe('createContainer', () => {
         ['invitations.expire', { cron: '*/15 * * * *', payload: {} }],
         ['assets.clean-up', { cron: '*/15 * * * *', payload: {} }],
         ['brief.sweep', { cron: '*/15 * * * *', payload: {} }],
+        ['release.remind', { cron: '*/15 * * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});
