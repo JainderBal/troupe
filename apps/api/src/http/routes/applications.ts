@@ -154,6 +154,7 @@ const review = {
   decidedBy: z.uuid().nullable().openapi({
     description: 'Who closed it: an owner, or the applicant withdrawing it.',
   }),
+  fileCount: z.number().int().openapi({ description: 'How many files the applicant sent.' }),
 };
 
 const ApplicationReviewSchema = z
@@ -527,6 +528,7 @@ function toReview({
   roleTitle,
   applicant,
   referrer,
+  fileCount,
 }: ApplicationReview): z.infer<typeof ApplicationReviewSchema> {
   return {
     id: application.id,
@@ -548,6 +550,7 @@ function toReview({
     status: application.status,
     ...sentOf(application),
     decidedBy: application.decidedBy,
+    fileCount,
   };
 }
 

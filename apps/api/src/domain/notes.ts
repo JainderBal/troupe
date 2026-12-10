@@ -22,15 +22,16 @@ export interface Note {
 }
 
 /**
- * Checks a note's words: Markdown, cleaned with its line breaks kept, never empty.
+ * Checks a note's words: Markdown, cleaned with its line breaks kept, never empty, and at most
+ * `maxLength` characters: a task's note's, unless a note on something else says otherwise.
  *
  * @throws Validation `note_invalid` (`body_empty`, `body_too_long`)
  */
-export function parseNoteBody(input: string): string {
+export function parseNoteBody(input: string, maxLength = MAX_NOTE_LENGTH): string {
   const body = cleanText(input);
   if (body.length === 0) throw noteInvalid('body_empty', 'Write the note.');
-  if (textLength(body) > MAX_NOTE_LENGTH) {
-    throw noteInvalid('body_too_long', `A note has at most ${String(MAX_NOTE_LENGTH)} characters.`);
+  if (textLength(body) > maxLength) {
+    throw noteInvalid('body_too_long', `A note has at most ${String(maxLength)} characters.`);
   }
   return body;
 }

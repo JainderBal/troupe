@@ -259,6 +259,23 @@ export class PostgresAssetRepository implements AssetRepository {
     return rows.map(toAsset);
   }
 
+  async applicationFileCounts(
+    applicationIds: readonly string[],
+  ): Promise<ReadonlyMap<string, number>> {
+    if (applicationIds.length === 0) return new Map();
+    const rows = await this.#uow
+      .executor()
+      .select({ applicationId: assets.applicationId, count: sql<number>`count(*)::int` })
+      .from(assets)
+      .where(inArray(assets.applicationId, [...applicationIds]))
+      .groupBy(assets.applicationId);
+    return new Map(
+      rows.flatMap(({ applicationId, count }) =>
+        applicationId === null ? [] : [[applicationId, count] as const],
+      ),
+    );
+  }
+
   async attachToApplication(
     application: Pick<Application, 'id' | 'projectId' | 'applicantId'>,
     ids: readonly string[],

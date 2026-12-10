@@ -16,7 +16,10 @@ export interface NoteRepository {
   list(projectId: string, taskId: string, query: NoteQuery): Promise<Note[]>;
 }
 
-/** Newest first; ties by id, highest first, as Postgres orders them. */
-export function newestNotesFirst(a: Note, b: Note): number {
+/** Newest first; ties by id, highest first, as Postgres orders them: a task's notes or others. */
+export function newestNotesFirst(
+  a: Pick<Note, 'createdAt' | 'id'>,
+  b: Pick<Note, 'createdAt' | 'id'>,
+): number {
   return b.createdAt.getTime() - a.createdAt.getTime() || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0);
 }

@@ -41,6 +41,7 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'page.close': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'role.manage': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'application.read': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'application.note': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'application.decide': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'member.manage': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'member.show': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
@@ -73,9 +74,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
 
 /**
  * What a creator's own Claude Code may never do (#26), however far the agents' allowlist grows:
- * change or end the project, see or change who can reach its page, write its roles, put its
- * person on the page or take them off it, manage members or invitations, negotiate terms, or lift
- * a review.
+ * change or end the project, see or change who can reach its page, write its roles, decide on an
+ * application (#96), put its person on the page or take them off it, manage members or
+ * invitations, negotiate terms, or lift a review.
  * Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
  * service refuses agents itself.
  */
@@ -89,7 +90,6 @@ const PERSON_ONLY: readonly Action[] = [
   'page.open',
   'page.close',
   'role.manage',
-  'application.read',
   'application.decide',
   'member.manage',
   'member.show',
@@ -160,7 +160,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it('lets agents read, work on tasks, propose tasks, add notes, post and keep links', () => {
+  it('lets agents read, work on tasks, propose tasks, add notes, post, keep links and review applicants', () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -169,6 +169,8 @@ describe('the permission policy', () => {
       'note.add',
       'message.post',
       'asset.add',
+      'application.read',
+      'application.note',
     ]);
   });
 
@@ -254,10 +256,13 @@ describe('permissionsOf', () => {
       actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
       ownActions: ['terms.withdraw'],
     });
+    // An owner's agent also reviews applicants (#96).
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: [
         'project.read',
         'workspace.read',
+        'application.read',
+        'application.note',
         'task.update',
         'task.propose',
         'note.add',

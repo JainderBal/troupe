@@ -17,6 +17,7 @@ import type {
 import { UnitOfWorkRequiredError } from '../unit-of-work.js';
 import { AGENT_SESSIONS } from './agent-sessions.js';
 import { AGENT_TOOL_CALLS } from './agent-tool-calls.js';
+import { APPLICANT_NOTES } from './applicant-notes.js';
 import { APPLICATIONS } from './applications.js';
 import { MemoryAssetTables } from './assets.js';
 import { BRIEFS } from './briefs.js';
@@ -72,6 +73,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #briefs: MemoryTable<ProjectRow>;
   readonly #roles: MemoryTable<ProjectRow>;
   readonly #applications: MemoryTable<ProjectRow>;
+  readonly #applicantNotes: MemoryTable<ProjectRow>;
   readonly #pageVisits: MemoryTable<ProjectRow>;
   readonly #pageVisitors: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
@@ -100,6 +102,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#briefs = new MemoryTable(store, BRIEFS);
     this.#roles = new MemoryTable(store, ROLES);
     this.#applications = new MemoryTable(store, APPLICATIONS);
+    this.#applicantNotes = new MemoryTable(store, APPLICANT_NOTES);
     this.#pageVisits = new MemoryTable(store, PAGE_VISITS);
     this.#pageVisitors = new MemoryTable(store, PAGE_VISITORS);
     this.#assets = new MemoryAssetTables(store);
@@ -144,8 +147,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     // activity, tasks (and its task counter) with their ops details, checklists, notes, agent
     // sessions and the proposals they came from, its chat and read markers, its files and links
     // (their stored objects discarded), the notifications about it, the agent tokens limited to
-    // it, its briefs, its roles and the applications to them (their files with the rest), and its
-    // page's visits and visitors.
+    // it, its briefs, its roles and the applications to them (their files with the rest, and the
+    // owners' notes on them), and its page's visits and visitors.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -168,6 +171,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#briefs,
       this.#roles,
       this.#applications,
+      this.#applicantNotes,
       this.#pageVisits,
       this.#pageVisitors,
     ]) {

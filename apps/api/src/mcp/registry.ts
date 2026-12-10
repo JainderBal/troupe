@@ -3,6 +3,8 @@ import type { SessionEffect } from '../services/agent-activity.js';
 import type { AgentCaller, AgentCallService } from '../services/agent-calls.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AgentWorkService } from '../services/agent-work.js';
+import type { ApplicantNoteService } from '../services/applicant-notes.js';
+import type { ApplicationService } from '../services/applications.js';
 import type { BriefService } from '../services/briefs.js';
 import type { ChatService } from '../services/chat.js';
 import type { NoteService } from '../services/notes.js';
@@ -18,6 +20,8 @@ export interface McpServices {
   readonly agentCalls: AgentCallService;
   readonly agentTokens: AgentTokenService;
   readonly agentWork: AgentWorkService;
+  readonly applicantNotes: ApplicantNoteService;
+  readonly applications: ApplicationService;
   readonly briefs: BriefService;
   readonly chat: ChatService;
   readonly notes: NoteService;

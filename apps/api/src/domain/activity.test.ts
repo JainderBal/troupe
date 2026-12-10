@@ -84,6 +84,11 @@ describe('objectOf', () => {
       { kind: 'task_proposal', id: OBJECT },
     ],
     ['note.added', { noteId: PROJECT, taskId: OBJECT }, { kind: 'task', id: OBJECT }],
+    [
+      'applicant_note.added',
+      { noteId: PROJECT, applicationId: OBJECT, applicantId: PROJECT },
+      { kind: 'application', id: OBJECT },
+    ],
     ['role.closed', { roleId: OBJECT, title: 'Editor' }, { kind: 'role', id: OBJECT }],
   ])('finds what %s is about', (type, payload, object) => {
     expect(objectOf({ type, projectId: PROJECT, payload })).toEqual(object);

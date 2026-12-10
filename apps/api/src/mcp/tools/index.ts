@@ -1,6 +1,7 @@
 import { TOOL_NAME } from '../../domain/agent-calls.js';
 import type { AgentTool, McpServices } from '../registry.js';
 import { accountTools } from './account.js';
+import { applicationTools } from './applications.js';
 import { briefTools } from './briefs.js';
 import { chatTools } from './chat.js';
 import { noteTools } from './notes.js';
@@ -15,6 +16,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
     ...accountTools(services),
     ...projectTools(services),
     ...roleTools(services),
+    ...applicationTools(services),
     ...briefTools(services),
     ...taskTools(services),
     ...noteTools(services),

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { ApplicantNote } from '../../src/domain/applicant-notes.js';
 import type { Application, ApplicationStatus } from '../../src/domain/applications.js';
 import type { Asset } from '../../src/domain/assets.js';
 import type { Membership, Role as MemberRole } from '../../src/domain/projects.js';
@@ -8,6 +9,7 @@ import type {
   ApplicationQuery,
   ApplicationRepository,
 } from '../../src/repositories/applications.js';
+import type { ApplicantNoteRepository } from '../../src/repositories/applicant-notes.js';
 import type { AssetRepository } from '../../src/repositories/assets.js';
 import type { MembershipRepository, ProjectRepository } from '../../src/repositories/projects.js';
 import type { RoleRepository } from '../../src/repositories/roles.js';
@@ -15,6 +17,8 @@ import type { UserRepository } from '../../src/repositories/users.js';
 
 export interface ApplicationHarness {
   readonly applications: ApplicationRepository;
+  /** The owners' notes on them (#96). */
+  readonly applicantNotes: ApplicantNoteRepository;
   /** For the files sent with them. */
   readonly assets: AssetRepository;
   /** For the projects and roles applied to, the people applying, and the members referring them. */
@@ -453,6 +457,32 @@ export function applicationContract(name: string, create: () => Promise<Applicat
       expect(await harness.assets.get(film, projects.id)).toEqual(projects);
     });
 
+    it('counts the files that went in with each application, leaving out those with none', async () => {
+      const [open, other, bare] = [
+        application(),
+        application({ applicantId: grace }),
+        application({ applicantId: member, roleId: grip }),
+      ];
+      await inserted(open, other, bare);
+      await stored(
+        applicationFile(1, { applicationId: open.id }),
+        applicationFile(2, { applicationId: open.id }),
+        applicationFile(3, { applicationId: other.id, addedBy: grace }),
+        applicationFile(4),
+      );
+
+      const counts = await harness.assets.applicationFileCounts([open.id, bare.id, other.id]);
+
+      expect(new Map(counts)).toEqual(
+        new Map([
+          [open.id, 2],
+          [other.id, 1],
+        ]),
+      );
+      expect((await harness.assets.applicationFileCounts([open.id])).get(other.id)).toBeUndefined();
+      expect(await harness.assets.applicationFileCounts([])).toEqual(new Map());
+    });
+
     it('saves an application file once its upload completes', async () => {
       const upload = unfinishedFile(1);
       await stored(upload);
@@ -491,12 +521,15 @@ export function applicationContract(name: string, create: () => Promise<Applicat
       );
     });
 
-    it('lets its applications go with their project, their files with them', async () => {
+    it('lets its applications go with their project, their files and notes with them', async () => {
       const gone = application();
       const kept = application({ projectId: album, roleId: singer });
       await inserted(gone, kept);
       const file = applicationFile(1, { applicationId: gone.id });
       await stored(file);
+      await harness.applicantNotes.insert(note(gone, 1));
+      const keptNote = note(kept, 2, { projectId: album, authorId: rival });
+      await harness.applicantNotes.insert(keptNote);
 
       await harness.projects.delete(film);
 
@@ -504,6 +537,61 @@ export function applicationContract(name: string, create: () => Promise<Applicat
       expect(await harness.applications.get(kept.id)).toEqual(kept);
       expect(await harness.assets.applicationFiles(gone.id)).toEqual([]);
       expect(await harness.assets.discardedKeys(10)).toEqual([file.file!.key]);
+      const all = { before: null, limit: 10 };
+      expect(await harness.applicantNotes.list(gone.id, all)).toEqual([]);
+      expect(await harness.applicantNotes.list(kept.id, all)).toEqual([keptNote]);
+    });
+
+    /** A note by the film's owner on an application, `n` minutes in, with the id `n`. */
+    function note(
+      on: Application,
+      n: number,
+      overrides: Partial<ApplicantNote> = {},
+    ): ApplicantNote {
+      return {
+        id: id(n),
+        projectId: on.projectId,
+        applicationId: on.id,
+        authorId: owner,
+        body: `Note ${String(n)}: strong reel.`,
+        via: 'web',
+        createdAt: minutes(n),
+        ...overrides,
+      };
+    }
+
+    describe('notes on applicants (#96)', () => {
+      it("lists an application's notes newest first, in pages, and only that application's", async () => {
+        const open = application();
+        const other = application({ applicantId: grace });
+        await inserted(open, other);
+        const first = note(open, 1);
+        const byClaude = note(open, 2, { via: 'claude_code' });
+        // Two at the same time: the higher id first, as Postgres orders them.
+        const tieLow = note(open, 3, { createdAt: minutes(5) });
+        const tieHigh = note(open, 4, { createdAt: minutes(5) });
+        const elsewhere = note(other, 5);
+        for (const row of [tieLow, first, elsewhere, byClaude, tieHigh]) {
+          await harness.applicantNotes.insert(row);
+        }
+
+        const page = await harness.applicantNotes.list(open.id, { before: null, limit: 10 });
+
+        expect(page).toEqual([tieHigh, tieLow, byClaude, first]);
+        expect(await harness.applicantNotes.list(open.id, { before: null, limit: 1 })).toEqual([
+          tieHigh,
+          tieLow,
+        ]);
+        expect(
+          await harness.applicantNotes.list(open.id, {
+            before: { createdAt: tieLow.createdAt, id: tieLow.id },
+            limit: 10,
+          }),
+        ).toEqual([byClaude, first]);
+        expect(await harness.applicantNotes.list(other.id, { before: null, limit: 10 })).toEqual([
+          elsewhere,
+        ]);
+      });
     });
   });
 }

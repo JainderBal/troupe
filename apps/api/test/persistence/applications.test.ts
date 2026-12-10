@@ -1,3 +1,4 @@
+import { MemoryApplicantNoteRepository } from '../../src/repositories/memory/applicant-notes.js';
 import { MemoryApplicationRepository } from '../../src/repositories/memory/applications.js';
 import { MemoryAssetRepository } from '../../src/repositories/memory/assets.js';
 import {
@@ -16,6 +17,7 @@ applicationContract('memory', () => {
   const unitOfWork = new MemoryUnitOfWork(store, new MemoryLogger());
   return Promise.resolve({
     applications: new MemoryApplicationRepository(store),
+    applicantNotes: new MemoryApplicantNoteRepository(store),
     assets: new MemoryAssetRepository(store),
     projects: new MemoryProjectRepository(store, unitOfWork),
     memberships: new MemoryMembershipRepository(store),

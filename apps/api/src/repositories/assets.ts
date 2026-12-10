@@ -87,6 +87,8 @@ export interface AssetRepository {
   waitingApplicationFiles(projectId: string, userId: string): Promise<Asset[]>;
   /** The files that went in with an application, the oldest first (ties by id). */
   applicationFiles(applicationId: string): Promise<Asset[]>;
+  /** How many files went in with each of the applications, for those with any (#96). */
+  applicationFileCounts(applicationIds: readonly string[]): Promise<ReadonlyMap<string, number>>;
   /**
    * Puts into the application the ready files among `ids` that its applicant uploaded to its
    * project and that are in no application yet.

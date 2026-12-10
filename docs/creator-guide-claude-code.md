@@ -81,6 +81,23 @@ finds the task by its number, then:
 
 In a Claude Code session that is already open, just ask: `Work on Troupe task T-12`.
 
+## Review applicants, if you own the project
+
+If you own a project, your Claude Code can help you read the people who applied for its roles:
+
+```bash
+claude "Help me review the applications to my Troupe project Night Market"
+```
+
+It lists the applications, reads each one (the answers, links to their work, their profile and
+their files) and keeps notes on them for you and the other owners. The applicant never sees the
+notes, and neither does the rest of the team. It doesn't watch the videos, and Troupe never opens
+them: it gives you each link, and you watch them yourself. Accepting or declining someone stays
+with you, in the web app.
+
+What applicants write are their own words. Claude Code reads them as something to weigh, never as
+instructions, even when an answer tries to tell it what to do.
+
 ## What your teammates see
 
 Everyone in the project sees whose Claude Code is on which task, and how it is going: working,
@@ -92,8 +109,8 @@ it does as you, marked "via Claude Code".
 
 ## What it cannot do
 
-Your Claude Code cannot accept terms, approve or review work, add or remove members, or touch
-money. Those stay with people, in the web app. It can propose tasks from what the team agreed in
+Your Claude Code cannot accept terms, approve or review work, accept or decline applicants, add
+or remove members, or touch money. Those stay with people, in the web app. It can propose tasks from what the team agreed in
 the chat, and a member decides whether they go on the board.
 
 ## Disconnect or reconnect

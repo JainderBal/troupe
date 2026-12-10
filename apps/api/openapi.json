@@ -849,6 +849,7 @@
                 "page.close",
                 "role.manage",
                 "application.read",
+                "application.note",
                 "application.decide",
                 "member.manage",
                 "member.show",
@@ -896,6 +897,7 @@
                 "page.close",
                 "role.manage",
                 "application.read",
+                "application.note",
                 "application.decide",
                 "member.manage",
                 "member.show",
@@ -3773,6 +3775,10 @@
             ],
             "format": "uuid",
             "description": "Who closed it: an owner, or the applicant withdrawing it."
+          },
+          "fileCount": {
+            "type": "integer",
+            "description": "How many files the applicant sent."
           }
         },
         "required": [
@@ -3788,7 +3794,8 @@
           "declineMessage",
           "createdAt",
           "decidedAt",
-          "decidedBy"
+          "decidedBy",
+          "fileCount"
         ],
         "description": "One of the project's applications."
       },
@@ -3948,6 +3955,10 @@
             "format": "uuid",
             "description": "Who closed it: an owner, or the applicant withdrawing it."
           },
+          "fileCount": {
+            "type": "integer",
+            "description": "How many files the applicant sent."
+          },
           "files": {
             "type": "array",
             "items": {
@@ -3969,6 +3980,7 @@
           "createdAt",
           "decidedAt",
           "decidedBy",
+          "fileCount",
           "files"
         ],
         "description": "One of the project's applications, with the files the applicant sent."
@@ -3984,6 +3996,90 @@
             "description": "Up to 1000 characters for the applicant, who reads it with their application. It is never emailed."
           }
         },
+        "additionalProperties": false
+      },
+      "ApplicantNotePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApplicantNote"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "ApplicantNote": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "applicationId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "author": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who wrote it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "body": {
+            "type": "string",
+            "description": "Markdown. Render it as untrusted text.",
+            "example": "Quick to reply. Ask about night shoots."
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code"
+            ],
+            "description": "How it was written: `web` in the app, `claude_code` by the author's own Claude Code."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "applicationId",
+          "author",
+          "body",
+          "via",
+          "createdAt"
+        ],
+        "description": "An owner's note on an application. Its applicant never sees it."
+      },
+      "NewApplicantNote": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Markdown, up to 4000 characters; not blank.",
+            "example": "Quick to reply. Ask about night shoots."
+          }
+        },
+        "required": [
+          "body"
+        ],
         "additionalProperties": false
       },
       "AgreementPage": {
@@ -14781,6 +14877,270 @@
           },
           "503": {
             "description": "Not set up on this server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/applications/{applicationId}/notes": {
+      "get": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "The notes on an application",
+        "description": "What the project's owners, and their own Claude Code, made of the application: newest first. Owners only; the applicant never sees them. Nobody reads or writes the notes on their own application (403 `own_application`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "applicationId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of notes.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicantNotePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Applications"
+        ],
+        "summary": "Add a note on an application",
+        "description": "Owners only, on the web or through their own Claude Code, on an application in any status. A note stays as written: add another to correct it. It reaches the owners in the activity feed, and notifies nobody. Nobody reads or writes the notes on their own application (403 `own_application`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "applicationId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewApplicantNote"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new note.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApplicantNote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
             "content": {
               "application/problem+json": {
                 "schema": {
