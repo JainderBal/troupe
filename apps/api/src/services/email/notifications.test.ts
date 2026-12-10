@@ -6,6 +6,7 @@ import {
   assignmentEmail,
   changesRequestedEmail,
   mentionEmail,
+  reconciliationMismatchEmail,
   releaseDayEmail,
   submissionApprovedEmail,
   suggestionEmail,
@@ -180,6 +181,25 @@ describe('notification emails', () => {
     );
   });
 
+  it("tells owners their payments don't match Stripe's, and how many differences, not which", () => {
+    const rendered = renderEmail(reconciliationMismatchEmail, { ...common, mismatches: 2 });
+    expect(rendered.subject).toBe("Payments in Spring & Summer don't match Stripe's records");
+    expect(rendered.text).toContain(
+      `Troupe checked the payments of "Spring & Summer" against Stripe's records and found 2 ` +
+        "differences it couldn't fix.",
+    );
+    expect(rendered.text).toContain(
+      'See what differs here:\nhttps://app.troupe.test/notifications\n',
+    );
+    expect(rendered.html).toContain(
+      "<p>Troupe checked the payments of <strong>Spring &amp; Summer</strong> against Stripe's records and found 2 differences it couldn't fix.</p>",
+    );
+    expect(rendered.text).not.toContain('Lovelace');
+    expect(renderEmail(reconciliationMismatchEmail, { ...common, mismatches: 1 }).text).toContain(
+      'found one difference it',
+    );
+  });
+
   it('says why it was sent, and where to choose which arrive', () => {
     for (const rendered of [
       renderEmail(mentionEmail, { ...common, place: 'project' }),
@@ -188,6 +208,7 @@ describe('notification emails', () => {
       renderEmail(applicationAcceptedEmail, { ...common, roleTitle: 'Editor' }),
       renderEmail(submissionApprovedEmail, { ...common, taskTitle: 'Cut' }),
       renderEmail(changesRequestedEmail, { ...common, taskTitle: 'Cut' }),
+      renderEmail(reconciliationMismatchEmail, { ...common, mismatches: 1 }),
       renderEmail(releaseDayEmail, {
         projectTitle: 'Spring & Summer',
         releaseDate: '2027-03-12',

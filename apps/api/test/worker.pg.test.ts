@@ -22,6 +22,8 @@ describe('worker with Postgres', () => {
         'brief.write',
         'release.remind',
         'stripe.event',
+        'ledger.fee',
+        'ledger.reconcile',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -40,6 +42,8 @@ describe('worker with Postgres', () => {
         // Finds each project's morning in its own time zone.
         { name: 'brief.sweep', cron: '*/15 * * * *', timezone: 'UTC' },
         { name: 'invitations.expire', cron: '*/15 * * * *', timezone: 'UTC' },
+        // Compares the ledger with Stripe once a day, at a quiet minute.
+        { name: 'ledger.reconcile', cron: '23 4 * * *', timezone: 'UTC' },
         { name: 'maintenance.purge-expired', cron: '*/10 * * * *', timezone: 'UTC' },
         // Finds each project's release day in its own time zone.
         { name: 'release.remind', cron: '*/15 * * * *', timezone: 'UTC' },

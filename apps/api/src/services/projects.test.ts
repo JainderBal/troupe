@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Conflict, Forbidden, InvalidState, NotFound, Validation } from '../domain/errors.js';
+import { paymentMetadata } from '../domain/ledger.js';
 import { type Action, ACTIONS } from '../domain/policies.js';
 import type { Project } from '../domain/projects.js';
 import type { Actor } from '../domain/users.js';
@@ -289,6 +290,27 @@ describe('ProjectService', () => {
       await expect(memory.projects.get(ada, created.id)).rejects.toThrow(NotFound);
     });
 
+    it('keeps a project that has taken money, which Troupe keeps a record of (#39)', async () => {
+      const ada = await signIn('ada');
+      const created = await project(ada);
+      const paid = memory.payments!.pay({
+        amountCents: 2_500,
+        metadata: paymentMetadata({
+          projectId: created.id,
+          kind: 'pledge',
+          sourceKey: 'own_channels',
+          originId: null,
+          refCode: null,
+        }),
+      });
+      await memory.ledger.recordPayment(paid.id);
+
+      await expect(memory.projects.delete(ada, created.id)).rejects.toMatchObject({
+        code: 'project_has_income',
+      });
+      expect(await memory.projectRepository.get(created.id)).not.toBeNull();
+    });
+
     it('keeps a project others are in, or one that got going', async () => {
       const [ada, grace] = [await signIn('ada'), await signIn('grace')];
       const shared = await project(ada, grace);
@@ -346,6 +368,7 @@ describe('ProjectService', () => {
           'message.post',
           'chat.mark_read',
           'asset.add',
+          'money.read',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
@@ -382,7 +405,8 @@ describe('ProjectService', () => {
         ownActions: ['terms.withdraw'],
       });
       await setStatus(created.id, 'done');
-      // Reading, and taking the page (#90) or yourself off it (#92) out of reach.
+      // Reading, taking the page (#90) or yourself off it (#92) out of reach, and the money, which
+      // still comes and goes once the work is over (#39).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -392,6 +416,8 @@ describe('ProjectService', () => {
           'application.read',
           'member.hide',
           'chat.mark_read',
+          'money.read',
+          'money.reconcile',
         ],
       });
     });
