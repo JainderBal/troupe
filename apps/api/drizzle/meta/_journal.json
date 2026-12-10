@@ -302,6 +302,13 @@
       "when": 1796874050724,
       "tag": "0042_stripe_events",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796877162806,
+      "tag": "0043_ledger",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,243 @@
+import { and, asc, desc, eq, gte, lt, type SQL, sql } from 'drizzle-orm';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
+import type {
+  Holding,
+  Income,
+  LedgerEntry,
+  Reconciliation,
+  Settlement,
+} from '../../domain/ledger.js';
+import type { TimePosition } from '../../domain/pagination.js';
+import type {
+  IncomeQuery,
+  IncomeRepository,
+  LedgerQuery,
+  LedgerRepository,
+  ReconciliationQuery,
+  ReconciliationRepository,
+} from '../../repositories/ledger.js';
+import { income, ledgerEntries, reconciliations } from './schema/ledger.js';
+import type { PostgresUnitOfWork } from './unit-of-work.js';
+
+type IncomeRow = typeof income.$inferSelect;
+type EntryRow = typeof ledgerEntries.$inferSelect;
+type ReconciliationRow = typeof reconciliations.$inferSelect;
+
+/** Rows that come after `at`, newest first, by a time column and the id. */
+function olderThan(time: AnyPgColumn, id: AnyPgColumn, at: TimePosition): SQL {
+  return sql`(${time}, ${id}) < (${at.createdAt.toISOString()}::timestamptz, ${at.id}::uuid)`;
+}
+
+function toIncomeRow(value: Income): IncomeRow {
+  const { settlement, ...rest } = value;
+  return {
+    ...rest,
+    balanceTransactionId: settlement?.balanceTransactionId ?? null,
+    grossCents: settlement?.grossCents ?? null,
+    feeCents: settlement?.feeCents ?? null,
+    netCents: settlement?.netCents ?? null,
+    settledCurrency: settlement?.currency ?? null,
+  };
+}
+
+function toIncome(row: IncomeRow): Income {
+  const { balanceTransactionId, grossCents, feeCents, netCents, settledCurrency, ...rest } = row;
+  const settlement: Settlement | null =
+    balanceTransactionId === null ||
+    grossCents === null ||
+    feeCents === null ||
+    netCents === null ||
+    settledCurrency === null
+      ? null
+      : { balanceTransactionId, grossCents, feeCents, netCents, currency: settledCurrency };
+  return { ...rest, settlement };
+}
+
+/** Income in Postgres. */
+export class PostgresIncomeRepository implements IncomeRepository {
+  readonly #uow: PostgresUnitOfWork;
+
+  constructor(uow: PostgresUnitOfWork) {
+    this.#uow = uow;
+  }
+
+  async insert(value: Income): Promise<boolean> {
+    const inserted = await this.#uow
+      .transaction('IncomeRepository.insert')
+      .insert(income)
+      .values(toIncomeRow(value))
+      // A payment or charge recorded already, by a webhook or a reconciliation.
+      .onConflictDoNothing()
+      .returning({ id: income.id });
+    return inserted.length > 0;
+  }
+
+  async get(projectId: string, incomeId: string): Promise<Income | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(income)
+      .where(and(eq(income.projectId, projectId), eq(income.id, incomeId)));
+    return row ? toIncome(row) : null;
+  }
+
+  async byCharge(chargeId: string, options: { forUpdate?: boolean } = {}): Promise<Income | null> {
+    const query = this.#uow.executor().select().from(income).where(eq(income.chargeId, chargeId));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
+    return row ? toIncome(row) : null;
+  }
+
+  async byPaymentIntent(paymentIntentId: string): Promise<Income | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(income)
+      .where(eq(income.paymentIntentId, paymentIntentId));
+    return row ? toIncome(row) : null;
+  }
+
+  async update(value: Income): Promise<void> {
+    const row = toIncomeRow(value);
+    const updated = await this.#uow
+      .executor()
+      .update(income)
+      .set({
+        balanceTransactionId: row.balanceTransactionId,
+        grossCents: row.grossCents,
+        feeCents: row.feeCents,
+        netCents: row.netCents,
+        settledCurrency: row.settledCurrency,
+        refundedCents: row.refundedCents,
+        disputeStatus: row.disputeStatus,
+        status: row.status,
+        updatedAt: row.updatedAt,
+      })
+      .where(eq(income.id, value.id))
+      .returning({ id: income.id });
+    if (updated.length !== 1) throw new Error(`Income ${value.id} is not stored.`);
+  }
+
+  async list(projectId: string, query: IncomeQuery): Promise<Income[]> {
+    const { from, to, kind, sourceKey, refCode, before, limit } = query;
+    const conditions: SQL[] = [eq(income.projectId, projectId)];
+    if (from !== null) conditions.push(gte(income.paidAt, from));
+    if (to !== null) conditions.push(lt(income.paidAt, to));
+    if (kind !== null) conditions.push(eq(income.kind, kind));
+    if (sourceKey !== null) conditions.push(eq(income.sourceKey, sourceKey));
+    if (refCode !== null) conditions.push(eq(income.refCode, refCode));
+    if (before !== null) conditions.push(olderThan(income.paidAt, income.id, before));
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(income)
+      .where(and(...conditions))
+      .orderBy(desc(income.paidAt), desc(income.id))
+      .limit(limit + 1);
+    return rows.map(toIncome);
+  }
+
+  async exists(projectId: string): Promise<boolean> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ id: income.id })
+      .from(income)
+      .where(eq(income.projectId, projectId))
+      .limit(1);
+    return row !== undefined;
+  }
+}
+
+/** The ledger in Postgres, where a trigger keeps it append-only. */
+export class PostgresLedgerRepository implements LedgerRepository {
+  readonly #uow: PostgresUnitOfWork;
+
+  constructor(uow: PostgresUnitOfWork) {
+    this.#uow = uow;
+  }
+
+  async append(entries: readonly LedgerEntry[]): Promise<LedgerEntry[]> {
+    const tx = this.#uow.transaction('LedgerRepository.append');
+    if (entries.length === 0) return [];
+    const added = await tx
+      .insert(ledgerEntries)
+      .values([...entries])
+      // An entry for a balance transaction the ledger mirrors already.
+      .onConflictDoNothing({
+        target: [ledgerEntries.balanceTransactionId, ledgerEntries.kind],
+      })
+      .returning({ id: ledgerEntries.id });
+    const ids = new Set(added.map(({ id }) => id));
+    return entries.filter(({ id }) => ids.has(id));
+  }
+
+  async list(projectId: string, query: LedgerQuery): Promise<LedgerEntry[]> {
+    const { from, to, before, limit } = query;
+    const conditions: SQL[] = [eq(ledgerEntries.projectId, projectId)];
+    if (from !== null) conditions.push(gte(ledgerEntries.occurredAt, from));
+    if (to !== null) conditions.push(lt(ledgerEntries.occurredAt, to));
+    if (before !== null) {
+      conditions.push(olderThan(ledgerEntries.occurredAt, ledgerEntries.id, before));
+    }
+    const rows: EntryRow[] = await this.#uow
+      .executor()
+      .select()
+      .from(ledgerEntries)
+      .where(and(...conditions))
+      .orderBy(desc(ledgerEntries.occurredAt), desc(ledgerEntries.id))
+      .limit(limit + 1);
+    return rows;
+  }
+
+  async ofIncome(incomeId: string): Promise<LedgerEntry[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.incomeId, incomeId))
+      .orderBy(asc(ledgerEntries.occurredAt), asc(ledgerEntries.id));
+  }
+
+  async holdings(projectId: string): Promise<Holding[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({
+        currency: ledgerEntries.currency,
+        // A sum of bigints is a numeric, which the driver returns as text.
+        cents: sql<string>`sum(${ledgerEntries.cents})`,
+      })
+      .from(ledgerEntries)
+      .where(eq(ledgerEntries.projectId, projectId))
+      .groupBy(ledgerEntries.currency)
+      .orderBy(asc(ledgerEntries.currency));
+    return rows.map(({ currency, cents }) => ({ currency, cents: Number(cents) }));
+  }
+}
+
+/** Reconciliations in Postgres. */
+export class PostgresReconciliationRepository implements ReconciliationRepository {
+  readonly #uow: PostgresUnitOfWork;
+
+  constructor(uow: PostgresUnitOfWork) {
+    this.#uow = uow;
+  }
+
+  async insert(reconciliation: Reconciliation): Promise<void> {
+    await this.#uow.executor().insert(reconciliations).values(reconciliation);
+  }
+
+  async list(projectId: string, query: ReconciliationQuery): Promise<Reconciliation[]> {
+    const { before, limit } = query;
+    const conditions: SQL[] = [eq(reconciliations.projectId, projectId)];
+    if (before !== null) {
+      conditions.push(olderThan(reconciliations.createdAt, reconciliations.id, before));
+    }
+    const rows: ReconciliationRow[] = await this.#uow
+      .executor()
+      .select()
+      .from(reconciliations)
+      .where(and(...conditions))
+      .orderBy(desc(reconciliations.createdAt), desc(reconciliations.id))
+      .limit(limit + 1);
+    return rows;
+  }
+}
