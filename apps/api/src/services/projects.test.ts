@@ -344,7 +344,8 @@ describe('ProjectService', () => {
 
       // An owner hands in only the work of tasks assigned to them (#33), escalates only their own
       // (#35), withdraws only the request to cancel they made (#99), proposes costs only for the
-      // tasks they created (#42), and shows a receipt only for the costs they buy (#44).
+      // tasks they created (#42), shows a receipt only for the costs they buy (#44), and pays in or
+      // cancels only the settle-ups they declared (#100).
       const ownersOwn: Action[] = [
         'submission.create',
         'submission.escalate',
@@ -352,6 +353,8 @@ describe('ProjectService', () => {
         'cancel_request.withdraw',
         'cost.propose',
         'cost.receipt',
+        'settle_up.pay',
+        'settle_up.cancel',
       ];
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',
@@ -387,11 +390,14 @@ describe('ProjectService', () => {
           'payout.read',
           'payout.respond',
           'offer.read',
+          'settle_up.read',
+          'settle_up.declare',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
       // person's kit (#52), reviews teammates' work as advice (#35), reads the campaign (#97), the
-      // money page (#41), the offers (#38) and costs, and reminds whoever hasn't paid (#45).
+      // money page (#41), the offers (#38), the settle-ups (#100) and costs, and reminds whoever
+      // hasn't paid (#45).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -410,6 +416,7 @@ describe('ProjectService', () => {
           'cost.read',
           'cost.remind',
           'offer.read',
+          'settle_up.read',
         ],
       });
       // Someone still joining (#94): the project, its roles, members and terms, their kit (#52),
@@ -431,8 +438,8 @@ describe('ProjectService', () => {
       await setStatus(created.id, 'done');
       // Reading, the campaign, a request to cancel and the costs too (#97, #99, #42), taking the
       // page (#90) or yourself off it (#92) out of reach, and the money, which still comes and goes
-      // once the work is over (#39), is paid out by hand from then on (#40), and comes from selling
-      // the finished thing (#38).
+      // once the work is over (#39), is paid out by hand from then on (#40), comes from selling the
+      // finished thing (#38), and is settled up by whoever it lands with (#100).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -454,6 +461,8 @@ describe('ProjectService', () => {
           'offer.edit',
           'offer.activate',
           'offer.archive',
+          'settle_up.read',
+          'settle_up.declare',
         ],
       });
     });

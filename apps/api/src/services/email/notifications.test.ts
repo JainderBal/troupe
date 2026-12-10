@@ -18,6 +18,7 @@ import {
   projectCancelledEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
+  settleUpDueEmail,
   shipByWarningEmail,
   submissionApprovedEmail,
   suggestionEmail,
@@ -476,5 +477,26 @@ describe('notification emails', () => {
     expect(warned.html).toContain(
       '<p>Backers funded <strong>Spring &amp; Summer</strong> on Troupe, which ships by 2027-08-30',
     );
+  });
+
+  it('reminds a receiver to declare what their source brought in last month (#100)', () => {
+    const due = renderEmail(settleUpDueEmail, {
+      projectTitle: 'Spring & Summer',
+      label: 'AdSense <shared upload>',
+      month: 'March 2027',
+      url: 'https://app.troupe.test/projects/p1/settle-ups',
+      settingsUrl: 'https://app.troupe.test/settings/notifications',
+    });
+    expect(due.subject).toBe('What did AdSense <shared upload> bring in during March 2027?');
+    expect(due.text).toContain(
+      'The terms of "Spring & Summer" on Troupe say the money from "AdSense <shared upload>" lands ' +
+        'with you, to be split with the team. Declare what came in during March 2027',
+    );
+    expect(due.text).toContain('If nothing came in, declare that.');
+    expect(due.text).toContain(
+      'Declare it here:\nhttps://app.troupe.test/projects/p1/settle-ups\n',
+    );
+    expect(due.html).toContain('<strong>AdSense &lt;shared upload&gt;</strong>');
+    expect(due.html).toContain('<a href="https://app.troupe.test/projects/p1/settle-ups">');
   });
 });

@@ -19,6 +19,7 @@ import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { stubJobServices } from '../testing/jobs.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
+import { checkoutIdOf } from '../testing/campaigns.js';
 import { checkoutEvent, FakePayments } from '../testing/payments.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
@@ -619,6 +620,63 @@ describe('MoneyService (#41)', () => {
         key: unknown,
         grossCents: 2_500,
       });
+    });
+
+    it("shows each month a settled-up source's receiver declared and paid in, to the cent (#100)", async () => {
+      clock.set('2027-05-10T10:00:00.000Z');
+      const declare = async (month: string, amountCents: number) =>
+        (
+          await memory.settleUps.declare(grace, project.id, {
+            sourceKey: adsense,
+            month,
+            amountCents,
+          })
+        ).settleUp;
+      await declare('2027-03', 0);
+      clock.advance({ minutes: 1 });
+      const april = await declare('2027-04', 41_250);
+      clock.advance({ minutes: 1 });
+      const paidAt = clock.now();
+      const { checkoutUrl } = await memory.settleUps.pay(grace, project.id, april.id);
+      const sessionId = checkoutIdOf(checkoutUrl);
+      const paymentIntentId = stripe.payCheckout(sessionId, { feeCents: 1_226 });
+      await memory.ledger.recordPayment(paymentIntentId);
+      await memory.settleUps.syncCheckout(sessionId);
+      clock.advance({ minutes: 1 });
+      const dropped = await declare('2027-05', 5_000);
+      await memory.settleUps.cancel(grace, project.id, dropped.id);
+      await declare('2027-05', 9_900);
+
+      const page = await memory.money.summary(ada, project.id);
+      const usd = page.currencies[0]!;
+      const month = (at: string, declaredCents: number, paidCents: number) => ({
+        sourceKey: adsense,
+        month: at,
+        userId: grace.userId,
+        declarations: 1,
+        declaredCents,
+        paidCents,
+      });
+      expect(usd.settleUps).toEqual([
+        month('2027-03', 0, 0),
+        month('2027-04', 41_250, 41_250),
+        month('2027-05', 9_900, 0),
+      ]);
+      // What was paid in is income of its source, as the ledger recorded it, and is held to split.
+      expect(usd.income.bySource.find(({ key }) => key === adsense)).toMatchObject({
+        payments: 1,
+        grossCents: 41_250,
+        feeCents: 1_226,
+      });
+      expect(usd.income.byKind.settle_up.grossCents).toBe(41_250);
+      expectBalanced(page);
+
+      // Up to the moment April's was paid in, it is declared, not paid.
+      const before = await memory.money.summary(ada, project.id, { from: null, to: paidAt });
+      expect(before.currencies[0]?.settleUps).toEqual([
+        month('2027-03', 0, 0),
+        month('2027-04', 41_250, 0),
+      ]);
     });
 
     it('is for everyone working in the project and their agents, not those still joining', async () => {

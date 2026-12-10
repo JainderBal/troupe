@@ -477,6 +477,22 @@ describe('noticeOf', () => {
     );
   });
 
+  it("reminds only a settled-up source's receiver to declare last month (#100)", () => {
+    const reminded = { sourceKey: 'adsense', label: 'AdSense', month: '2027-02', userId: grace };
+    expect(noticeOf(event('settle_up.reminded', reminded, { via: 'system' }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: {
+        type: 'settle_up_due',
+        data: { sourceKey: 'adsense', label: 'AdSense', month: '2027-02' },
+      },
+      recipients: { kind: 'users', userIds: [grace] },
+    });
+    expect(() =>
+      noticeOf(event('settle_up.reminded', { ...reminded, month: '2027-2' }, { via: 'system' })),
+    ).toThrow('no valid "month"');
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

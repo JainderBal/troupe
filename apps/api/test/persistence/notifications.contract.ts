@@ -357,6 +357,7 @@ export function notificationContract(
           amountCents: 45_000,
           currency: 'usd',
         },
+        settle_up_due: { sourceKey: 'adsense', label: 'AdSense', month: '2027-03' },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };

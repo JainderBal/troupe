@@ -40,6 +40,7 @@ describe('worker with Postgres', () => {
         'payout.reverse',
         'payout.sweep',
         'offer.sync',
+        'settle-up.remind',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -80,6 +81,9 @@ describe('worker with Postgres', () => {
         { name: 'project.ship-by-sweep', cron: '17 * * * *', timezone: 'UTC' },
         // Finds each project's release day in its own time zone.
         { name: 'release.remind', cron: '*/15 * * * *', timezone: 'UTC' },
+        // Reminds each settled-up source's receiver of last month, from 9:00 on the first in the
+        // project's time zone.
+        { name: 'settle-up.remind', cron: '7 * * * *', timezone: 'UTC' },
       ]);
 
       run.child.kill('SIGTERM');

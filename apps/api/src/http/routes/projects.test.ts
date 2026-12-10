@@ -260,6 +260,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'payout.read',
         'payout.respond',
         'offer.read',
+        'settle_up.read',
+        'settle_up.declare',
       ],
       ownActions: [
         'terms.withdraw',
@@ -276,6 +278,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'cost.propose',
         'cost.cancel',
         'cost.receipt',
+        'settle_up.pay',
+        'settle_up.cancel',
       ],
     });
   });
