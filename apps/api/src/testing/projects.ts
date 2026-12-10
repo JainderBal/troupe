@@ -3,6 +3,7 @@ import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { MemoryJobQueue } from '../infra/memory-job-queue.js';
 import { recordFeeJob } from '../jobs/ledger.js';
+import { releasePledgeCardJob } from '../jobs/pledges.js';
 import {
   MemoryIncomeRepository,
   MemoryLedgerRepository,
@@ -600,6 +601,7 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const pledgeJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [releasePledgeCardJob] });
   const pledges = new PledgeService({
     unitOfWork,
     ...repositories,
@@ -607,6 +609,7 @@ export function createMemoryProjects(
     pledges: pledgeRepository,
     payments,
     email: mail.email,
+    jobs: pledgeJobs,
     events,
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
@@ -684,6 +687,7 @@ export function createMemoryProjects(
     pledgeRepository,
     campaigns,
     pledges,
+    pledgeJobs,
     ledger,
     ledgerJobs,
     reconciliations,

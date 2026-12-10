@@ -225,6 +225,7 @@ import { type StripeEventHandler, StripeEventService } from './services/stripe-e
 import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
+import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -737,15 +738,18 @@ export function createPayments(config: Config): Payments | null {
 
 /**
  * What each feature does with Stripe's events: features register their handlers here, the ledger
- * first (#39), then payout accounts (#37). An event no handler takes is stored and ignored.
+ * first (#39), then payout accounts (#37) and pledges (#97). An event no handler takes is stored
+ * and ignored.
  */
 export function stripeEventHandlers(services: {
   readonly ledger: LedgerService;
   readonly payoutAccounts: PayoutAccountService;
+  readonly pledges: PledgeService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
     ...payoutAccountEventHandlers(services.payoutAccounts),
+    ...pledgeEventHandlers(services.pledges),
   ];
 }
 
@@ -1427,6 +1431,20 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const pledges = new PledgeService({
+    unitOfWork,
+    ...projectRepositories,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    payments,
+    email,
+    jobs,
+    events,
+    ids,
+    clock,
+    logger,
+    webUrl,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1434,7 +1452,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     webhooks: createPaymentWebhooks(config),
     payments,
     jobs,
-    handlers: overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger, payoutAccounts }),
+    handlers:
+      overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger, payoutAccounts, pledges }),
     clock,
     logger,
   });
@@ -1641,6 +1660,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           ledger,
           reconciliations,
           payoutAccounts,
+          pledges,
         });
         await listener?.start();
         relayLoop.start();

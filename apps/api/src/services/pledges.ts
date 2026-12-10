@@ -20,6 +20,7 @@ import type { Project } from '../domain/projects.js';
 import { isPageToken, pageNotFound } from '../domain/public-pages.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
+import type { JobQueue } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import type { Payments, SetupCheckoutState } from '../ports/payments.js';
 import type { CampaignRepository } from '../repositories/campaigns.js';
@@ -32,6 +33,9 @@ import type { EventRecorder } from './events.js';
 import { hashSecretToken, newSecretToken } from './secret-tokens.js';
 import type { StripeEventHandler } from './stripe-events.js';
 
+/** The job that takes a cancelled pledge's card off its customer in Stripe (`releaseCard`). */
+export const PLEDGE_CARD_QUEUE = 'pledge.release-card';
+
 export interface PledgeServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly projects: ProjectRepository;
@@ -41,6 +45,8 @@ export interface PledgeServiceDeps {
   /** Null without a Stripe key: then nobody can pledge. */
   readonly payments: Payments | null;
   readonly email: EmailService;
+  /** Queues the release of a cancelled pledge's card, in the unit that cancels it. */
+  readonly jobs: JobQueue;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
   readonly clock: Clock;
@@ -270,15 +276,15 @@ export class PledgeService {
   }
 
   /**
-   * Cancels the pledge a backer's link opens, until the deadline; its card is then taken off in
-   * Stripe (`releaseCard`). Cancelling it again changes nothing.
+   * Cancels the pledge a backer's link opens, until the deadline, and queues taking its card off
+   * in Stripe (`releaseCard`). Cancelling it again changes nothing.
    *
    * @throws NotFound `pledge_not_found`
    * @throws InvalidState `pledge_locked` once the campaign has ended
    */
   async cancel(token: string): Promise<PledgeView> {
     if (!isPledgeToken(token)) throw pledgeNotFound();
-    const { unitOfWork, pledges, clock, logger } = this.#deps;
+    const { unitOfWork, pledges, jobs, clock, logger } = this.#deps;
     const hash = hashSecretToken(token);
     const { pledge, changed } = await unitOfWork.run(async () => {
       const current = await pledges.byLinkHash(hash, { forUpdate: true });
@@ -294,6 +300,11 @@ export class PledgeService {
       }
       const cancelled: Pledge = { ...current, status: 'cancelled', cancelledAt: at, updatedAt: at };
       await pledges.update(cancelled);
+      await jobs.enqueue(
+        PLEDGE_CARD_QUEUE,
+        { pledgeId: cancelled.id },
+        { key: `pledge-card:${cancelled.id}` },
+      );
       await this.#record('pledge.cancelled', cancelled, campaign, project);
       return { pledge: cancelled, changed: true };
     });
