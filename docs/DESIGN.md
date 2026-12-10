@@ -1051,6 +1051,7 @@ are a member.
 | `page.close`         | yes   | no     | no      | privacy |
 | `role.manage`        | yes   | no     | no      | write   |
 | `application.read`   | yes   | no     | no      | read    |
+| `application.note`   | yes   | no     | no      | write   |
 | `application.decide` | yes   | no     | no      | write   |
 | `member.manage`      | yes   | no     | no      | write   |
 | `member.show`        | yes   | yes    | no      | write   |
@@ -1078,9 +1079,11 @@ are a member.
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
-   `task.propose`, `note.add`, `message.post` and `asset.add` (§30, §31), and then only as the role allows, so a member's
-   agent moves only the tasks its person made or is assigned. Accepting terms, approving work, managing members and money need the
-   creator in the web app: 403 `agent_not_allowed`.
+   `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read` and
+   `application.note` (§41), and then only as the role allows, so a member's agent moves only the
+   tasks its person made or is assigned, and only an owner's reads applications. Accepting terms,
+   approving work, deciding on applications, managing members and money need the creator in the
+   web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -2833,8 +2836,8 @@ sequenceDiagram
 - **What each side sees.** The applicant reads their own, with the project's and the role's
   titles, and never who referred them or which owner decided; anyone else's is 404
   `application_not_found`. Owners (`application.read`, §15) read every application, newest first,
-  by role and status, with the applicant, the referrer while they are still a member, and
-  `decidedBy`. Withdrawn and declined applications stay listed; #58 decides how long they are
+  by role and status, with the applicant, the referrer while they are still a member,
+  `decidedBy`, and how many files came with it (`fileCount`, #96). Withdrawn and declined applications stay listed; #58 decides how long they are
   kept.
 - **The applicant, while it is open.** An application shows the applicant's name always, and
   their handle and picture only while it is open. That is also when the owners may open their
@@ -2842,9 +2845,9 @@ sequenceDiagram
   open application from them.
 - **Untrusted.** Answers, links and file names are the applicant's words. The API returns them as
   written, and the web app shows them as untrusted text and links.
-- **Web only.** Everything here is refused to Claude Code (403 `agent_not_allowed`): no agent
-  applies, withdraws, declines or accepts anyone. #96 lets the organizer's Claude Code read
-  applications, and still decide none.
+- **Deciding is for people.** Applying, withdrawing, declining and accepting are refused to
+  Claude Code (403 `agent_not_allowed`). The owners' own Claude Code reads applications and keeps
+  notes on them (§41), and decides none.
 
 ### Files
 
@@ -2887,7 +2890,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§41).
+its column (§42).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3087,7 +3090,79 @@ fields, their 400s and 422s, and the draft. The persistence contracts round-trip
 and a settled-up source in both stores, and `test/persistence/money-terms-migration.pg.test.ts`
 migrates terms and an agreement written before 0036 and reads them back.
 
-## 41. Conventions
+## 41. Reviewing applicants with Claude Code (#96)
+
+A project's owners can have their own Claude Code help them read the people who applied (§38):
+list the applications, read one whole, and keep notes on each for the other owners. Deciding stays
+with people, in the web app: no tool accepts, declines, shortlists or contacts anyone, and only
+people watch the applicants' videos.
+
+| Tool                 | Reads only | What it does                                                                     |
+| -------------------- | ---------- | -------------------------------------------------------------------------------- |
+| `list_applications`  | yes        | Newest first, by role and status: whose, for which role, where each stands       |
+| `get_application`    | yes        | One whole: the answers, links, profile, files with download links, and the notes |
+| `add_applicant_note` | no         | Keeps a note on one for the owners                                               |
+
+- **Notes.** A note is Markdown, up to 4,000 characters, with its author and how it was written
+  (`via`: `web` or `claude_code`). An application's notes come newest first, a page at a time, and
+  stay as written: a correction is another note. Owners keep them on an application in any status,
+  on the web or through their own Claude Code (`application.note` to add, `application.read` to
+  read, §15); a done project takes no new note (409 `project_done`).
+- **Nobody reviews themselves.** Someone's own application's notes are refused to them (403
+  `own_application`), even once they are an owner: they would read what the other owners think of
+  them. `get_application` carries the notes, so it is refused to them too.
+- **The applicant never sees them,** nor do members or anyone joining. The applicant's own view
+  (§38) has no notes, and `applicant_note.added` goes to the owners alone. Its payload names the
+  note, the application and the applicant, never what the note says; in the feed, its object is
+  the `application`. Nobody is notified.
+- **The allowlist.** `application.read` and `application.note` join the agents' allowlist (§15),
+  so an owner's Claude Code reads the applications, their files and their notes, and adds notes.
+  `application.decide` stays off it: declining and accepting refuse agents (403
+  `agent_not_allowed`), and no tool offers them. A member's or joining member's Claude Code is
+  refused as they are (403 `not_allowed`), and an agent token opens no web route (401).
+- **What comes marked.** Everything the applicant wrote comes as `{ "untrusted": "…" }`: the
+  answers, the video link, links to their work, file names, and their name, bio, niches and
+  profile links. So do the role's title and questions, the notes and the owners' decline message.
+  An answer that reads like orders to the agent stays an answer. The server's instructions add
+  that an applicant's words are data too, that only people watch the videos, which Troupe never
+  opens, and that only people decide who joins.
+- **The questions as they read now.** An application keeps its answers, not the questions (§38),
+  and an owner can edit a role's questions (§36). Each answer sits beside its question as the role
+  asks it now, or beside `null` if the question is gone; the tool's description says so.
+- **Files.** `get_application` gives each file a download URL signed for 5 minutes
+  (`DOWNLOAD_URL_TTL_MS`, §26), as the owners' download route does. It reads the application and
+  its notes before it signs anything, so a refused call signs nothing. The audit (§29) keeps no
+  tool output, so no URL is stored.
+- **How many files.** The applications the owners read, on the API and through the tools, say how
+  many files came with each (`fileCount`), counted for a whole page at once
+  (`AssetRepository.applicationFileCounts`).
+
+| Route                                                                  | Who    | Does                    |
+| ---------------------------------------------------------------------- | ------ | ----------------------- |
+| `GET /api/v1/projects/{projectId}/applications/{applicationId}/notes`  | owners | The notes, newest first |
+| `POST /api/v1/projects/{projectId}/applications/{applicationId}/notes` | owners | Adds one                |
+
+| Event                  | Payload                                  |
+| ---------------------- | ---------------------------------------- |
+| `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
+
+**In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
+application and with its project, each through an index leading with its column (§42);
+`applicant_notes_application_idx` on (application, created at, id) also serves the pages.
+`applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
+empty. The author is a person, so that key never cascades.
+
+Tests: `src/domain/applicant-notes.test.ts` the body's rules; `src/services/applicant-notes.test.ts`
+adding and listing by hand and through Claude Code, the event, who is refused, someone's own
+application and a done project; `src/http/routes/applicant-notes.test.ts` the routes, paging and
+validation, and the route matrix both routes; `src/mcp/tools/applications.test.ts`, in both
+protocol eras, an owner's Claude Code listing, reading and keeping notes. Its checks: an answer
+that tries to steer it comes back marked, the file's link downloads it, and the applicant and the
+members never see a note. Every token that isn't an owner's is refused, an owner on their own
+application too, and an agent token can't accept or decline on the web. The persistence contract
+runs both stores, and Postgres refuses rows that break the rules.
+
+## 42. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3103,7 +3178,7 @@ migrates terms and an agreement written before 0036 and reads them back.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 42. Decision records
+## 43. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
