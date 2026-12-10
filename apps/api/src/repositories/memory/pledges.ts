@@ -7,6 +7,8 @@ import {
   type PledgeTotals,
   totalsOf,
 } from '../../domain/campaigns.js';
+import { type OwedRefund, refundDue } from '../../domain/collection.js';
+import type { Income } from '../../domain/ledger.js';
 import type { PledgeRepository, UnfinishedPledge } from '../pledges.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
@@ -16,11 +18,13 @@ import { MemoryTable } from './table.js';
 export class MemoryPledgeRepository implements PledgeRepository {
   readonly #rows: MemoryTable<Pledge>;
   readonly #campaigns: MemoryTable<Campaign>;
+  readonly #income: MemoryTable<Income>;
   readonly #uow: UnitOfWork;
 
   constructor(store: MemoryStore, uow: UnitOfWork) {
     this.#rows = new MemoryTable(store, 'pledges');
     this.#campaigns = new MemoryTable(store, 'campaigns');
+    this.#income = new MemoryTable(store, 'income');
     this.#uow = uow;
   }
 
@@ -76,6 +80,47 @@ export class MemoryPledgeRepository implements PledgeRepository {
     );
   }
 
+  owedRefunds(projectId: string): Promise<OwedRefund[]> {
+    const campaigns = new Map(
+      this.#campaigns
+        .all()
+        .filter((campaign) => campaign.projectId === projectId)
+        .map((campaign) => [campaign.id, campaign]),
+    );
+    const payments = new Map(this.#income.all().map((row) => [row.paymentIntentId, row]));
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+        .flatMap((pledge): OwedRefund[] => {
+          const campaign = campaigns.get(pledge.campaignId);
+          const currency = campaign?.currency ?? null;
+          if (campaign === undefined || currency === null || !refundDue(pledge, campaign)) {
+            return [];
+          }
+          const income =
+            pledge.paymentIntentId === null ? undefined : payments.get(pledge.paymentIntentId);
+          if (income !== undefined && income.disputeStatus !== null) return [];
+          const settlement = income?.settlement ?? null;
+          return [
+            {
+              currency,
+              amountCents: pledge.amountCents,
+              payment:
+                income === undefined || settlement === null
+                  ? null
+                  : {
+                      amountCents: income.amountCents,
+                      refundedCents: income.refundedCents,
+                      grossCents: settlement.grossCents,
+                      feeCents: settlement.feeCents,
+                    },
+            },
+          ];
+        }),
+    );
+  }
+
   unfinished(limit: number): Promise<UnfinishedPledge[]> {
     const statusOf = new Map(this.#campaigns.all().map((row) => [row.id, row]));
     const work = (pledge: Pledge): UnfinishedPledge['work'] | null => {
@@ -87,11 +132,7 @@ export class MemoryPledgeRepository implements PledgeRepository {
       ) {
         return 'charge';
       }
-      return pledge.status === 'paid' &&
-        campaign.status === 'failed' &&
-        campaign.collectUntil !== null
-        ? 'refund'
-        : null;
+      return refundDue(pledge, campaign) ? 'refund' : null;
     };
     return Promise.resolve(
       this.#rows

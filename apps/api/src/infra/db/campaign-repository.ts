@@ -1,7 +1,8 @@
-import { and, asc, eq, inArray, isNull, lte } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import type { Campaign, Reward } from '../../domain/campaigns.js';
 import type { CampaignRepository } from '../../repositories/campaigns.js';
 import { campaignRewards, campaigns } from './schema/campaigns.js';
+import { projects } from './schema/projects.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 type CampaignRow = typeof campaigns.$inferSelect;
@@ -62,14 +63,38 @@ export class PostgresCampaignRepository implements CampaignRepository {
       .from(campaigns)
       .where(
         and(
-          inArray(campaigns.status, ['collecting', 'funded']),
           isNull(campaigns.settledAt),
-          lte(campaigns.collectUntil, at),
+          or(
+            and(
+              inArray(campaigns.status, ['collecting', 'funded']),
+              lte(campaigns.collectUntil, at),
+            ),
+            // Cancelled with its project (#99): settled at once.
+            and(eq(campaigns.status, 'cancelled'), isNotNull(campaigns.collectUntil)),
+          ),
         ),
       )
       .orderBy(asc(campaigns.collectUntil), asc(campaigns.id))
       .limit(limit);
     return rows.map(({ id }) => id);
+  }
+
+  async fundedActiveProjects(after: string | null, limit: number): Promise<string[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({ projectId: campaigns.projectId })
+      .from(campaigns)
+      .innerJoin(projects, eq(projects.id, campaigns.projectId))
+      .where(
+        and(
+          eq(campaigns.status, 'funded'),
+          eq(projects.status, 'active'),
+          after === null ? undefined : gt(campaigns.projectId, after),
+        ),
+      )
+      .orderBy(asc(campaigns.projectId))
+      .limit(limit);
+    return rows.map(({ projectId }) => projectId);
   }
 
   async #withRewards(row: CampaignRow): Promise<Campaign> {

@@ -15,10 +15,15 @@ export interface CampaignRepository {
   /** Live campaigns whose deadline has come by `at` (#98), the earliest first, at most `limit`. */
   closeDue(at: Date, limit: number): Promise<string[]>;
   /**
-   * Campaigns that collected, and whose week to pay was over by `at` without being settled (#98),
-   * the earliest first, at most `limit`.
+   * Campaigns that collected, and are due to settle by `at` (#98): their week to pay is over, or
+   * their project was cancelled (#99). The earliest first, at most `limit`.
    */
   settleDue(at: Date, limit: number): Promise<string[]>;
+  /**
+   * The active projects whose campaign was funded (#99), which the 90-day rule watches: by id,
+   * after `after`, at most `limit`.
+   */
+  fundedActiveProjects(after: string | null, limit: number): Promise<string[]>;
   /** Keeps a new campaign and its rewards. Only in a unit of work. */
   insert(campaign: Campaign): Promise<void>;
   /** Saves a campaign's fields; its rewards stay as they are. Only in a unit of work. */
