@@ -64,7 +64,7 @@ const IncomeSchema = z
     originId: z
       .uuid()
       .nullable()
-      .openapi({ description: 'The pledge, sale or settle-up it pays for.' }),
+      .openapi({ description: 'The pledge, offer or settle-up it pays for.' }),
     refCode: z.string().nullable().openapi({
       description: 'The ref code of the member whose link brought the payer, if one did.',
     }),

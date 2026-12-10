@@ -52,6 +52,7 @@ import {
   PostgresTransferRepository,
 } from './infra/db/payout-repository.js';
 import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
+import { PostgresOfferRepository } from './infra/db/offer-repository.js';
 import {
   PostgresCancelRequestRepository,
   PostgresShipByWarningRepository,
@@ -143,6 +144,7 @@ import {
   MemoryTransferRepository,
 } from './repositories/memory/payouts.js';
 import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
+import { MemoryOfferRepository } from './repositories/memory/offers.js';
 import {
   MemoryCancelRequestRepository,
   MemoryShipByWarningRepository,
@@ -186,6 +188,7 @@ import type {
   TransferRepository,
 } from './repositories/payouts.js';
 import type { CampaignRepository } from './repositories/campaigns.js';
+import type { OfferRepository } from './repositories/offers.js';
 import type {
   CancelRequestRepository,
   ShipByWarningRepository,
@@ -262,6 +265,7 @@ import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { MoneyService } from './services/money.js';
+import { OfferService } from './services/offers.js';
 import { PayoutService, payoutEventHandlers } from './services/payouts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
@@ -375,6 +379,7 @@ export function httpSettings(config: Config): HttpSettings {
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
     pageRateLimit: { limit: PAGE_VIEWS_PER_MINUTE, windowMs: 60_000 },
     pledgeRateLimit: { limit: PLEDGES_PER_HOUR, windowMs: 60 * 60_000 },
+    purchaseRateLimit: { limit: PURCHASES_PER_HOUR, windowMs: 60 * 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
@@ -394,6 +399,12 @@ export const PAGE_VIEWS_PER_MINUTE = 60;
  * Stripe, so a backer pledging again, or a few behind one address, but not a script.
  */
 export const PLEDGES_PER_HOUR = 10;
+
+/**
+ * How many offers one address may start buying in an hour (#38): each opens a Checkout in Stripe,
+ * so a buyer coming back for more, or a few behind one address, but not a script.
+ */
+export const PURCHASES_PER_HOUR = 20;
 
 /** Responses to `Idempotency-Key` requests are replayed for a day. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
@@ -785,6 +796,11 @@ function createCampaignRepository(persistence: Persistence): CampaignRepository 
   return new MemoryCampaignRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createOfferRepository(persistence: Persistence): OfferRepository {
+  if (persistence.kind === 'postgres') return new PostgresOfferRepository(persistence.unitOfWork);
+  return new MemoryOfferRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createCancelRequestRepository(persistence: Persistence): CancelRequestRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresCancelRequestRepository(persistence.unitOfWork);
@@ -1136,6 +1152,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   const agreementRepository = createAgreementRepository(persistence);
   const campaignRepository = createCampaignRepository(persistence);
+  const offerRepository = createOfferRepository(persistence);
   const pledgeRepository = createPledgeRepository(persistence);
   const roleRepository = createRoleRepository(persistence);
   const taskRepository = createTaskRepository(persistence);
@@ -1428,6 +1445,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     visits: pageVisits,
     campaigns: campaignRepository,
     pledges: pledgeRepository,
+    offers: offerRepository,
     clock,
   });
   const applications = new ApplicationService({
@@ -1719,6 +1737,21 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ...payoutRepositories,
     previews: payouts,
   });
+  const offers = new OfferService({
+    unitOfWork,
+    authz,
+    offers: offerRepository,
+    projects: projectRepositories.projects,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    payments,
+    jobs,
+    events,
+    ids,
+    clock,
+    logger,
+    webUrl,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1827,6 +1860,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       kits,
       money,
       notes,
+      offers,
       profiles,
       projectContext,
       projects,
@@ -1888,6 +1922,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     contributions,
     payouts,
     money,
+    offers,
     ops,
     chat,
     reads,
@@ -1952,6 +1987,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           contributions,
           costReleases,
           payouts,
+          offers,
         });
         await listener?.start();
         relayLoop.start();

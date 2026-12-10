@@ -88,6 +88,23 @@ const PageCampaignSchema = z
       'only if pledges reach the goal by the deadline (#98).',
   });
 
+const PageOfferSchema = z
+  .object({
+    id: z.uuid().openapi({ description: 'The offer, for buying it.' }),
+    title: z.string().openapi({ example: 'The editing course' }),
+    description: z.string().nullable(),
+    priceCents: z
+      .number()
+      .int()
+      .openapi({ description: 'What it costs, in cents.', example: 4900 }),
+    currency: z.enum(SUPPORTED_CURRENCIES).openapi({ example: 'usd' }),
+  })
+  .openapi('PageOffer', {
+    description:
+      'Something the project sells once done (#38), as the page shows it. Buying it opens ' +
+      "Stripe's Checkout: `POST /api/v1/public/pages/{token}/checkout`.",
+  });
+
 const PublicPageSchema = z
   .object({
     title: z.string().openapi({ example: 'Night Market' }),
@@ -110,6 +127,9 @@ const PublicPageSchema = z
       description:
         'Its campaign once launched, with its progress, also after the deadline; null when it ' +
         'has none, or only a draft.',
+    }),
+    offers: z.array(PageOfferSchema).openapi({
+      description: 'What it sells once done: its offers on sale, oldest first.',
     }),
   })
   .openapi('PublicPage', {
@@ -188,6 +208,7 @@ function toPage(page: PublicPage): z.infer<typeof PublicPageSchema> {
     members: [...page.members],
     roles: page.roles.map((role) => ({ ...role, questions: [...role.questions] })),
     campaign: page.campaign === null ? null : toPageCampaign(page.campaign),
+    offers: page.offers.map((offer) => ({ ...offer })),
   };
 }
 
