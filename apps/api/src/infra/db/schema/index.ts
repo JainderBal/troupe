@@ -34,3 +34,4 @@ export * from './submissions.js';
 export * from './stripe-events.js';
 export * from './ledger.js';
 export * from './payout-accounts.js';
+export * from './campaigns.js';

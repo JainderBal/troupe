@@ -1,0 +1,111 @@
+import { asc, eq } from 'drizzle-orm';
+import type { Campaign, Reward } from '../../domain/campaigns.js';
+import type { CampaignRepository } from '../../repositories/campaigns.js';
+import { campaignRewards, campaigns } from './schema/campaigns.js';
+import type { PostgresUnitOfWork } from './unit-of-work.js';
+
+type CampaignRow = typeof campaigns.$inferSelect;
+type RewardRow = typeof campaignRewards.$inferSelect;
+
+function toReward(row: RewardRow): Reward {
+  return {
+    id: row.id,
+    title: row.title,
+    description: row.description,
+    minimumCents: row.minimumCents,
+    limit: row.backerLimit,
+  };
+}
+
+/** Campaigns and their rewards in Postgres. */
+export class PostgresCampaignRepository implements CampaignRepository {
+  readonly #uow: PostgresUnitOfWork;
+
+  constructor(uow: PostgresUnitOfWork) {
+    this.#uow = uow;
+  }
+
+  async byProject(
+    projectId: string,
+    options: { forUpdate?: boolean } = {},
+  ): Promise<Campaign | null> {
+    const query = this.#uow
+      .executor()
+      .select()
+      .from(campaigns)
+      .where(eq(campaigns.projectId, projectId));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
+    return row ? this.#withRewards(row) : null;
+  }
+
+  async get(campaignId: string): Promise<Campaign | null> {
+    const [row] = await this.#uow
+      .executor()
+      .select()
+      .from(campaigns)
+      .where(eq(campaigns.id, campaignId));
+    return row ? this.#withRewards(row) : null;
+  }
+
+  async #withRewards(row: CampaignRow): Promise<Campaign> {
+    const rewards = await this.#uow
+      .executor()
+      .select()
+      .from(campaignRewards)
+      .where(eq(campaignRewards.campaignId, row.id))
+      .orderBy(asc(campaignRewards.position));
+    return { ...row, rewards: rewards.map(toReward) };
+  }
+
+  async insert(campaign: Campaign): Promise<void> {
+    const { rewards, ...fields } = campaign;
+    await this.#uow.transaction('CampaignRepository.insert').insert(campaigns).values(fields);
+    await this.#insertRewards(campaign.id, rewards);
+  }
+
+  async update(campaign: Campaign): Promise<void> {
+    const updated = await this.#uow
+      .transaction('CampaignRepository.update')
+      .update(campaigns)
+      .set({
+        status: campaign.status,
+        goalCents: campaign.goalCents,
+        deadline: campaign.deadline,
+        sourceKey: campaign.sourceKey,
+        currency: campaign.currency,
+        launchedAt: campaign.launchedAt,
+        launchedBy: campaign.launchedBy,
+        version: campaign.version,
+        updatedAt: campaign.updatedAt,
+      })
+      .where(eq(campaigns.id, campaign.id))
+      .returning({ id: campaigns.id });
+    if (updated.length !== 1) throw new Error(`Campaign ${campaign.id} is not stored.`);
+  }
+
+  async replaceRewards(campaignId: string, rewards: readonly Reward[]): Promise<void> {
+    await this.#uow
+      .transaction('CampaignRepository.replaceRewards')
+      .delete(campaignRewards)
+      .where(eq(campaignRewards.campaignId, campaignId));
+    await this.#insertRewards(campaignId, rewards);
+  }
+
+  async #insertRewards(campaignId: string, rewards: readonly Reward[]): Promise<void> {
+    if (rewards.length === 0) return;
+    await this.#uow
+      .transaction('CampaignRepository.insertRewards')
+      .insert(campaignRewards)
+      .values(
+        rewards.map((reward, position) => ({
+          id: reward.id,
+          campaignId,
+          position,
+          title: reward.title,
+          description: reward.description,
+          minimumCents: reward.minimumCents,
+          backerLimit: reward.limit,
+        })),
+      );
+  }
+}

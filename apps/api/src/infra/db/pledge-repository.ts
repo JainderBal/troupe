@@ -1,0 +1,131 @@
+import { and, eq, gt, isNotNull, or, sql } from 'drizzle-orm';
+import {
+  type Pledge,
+  PLEDGE_HOLD_GRACE_MS,
+  type PledgeTotals,
+  totalsOf,
+} from '../../domain/campaigns.js';
+import type { PledgeRepository } from '../../repositories/pledges.js';
+import { campaigns, pledges } from './schema/campaigns.js';
+import type { PostgresUnitOfWork } from './unit-of-work.js';
+
+type PledgeRow = typeof pledges.$inferSelect;
+
+function toPledge(row: PledgeRow): Pledge {
+  return row;
+}
+
+/** Pledges in Postgres. */
+export class PostgresPledgeRepository implements PledgeRepository {
+  readonly #uow: PostgresUnitOfWork;
+
+  constructor(uow: PostgresUnitOfWork) {
+    this.#uow = uow;
+  }
+
+  async insert(pledge: Pledge): Promise<void> {
+    await this.#uow.transaction('PledgeRepository.insert').insert(pledges).values(pledge);
+  }
+
+  async update(pledge: Pledge): Promise<void> {
+    const updated = await this.#uow
+      .transaction('PledgeRepository.update')
+      .update(pledges)
+      .set({
+        status: pledge.status,
+        setupIntentId: pledge.setupIntentId,
+        paymentMethodId: pledge.paymentMethodId,
+        linkTokenHash: pledge.linkTokenHash,
+        updatedAt: pledge.updatedAt,
+        activatedAt: pledge.activatedAt,
+        cancelledAt: pledge.cancelledAt,
+      })
+      .where(eq(pledges.id, pledge.id))
+      .returning({ id: pledges.id });
+    if (updated.length !== 1) throw new Error(`Pledge ${pledge.id} is not stored.`);
+  }
+
+  async get(pledgeId: string): Promise<Pledge | null> {
+    const [row] = await this.#uow.executor().select().from(pledges).where(eq(pledges.id, pledgeId));
+    return row ? toPledge(row) : null;
+  }
+
+  async byCheckoutSession(
+    sessionId: string,
+    options: { forUpdate?: boolean } = {},
+  ): Promise<Pledge | null> {
+    const query = this.#uow
+      .executor()
+      .select()
+      .from(pledges)
+      .where(eq(pledges.checkoutSessionId, sessionId));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
+    return row ? toPledge(row) : null;
+  }
+
+  async byLinkHash(hash: string, options: { forUpdate?: boolean } = {}): Promise<Pledge | null> {
+    const query = this.#uow
+      .executor()
+      .select()
+      .from(pledges)
+      .where(eq(pledges.linkTokenHash, hash));
+    const [row] = options.forUpdate === true ? await query.for('update') : await query;
+    return row ? toPledge(row) : null;
+  }
+
+  async totals(campaignId: string): Promise<PledgeTotals> {
+    const rows = await this.#uow
+      .executor()
+      .select({
+        rewardId: pledges.rewardId,
+        refCode: pledges.refCode,
+        backers: sql<number>`count(*)::int`,
+        // A sum of bigints is a numeric, which the driver returns as text.
+        pledgedCents: sql<string>`sum(${pledges.amountCents})`,
+      })
+      .from(pledges)
+      .where(and(eq(pledges.campaignId, campaignId), eq(pledges.status, 'active')))
+      .groupBy(pledges.rewardId, pledges.refCode);
+    return totalsOf(rows.map((row) => ({ ...row, pledgedCents: Number(row.pledgedCents) })));
+  }
+
+  async held(campaignId: string, at: Date): Promise<ReadonlyMap<string, number>> {
+    const rows = await this.#uow
+      .executor()
+      .select({ rewardId: pledges.rewardId, held: sql<number>`count(*)::int` })
+      .from(pledges)
+      .where(
+        and(
+          eq(pledges.campaignId, campaignId),
+          isNotNull(pledges.rewardId),
+          or(
+            eq(pledges.status, 'active'),
+            and(
+              eq(pledges.status, 'pending'),
+              gt(pledges.checkoutExpiresAt, new Date(at.getTime() - PLEDGE_HOLD_GRACE_MS)),
+            ),
+          ),
+        ),
+      )
+      .groupBy(pledges.rewardId);
+    return new Map(
+      rows.flatMap(({ rewardId, held }) => (rewardId === null ? [] : [[rewardId, held]])),
+    );
+  }
+
+  async countReferred(projectId: string, refCode: string): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(pledges)
+      .innerJoin(campaigns, eq(campaigns.id, pledges.campaignId))
+      .where(
+        and(
+          eq(campaigns.projectId, projectId),
+          eq(pledges.refCode, refCode),
+          eq(pledges.status, 'active'),
+        ),
+      );
+    return row?.count ?? 0;
+  }
+}
