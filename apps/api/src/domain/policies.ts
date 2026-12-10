@@ -132,6 +132,11 @@ export const POLICY = {
   // is done, when income can still arrive. Agents may not, for now (#41).
   'money.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'money.reconcile': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
+  // Backing (#97): everyone who works in the project reads the campaign, its totals and what each
+  // member's link brought; owners draft it and launch it. Agents read it, and never change it.
+  'campaign.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'campaign.edit': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'campaign.launch': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -157,8 +162,9 @@ export function inWorkspace(role: Role): boolean {
  * (#96), but never decide on one. Anyone's may rewrite their own kit's texts and mark their part
  * posted (#52), but not the template. An assignee's may hand in a task's work (#33), but never
  * withdraw or approve it, and anyone's may post a review of a teammate's delivery when one is
- * asked for (#35), which is advice. Anything else, such as accepting terms or applicants,
- * approving work, managing members or touching money, needs the creator in the web app.
+ * asked for (#35), which is advice. Anyone's may read the campaign's totals (#97), but never
+ * change or launch it. Anything else, such as accepting terms or applicants, approving work,
+ * managing members or touching money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -173,6 +179,7 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'kit.edit',
   'submission.create',
   'submission.agent_review',
+  'campaign.read',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */
