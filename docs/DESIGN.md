@@ -1070,6 +1070,7 @@ are a member.
 | `task.waive_review`    | yes   | no     | no      | write   |
 | `submission.create`    | own   | own    | no      | write   |
 | `submission.withdraw`  | yes   | own    | no      | write   |
+| `submission.review`    | yes   | no     | no      | write   |
 | `review_policy.update` | yes   | no     | no      | write   |
 | `task.propose`         | yes   | yes    | no      | write   |
 | `note.add`             | yes   | yes    | no      | write   |
@@ -1089,8 +1090,8 @@ are a member.
    `application.note` (§41), `kit.edit` (§42) and `submission.create` (§43), and then only as the
    role allows, so a member's agent moves only the tasks its person made or is assigned, hands in
    only the work of tasks assigned to them, and only an owner's reads applications. Accepting
-   terms, approving or withdrawing work, deciding on applications, managing members, the kit's
-   template, the review policy and money need the creator in the web app: 403
+   terms, reviewing or withdrawing work (§44), deciding on applications, managing members, the
+   kit's template, the review policy and money need the creator in the web app: 403
    `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
@@ -1982,6 +1983,8 @@ flowchart LR
 | `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                              |
 | `application_accepted` | `application.accepted` (§39)                                                                                                            | The applicant, while it stays accepted and they stay in the project |
 | `release_day`          | `release.reminded` (§42): release day, and they haven't marked their part posted                                                        | The member, while they stay in the project                          |
+| `submission_approved`  | `submission.approved` (§44): by the owners, or by Troupe when the owners or the review policy changed                                   | Its submitter, while they stay in the project                       |
+| `changes_requested`    | `submission.changes_requested` (§44)                                                                                                    | Its submitter, while they stay in the project                       |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
   through their own Claude Code included. What Troupe did on someone's behalf (`via: system`),
@@ -2015,12 +2018,13 @@ flowchart LR
   refreshes the inbox and its count from it.
 - **Emails.** The templates are in `src/services/email/notifications.ts`: `mention`,
   `assignment`, `terms-waiting`, `invitation-suggested`, `application-received`,
-  `application-declined`, `application-accepted` and `release-day`. Each says what happened and
-  where, links to `/notifications`, and says where to choose which arrive
-  (`/settings/notifications`). An invitation to a creator with an account uses the invitation
-  email (§17), linking to `/invitations`. None carries a message's words or an address, nor the
-  owners' message to an applicant. The decline email names no owner, and the release-day one,
-  from Troupe, names no one.
+  `application-declined`, `application-accepted`, `release-day`, `submission-approved` and
+  `changes-requested`. Each says what happened and where, links to `/notifications`, and says
+  where to choose which arrive (`/settings/notifications`). An invitation to a creator with an
+  account uses the invitation email (§17), linking to `/invitations`. None carries a message's
+  words or an address, nor the owners' message to an applicant or what an owner asked to change.
+  The decline and approval emails name no owner, and the release-day one, from Troupe, names no
+  one.
 - **Reading.** Newest first, ties by id; `unreadOnly=true` shows the unread ones, on a partial
   index. Reading one keeps when it was first read. `read-all` marks every unread one, or with
   `notificationId` that one and older ones, so what arrived while the person was reading stays
@@ -2902,7 +2906,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§44).
+its column (§45).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3159,7 +3163,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§44);
+application and with its project, each through an index leading with its column (§45);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3246,7 +3250,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§44). `release_day` joins both notification type checks.
+leading with those columns (§45). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38), and
 `PageVisitRepository.memberTotal` sums a member's days.
 
@@ -3312,8 +3316,8 @@ links, and stores no video.
   under way, and finishes the agent's session on the task (§32). `finish_work` sends a task that
   needs review to it, and the server's instructions add that videos go as links and only people
   approve. The note, links and file names come back marked untrusted.
-- **Not yet.** No notification: owners hear of deliveries with review (#34). The events reach the
-  feed (§20).
+- **Owners.** No notification tells them of work handed in: they see it in `in_review` and in the
+  feed (§20), where the events go. They review it as §44 says.
 
 | Tool                 | Reads only | What it does                                                                    |
 | -------------------- | ---------- | ------------------------------------------------------------------------------- |
@@ -3347,7 +3351,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§44). Lists read the
+revision with its submission, through indexes leading with those columns (§45). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3361,7 +3365,106 @@ as `claude_code`, its session finished, and refused a video file and a task that
 person's. The persistence contract runs both stores, and Postgres refuses rows that break the
 rules.
 
-## 44. Conventions
+## 44. Reviewing deliveries (#34)
+
+The owners decide, by hand in the web app, whether a delivery is what was agreed. Approval is the
+moment a task is done and the member's part counts as delivered, which is what earns their share
+when the project ships (#40). No Claude Code reviews anything.
+
+```mermaid
+stateDiagram-v2
+  [*] --> open: handed in
+  open --> open: a revision, or an approval short of the rule
+  open --> changes_requested: an owner asks for changes
+  changes_requested --> open: a revision
+  open --> approved: the approvals the rule asks for
+  open --> withdrawn: withdrawn
+  changes_requested --> withdrawn: withdrawn
+  approved --> [*]
+  withdrawn --> [*]
+```
+
+- **A review.** One owner's decision on one revision, kept as it was given: `approve`, or
+  `request_changes` with a comment saying what to change (Markdown, up to 4,000 characters in code
+  points; 422 `review_invalid`, `comment_required`, `comment_too_long`). It names the revision
+  reviewed, and only the latest is reviewed (409 `stale_revision`, with
+  `details.currentRevision`), only while the work is open: 409 `submission_closed` once it is
+  approved or withdrawn, and `changes_requested` until a revision answers them.
+- **The rule.** The approvals that count are those of the latest revision by the owners as they
+  are now, other than the submitter. The work is approved once as many of them approve as the
+  review policy asks (§43), or all of them when there are fewer. A submitter who is the project's
+  only owner approves their own work when the policy allows it, flagged `selfApproval` in the
+  review, the event and so the feed; when it doesn't, nobody can until another member is an owner
+  (403 `self_approval_off`). Any other submitter is reviewed by the others (403
+  `own_submission`), and no submitter asks for changes to their own work: they hand in a new
+  revision. Each owner approves a revision once (409 `already_approved`), and a new revision
+  starts the approvals again.
+- **Changes.** Any owner's request for changes sends the work back, even after approving it: the
+  submission is `changes_requested`, and Troupe moves its task to the top of `in_progress` on the
+  reviewer's behalf (`via: system`). The submitter's next revision opens it again, and the task
+  goes back to `in_review` (§43).
+- **Approved.** The approval that meets the rule approves the work, and Troupe moves its task to
+  the top of `done` on the reviewer's behalf. An approved submission never changes again, and its
+  last revision is what it delivered.
+- **When the owners or the policy change.** In the unit of the change, an owner leaving or
+  stepping down, or the owners changing the review policy, checks the rule again for the work
+  open for review: work whose approvals now meet it is approved by Troupe (`via: system`) on
+  behalf of whoever made the change, with no review of its own (`reviewId` null). Approvals from
+  someone who is no longer an owner stop counting, so nobody waits for an approval that cannot
+  come.
+- **Who.** Owners, by hand in the web app (`submission.review`). The project's owners and members
+  read the reviews and the deliverables (`workspace.read`). It is not on the agents' allowlist and
+  no tool reviews anything (403 `agent_not_allowed`).
+- **One at a time.** A review takes the project's lock (§15), stronger than the submission's row
+  lock #34 asked for, so it is counted after any review, handing-in or membership change under
+  way: two owners approving at once approve the work exactly once. A partial unique index refuses
+  a second approval of a revision by the same owner even so.
+- **Deliverables.** For each member the agreement in force (§19) asks for a deliverable, each of
+  their deliverables in the agreement's order: how many it asks for, how many were delivered,
+  whether that is all, and the approved work that counts. Each link and file of an
+  approved submission's last revision is one piece towards the deliverable it counts for (§43),
+  whoever handed it in, so a part someone finished in a member's place still counts, and #40 sees
+  who did. A member is complete once each of their deliverables is. Before any agreement it shows
+  no one.
+- **Notifications.** The submitter hears of the approval and of each request for changes (§27), by
+  email too. Nobody hears of their own approval. The comment stays out of events and emails: the
+  submitter reads it in the app.
+- **Not yet.** The checks of #35: an open blocking finding will hold an approval until it is
+  resolved or escalated.
+
+| Route                                                                  | Who     | Does                                                           |
+| ---------------------------------------------------------------------- | ------- | -------------------------------------------------------------- |
+| `POST /api/v1/projects/{projectId}/submissions/{submissionId}/reviews` | owners  | Reviews the latest revision (201): the review, and what it did |
+| `GET /api/v1/projects/{projectId}/submissions/{submissionId}/reviews`  | members | Every review, the latest first, and where its approval stands  |
+| `GET /api/v1/projects/{projectId}/deliverables`                        | members | Each member's deliverables, and the approved work that counts  |
+
+| Event                          | Audience | Payload                                                                                                                  |
+| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------ |
+| `submission.approval_added`    | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `reviewId`, `approvals`, `required`                        |
+| `submission.approved`          | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `deliverableKey`, `approvedBy`, `selfApproval`, `reviewId` |
+| `submission.changes_requested` | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `reviewId`                                                 |
+
+Each review records exactly one of them, and each move of its task records `task.moved` (§21).
+
+**In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
+its submission and revision, a foreign key to `submission_revisions` that takes it with its
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§45). A
+partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
+owner, and checks keep the decision known, a comment where changes are asked for, and a
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§45).
+`submission_approved` and `changes_requested` join both notification type checks.
+
+Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
+submitter, which approvals count, every refusal in order, and progress;
+`src/services/reviews.test.ts` two of three owners, a new revision, changes asked for and
+answered, self-approval on and off, members, agents and strangers refused, the rule checked again
+on a demotion, a departure and a policy change, the reviews list, progress that counts work
+someone else finished, and the notices and emails; `src/http/routes/reviews.test.ts` the routes'
+shapes, problems and an idempotent retry, and the route matrix all three; `test/reviews.pg.test.ts`
+two of three owners approving at the same moment, and one owner approving twice at once. The
+persistence contract runs both stores, and Postgres refuses rows that break the rules.
+
+## 45. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3377,7 +3480,7 @@ rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 45. Decision records
+## 46. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
