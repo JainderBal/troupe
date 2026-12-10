@@ -1,7 +1,8 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
-import { PLEDGE_STATUSES } from '../../domain/campaigns.js';
+import { CAMPAIGN_STATUSES, PLEDGE_STATUSES } from '../../domain/campaigns.js';
 import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
+import type { CollectionService } from '../../services/collection.js';
 import type { PledgeService, PledgeView } from '../../services/pledges.js';
 import { PUBLIC } from '../openapi.js';
 import { problemResponses } from '../schemas.js';
@@ -48,6 +49,16 @@ const PledgeCheckoutSchema = z
   })
   .openapi('PledgeCheckout');
 
+const PledgePaymentSchema = z
+  .object({
+    checkoutUrl: z.url().openapi({
+      description:
+        "Stripe's page where the backer pays the pledge. Send them there at once: it works for a " +
+        'day at most, and Troupe never shows it again.',
+    }),
+  })
+  .openapi('PledgePayment');
+
 const PledgeTokenSchema = z
   .strictObject({
     token: z.string().min(16).max(128).openapi({
@@ -60,7 +71,14 @@ const BackerPledgeSchema = z
   .object({
     projectTitle: z.string(),
     status: z.enum(PLEDGE_STATUSES).openapi({
-      description: '`active` until the backer cancels it; then `cancelled`.',
+      description:
+        '`active` until the backer cancels it (`cancelled`) or the deadline. Then `released` ' +
+        'when the campaign failed or was cancelled, never charged; otherwise `charging`, then ' +
+        '`paid`, or `payment_failed` until the backer pays it, and `dropped` if they don’t ' +
+        'within the week. A paid pledge is `refunded` if the campaign fell short after all.',
+    }),
+    campaignStatus: z.enum(CAMPAIGN_STATUSES).openapi({
+      description: "Where the campaign is: see the campaign's own status.",
     }),
     amountCents: z.number().int(),
     currency: z.enum(SUPPORTED_CURRENCIES).openapi({ example: 'usd' }),
@@ -74,6 +92,30 @@ const BackerPledgeSchema = z
     activatedAt: z.iso.datetime().nullable(),
     cancelledAt: z.iso.datetime().nullable(),
     cancellable: z.boolean().openapi({ description: 'Whether the backer can still cancel it.' }),
+    paidAt: z.iso.datetime().nullable(),
+    chargeFailure: z
+      .string()
+      .nullable()
+      .openapi({
+        description:
+          "Stripe's word for why the charge failed, such as `card_declined` or " +
+          '`authentication_required`; never anything about the card.',
+        example: 'card_declined',
+      }),
+    payableUntil: z.iso
+      .datetime()
+      .nullable()
+      .openapi({
+        description:
+          'Until when the backer can pay it, after its charge failed (`POST …/pledges/pay`); null ' +
+          'when they can’t.',
+      }),
+    refundedCents: z.number().int().nullable().openapi({
+      description: "What went back to the backer: what they paid, less Stripe's fee.",
+    }),
+    endedAt: z.iso.datetime().nullable().openapi({
+      description: 'When it was released, dropped or refunded.',
+    }),
   })
   .openapi('BackerPledge', {
     description:
@@ -149,6 +191,31 @@ const cancelPledge = createRoute({
   },
 });
 
+const payPledge = createRoute({
+  method: 'post',
+  path: `${PUBLIC_PLEDGES_PATH}/pay`,
+  tags: ['Backing'],
+  summary: 'Pay a pledge whose charge failed',
+  description:
+    "Through the backer's own link, from the email Troupe sent when the charge failed, until a " +
+    "week after the deadline (409 `payment_window_closed`). It answers with Stripe's Checkout, " +
+    'where the backer pays; each new one stops the one before, so a pledge is never paid twice ' +
+    '(409 `pledge_paid` once it is).',
+  security: PUBLIC,
+  request: { body: tokenBody },
+  responses: {
+    200: {
+      description: 'Where to send the backer.',
+      content: { 'application/json': { schema: PledgePaymentSchema } },
+    },
+    ...problemResponses(400, 404, 409, 429, 502),
+  },
+});
+
+function iso(at: Date | null): string | null {
+  return at?.toISOString() ?? null;
+}
+
 function toBackerPledge(view: PledgeView): z.infer<typeof BackerPledgeSchema> {
   const { pledge, reward } = view;
   return {
@@ -158,28 +225,37 @@ function toBackerPledge(view: PledgeView): z.infer<typeof BackerPledgeSchema> {
     currency: view.currency,
     reward: reward === null ? null : { title: reward.title, description: reward.description },
     deadline: view.deadline.toISOString(),
-    activatedAt: pledge.activatedAt?.toISOString() ?? null,
-    cancelledAt: pledge.cancelledAt?.toISOString() ?? null,
+    campaignStatus: view.campaignStatus,
+    activatedAt: iso(pledge.activatedAt),
+    cancelledAt: iso(pledge.cancelledAt),
     cancellable: view.cancellable,
+    paidAt: iso(pledge.paidAt),
+    chargeFailure: pledge.chargeFailure,
+    payableUntil: iso(view.payableUntil),
+    refundedCents: pledge.refundedCents,
+    endedAt: iso(pledge.endedAt),
   };
 }
 
 /**
  * Backing a project (#97), for anyone with its page's link, and each backer's own link to their
- * pledge.
+ * pledge, which also pays it after its charge failed (#98).
  *
  * @param pageLimit counts every call per address, with the page's views
- * @param pledgeLimit counts opened pledges per address, each of which makes a Checkout in Stripe
+ * @param pledgeLimit counts opened pledges and payments per address, each of which makes a
+ *   Checkout in Stripe
  */
 export function registerPledgeRoutes(
   app: OpenAPIHono<AppEnv>,
   pledges: PledgeService,
+  collection: CollectionService,
   pageLimit: MiddlewareHandler<AppEnv>,
   pledgeLimit: MiddlewareHandler<AppEnv>,
 ): void {
   // Pledging goes through the page's own path, which has its headers and limit already.
   app.use(`${PUBLIC_PAGES_PATH}/:token/pledges`, pledgeLimit);
   app.use(`${PUBLIC_PLEDGES_PATH}/*`, pageHeaders(), pageLimit);
+  app.use(`${PUBLIC_PLEDGES_PATH}/pay`, pledgeLimit);
 
   app.openapi(openPledge, async (c) => {
     const { token } = c.req.valid('param');
@@ -195,5 +271,12 @@ export function registerPledgeRoutes(
 
   app.openapi(cancelPledge, async (c) => {
     return c.json(toBackerPledge(await pledges.cancel(c.req.valid('json').token)), 200);
+  });
+
+  app.openapi(payPledge, async (c) => {
+    const { checkoutUrl } = await collection.pay(c.req.valid('json').token);
+    // The Checkout is the backer's alone: never kept, by a cache or by idempotent replays.
+    c.header('Cache-Control', 'no-store');
+    return c.json({ checkoutUrl }, 200);
   });
 }

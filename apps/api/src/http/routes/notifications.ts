@@ -2,6 +2,7 @@ import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { CHANNEL_KINDS } from '../../domain/chat.js';
 import { EVENT_CHANNELS } from '../../domain/events.js';
 import {
+  CAMPAIGN_OUTCOMES,
   type NotificationContent,
   type NotificationPreference,
   NOTIFICATION_RETENTION_MS,
@@ -235,6 +236,25 @@ const PayoutAccountNeededSchema = z
       'finish what Stripe asks for. No actor: Troupe reminds you.',
   });
 
+const CampaignEndedSchema = z
+  .object({
+    ...common,
+    type: z.literal('campaign_ended'),
+    data: z.object({
+      campaignId: z.uuid(),
+      outcome: z.enum(CAMPAIGN_OUTCOMES).openapi({
+        description:
+          '`funded` once what it collected reached the goal, `failed` short of it, or `cancelled` ' +
+          'by an owner before its deadline.',
+      }),
+    }),
+  })
+  .openapi('CampaignEndedNotification', {
+    description:
+      'To everyone who works in the project, those still joining aside: its campaign ended (#98). ' +
+      'The actor is the owner who cancelled it; none when Troupe ended it at its deadline.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -250,6 +270,7 @@ const NotificationSchema = z
     ChangesRequestedSchema,
     ReconciliationMismatchSchema,
     PayoutAccountNeededSchema,
+    CampaignEndedSchema,
   ])
   .openapi('Notification');
 

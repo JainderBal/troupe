@@ -15,6 +15,7 @@ function campaignSummary({ campaign, currency, totals, held, referrals }: Campai
     pledgesCloseAt: pledgesCloseAt(campaign).toISOString(),
     backers: totals.backers,
     pledgedCents: totals.pledgedCents,
+    collectedCents: totals.collected.pledgedCents,
     rewards: campaign.rewards.map((reward) => ({
       id: reward.id,
       title: untrusted(reward.title),
@@ -32,6 +33,8 @@ function campaignSummary({ campaign, currency, totals, held, referrals }: Campai
       pledgedCents,
     })),
     launchedAt: campaign.launchedAt?.toISOString() ?? null,
+    collectUntil: campaign.collectUntil?.toISOString() ?? null,
+    endedAt: campaign.endedAt?.toISOString() ?? null,
     version: campaign.version,
   };
 }
@@ -46,7 +49,8 @@ export function campaignTools({ campaigns }: McpServices): AgentTool[] {
         "Reads the project's all-or-nothing campaign: its goal, deadline and rewards, and what " +
         "backers pledged so far, in all, per reward and per member's link that brought them " +
         "(the member's user id, as get_project_context lists the members). Backers' cards are " +
-        'charged only if pledges reach the goal by the deadline; amounts are in cents. Read ' +
+        'charged only if pledges reach the goal by the deadline: then the status is collecting, ' +
+        'and funded once collectedCents reaches the goal, or failed. Amounts are in cents. Read ' +
         "only: the owners draft and launch the campaign in the web app, and nobody's Claude " +
         "Code can change it, pledge or move money. It never shows a backer's email or card.",
       input: z

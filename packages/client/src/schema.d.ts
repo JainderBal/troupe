@@ -4935,6 +4935,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/pledges/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay a pledge whose charge failed
+         * @description Through the backer's own link, from the email Troupe sent when the charge failed, until a week after the deadline (409 `payment_window_closed`). It answers with Stripe's Checkout, where the backer pays; each new one stops the one before, so a pledge is never paid twice (409 `pledge_paid` once it is).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PledgeToken"];
+                };
+            };
+            responses: {
+                /** @description Where to send the backer. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PledgePayment"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/roles": {
         parameters: {
             query?: never;
@@ -12522,6 +12610,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/campaign/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel the campaign
+         * @description Owners only, in the web app, as of the version in If-Match, while it is live and before its deadline (409 `campaign_not_live`). Nothing is charged: every pledge is released, its card taken off in Stripe, and its backer emailed.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header: {
+                    /** @description The ETag of the version you last loaded. A stale version is refused with 412. */
+                    "if-match": string;
+                };
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The cancelled campaign. */
+                200: {
+                    headers: {
+                        /** @description The version of the resource. Send it back in If-Match to change it. */
+                        ETag: string;
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Campaign"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description The If-Match version is stale. */
+                412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
         parameters: {
             query?: never;
@@ -17250,12 +17456,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -17877,10 +18083,10 @@ export interface components {
             /** @enum {string} */
             kind: "credit";
         };
-        /** @description Its live campaign, with its progress; null when it has none. */
+        /** @description Its campaign once launched, with its progress, also after the deadline; null when it has none, or only a draft. */
         PageCampaign: {
             /** @enum {string} */
-            status: "draft" | "live";
+            status: "draft" | "live" | "collecting" | "funded" | "failed" | "cancelled";
             /**
              * @description What pledges must reach by the deadline for any card to be charged.
              * @example 500000
@@ -17891,10 +18097,12 @@ export interface components {
              * @enum {string}
              */
             currency: "usd" | "cad" | "eur" | "gbp" | "aud";
-            /** @description What active pledges add up to. */
+            /** @description What pledges that stand add up to: active ones, and once charging began, those not given up. */
             pledgedCents: number;
-            /** @description How many active pledges there are. */
+            /** @description How many pledges stand. */
             backers: number;
+            /** @description What charging pledges at the deadline brought in so far (#98). */
+            collectedCents: number;
             /**
              * Format: date-time
              * @description When the campaign ends.
@@ -17958,10 +18166,15 @@ export interface components {
         BackerPledge: {
             projectTitle: string;
             /**
-             * @description `active` until the backer cancels it; then `cancelled`.
+             * @description `active` until the backer cancels it (`cancelled`) or the deadline. Then `released` when the campaign failed or was cancelled, never charged; otherwise `charging`, then `paid`, or `payment_failed` until the backer pays it, and `dropped` if they don’t within the week. A paid pledge is `refunded` if the campaign fell short after all.
              * @enum {string}
              */
-            status: "pending" | "active" | "expired" | "cancelled";
+            status: "pending" | "active" | "expired" | "cancelled" | "released" | "charging" | "paid" | "payment_failed" | "dropped" | "refunded";
+            /**
+             * @description Where the campaign is: see the campaign's own status.
+             * @enum {string}
+             */
+            campaignStatus: "draft" | "live" | "collecting" | "funded" | "failed" | "cancelled";
             amountCents: number;
             /**
              * @example usd
@@ -17984,10 +18197,36 @@ export interface components {
             cancelledAt: string | null;
             /** @description Whether the backer can still cancel it. */
             cancellable: boolean;
+            /** Format: date-time */
+            paidAt: string | null;
+            /**
+             * @description Stripe's word for why the charge failed, such as `card_declined` or `authentication_required`; never anything about the card.
+             * @example card_declined
+             */
+            chargeFailure: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the backer can pay it, after its charge failed (`POST …/pledges/pay`); null when they can’t.
+             */
+            payableUntil: string | null;
+            /** @description What went back to the backer: what they paid, less Stripe's fee. */
+            refundedCents: number | null;
+            /**
+             * Format: date-time
+             * @description When it was released, dropped or refunded.
+             */
+            endedAt: string | null;
         };
         PledgeToken: {
             /** @description The token from the pledge link (after `#token=`). */
             token: string;
+        };
+        PledgePayment: {
+            /**
+             * Format: uri
+             * @description Stripe's page where the backer pays the pledge. Send them there at once: it works for a day at most, and Troupe never shows it again.
+             */
+            checkoutUrl: string;
         };
         RoleList: {
             items: components["schemas"]["Role"][];
@@ -19877,10 +20116,10 @@ export interface components {
             /** Format: uuid */
             projectId: string;
             /**
-             * @description `draft` while the owners write it; `live` once launched.
+             * @description `draft` while the owners write it; `live` once launched. At the deadline it `failed` under its goal, and is `collecting` at or over it, while each card is charged; `funded` once what it collected reaches the goal, or `failed` if that never happens within the week backers have to pay a failed charge. `cancelled` when owners cancelled it while live.
              * @enum {string}
              */
-            status: "draft" | "live";
+            status: "draft" | "live" | "collecting" | "funded" | "failed" | "cancelled";
             goalCents: number;
             /**
              * @description What pledges are in: the campaign's once live; while a draft, the agreement's, or null without one.
@@ -19898,16 +20137,38 @@ export interface components {
             /** @description The agreement's source that backing is; set at launch when the draft has none. */
             sourceKey: string | null;
             rewards: components["schemas"]["Reward"][];
-            /** @description Active pledges. */
+            /** @description Pledges that stand: active ones, and once charging began, those not given up. */
             backers: number;
             /** @description What they add up to. */
             pledgedCents: number;
+            /** @description What charging pledges brought in so far: the paid ones (#98). */
+            collectedCents: number;
             /** @description Who brought the pledges, most money first. A link that brought none is not here. */
             referrals: components["schemas"]["CampaignReferral"][];
             /** Format: date-time */
             launchedAt: string | null;
             /** Format: uuid */
             launchedBy: string | null;
+            /**
+             * Format: date-time
+             * @description Until when backers whose charge failed can still pay: a week after the deadline, once charging began; null before.
+             */
+            collectUntil: string | null;
+            /**
+             * Format: date-time
+             * @description When it was funded, failed or cancelled.
+             */
+            endedAt: string | null;
+            /**
+             * Format: uuid
+             * @description The owner who cancelled it.
+             */
+            endedBy: string | null;
+            /**
+             * Format: date-time
+             * @description When the week to pay was over: unpaid pledges dropped, and the ending final.
+             */
+            settledAt: string | null;
             /** Format: uuid */
             createdBy: string;
             /** Format: date-time */
@@ -19928,7 +20189,7 @@ export interface components {
             minimumCents: number;
             /** @description Null for no limit. */
             limit: number | null;
-            /** @description Active pledges. */
+            /** @description Pledges that stand: active ones, and once charging began, those not given up. */
             backers: number;
             /** @description What they add up to. */
             pledgedCents: number;
@@ -19944,7 +20205,7 @@ export interface components {
              * @description The member who holds the code now; null for none.
              */
             userId: string | null;
-            /** @description Active pledges. */
+            /** @description Pledges that stand: active ones, and once charging began, those not given up. */
             backers: number;
             /** @description What they add up to. */
             pledgedCents: number;
@@ -20330,7 +20591,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -20848,6 +21109,47 @@ export interface components {
                 agreementVersion: number;
             };
         };
+        /** @description To everyone who works in the project, those still joining aside: its campaign ended (#98). The actor is the owner who cancelled it; none when Troupe ended it at its deadline. */
+        CampaignEndedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "campaign_ended";
+            data: {
+                /** Format: uuid */
+                campaignId: string;
+                /**
+                 * @description `funded` once what it collected reached the goal, `failed` short of it, or `cancelled` by an owner before its deadline.
+                 * @enum {string}
+                 */
+                outcome: "funded" | "failed" | "cancelled";
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -20865,7 +21167,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -20875,7 +21177,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

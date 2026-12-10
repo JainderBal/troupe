@@ -64,8 +64,18 @@ const PageCampaignSchema = z
       example: 500_000,
     }),
     currency: z.enum(SUPPORTED_CURRENCIES).openapi({ example: 'usd' }),
-    pledgedCents: z.number().int().openapi({ description: 'What active pledges add up to.' }),
-    backers: z.number().int().openapi({ description: 'How many active pledges there are.' }),
+    pledgedCents: z
+      .number()
+      .int()
+      .openapi({
+        description:
+          'What pledges that stand add up to: active ones, and once charging began, those ' +
+          'not given up.',
+      }),
+    backers: z.number().int().openapi({ description: 'How many pledges stand.' }),
+    collectedCents: z.number().int().openapi({
+      description: 'What charging pledges at the deadline brought in so far (#98).',
+    }),
     deadline: z.iso.datetime().openapi({ description: 'When the campaign ends.' }),
     pledgesCloseAt: z.iso.datetime().openapi({
       description: 'When new pledges stop: an hour before the deadline.',
@@ -75,7 +85,7 @@ const PageCampaignSchema = z
   .openapi('PageCampaign', {
     description:
       "The project's campaign (#97), all or nothing: backers save a card, and it is charged " +
-      'only if pledges reach the goal by the deadline.',
+      'only if pledges reach the goal by the deadline (#98).',
   });
 
 const PublicPageSchema = z
@@ -97,7 +107,9 @@ const PublicPageSchema = z
       .array(PageRoleSchema)
       .openapi({ description: "The open roles, in the project's order." }),
     campaign: PageCampaignSchema.nullable().openapi({
-      description: 'Its live campaign, with its progress; null when it has none.',
+      description:
+        'Its campaign once launched, with its progress, also after the deadline; null when it ' +
+        'has none, or only a draft.',
     }),
   })
   .openapi('PublicPage', {
