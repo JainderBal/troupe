@@ -1528,6 +1528,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     taskProposals,
     notes,
     briefs,
+    ledger,
+    reconciliations,
     ops,
     chat,
     reads,

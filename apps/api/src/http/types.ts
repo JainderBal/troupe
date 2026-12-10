@@ -19,6 +19,8 @@ import type { OpsService } from '../services/ops.js';
 import type { ReadService } from '../services/reads.js';
 import type { RealtimeService } from '../services/realtime.js';
 import type { BriefService } from '../services/briefs.js';
+import type { LedgerService } from '../services/ledger.js';
+import type { ReconciliationService } from '../services/reconciliations.js';
 import type { NoteService } from '../services/notes.js';
 import type { ReviewService } from '../services/reviews.js';
 import type { CheckService } from '../services/checks.js';
@@ -136,6 +138,8 @@ export interface HttpDeps {
   readonly taskProposals: TaskProposalService;
   readonly notes: NoteService;
   readonly briefs: BriefService;
+  readonly ledger: LedgerService;
+  readonly reconciliations: ReconciliationService;
   readonly ops: OpsService;
   readonly chat: ChatService;
   readonly reads: ReadService;
