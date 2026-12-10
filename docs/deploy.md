@@ -136,6 +136,14 @@ For Troupe this means:
   checked without fetching keys from Clerk.
 - **Daily briefs worded by Claude**: set `ANTHROPIC_API_KEY`. Each brief is then a paid API call.
   Without it, briefs use templates.
+- **Alerts and the daily money check**: set `OPS_EMAIL` to the address they go to, with email on.
+  Without it they are only logged. [The runbooks](runbooks/README.md) say what to do about each
+  alert. Like every schedule on the free plan, the watch and the check run only while the service
+  is awake.
+- **Traces and metrics**: set `OTEL_EXPORTER_OTLP_ENDPOINT` to an OTLP/HTTP backend's https base
+  URL, and its key in `OTEL_EXPORTER_OTLP_HEADERS`, such as `Authorization=Basic%20<token>`.
+- **Error reports**: create a project on Sentry's free plan and set `SENTRY_DSN` to its DSN.
+  Reports are scrubbed and hold no request or user ([DESIGN.md §62](DESIGN.md#62-observability-59)).
 - **Payments (Stripe, test mode only)**: set `STRIPE_SECRET_KEY` to the account's test-mode secret
   key, `sk_test_…`; live and restricted keys are refused. In Stripe's Dashboard, in test mode, add
   a webhook endpoint for events on your account, at

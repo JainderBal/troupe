@@ -2,7 +2,8 @@
 
 Troupe moves money, holds personal data, and lets members' own Claude Code act for them. This is
 what an attacker could want, where they could reach it, and what stops them, with the code or the
-test that holds each mitigation in place. It covers everything built through #101. Review it
+test that holds each mitigation in place. It covers everything built through #101, and the
+telemetry, error reports and operator's commands of #59. Review it
 whenever a trust boundary changes: a new public route, a new kind of token, a new integration, or
 a new way for money to move. [`asvs-l1.md`](asvs-l1.md) records the OWASP ASVS level 1 review
 against the same code.
@@ -60,6 +61,8 @@ flowchart LR
   API -- "6. fixed hosts, keys from config" --> Stripe
   Worker -- "6" --> Resend
   API -- "6. signed URLs" --> Files
+  API -.->|"7. only when set: traces, metrics, errors"| Observability[OTLP backend, Sentry]
+  Worker -.->|"7"| Observability
 ```
 
 1. **Browser ↔ API.** Every `/api/v1` route outside the public ones needs a Clerk session in the
@@ -80,6 +83,10 @@ flowchart LR
 6. **Troupe ↔ its providers.** Troupe calls only Stripe, Clerk, Resend and object storage, at
    hosts its configuration sets, with keys from the environment that never print
    ([`env.ts`](../../apps/api/src/config/env.ts)).
+7. **Troupe ↔ telemetry and error tracking.** Only when `OTEL_EXPORTER_OTLP_ENDPOINT` or
+   `SENTRY_DSN` is set, and over https in production, Troupe sends traces, metrics and error
+   reports that it builds field by field (below,
+   [ADR 0042](../adr/0042-observability-opt-in-errors-sent-without-an-sdk.md)).
 
 ## Threats and mitigations
 
@@ -277,6 +284,27 @@ An error Troupe didn't expect answers 500 `internal_error` with the request id a
 field and the rule, never a stack or a query, and the fuzz tests check every public route for it
 ([`public-fuzz.test.ts`](../../apps/api/src/http/public-fuzz.test.ts)).
 
+### Data leaking through telemetry
+
+A trace or an error report could carry a person's details, a token or a key to a third party.
+
+- Nothing is sent unless its setting is set, and production refuses `http` for both
+  ([`env.ts`](../../apps/api/src/config/env.ts),
+  [`container.test.ts`](../../apps/api/src/container.test.ts)).
+- Spans are named by route pattern, never the raw path, which can hold a page's token; a query
+  span keeps the text with its placeholders, never a value; no request's headers or body are
+  recorded ([`tracing.test.ts`](../../apps/api/src/http/middleware/tracing.test.ts),
+  [`traced-client.test.ts`](../../apps/api/src/infra/db/traced-client.test.ts)).
+- Error reports go without Sentry's SDK, so no request, header, body, user, address or variable is
+  captured, and the message and stack are scrubbed of email addresses, credentials, known key
+  shapes, ids, tokens and IP addresses before they leave
+  ([`sentry.test.ts`](../../apps/api/src/infra/sentry.test.ts),
+  [`scrub.test.ts`](../../apps/api/src/infra/scrub.test.ts)). Domain errors are never sent.
+- A caller's `traceparent` is ignored, so nobody can attach their requests to another trace, or
+  keep them out of one.
+- At most 10 error reports go a minute, so a flood of one failure can't exhaust the error tracker
+  or hide the next.
+
 ### Secrets and dependencies
 
 - CI scans every branch's history with gitleaks, and fails a pull request on any high or critical
@@ -295,7 +323,12 @@ field and the rule, never a stack or a query, and the fuzz tests check every pub
 - Every request is logged with its id, method, path, status and duration, never its query
   string or a page token ([`request-context.ts`](../../apps/api/src/http/middleware/request-context.ts)).
 - Reconciliation tells a project's owners when Stripe and the ledger disagree
-  ([ADR 0028](../adr/0028-ledger-mirrors-stripe-balance-transactions.md)).
+  ([ADR 0028](../adr/0028-ledger-mirrors-stripe-balance-transactions.md)), and the daily money
+  check emails whoever runs Troupe the day's ledger and transfers against Stripe.
+- Every five minutes the watch checks for work stuck or failing, such as webhooks, transfers,
+  refunds and emails, and emails each alert with its runbook
+  ([runbooks](../runbooks/README.md)). The runbooks also cover a leaked agent token, a leaked page
+  link and a compromised account.
 
 ## What is accepted
 

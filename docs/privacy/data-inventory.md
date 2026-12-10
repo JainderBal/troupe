@@ -16,14 +16,16 @@ requests by email and the retention sweeps in full.
 
 ## Where it lives
 
-| Where        | What                                                                                       |
-| ------------ | ------------------------------------------------------------------------------------------ |
-| Postgres     | Everything in the tables below (Neon)                                                      |
-| Clerk        | The sign-in: email address, password or social sign-in, sessions                           |
-| Stripe       | Cards, customers, payments, refunds and members' payout accounts. Troupe never sees a card |
-| File storage | Files people upload: task files, receipts, application files (any S3-compatible store)     |
-| Resend       | Emails as they were sent, when `EMAIL_MODE=resend`                                         |
-| Logs         | One line per request and per job, on Render: never an email address or a token             |
+| Where        | What                                                                                             |
+| ------------ | ------------------------------------------------------------------------------------------------ |
+| Postgres     | Everything in the tables below (Neon)                                                            |
+| Clerk        | The sign-in: email address, password or social sign-in, sessions                                 |
+| Stripe       | Cards, customers, payments, refunds and members' payout accounts. Troupe never sees a card       |
+| File storage | Files people upload: task files, receipts, application files (any S3-compatible store)           |
+| Resend       | Emails as they were sent, when `EMAIL_MODE=resend`                                               |
+| Logs         | One line per request and per job, on Render: never an email address or a token                   |
+| Sentry       | Unexpected errors, when `SENTRY_DSN` is set: scrubbed, and never a request, a user or an address |
+| OTLP backend | Traces and metrics, when `OTEL_EXPORTER_OTLP_ENDPOINT` is set: nothing about a person            |
 
 Troupe calls no AI. A member's own Claude Code reads what Troupe's MCP tools give it, on the
 member's own Claude plan, with an applicant's or backer's words marked untrusted. The daily brief
@@ -99,23 +101,33 @@ records, and the ledger has to keep adding up. The person in them is anonymized 
 
 ## Email, safety and plumbing
 
-| Data                                                                    | Where                               | Why                                      | Kept                                                                                  | Who sees it         |
-| ----------------------------------------------------------------------- | ----------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- | ------------------- |
-| An email: address, subject and body, and a hash of the address          | `emails`                            | Sending it, retrying it                  | The address and content until it is sent or given up, in production; the rest 30 days | Nobody              |
-| Addresses that bounced or unsubscribed, as a hash only                  | `email_suppressions`                | Never emailing them again                | For good, so it holds after an erasure                                                | Nobody              |
-| Stripe's events, with the customer's details                            | `stripe_events`                     | Recording payments exactly once          | 30 days once handled                                                                  | Nobody              |
-| Events, by actor, with what changed                                     | `outbox_events`, `processed_events` | Telling the rest of Troupe what happened | 30 days once relayed                                                                  | Nobody              |
-| Clerk's webhook deliveries, by id                                       | `processed_webhooks`                | Applying each once                       | 30 days                                                                               | Nobody              |
-| A request's answer, by caller                                           | `idempotency_keys`                  | Answering a retry the same               | 24 hours                                                                              | The caller          |
-| A caller's user id, token or IP address, with a count                   | `rate_limit_counters`               | Rate limits                              | Until its window ends: an hour at most for an address                                 | Nobody              |
-| A page visitor's key: an HMAC of the project, their address and browser | `page_visitors`, `page_visit_salts` | Counting a visitor once                  | 1 hour; each day's salt is deleted after the day, so no key can be traced back        | Nobody              |
-| Request and job logs: path, status, user id, token id                   | Render's logs                       | Running the service                      | As long as Render keeps them                                                          | Whoever runs Troupe |
+| Data                                                                                       | Where                               | Why                                      | Kept                                                                                  | Who sees it         |
+| ------------------------------------------------------------------------------------------ | ----------------------------------- | ---------------------------------------- | ------------------------------------------------------------------------------------- | ------------------- |
+| An email: address, subject and body, and a hash of the address                             | `emails`                            | Sending it, retrying it                  | The address and content until it is sent or given up, in production; the rest 30 days | Nobody              |
+| Addresses that bounced or unsubscribed, as a hash only                                     | `email_suppressions`                | Never emailing them again                | For good, so it holds after an erasure                                                | Nobody              |
+| Stripe's events, with the customer's details                                               | `stripe_events`                     | Recording payments exactly once          | 30 days once handled                                                                  | Nobody              |
+| Events, by actor, with what changed                                                        | `outbox_events`, `processed_events` | Telling the rest of Troupe what happened | 30 days once relayed                                                                  | Nobody              |
+| Clerk's webhook deliveries, by id                                                          | `processed_webhooks`                | Applying each once                       | 30 days                                                                               | Nobody              |
+| A request's answer, by caller                                                              | `idempotency_keys`                  | Answering a retry the same               | 24 hours                                                                              | The caller          |
+| A caller's user id, token or IP address, with a count                                      | `rate_limit_counters`               | Rate limits                              | Until its window ends: an hour at most for an address                                 | Nobody              |
+| A page visitor's key: an HMAC of the project, their address and browser                    | `page_visitors`, `page_visit_salts` | Counting a visitor once                  | 1 hour; each day's salt is deleted after the day, so no key can be traced back        | Nobody              |
+| Request and job logs: path, status, user id, token id                                      | Render's logs                       | Running the service                      | As long as Render keeps them                                                          | Whoever runs Troupe |
+| Unexpected errors: type, scrubbed message and stack, request, job and trace ids            | Sentry, when set                    | Fixing what broke                        | As long as Sentry keeps them                                                          | Whoever runs Troupe |
+| Traces and metrics: routes, queues, tools, statuses, timings, queries without their values | The OTLP backend, when set          | Seeing what is slow or failing           | As long as the backend keeps them                                                     | Whoever runs Troupe |
+| Alerts and the daily money check: counts, and Troupe's ids of jobs and transfers           | `emails`, to `OPS_EMAIL`            | Telling whoever runs Troupe              | As any email                                                                          | Whoever runs Troupe |
 
 A request's log line never holds its query string or a project page's token, and the client's
 address is logged only at debug level. `src/http/logs.test.ts` runs every kind of link, a request by
 email, an export, an account deletion and Claude Code, and checks that no email address or token
 reaches the logs. Locally, `EMAIL_MODE=log` writes each email to the log instead of sending it,
 address and links included; production refuses that mode.
+
+Traces, metrics and error reports leave the process only when their settings are set, over https
+in production ([DESIGN §62](../DESIGN.md#62-observability-59)). Spans are named by route pattern,
+queue, tool or query operation, and a query's values are never recorded. An error report is built
+field by field, with no request, header, body, user or address, and its message and stack are
+scrubbed of email addresses, keys, tokens, ids and IP addresses first. `src/infra/scrub.test.ts`
+and `src/infra/sentry.test.ts` check both.
 
 ## What an export holds
 
