@@ -17,8 +17,21 @@ import { cleanLine, cleanText, textLength } from './text.js';
  * deadline and rewards, and launch it once the team has agreed a revenue source paid through
  * Troupe (#95). Fans then pledge: Stripe's Checkout saves their card, and nothing is charged
  * unless the goal is reached by the deadline (#98).
+ *
+ * At the deadline, a campaign whose pledges fall short of its goal has `failed`, and every card
+ * is let go. Otherwise it is `collecting` while Troupe charges each pledge, and `funded` once
+ * what it collected reaches the goal. If that never happens within the week backers have to pay
+ * a failed charge, it has `failed` after all, and what was paid is refunded. Owners can cancel a
+ * live campaign (`cancelled`).
  */
-export const CAMPAIGN_STATUSES = ['draft', 'live'] as const;
+export const CAMPAIGN_STATUSES = [
+  'draft',
+  'live',
+  'collecting',
+  'funded',
+  'failed',
+  'cancelled',
+] as const;
 export type CampaignStatus = (typeof CAMPAIGN_STATUSES)[number];
 
 /** A goal is from 1 to 1,000,000 units of the currency. */
@@ -76,6 +89,17 @@ export interface Campaign {
   readonly currency: Currency | null;
   readonly launchedAt: Date | null;
   readonly launchedBy: string | null;
+  /**
+   * Until when backers whose charge failed can still pay (#98): a week after the deadline, set
+   * when collecting begins; null before.
+   */
+  readonly collectUntil: Date | null;
+  /** When it was funded, failed or cancelled; null while it can still be any of them. */
+  readonly endedAt: Date | null;
+  /** The owner who cancelled it; null for any other ending. */
+  readonly endedBy: string | null;
+  /** When the week to pay was over and settled: unpaid pledges dropped, the ending final. */
+  readonly settledAt: Date | null;
   /** In the order backers see them. */
   readonly rewards: readonly Reward[];
   readonly version: number;
@@ -370,20 +394,34 @@ export function campaignLock(campaign: Campaign | null): TermsLock | null {
   return { currency: campaign.currency, sourceKey: campaign.sourceKey };
 }
 
-export const PLEDGE_STATUSES = ['pending', 'active', 'expired', 'cancelled'] as const;
+export const PLEDGE_STATUSES = [
+  'pending',
+  'active',
+  'expired',
+  'cancelled',
+  'released',
+  'charging',
+  'paid',
+  'payment_failed',
+  'dropped',
+  'refunded',
+] as const;
 export type PledgeStatus = (typeof PLEDGE_STATUSES)[number];
 
 /**
  * A backer's pledge. It is `pending` while its Checkout is open, `active` once Stripe saved the
  * card, `expired` when the Checkout ended without one, and `cancelled` when the backer took it
- * back. Troupe keeps Stripe's ids, never the card.
+ * back. When its campaign fails at the deadline or is cancelled, it is `released`: never charged,
+ * the card let go (#98). Otherwise it is `charging` at the deadline, then `paid` or
+ * `payment_failed`; a failed one the backer doesn't pay within the week is `dropped`, and a paid
+ * one is `refunded` if the campaign fails after all. Troupe keeps Stripe's ids, never the card.
  */
 export interface Pledge {
   readonly id: string;
   readonly campaignId: string;
   readonly rewardId: string | null;
   readonly amountCents: number;
-  /** Trimmed and in lowercase. Owners see it only once the campaign is funded (#98). */
+  /** Trimmed and in lowercase. Only owners see it, on the money page (#41). */
   readonly email: string;
   /** The ref code (#52) of the member whose link brought the backer; null for none. */
   readonly refCode: string | null;
@@ -401,19 +439,62 @@ export interface Pledge {
   readonly updatedAt: Date;
   readonly activatedAt: Date | null;
   readonly cancelledAt: Date | null;
+  /**
+   * The payment that charges it (#98), made before it is confirmed so that it charges at most
+   * once; after a failed charge, the payment the backer made through Checkout. Null before.
+   */
+  readonly paymentIntentId: string | null;
+  readonly paidAt: Date | null;
+  /** Stripe's code for why its charge failed, such as `card_declined`; null otherwise. */
+  readonly chargeFailure: string | null;
+  /** The Checkout the backer pays a failed charge through, while one may be open. */
+  readonly payCheckoutSessionId: string | null;
+  readonly payCheckoutExpiresAt: Date | null;
+  /** How many Checkouts the backer has opened to pay. */
+  readonly payAttempts: number;
+  /** Stripe's refund, `re_…`, and what it gave back, once refunded. */
+  readonly refundId: string | null;
+  readonly refundedCents: number | null;
+  /** When it was released, dropped or refunded. */
+  readonly endedAt: Date | null;
 }
 
-/** What happens to a pledge: its Checkout saves the card or expires, or the backer cancels it. */
-export type PledgeChange = 'complete' | 'expire' | 'cancel';
+/**
+ * What happens to a pledge: its Checkout saves the card or expires, the backer cancels it, its
+ * campaign lets it go, Troupe charges it and the charge succeeds or fails, the backer doesn't pay
+ * in time, or Troupe refunds it.
+ */
+export type PledgeChange =
+  'complete' | 'expire' | 'cancel' | 'release' | 'charge' | 'succeed' | 'fail' | 'drop' | 'refund';
 
 const PLEDGE_TRANSITIONS: Readonly<
   Record<PledgeStatus, Readonly<Partial<Record<PledgeChange, PledgeStatus>>>>
 > = {
-  pending: { complete: 'active', expire: 'expired' },
-  active: { cancel: 'cancelled' },
+  // A Checkout that saves a card after its campaign has ended lets the card go at once.
+  pending: { complete: 'active', expire: 'expired', release: 'released' },
+  active: { cancel: 'cancelled', release: 'released', charge: 'charging' },
   expired: {},
   cancelled: {},
+  released: {},
+  charging: { succeed: 'paid', fail: 'payment_failed' },
+  paid: { refund: 'refunded' },
+  // The backer pays through Checkout after all, or the week ends.
+  payment_failed: { succeed: 'paid', drop: 'dropped' },
+  dropped: {},
+  refunded: {},
 };
+
+/** Pledges that still stand: active, or charged at the deadline and not given up on. */
+export const STANDING_STATUSES: readonly PledgeStatus[] = [
+  'active',
+  'charging',
+  'paid',
+  'payment_failed',
+];
+
+export function isStanding(status: PledgeStatus): boolean {
+  return STANDING_STATUSES.includes(status);
+}
 
 /** Where a change takes a pledge; null when it can't happen to a pledge where this one is. */
 export function pledgeTransition(status: PledgeStatus, change: PledgeChange): PledgeStatus | null {
@@ -513,12 +594,12 @@ export function assertTakingPledges(
   }
 }
 
-/** Whether a pledge holds its reward at `at`: an active one, or one whose Checkout may still. */
+/** Whether a pledge holds its reward at `at`: one that stands, or one whose Checkout may still. */
 export function holdsReward(
   pledge: Pick<Pledge, 'status' | 'checkoutExpiresAt'>,
   at: Date,
 ): boolean {
-  if (pledge.status === 'active') return true;
+  if (isStanding(pledge.status)) return true;
   return (
     pledge.status === 'pending' &&
     pledge.checkoutExpiresAt.getTime() + PLEDGE_HOLD_GRACE_MS > at.getTime()
@@ -554,26 +635,33 @@ export function cancellable(
   );
 }
 
-/** What a campaign's active pledges add up to. */
+/** What some of a campaign's pledges add up to. */
 export interface PledgeTally {
   readonly backers: number;
   readonly pledgedCents: number;
 }
 
+/** What a campaign's standing pledges add up to (`STANDING_STATUSES`). */
 export interface PledgeTotals extends PledgeTally {
+  /** The paid ones (#98): what was collected. */
+  readonly collected: PledgeTally;
   /** By reward id; a reward nobody chose isn't there. */
   readonly byReward: ReadonlyMap<string, PledgeTally>;
   /** By the ref code that brought them, null for none; a code that brought nobody isn't there. */
   readonly byRef: ReadonlyMap<string | null, PledgeTally>;
 }
 
-/** Some of a campaign's active pledges: those for one reward that one ref code brought. */
+/** Some of a campaign's pledges: those in one status, for one reward, that one ref code brought. */
 export interface PledgeGroup extends PledgeTally {
+  readonly status: PledgeStatus;
   readonly rewardId: string | null;
   readonly refCode: string | null;
 }
 
-/** What groups of active pledges add up to: all together, per reward and per ref code. */
+/**
+ * What groups of pledges add up to: the standing ones all together, per reward and per ref code,
+ * and the paid ones. Groups that don't stand count for nothing.
+ */
 export function totalsOf(groups: readonly PledgeGroup[]): PledgeTotals {
   const byReward = new Map<string, PledgeTally>();
   const byRef = new Map<string | null, PledgeTally>();
@@ -586,13 +674,21 @@ export function totalsOf(groups: readonly PledgeGroup[]): PledgeTotals {
   };
   let backers = 0;
   let pledgedCents = 0;
+  let collected: PledgeTally = { backers: 0, pledgedCents: 0 };
   for (const group of groups) {
+    if (!isStanding(group.status)) continue;
     backers += group.backers;
     pledgedCents += group.pledgedCents;
     if (group.rewardId !== null) add(byReward, group.rewardId, group);
     add(byRef, group.refCode, group);
+    if (group.status === 'paid') {
+      collected = {
+        backers: collected.backers + group.backers,
+        pledgedCents: collected.pledgedCents + group.pledgedCents,
+      };
+    }
   }
-  return { backers, pledgedCents, byReward, byRef };
+  return { backers, pledgedCents, collected, byReward, byRef };
 }
 
 /** A reward on the project page: what anyone with its link reads. */
@@ -606,13 +702,15 @@ export interface PageReward {
   readonly left: number | null;
 }
 
-/** A live campaign on the project page (#92): its goal and progress, and its rewards. */
+/** A launched campaign on the project page (#92): its goal and progress, and its rewards. */
 export interface PageCampaign {
   readonly status: CampaignStatus;
   readonly goalCents: number;
   readonly currency: Currency;
   readonly pledgedCents: number;
   readonly backers: number;
+  /** What paid pledges brought in, once charging began (#98). */
+  readonly collectedCents: number;
   readonly deadline: Date;
   /** When new pledges stop. */
   readonly pledgesCloseAt: Date;
@@ -627,7 +725,7 @@ export interface PageCampaign {
  */
 export function pageCampaign(
   campaign: Campaign,
-  totals: PledgeTally,
+  totals: Pick<PledgeTotals, 'backers' | 'pledgedCents' | 'collected'>,
   held: ReadonlyMap<string, number>,
 ): PageCampaign | null {
   if (campaign.status === 'draft' || campaign.currency === null) return null;
@@ -637,6 +735,7 @@ export function pageCampaign(
     currency: campaign.currency,
     pledgedCents: totals.pledgedCents,
     backers: totals.backers,
+    collectedCents: totals.collected.pledgedCents,
     deadline: campaign.deadline,
     pledgesCloseAt: pledgesCloseAt(campaign),
     rewards: campaign.rewards.map((reward) => ({

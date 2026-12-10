@@ -133,10 +133,12 @@ export const POLICY = {
   'money.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'money.reconcile': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   // Backing (#97): everyone who works in the project reads the campaign, its totals and what each
-  // member's link brought; owners draft it and launch it. Agents read it, and never change it.
+  // member's link brought; owners draft it, launch it, and cancel it before its deadline (#98).
+  // Agents read it, and never change it.
   'campaign.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'campaign.edit': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'campaign.launch': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'campaign.cancel': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
