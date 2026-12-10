@@ -255,8 +255,8 @@ export function taskTools({ tasks, agentWork }: McpServices): AgentTool[] {
         'Finishes a task in one step: keeps the links to the finished work on the task (a ' +
         "folder, an upload, a draft post), posts the summary in the task's thread carrying " +
         'them, and moves the task to done. A task that needs review stays where it is, with ' +
-        '`needsReview: true`: the person submits its work for review in Troupe. If any part is ' +
-        'refused, nothing is kept.',
+        '`needsReview: true`: hand its work in with submit_deliverable. If any part is refused, ' +
+        'nothing is kept.',
       input: z
         .object({
           ...taskPointer,

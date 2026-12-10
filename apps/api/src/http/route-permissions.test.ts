@@ -39,6 +39,10 @@ interface Ids {
   readonly roleId: string;
   readonly applicationId: string;
   readonly fileId: string;
+  /** A task assigned to the caller that needs review, with nothing handed in yet (#33). */
+  readonly reviewTaskId: string;
+  /** Work the caller handed in on another task, under review. */
+  readonly submissionId: string;
 }
 
 interface Expectation {
@@ -290,6 +294,22 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: () => ({ url: 'https://example.com/post' }),
   },
   'GET /api/v1/projects/{projectId}/kit/release': { access: 'joining' },
+  'GET /api/v1/projects/{projectId}/review-policy': { access: 'member' },
+  'PATCH /api/v1/projects/{projectId}/review-policy': {
+    access: 'owner',
+    body: () => ({ requiredOwnerApprovals: 1 }),
+  },
+  'GET /api/v1/projects/{projectId}/submissions': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/submissions': {
+    access: 'member',
+    body: (ids) => ({ taskId: ids.reviewTaskId, links: ['https://example.com/cut'] }),
+  },
+  'GET /api/v1/projects/{projectId}/submissions/{submissionId}': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/submissions/{submissionId}/revisions': {
+    access: 'member',
+    body: () => ({ links: ['https://example.com/cut-2'] }),
+  },
+  'POST /api/v1/projects/{projectId}/submissions/{submissionId}/withdraw': { access: 'member' },
   'GET /api/v1/me/notifications': { access: 'signed-in' },
   'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },
   'POST /api/v1/me/notifications/{notificationId}/read': { access: 'signed-in' },
@@ -365,6 +385,8 @@ function request(
     roleId: PARAMETER,
     applicationId: PARAMETER,
     fileId: PARAMETER,
+    reviewTaskId: PARAMETER,
+    submissionId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -380,6 +402,7 @@ function request(
     .replace('{roleId}', ids.roleId)
     .replace('{applicationId}', ids.applicationId)
     .replace('{fileId}', ids.fileId)
+    .replace('{submissionId}', ids.submissionId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -504,7 +527,8 @@ describe('route permissions', () => {
  * agreement 1, and created an ops task with a checklist item for each caller. Ada and Grace each
  * wrote a message in the project's channel and uploaded a file (Grace's also stand for Linus's),
  * Grace's Claude Code proposed a task for each caller, and Ada opened a role and the project's
- * page, through which Margaret applied for the role with a file. Linus is not in it.
+ * page, through which Margaret applied for the role with a file. Ada and Grace each have a task to
+ * hand in, and handed in the work of another (Grace's also stand for Linus's). Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -605,6 +629,28 @@ async function matrixProject(operation: Operation) {
   const { applicationId, fileId } = await applyTo(app, await call('ada', 'POST', 'page/open'), {
     roleId,
   });
+  // Each caller's task to hand in, and work they handed in on another (#33). Grace's stand for
+  // Linus's.
+  const reviewIds = new Map<string, { reviewTaskId: string; submissionId: string }>();
+  for (const [name, assigneeId] of [
+    ['linus', grace],
+    ['grace', grace],
+    ['ada', ada],
+  ] as const) {
+    const taskFor = async (title: string) => {
+      const task = await call('ada', 'POST', 'tasks', { title, assigneeId, requiresReview: true });
+      expect(task.status).toBe(201);
+      return ((await task.json()) as { id: string }).id;
+    };
+    const reviewTaskId = await taskFor(`To hand in for ${name}`);
+    const { submission } = await projects.submissions.submit(
+      { userId: assigneeId, via: 'web' },
+      projectId,
+      await taskFor(`Handed in for ${name}`),
+      { links: ['https://example.com/cut'] },
+    );
+    reviewIds.set(name, { reviewTaskId, submissionId: submission.id });
+  }
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -620,6 +666,7 @@ async function matrixProject(operation: Operation) {
         roleId,
         applicationId,
         fileId,
+        ...reviewIds.get(owner)!,
       }),
     );
   };

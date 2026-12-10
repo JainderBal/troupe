@@ -19,6 +19,7 @@ import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
 import { MemoryRoleRepository } from '../repositories/memory/roles.js';
 import { MemoryApplicantNoteRepository } from '../repositories/memory/applicant-notes.js';
 import { MemoryKitRepository } from '../repositories/memory/kits.js';
+import { MemorySubmissionRepository } from '../repositories/memory/submissions.js';
 import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -54,6 +55,7 @@ import { PublicPageService } from '../services/public-pages.js';
 import { RoleService } from '../services/roles.js';
 import { ApplicantNoteService } from '../services/applicant-notes.js';
 import { KitService } from '../services/kits.js';
+import { SubmissionService, TaskSubmissions } from '../services/submissions.js';
 import { ApplicationService } from '../services/applications.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
@@ -195,6 +197,13 @@ export function createMemoryProjects(
     clock: deps.clock,
   });
   const taskRepository = new MemoryTaskRepository(store);
+  const submissionRepository = new MemorySubmissionRepository(store);
+  const taskSubmissions = new TaskSubmissions({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    events,
+    ...deps,
+  });
   const tasks = new TaskService({
     unitOfWork,
     tasks: taskRepository,
@@ -202,6 +211,7 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     authz,
     events,
+    submissions: taskSubmissions,
     ...deps,
   });
   const opsRepository = new MemoryOpsRepository(store);
@@ -222,6 +232,17 @@ export function createMemoryProjects(
     tasks: taskRepository,
     storage: options.fileStorage ?? storage,
     authz,
+    events,
+    ...deps,
+  });
+  const submissions = new SubmissionService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    assets: assetRepository,
+    memberships: membershipRepository,
+    users,
     events,
     ...deps,
   });
@@ -359,6 +380,7 @@ export function createMemoryProjects(
       tasks: taskRepository,
       ops: opsRepository,
       events,
+      submissions: taskSubmissions,
       clock: deps.clock,
     }),
     ...deps,
@@ -461,6 +483,7 @@ export function createMemoryProjects(
     activity,
     tasks,
     ops,
+    submissions,
     chat,
     reads,
     realtime,
@@ -488,6 +511,7 @@ export function createMemoryProjects(
     activityRepository,
     taskRepository,
     opsRepository,
+    submissionRepository,
     chatRepository,
     readRepository,
     assetRepository,

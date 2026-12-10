@@ -5,6 +5,7 @@ import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AgentWorkService } from '../services/agent-work.js';
 import type { ApplicantNoteService } from '../services/applicant-notes.js';
 import type { ApplicationService } from '../services/applications.js';
+import type { AssetService } from '../services/assets.js';
 import type { BriefService } from '../services/briefs.js';
 import type { ChatService } from '../services/chat.js';
 import type { KitService } from '../services/kits.js';
@@ -13,6 +14,7 @@ import type { ProfileService } from '../services/profiles.js';
 import type { ProjectContextService } from '../services/project-context.js';
 import type { ProjectService } from '../services/projects.js';
 import type { RoleService } from '../services/roles.js';
+import type { SubmissionService } from '../services/submissions.js';
 import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
 
@@ -23,6 +25,7 @@ export interface McpServices {
   readonly agentWork: AgentWorkService;
   readonly applicantNotes: ApplicantNoteService;
   readonly applications: ApplicationService;
+  readonly assets: AssetService;
   readonly briefs: BriefService;
   readonly chat: ChatService;
   readonly kits: KitService;
@@ -31,6 +34,7 @@ export interface McpServices {
   readonly projectContext: ProjectContextService;
   readonly projects: ProjectService;
   readonly roles: RoleService;
+  readonly submissions: SubmissionService;
   readonly taskProposals: TaskProposalService;
   readonly tasks: TaskService;
 }
