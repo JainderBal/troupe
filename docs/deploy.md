@@ -143,10 +143,13 @@ For Troupe this means:
   `charge.refunded`, `charge.refund.updated` and the five `charge.dispute.*` events
   ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)), to `checkout.session.completed` and
   `checkout.session.expired` for backers' pledges ([DESIGN.md §49](DESIGN.md#49-backing-97)),
-  and to `payment_intent.payment_failed` for charging them at the deadline
-  ([DESIGN.md §50](DESIGN.md#50-charging-pledges-98)), and set `STRIPE_WEBHOOK_SECRET` to its
+  to `payment_intent.payment_failed` for charging them at the deadline
+  ([DESIGN.md §50](DESIGN.md#50-charging-pledges-98)), and to
+  `checkout.session.async_payment_succeeded` for members' shares of costs
+  ([DESIGN.md §53](DESIGN.md#53-collecting-shares-43)), and set `STRIPE_WEBHOOK_SECRET` to its
   signing secret. Stripe sends backers back to the project's page on the first `WEB_ORIGIN`, and
-  to `/pledges` once they pay a pledge whose charge failed. For members' payout accounts
+  to `/pledges` once they pay a pledge whose charge failed; members who pay a share go back to
+  `/contributions`. For members' payout accounts
   ([DESIGN.md §48](DESIGN.md#48-payout-accounts-37)), turn on Connect in test mode and fill in
   the platform's profile and branding, which Stripe's onboarding pages show members. Then add a
   second endpoint, for events on connected accounts, at
