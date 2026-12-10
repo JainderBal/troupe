@@ -1,7 +1,7 @@
 import type { Application } from '../domain/applications.js';
 import { awaiting } from '../domain/cancel-requests.js';
 import { NotFound } from '../domain/errors.js';
-import { type DomainEvent, systemActor } from '../domain/events.js';
+import { type DomainEvent, type EventChannel, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import type { Invitation } from '../domain/invitations.js';
 import { formatMoney } from '../domain/money.js';
@@ -298,6 +298,7 @@ export class NotificationService {
       if (person === undefined || person.deletedAt !== null) continue;
       const outcome = await this.#tell(event, notice, person, {
         actor: people.get(event.actorId) ?? null,
+        via: event.via,
         project,
         invitation: resolved.invitation,
         application: resolved.application,
@@ -414,7 +415,7 @@ export class NotificationService {
   async #email(
     person: User,
     content: NotificationContent,
-    { actor, project, invitation, application }: EmailContext,
+    { actor, via, project, invitation, application }: EmailContext,
   ): Promise<boolean> {
     if (person.email === null || !person.emailVerified) return false;
     const { email, users, webUrl } = this.#deps;
@@ -523,6 +524,7 @@ export class NotificationService {
           purpose,
           amount: formatMoney(amountCents, currency),
           payBy,
+          remindedBy: content.type === 'contribution_reminder' ? senderOf(actor, via) : null,
         };
         const template =
           content.type === 'contribution_requested'
@@ -573,6 +575,8 @@ export class NotificationService {
 
 interface EmailContext {
   readonly actor: User | null;
+  /** How the event's actor acted: `system` when Troupe acted on its own. */
+  readonly via: EventChannel;
   readonly project: Project;
   /** The invitation an invitation notification is about. */
   readonly invitation: Invitation | null;
@@ -611,10 +615,12 @@ function shownActor(notification: Notification, actor: User | null): User | null
     // Troupe warns them (#99).
     case 'ship_by_warning':
       return null;
-    // Troupe asks them for their share of a cost, and reminds them (#43).
+    // Troupe asks them for their share of a cost (#43), on no one's behalf. Troupe reminds them
+    // too, or a member does, by hand or through their Claude Code (#45).
     case 'contribution_requested':
-    case 'contribution_reminder':
       return null;
+    case 'contribution_reminder':
+      return notification.via === 'system' ? null : actor;
     // Troupe holds a cost's money for its buyer, and tells everyone a receipt is overdue (#44).
     case 'cost_release_held':
     case 'cost_receipt_overdue':
@@ -631,6 +637,15 @@ function shownActor(notification: Notification, actor: User | null): User | null
     case 'cancel_requested':
       return actor;
   }
+}
+
+/**
+ * Who sent a reminder, as its email names them (#45): a member, or their Claude Code. Null for
+ * Troupe's own reminders, which name nobody.
+ */
+function senderOf(actor: User | null, via: EventChannel): string | null {
+  if (actor === null || via === 'system') return null;
+  return via === 'claude_code' ? `${actor.displayName}'s Claude Code` : actor.displayName;
 }
 
 /** The project's owners among its members. */

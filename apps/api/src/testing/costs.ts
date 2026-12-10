@@ -23,6 +23,7 @@ export async function openCost(
     projectId,
     taskId: cost.taskId,
     proposedBy: cost.proposedBy,
+    byHand: true,
     currency: 'usd',
     terms: {
       purpose: 'Studio rental',

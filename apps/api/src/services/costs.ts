@@ -20,11 +20,18 @@ import {
   parseCostReceipt,
   withCostApproval,
 } from '../domain/costs.js';
-import type { ContributionStatus } from '../domain/contributions.js';
+import {
+  askedPayload,
+  type ContributionStatus,
+  remindedContribution,
+  type ReminderSkip,
+  reminderSkip,
+} from '../domain/contributions.js';
 import { InvalidState } from '../domain/errors.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
 import { inWorkspace } from '../domain/policies.js';
 import { DEFAULT_CURRENCY } from '../domain/terms.js';
+import { localTime } from '../domain/timezones.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -84,8 +91,8 @@ export interface CostServiceDeps {
   readonly agreements: Pick<AgreementRepository, 'current'>;
   /** The most one cost is: `COST_MAX_CENTS`. */
   readonly maxCents: number;
-  /** What each member was asked for, once the cost was approved (#43). */
-  readonly contributions: Pick<ContributionRepository, 'ofCost'>;
+  /** What each member was asked for, once the cost was approved (#43), and their reminders (#45). */
+  readonly contributions: Pick<ContributionRepository, 'ofCost' | 'update'>;
   /** Stops asking for the shares of a cost that ends. */
   readonly canceller: ContributionCanceller;
   /** Asks for the shares of a cost everyone approved. */
@@ -121,9 +128,23 @@ export interface CostContribution {
   readonly refundedAt: Date | null;
 }
 
+/** Whom a reminder reached (#45), and whom it skipped and why. */
+export interface CostReminders {
+  readonly reminded: readonly string[];
+  readonly skipped: readonly { readonly userId: string; readonly reason: ReminderSkip }[];
+}
+
 /** A cost with who has paid their share, once it asked for them (#43). */
 export interface CostDetailView extends CostView {
   readonly contributions: readonly CostContribution[];
+}
+
+function notCollecting(cost: Cost): InvalidState {
+  return new InvalidState(
+    'cost_not_collecting',
+    "This cost isn't collecting its shares: there is nobody to remind.",
+    { details: { status: cost.status } },
+  );
 }
 
 function view(cost: Cost): CostView {
@@ -187,9 +208,10 @@ export class CostService {
   }
 
   /**
-   * Proposes what a task's work costs, as whoever created the task, in an active project. It takes
-   * the currency of the agreement in force, and whoever proposes it approves it: working alone,
-   * that approves it at once.
+   * Proposes what a task's work costs, as whoever created the task, in an active project, from the
+   * web app or their Claude Code (#45). It takes the currency of the agreement in force. Whoever
+   * proposes it by hand approves it, so working alone approves it at once; one their Claude Code
+   * proposes waits for their own approval too, by hand.
    *
    * @throws NotFound `task_not_found`
    * @throws Forbidden `not_allowed` for anyone but the task's creator
@@ -197,7 +219,6 @@ export class CostService {
    * @throws Validation `cost_invalid`
    */
   async propose(actor: Actor, projectId: string, input: CostProposalInput): Promise<CostView> {
-    assertWebActor(actor);
     const { unitOfWork, authz, tasks, costs, agreements, ids, events, clock, logger } = this.#deps;
     const proposed = await unitOfWork.run(async () => {
       // Working in the project first, so that only its people learn which tasks exist; then the
@@ -215,6 +236,7 @@ export class CostService {
         projectId,
         taskId: task.id,
         proposedBy: actor.userId,
+        byHand: actor.via === 'web',
         currency,
         terms,
         now,
@@ -466,6 +488,53 @@ export class CostService {
     const cost = await costs.get(projectId, costId);
     if (cost === null) throw costNotFound();
     return history.of(cost.id);
+  }
+
+  /**
+   * Reminds each member whose share of the cost is still asked for (#45), for whoever asks, from
+   * the web app or their Claude Code: at most once a day each, in the project's own time zone, and
+   * not on the day Troupe asked, whoever reminds them, the hourly reminders included (§53). Never
+   * the caller themself. The reminder says who sent it, and how.
+   *
+   * @throws NotFound `cost_not_found`
+   * @throws InvalidState `cost_not_collecting` unless the cost is collecting its shares
+   */
+  async remind(actor: Actor, projectId: string, costId: string): Promise<CostReminders> {
+    const { unitOfWork, authz, contributions, events, clock, logger } = this.#deps;
+    const reminders = await unitOfWork.run(async () => {
+      const access = await authz.require(actor, projectId, 'cost.remind', { forUpdate: true });
+      const cost = await this.#locked(projectId, costId);
+      if (cost.status !== 'funding') throw notCollecting(cost);
+      const { timezone } = access.project;
+      const now = clock.now();
+      const day = localTime(now, timezone).day;
+      const reminded: string[] = [];
+      const skipped: { userId: string; reason: ReminderSkip }[] = [];
+      for (const share of await contributions.ofCost(cost.id, { forUpdate: true })) {
+        if (share.status !== 'requested' || share.userId === actor.userId) continue;
+        const askedOn = localTime(share.createdAt, timezone).day;
+        const reason = reminderSkip(share, cost, day, askedOn, now);
+        if (reason !== null) {
+          skipped.push({ userId: share.userId, reason });
+          continue;
+        }
+        await contributions.update(remindedContribution(share, day, now));
+        await events.record({
+          type: 'contribution.reminded',
+          projectId,
+          actor,
+          audience: { kind: 'users', userIds: [share.userId] },
+          payload: askedPayload(share, cost, timezone),
+        });
+        reminded.push(share.userId);
+      }
+      return { reminded, skipped };
+    });
+    logger.info(
+      { projectId, costId, reminded: reminders.reminded.length, via: actor.via },
+      'cost contributors reminded',
+    );
+    return reminders;
   }
 
   /**

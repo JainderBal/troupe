@@ -1,6 +1,7 @@
 import { refundableCents } from '../domain/collection.js';
 import {
   allPaid,
+  askedPayload,
   assertPayable,
   cancelledContribution,
   checkoutExpiresAt,
@@ -505,23 +506,6 @@ export class ContributionService {
 }
 
 /** What asking a member for their share says, and what its notification shows (#25). */
-function askedPayload(
-  contribution: Contribution,
-  cost: Cost,
-  timezone: string,
-): Record<string, string | number> {
-  return {
-    costId: cost.id,
-    contributionId: contribution.id,
-    userId: contribution.userId,
-    purpose: cost.purpose,
-    amountCents: contribution.amountCents,
-    currency: contribution.currency,
-    deadline: cost.deadline.toISOString(),
-    payBy: localTime(cost.deadline, timezone).day,
-  };
-}
-
 function paid(): InvalidState {
   return new InvalidState('contribution_paid', 'Your share is paid. Thank you!');
 }
