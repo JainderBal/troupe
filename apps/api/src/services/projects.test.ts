@@ -386,11 +386,12 @@ describe('ProjectService', () => {
           'cost.remind',
           'payout.read',
           'payout.respond',
+          'offer.read',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
       // person's kit (#52), reviews teammates' work as advice (#35), reads the campaign (#97), the
-      // money page (#41) and costs, and reminds whoever hasn't paid (#45).
+      // money page (#41), the offers (#38) and costs, and reminds whoever hasn't paid (#45).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -408,6 +409,7 @@ describe('ProjectService', () => {
           'campaign.read',
           'cost.read',
           'cost.remind',
+          'offer.read',
         ],
       });
       // Someone still joining (#94): the project, its roles, members and terms, their kit (#52),
@@ -429,7 +431,8 @@ describe('ProjectService', () => {
       await setStatus(created.id, 'done');
       // Reading, the campaign, a request to cancel and the costs too (#97, #99, #42), taking the
       // page (#90) or yourself off it (#92) out of reach, and the money, which still comes and goes
-      // once the work is over (#39), and is paid out by hand from then on (#40).
+      // once the work is over (#39), is paid out by hand from then on (#40), and comes from selling
+      // the finished thing (#38).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -447,6 +450,10 @@ describe('ProjectService', () => {
           'payout.read',
           'payout.propose',
           'payout.respond',
+          'offer.read',
+          'offer.edit',
+          'offer.activate',
+          'offer.archive',
         ],
       });
     });

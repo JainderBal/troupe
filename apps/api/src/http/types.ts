@@ -26,6 +26,7 @@ import type { CampaignService } from '../services/campaigns.js';
 import type { CancelRequestService } from '../services/cancel-requests.js';
 import type { ContributionService } from '../services/contributions.js';
 import type { MoneyService } from '../services/money.js';
+import type { OfferService } from '../services/offers.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
@@ -98,6 +99,8 @@ export interface HttpSettings {
   readonly pageRateLimit: { readonly limit: number; readonly windowMs: number };
   /** Limit per client address on opening pledges (#97), each a customer and Checkout in Stripe. */
   readonly pledgeRateLimit: { readonly limit: number; readonly windowMs: number };
+  /** Limit per client address on buying an offer (#38), each a Checkout in Stripe. */
+  readonly purchaseRateLimit: { readonly limit: number; readonly windowMs: number };
   /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
   readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
 }
@@ -163,6 +166,8 @@ export interface HttpDeps {
   readonly payouts: PayoutService;
   /** The money page (#41): worked out from the ledger, payouts and costs, never stored. */
   readonly money: MoneyService;
+  /** What a done project sells (#38), and buying it from the project page. */
+  readonly offers: OfferService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;

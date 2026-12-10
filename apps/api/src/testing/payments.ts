@@ -8,6 +8,7 @@ import type {
   NewCustomer,
   NewOffSessionPayment,
   NewPaymentCheckout,
+  NewPrice,
   NewRefund,
   NewSetupCheckout,
   NewTransfer,
@@ -20,6 +21,7 @@ import type {
   PaymentRecord,
   Payments,
   PlatformAccount,
+  ProductInput,
   RefundRecord,
   SetupCheckout,
   SetupCheckoutState,
@@ -102,6 +104,24 @@ export interface FakePaymentCheckout extends PaymentCheckoutState {
   readonly expiresAt: Date;
   readonly paymentMetadata: Readonly<Record<string, string>>;
   readonly transferGroup: string | null;
+  /** The price it sells (#38); null for one line at its amount. */
+  readonly priceId: string | null;
+}
+
+/** One of Troupe's products (#38), as last saved. */
+export interface FakeProduct {
+  readonly id: string;
+  readonly name: string;
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/** A price (#38), as made: prices never change. */
+export interface FakePrice {
+  readonly id: string;
+  readonly productId: string;
+  readonly currency: string;
+  readonly amountCents: number;
+  readonly metadata: Readonly<Record<string, string>>;
 }
 
 /** A connected account as the fake keeps it: Stripe's state, and what it was made with. */
@@ -183,6 +203,15 @@ export class FakePayments implements Payments {
   readonly offSessionPayments = new Map<string, FakeOffSessionPayment>();
   /** Payment-mode Checkouts, by id. */
   readonly paymentCheckouts = new Map<string, FakePaymentCheckout>();
+  /** Troupe's products (#38), by id. */
+  readonly products = new Map<string, FakeProduct>();
+  /** Prices (#38), by id. */
+  readonly prices = new Map<string, FakePrice>();
+  /**
+   * Calls, by name such as `createPrice`, whose next answer never reaches Troupe: Stripe does what
+   * it was asked, then the call fails, as when the connection drops on the way back.
+   */
+  readonly lostAnswers = new Set<string>();
   /** Transfers to members' payout accounts (#44, #40), by id, as made. */
   readonly transfers = new Map<string, FakeTransfer>();
   /**
@@ -206,6 +235,13 @@ export class FakePayments implements Payments {
   #call(name: string): void {
     this.calls.push(name);
     if (this.failing !== null) throw this.failing;
+  }
+
+  /** Fails, once, after the work is done, when a test lost `method`'s next answer. */
+  #answer(method: string): void {
+    if (this.lostAnswers.delete(method)) {
+      throw new Error(`Stripe's answer to ${method} never came back.`);
+    }
   }
 
   #move(currency: string, amountCents: number, feeCents: number, at: Date): BalanceMove {
@@ -692,6 +728,13 @@ export class FakePayments implements Payments {
         if (input.customerId !== null && !this.customers.has(input.customerId)) {
           throw new Error(`The fake has no customer ${input.customerId}.`);
         }
+        if (input.priceId !== undefined) {
+          const price = this.prices.get(input.priceId);
+          if (price === undefined) throw new Error(`The fake has no price ${input.priceId}.`);
+          if (price.amountCents !== input.amountCents || price.currency !== input.currency) {
+            throw new Error(`The fake's price ${input.priceId} charges another amount.`);
+          }
+        }
         const id = this.#next('cs');
         this.paymentCheckouts.set(id, {
           id,
@@ -709,11 +752,58 @@ export class FakePayments implements Payments {
           expiresAt: input.expiresAt,
           paymentMetadata: { ...input.paymentMetadata },
           transferGroup: input.transferGroup ?? null,
+          priceId: input.priceId ?? null,
         });
         this.#objectKeys.set(input.idempotencyKey, id);
       }
       const checkout = this.paymentCheckout(made ?? this.#objectKeys.get(input.idempotencyKey)!);
       return { id: checkout.id, url: checkout.url, expiresAt: checkout.expiresAt };
+    });
+  }
+
+  saveProduct(product: ProductInput): Promise<void> {
+    return Promise.resolve().then(() => {
+      this.#call(`saveProduct ${product.id}`);
+      // Saving again finds the product by its id, and only renames it.
+      const saved = this.products.get(product.id);
+      this.products.set(product.id, {
+        id: product.id,
+        name: product.name,
+        metadata: saved?.metadata ?? { ...product.metadata },
+      });
+      this.#answer('saveProduct');
+    });
+  }
+
+  createPrice(input: NewPrice): Promise<{ readonly id: string }> {
+    return Promise.resolve().then(() => {
+      this.#call(`createPrice ${input.productId} ${String(input.amountCents)}`);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      if (made !== undefined) {
+        const price = this.prices.get(made)!;
+        if (
+          price.productId !== input.productId ||
+          price.currency !== input.currency ||
+          price.amountCents !== input.amountCents
+        ) {
+          throw new Error(`Stripe refuses the key ${input.idempotencyKey} with other parameters.`);
+        }
+        return { id: made };
+      }
+      if (!this.products.has(input.productId)) {
+        throw new Error(`The fake has no product ${input.productId}.`);
+      }
+      const id = this.#next('price');
+      this.prices.set(id, {
+        id,
+        productId: input.productId,
+        currency: input.currency,
+        amountCents: input.amountCents,
+        metadata: { ...input.metadata },
+      });
+      this.#objectKeys.set(input.idempotencyKey, id);
+      this.#answer('createPrice');
+      return { id };
     });
   }
 

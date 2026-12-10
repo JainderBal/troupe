@@ -12,6 +12,7 @@ import type {
   NewCustomer,
   NewOffSessionPayment,
   NewPaymentCheckout,
+  NewPrice,
   NewRefund,
   NewSetupCheckout,
   NewTransfer,
@@ -27,6 +28,7 @@ import type {
   PaymentWebhooks,
   Payments,
   PlatformAccount,
+  ProductInput,
   RefundRecord,
   SetupCheckout,
   SetupCheckoutState,
@@ -470,14 +472,16 @@ export class StripePayments implements Payments {
           ...(checkout.customerId === null ? {} : { customer: checkout.customerId }),
           allowed_payment_method_types: ['card'],
           line_items: [
-            {
-              quantity: 1,
-              price_data: {
-                currency: checkout.currency,
-                unit_amount: checkout.amountCents,
-                product_data: { name: checkout.description },
-              },
-            },
+            checkout.priceId === undefined
+              ? {
+                  quantity: 1,
+                  price_data: {
+                    currency: checkout.currency,
+                    unit_amount: checkout.amountCents,
+                    product_data: { name: checkout.description },
+                  },
+                }
+              : { quantity: 1, price: checkout.priceId },
           ],
           success_url: checkout.successUrl,
           cancel_url: checkout.cancelUrl,
@@ -500,6 +504,46 @@ export class StripePayments implements Payments {
       throw new Error(`Stripe answered with Checkout ${session.id} without its page.`);
     }
     return { id: session.id, url: session.url, expiresAt: fromSeconds(session.expires_at) };
+  }
+
+  async saveProduct(product: ProductInput): Promise<void> {
+    const rename = () => this.#stripe.products.update(product.id, { name: product.name });
+    if ((await missingAsNull(rename)) !== null) return;
+    try {
+      await this.#stripe.products.create({
+        id: product.id,
+        name: product.name,
+        metadata: { ...product.metadata },
+      });
+    } catch (error) {
+      // Another attempt made it meanwhile: bring its name in line instead.
+      if (
+        !(error instanceof Stripe.errors.StripeInvalidRequestError) ||
+        error.code !== 'resource_already_exists'
+      ) {
+        throw stripeFailure(error);
+      }
+      await rename().catch((failure: unknown) => {
+        throw stripeFailure(failure);
+      });
+    }
+  }
+
+  async createPrice(price: NewPrice): Promise<{ readonly id: string }> {
+    const made = await this.#stripe.prices
+      .create(
+        {
+          product: price.productId,
+          currency: price.currency,
+          unit_amount: price.amountCents,
+          metadata: { ...price.metadata },
+        },
+        { idempotencyKey: price.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return { id: made.id };
   }
 
   async retrievePaymentCheckout(sessionId: string): Promise<PaymentCheckoutState | null> {

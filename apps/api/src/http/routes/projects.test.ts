@@ -259,6 +259,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'cost.remind',
         'payout.read',
         'payout.respond',
+        'offer.read',
       ],
       ownActions: [
         'terms.withdraw',

@@ -14,6 +14,7 @@ import type { CheckService } from '../services/checks.js';
 import type { CostService } from '../services/costs.js';
 import type { KitService } from '../services/kits.js';
 import type { MoneyService } from '../services/money.js';
+import type { OfferService } from '../services/offers.js';
 import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectContextService } from '../services/project-context.js';
@@ -42,6 +43,8 @@ export interface McpServices {
   /** The money page (#41): read only. */
   readonly money: MoneyService;
   readonly notes: NoteService;
+  /** What a done project sells (#38): read only. */
+  readonly offers: OfferService;
   readonly profiles: ProfileService;
   readonly projectContext: ProjectContextService;
   readonly projects: ProjectService;

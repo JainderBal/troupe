@@ -19,7 +19,8 @@ export type Grant = 'yes' | 'no' | 'own';
 /**
  * What an action does to a project, which decides whether a done project still allows it (#17).
  * A done or cancelled (#99) project is read-only: it allows `read`s, and the writes that come
- * after the work is over: money (`ledger`: sales, refunds and payouts, #39), and what only takes
+ * after the work is over: money (`ledger`: sales, refunds and payouts, #39, and the offers a done
+ * project sells, #38, which `OfferService` refuses a cancelled one), and what only takes
  * things out of reach (`privacy`): privacy requests (#58), closing the project page or changing
  * its link (#90), and taking yourself off the page (#92).
  * Every other `write` is refused with 409 `project_done` or `project_cancelled`. Webhook
@@ -164,6 +165,13 @@ export const POLICY = {
   'payout.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'payout.propose': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   'payout.respond': { owner: 'yes', member: 'yes', joining: 'no', kind: 'ledger' },
+  // Offers (#38): everyone who works in the project reads them; owners write them, put them on
+  // sale once the project is done, and take them off the page. Agents read them, and never change
+  // one.
+  'offer.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'offer.edit': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
+  'offer.activate': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
+  'offer.archive': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -193,9 +201,9 @@ export function inWorkspace(role: Role): boolean {
  * change or launch it. Anyone's may read the project's shared costs, propose one for a task its
  * person created, and remind whoever hasn't paid their share (#45), but never approve, answer or
  * cancel one, pay a share or show a receipt: a cost an agent proposes waits for its own person's
- * approval too. Anyone's may read the project's money (#41), which moves none. Anything else, such
- * as accepting terms or applicants, approving work, managing members or moving money, needs the
- * creator in the web app.
+ * approval too. Anyone's may read the project's money (#41), which moves none, and its offers
+ * (#38), but never write one or put it on sale. Anything else, such as accepting terms or
+ * applicants, approving work, managing members or moving money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -215,6 +223,7 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'cost.propose',
   'cost.remind',
   'money.read',
+  'offer.read',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */

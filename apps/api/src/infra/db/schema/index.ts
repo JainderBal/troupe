@@ -38,3 +38,4 @@ export * from './campaigns.js';
 export * from './cancel-requests.js';
 export * from './costs.js';
 export * from './payouts.js';
+export * from './offers.js';

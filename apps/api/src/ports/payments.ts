@@ -243,6 +243,35 @@ export interface NewPaymentCheckout {
   readonly paymentMetadata: Readonly<Record<string, string>>;
   /** Ties the payment to the transfers it later funds, such as `cost_<id>` (#43, #44). */
   readonly transferGroup?: string;
+  /**
+   * The price it sells (#38), which charges `amountCents` in `currency`: buyers see its product's
+   * name. Left out, the one line is `description`, at `amountCents`.
+   */
+  readonly priceId?: string;
+  readonly idempotencyKey: string;
+}
+
+/**
+ * Something Troupe sells (#38), by an id Troupe chooses, such as `troupe_offer_<id>`: saving it
+ * again finds the one made, so a retry never makes a second, whatever it is called by then.
+ */
+export interface ProductInput {
+  readonly id: string;
+  /** What buyers see on Checkout. */
+  readonly name: string;
+  /** Troupe's ids. */
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/** What one of a product costs (#38). A price never changes: a new amount is a new price. */
+export interface NewPrice {
+  readonly productId: string;
+  /** Lowercase. */
+  readonly currency: string;
+  readonly amountCents: number;
+  /** Troupe's ids. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** The same key makes the same price, so a retry never makes a second. */
   readonly idempotencyKey: string;
 }
 
@@ -407,8 +436,12 @@ export interface Payments {
    * charged, or is charging. Null when the provider has none by that id. Safe to run twice.
    */
   cancelPayment(paymentIntentId: string, idempotencyKey: string): Promise<string | null>;
-  /** Opens a Checkout in payment mode for a customer (#98). */
+  /** Opens a Checkout in payment mode: for a customer (#98), or a payer it asks for an email. */
   createPaymentCheckout(checkout: NewPaymentCheckout): Promise<PaymentCheckout>;
+  /** Makes Troupe's product by its id, or brings the one made in line with `product` (#38). */
+  saveProduct(product: ProductInput): Promise<void>;
+  /** Makes a price for one of Troupe's products (#38). */
+  createPrice(price: NewPrice): Promise<{ readonly id: string }>;
   /** Reads a payment-mode Checkout; null when the provider has none by that id. */
   retrievePaymentCheckout(sessionId: string): Promise<PaymentCheckoutState | null>;
   /**

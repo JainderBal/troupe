@@ -38,6 +38,7 @@ import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerProjectPageRoutes } from './routes/project-pages.js';
 import { registerPublicPageRoutes } from './routes/public-pages.js';
+import { registerOfferRoutes } from './routes/offers.js';
 import { registerPledgeRoutes } from './routes/pledges.js';
 import { registerLifecycleRoutes, registerProjectRoutes } from './routes/projects.js';
 import { registerRoleRoutes } from './routes/roles.js';
@@ -197,6 +198,16 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       name: 'pledge',
       limit: settings.pledgeRateLimit.limit,
       windowMs: settings.pledgeRateLimit.windowMs,
+      key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
+    }),
+  );
+  registerOfferRoutes(
+    app,
+    deps.offers,
+    rateLimit(deps.rateLimitStore, deps.clock, {
+      name: 'purchase',
+      limit: settings.purchaseRateLimit.limit,
+      windowMs: settings.purchaseRateLimit.windowMs,
       key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
     }),
   );

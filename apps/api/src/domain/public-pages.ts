@@ -1,6 +1,7 @@
 import type { PageCampaign } from './campaigns.js';
 import { NotFound } from './errors.js';
 import { slotsLeft } from './memberships.js';
+import type { PageOffer } from './offers.js';
 import type { Project, Role as MemberRole } from './projects.js';
 import type { Pay, Role } from './roles.js';
 import type { User } from './users.js';
@@ -24,6 +25,8 @@ export interface PublicPage {
   readonly roles: readonly PageRole[];
   /** Its live campaign (#97), with its progress; null when it has none, or only a draft. */
   readonly campaign: PageCampaign | null;
+  /** What it sells once done (#38): its offers on sale, oldest first. */
+  readonly offers: readonly PageOffer[];
 }
 
 /** Someone on the page: a name and a picture, and nothing that leads to their account. */
@@ -102,12 +105,14 @@ export function pageNotFound(): NotFound {
  * @param members the project's current members, earliest joined first
  * @param roles the project's roles, in its order
  * @param campaign its live campaign, as the page shows it (`pageCampaign`); null for none
+ * @param offers its offers on sale, as the page shows them (`pageOffers`)
  */
 export function publicPage(
   project: Pick<Project, 'title' | 'description' | 'pitchVideoUrl'>,
   members: readonly PageMember[],
   roles: readonly Role[],
   campaign: PageCampaign | null = null,
+  offers: readonly PageOffer[] = [],
 ): PublicPage {
   const memberships = members.map(({ membership }) => membership);
   return {
@@ -122,6 +127,7 @@ export function publicPage(
       .filter((role) => role.status === 'open')
       .map((role) => pageRole(role, memberships)),
     campaign,
+    offers,
   };
 }
 
