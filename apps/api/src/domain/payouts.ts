@@ -354,6 +354,8 @@ export function buildStatement(input: StatementInput): Statement {
             left,
             versions.map(([version, cents]) => ({ key: String(version), weight: BigInt(cents) })),
           );
+    // Parts nobody earned come after every version's shares, last in the agreed order.
+    const held: StatementLine[] = [];
     for (const { key, amountCents } of parts) {
       if (amountCents === 0) continue;
       const version = Number(key);
@@ -361,7 +363,7 @@ export function buildStatement(input: StatementInput): Statement {
       if (terms === undefined) throw new Error(`Agreement version ${key} is missing.`);
       const weights = earnedShareWeights(terms, rules.leaverRule, approved, leavers);
       if (weights.length === 0) {
-        lines.push({ kind: 'held', agreementVersion: version, cents: amountCents });
+        held.push({ kind: 'held', agreementVersion: version, cents: amountCents });
         continue;
       }
       for (const share of allocateWeighted(amountCents, weights)) {
@@ -374,6 +376,7 @@ export function buildStatement(input: StatementInput): Statement {
         });
       }
     }
+    lines.push(...held);
   }
 
   const heldBack = lines.reduce((sum, line) => sum + (line.kind === 'held' ? line.cents : 0), 0);
