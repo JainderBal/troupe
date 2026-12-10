@@ -9,6 +9,7 @@ import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
 import type { CancelRequestLapser } from './cancel-request-lapser.js';
 import type { CostLapser } from './cost-lapser.js';
+import type { CreditGranter } from './credit-granter.js';
 import type { EventRecorder } from './events.js';
 import type { ProjectView } from './projects.js';
 import type { ProposalCanceller } from './terms.js';
@@ -23,6 +24,8 @@ export interface LifecycleServiceDeps {
   readonly cancelRequests: Pick<CancelRequestLapser, 'lapseOpen'>;
   /** Open shared costs (#42) can't be approved once the project is done. */
   readonly costs: Pick<CostLapser, 'lapse'>;
+  /** Everyone who made it gets a credit once it is done (#101). */
+  readonly credits: Pick<CreditGranter, 'grant'>;
   readonly events: EventRecorder;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -76,13 +79,15 @@ export class LifecycleService {
   /**
    * Ends the work: the project is done and read-only from now on. An open proposal can no longer
    * be agreed, so it is cancelled, an open request to cancel the project lapses (#99), and so do
-   * open shared costs (#42); approved ones are still paid for and released.
+   * open shared costs (#42); approved ones are still paid for and released. Everyone who made it
+   * gets a credit (#101).
    *
    * @throws InvalidState `project_forming` before it is active
    */
   async complete(actor: Actor, projectId: string): Promise<ProjectView> {
-    const { unitOfWork, authz, projects, proposals, cancelRequests, costs, events, clock, logger } =
+    const { unitOfWork, authz, projects, proposals, cancelRequests, costs, credits, events } =
       this.#deps;
+    const { clock, logger } = this.#deps;
     const view = await unitOfWork.run(async () => {
       const { project, membership } = await authz.require(actor, projectId, 'project.complete', {
         forUpdate: true,
@@ -99,6 +104,7 @@ export class LifecycleService {
         audience: { kind: 'everyone' },
         payload: {},
       });
+      await credits.grant(completed, actor);
       return { project: completed, role: membership.role };
     });
     logger.info({ projectId }, 'project completed');
