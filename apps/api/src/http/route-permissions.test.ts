@@ -310,6 +310,13 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: () => ({ links: ['https://example.com/cut-2'] }),
   },
   'POST /api/v1/projects/{projectId}/submissions/{submissionId}/withdraw': { access: 'member' },
+  // Ada, the only owner, approves her own work, as the default review policy allows (#34).
+  'POST /api/v1/projects/{projectId}/submissions/{submissionId}/reviews': {
+    access: 'owner',
+    body: () => ({ revision: 1, decision: 'approve' }),
+  },
+  'GET /api/v1/projects/{projectId}/submissions/{submissionId}/reviews': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/deliverables': { access: 'member' },
   'GET /api/v1/me/notifications': { access: 'signed-in' },
   'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },
   'POST /api/v1/me/notifications/{notificationId}/read': { access: 'signed-in' },

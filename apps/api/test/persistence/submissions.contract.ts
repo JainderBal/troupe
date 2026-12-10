@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Project } from '../../src/domain/projects.js';
+import type { Review } from '../../src/domain/reviews.js';
 import type { ReviewPolicy, Revision, Submission } from '../../src/domain/submissions.js';
 import type { Task } from '../../src/domain/tasks.js';
 import type { ProjectRepository } from '../../src/repositories/projects.js';
@@ -166,6 +167,21 @@ export function submissionContract(name: string, create: () => Promise<Submissio
       };
     }
 
+    /** An approval of its latest revision, by `reviewerId`, ten minutes in. */
+    function reviewOf(of: Submission, reviewerId: string, overrides: Partial<Review> = {}): Review {
+      return {
+        id: nextId(),
+        submissionId: of.id,
+        revision: of.currentRevision,
+        reviewerId,
+        decision: 'approve',
+        comment: null,
+        selfApproval: false,
+        createdAt: minutes(10),
+        ...overrides,
+      };
+    }
+
     const query = (overrides: Partial<SubmissionQuery> = {}): SubmissionQuery => ({
       status: null,
       taskId: null,
@@ -295,6 +311,92 @@ export function submissionContract(name: string, create: () => Promise<Submissio
       expect(await submissions.list(film, query({ status: 'open' }))).toEqual([open]);
     });
 
+    it('keeps each review as it was given, the latest first, and one approval per owner and revision', async () => {
+      const created = await opened();
+      const changes = reviewOf(created, alan, {
+        decision: 'request_changes',
+        comment: 'Tighten the start.',
+        createdAt: minutes(1),
+      });
+      await submissions.insertReview(changes);
+      const revised: Submission = {
+        ...created,
+        currentRevision: 2,
+        updatedAt: minutes(2),
+        version: 2,
+      };
+      await submissions.update(revised, revision(revised, 2));
+      const approval = reviewOf(revised, alan, { createdAt: minutes(3) });
+      const own = reviewOf(revised, grace, {
+        comment: 'Mine.',
+        selfApproval: true,
+        createdAt: minutes(3),
+      });
+      await submissions.insertReview(approval);
+      await submissions.insertReview(own);
+
+      // The same moment: the later id first.
+      expect(await submissions.reviews(created.id)).toEqual([own, approval, changes]);
+      await expect(
+        submissions.insertReview(reviewOf(revised, alan, { createdAt: minutes(4) })),
+      ).rejects.toMatchObject({ kind: 'conflict', code: 'already_approved' });
+      // Asking for changes after approving, or approving an earlier revision, is no second approval.
+      await submissions.insertReview(
+        reviewOf(revised, alan, {
+          decision: 'request_changes',
+          comment: 'One more thing.',
+          createdAt: minutes(5),
+        }),
+      );
+      await submissions.insertReview(
+        reviewOf(created, alan, { revision: 1, createdAt: minutes(6) }),
+      );
+      expect(await submissions.reviews(created.id)).toHaveLength(5);
+      expect(await submissions.reviews(randomUUID())).toEqual([]);
+    });
+
+    it('finds the work open for review, oldest first, and approved work with the revision approved', async () => {
+      const later = await opened({ createdAt: minutes(2) });
+      const earlier = await opened({ taskId: teaser, createdAt: minutes(1) });
+      await opened({ taskId: await task(film, grace), status: 'changes_requested' });
+      const elsewhere = await project(grace);
+      await opened({ projectId: elsewhere, taskId: await task(elsewhere, grace) });
+
+      expect(await submissions.open(film)).toEqual([earlier, later]);
+      expect(await submissions.approved(film)).toEqual([]);
+
+      const revised: Submission = {
+        ...later,
+        currentRevision: 2,
+        updatedAt: minutes(3),
+        version: 2,
+      };
+      const second = revision(revised, 2, { links: ['https://youtu.be/short'] });
+      await submissions.update(revised, second);
+      const laterApproved: Submission = {
+        ...revised,
+        status: 'approved',
+        updatedAt: minutes(5),
+        version: 3,
+      };
+      await submissions.update(laterApproved);
+      const earlierApproved: Submission = {
+        ...earlier,
+        status: 'approved',
+        updatedAt: minutes(4),
+        version: 2,
+      };
+      await submissions.update(earlierApproved);
+
+      expect(await submissions.open(film)).toEqual([]);
+      // The earliest approved first, each with its last revision.
+      expect(await submissions.approved(film)).toEqual([
+        { submission: earlierApproved, revision: revision(earlier) },
+        { submission: laterApproved, revision: second },
+      ]);
+      expect(await submissions.approved(elsewhere)).toEqual([]);
+    });
+
     it('keeps the review policy its owners changed, each project its own', async () => {
       expect(await submissions.reviewPolicy(film)).toBeNull();
       const policy: ReviewPolicy = {
@@ -323,8 +425,12 @@ export function submissionContract(name: string, create: () => Promise<Submissio
 
     it('goes with its task, and everything with its project', async () => {
       const onTrailer = await opened();
+      await submissions.insertReview(
+        reviewOf(onTrailer, alan, { decision: 'request_changes', comment: 'Shorter.' }),
+      );
       await submissions.update(withdrawn(onTrailer));
       const onTeaser = await opened({ taskId: teaser });
+      await submissions.insertReview(reviewOf(onTeaser, alan));
       await submissions.saveReviewPolicy({
         projectId: film,
         requiredOwnerApprovals: 1,
@@ -338,12 +444,15 @@ export function submissionContract(name: string, create: () => Promise<Submissio
 
       expect(await submissions.get(film, onTrailer.id)).toBeNull();
       expect(await submissions.revisions(onTrailer.id)).toEqual([]);
+      expect(await submissions.reviews(onTrailer.id)).toEqual([]);
       expect(await submissions.get(film, onTeaser.id)).toEqual(onTeaser);
+      expect(await submissions.reviews(onTeaser.id)).toHaveLength(1);
 
       await harness.projects.delete(film);
 
       expect(await submissions.get(film, onTeaser.id)).toBeNull();
       expect(await submissions.revisions(onTeaser.id)).toEqual([]);
+      expect(await submissions.reviews(onTeaser.id)).toEqual([]);
       expect(await submissions.reviewPolicy(film)).toBeNull();
     });
   });

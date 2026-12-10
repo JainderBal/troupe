@@ -65,6 +65,8 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'submission.create': { owner: ROLE, member: ROLE, joining: ROLE },
   // `own`: a member's own submissions.
   'submission.withdraw': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // Owners approve the work, or ask for changes (#34); never the submitter, as the service checks.
+  'submission.review': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'review_policy.update': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'task.propose': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'note.add': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
@@ -85,8 +87,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * change or end the project, see or change who can reach its page, write the kit's template
  * (#52) or its roles, decide on an application (#96), put its person on the page or take them off
  * it, manage members or invitations, negotiate terms, lift a review, withdraw a delivery or say
- * how deliveries are approved (#33). Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
- * service refuses agents itself.
+ * how deliveries are approved (#33), or approve a delivery or ask for changes to it (#34). Money
+ * adds its own as it arrives. Making agent tokens is no project action: the token service refuses
+ * agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -112,6 +115,7 @@ const PERSON_ONLY: readonly Action[] = [
   'task.create',
   'task.waive_review',
   'submission.withdraw',
+  'submission.review',
   'review_policy.update',
 ];
 

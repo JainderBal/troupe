@@ -301,6 +301,18 @@ export function notificationContract(
           roleId: randomUUID(),
           roleTitle: 'Runner',
         },
+        submission_approved: {
+          submissionId: randomUUID(),
+          taskId: randomUUID(),
+          title: 'Cut the trailer',
+          revision: 2,
+        },
+        changes_requested: {
+          submissionId: randomUUID(),
+          taskId: randomUUID(),
+          title: 'Cut the trailer',
+          revision: 1,
+        },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };
