@@ -1226,6 +1226,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       applications,
       briefs,
       chat,
+      kits,
       notes,
       profiles,
       projectContext,
