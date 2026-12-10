@@ -57,6 +57,8 @@ export const NOTIFICATION_TYPES = [
   'payout_proposed',
   /** To a member: their transfer waits until their payout account can receive it (#40). */
   'payout_held',
+  /** To a settled-up source's receiver: last month waits to be declared (#100). */
+  'settle_up_due',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -205,6 +207,17 @@ export interface PayoutProposedData {
   readonly currency: Currency;
 }
 
+/**
+ * A settled-up source whose month its receiver hasn't declared (#100): its key and label, as the
+ * terms in force name it, and the month.
+ */
+export interface SettleUpDueData {
+  readonly sourceKey: string;
+  readonly label: string;
+  /** `YYYY-MM`. */
+  readonly month: string;
+}
+
 /** A member's transfer, held until their payout account can receive it (#40). */
 export interface PayoutHeldData {
   readonly payoutId: string;
@@ -238,6 +251,7 @@ export interface NotificationDataByType {
   readonly cost_receipt_overdue: CostReceiptOverdueData;
   readonly payout_proposed: PayoutProposedData;
   readonly payout_held: PayoutHeldData;
+  readonly settle_up_due: SettleUpDueData;
 }
 
 /** A type with its data. */
@@ -335,6 +349,7 @@ export const NOTIFYING_EVENT_TYPES = [
   'payout.restated',
   'transfer.held',
   'transfer.still_held',
+  'settle_up.reminded',
   'member.left',
   'user.deleted',
 ] as const;
@@ -408,6 +423,12 @@ function assigneeChanged(event: DomainEvent): boolean {
 function dayAt(event: DomainEvent, key: string): string {
   const value = event.payload[key];
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw malformed(event, key);
+  return value;
+}
+
+function monthAt(event: DomainEvent, key: string): string {
+  const value = event.payload[key];
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}$/.test(value)) throw malformed(event, key);
   return value;
 }
 
@@ -686,6 +707,19 @@ export function noticeOf(event: DomainEvent): Notice | null {
             transferId: idAt(event, 'transferId'),
             amountCents: countAt(event, 'amountCents'),
             currency: currencyAt(event, 'currency'),
+          },
+        },
+        { kind: 'users', userIds: [idAt(event, 'userId')] },
+      );
+    case 'settle_up.reminded':
+      return notify(
+        event,
+        {
+          type: 'settle_up_due',
+          data: {
+            sourceKey: textAt(event, 'sourceKey'),
+            label: textAt(event, 'label'),
+            month: monthAt(event, 'month'),
           },
         },
         { kind: 'users', userIds: [idAt(event, 'userId')] },

@@ -418,6 +418,22 @@ const PayoutHeldSchema = z
       'receive money (#40), and again two weeks on. No actor: Troupe holds it.',
   });
 
+const SettleUpDueSchema = z
+  .object({
+    ...common,
+    type: z.literal('settle_up_due'),
+    data: z.object({
+      sourceKey: z.string().openapi({ description: 'The settled-up source of the terms.' }),
+      label: z.string().openapi({ description: 'The source, as the terms in force name it.' }),
+      month: z.string().openapi({ description: 'The month to declare, `YYYY-MM`.' }),
+    }),
+  })
+  .openapi('SettleUpDueNotification', {
+    description:
+      "To a settled-up source's receiver, on the first of the month: last month waits to be " +
+      'declared, even if nothing came in (#100). No actor: Troupe reminds them.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -443,6 +459,7 @@ const NotificationSchema = z
     CostReceiptOverdueSchema,
     PayoutProposedSchema,
     PayoutHeldSchema,
+    SettleUpDueSchema,
   ])
   .openapi('Notification');
 

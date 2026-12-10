@@ -29,6 +29,7 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     costReleases: unused,
     payouts: unused,
     offers: unused,
+    settleUps: unused,
     ...services,
   };
 }

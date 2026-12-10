@@ -10,6 +10,7 @@ import {
   type Transfer,
   UNSENT_STATUSES,
 } from './payouts.js';
+import type { SettleUp } from './settle-ups.js';
 import type { MemberPay, SourceKind } from './terms.js';
 
 /**
@@ -185,6 +186,24 @@ export interface CurrencyMoney {
    */
   readonly preview: Statement | null;
   readonly members: readonly MemberMoney[];
+  /** What receivers declared of settled-up sources (#100), month by month. */
+  readonly settleUps: readonly SettleUpMonth[];
+}
+
+/**
+ * What a settled-up source's receiver declared for one month, and what of it they paid in
+ * (#100): their declarations not cancelled, made in the range.
+ */
+export interface SettleUpMonth {
+  readonly sourceKey: string;
+  /** `YYYY-MM`. */
+  readonly month: string;
+  /** Who declared: the source's receiver when they did. */
+  readonly userId: string;
+  readonly declarations: number;
+  readonly declaredCents: number;
+  /** Of it, what was paid in by the end of the range. */
+  readonly paidCents: number;
 }
 
 /** One of the sources income counts under, as the terms name it. */
@@ -503,6 +522,54 @@ function hasMoney(row: MemberMoney): boolean {
   );
 }
 
+/**
+ * Settle-ups in one currency, by source, month and who declared them: sources in the order of
+ * `sources`, then any other by key, each month oldest first. Cancelled ones count nowhere.
+ */
+export function settleUpMonths(
+  settleUps: readonly Pick<
+    SettleUp,
+    'sourceKey' | 'month' | 'declaredBy' | 'amountCents' | 'status' | 'declaredAt' | 'paidAt'
+  >[],
+  sources: readonly Pick<MoneySource, 'key'>[],
+  range: MoneyRange,
+): SettleUpMonth[] {
+  const rows = new Map<string, SettleUpMonth>();
+  for (const settleUp of settleUps) {
+    if (settleUp.status === 'cancelled' || !inRange(settleUp.declaredAt, range)) continue;
+    const { sourceKey, month, declaredBy: userId, amountCents } = settleUp;
+    const paid = settleUp.paidAt !== null && (range.to === null || settleUp.paidAt < range.to);
+    const id = JSON.stringify([sourceKey, month, userId]);
+    const row = rows.get(id) ?? {
+      sourceKey,
+      month,
+      userId,
+      declarations: 0,
+      declaredCents: 0,
+      paidCents: 0,
+    };
+    rows.set(id, {
+      ...row,
+      declarations: row.declarations + 1,
+      declaredCents: row.declaredCents + amountCents,
+      paidCents: row.paidCents + (paid ? amountCents : 0),
+    });
+  }
+  const order = new Map(sources.map(({ key }, index) => [key, index]));
+  const rank = (key: string) => order.get(key) ?? sources.length;
+  return [...rows.values()].sort(
+    (a, b) =>
+      rank(a.sourceKey) - rank(b.sourceKey) ||
+      compareText(a.sourceKey, b.sourceKey) ||
+      compareText(a.month, b.month) ||
+      compareText(a.userId, b.userId),
+  );
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 /** Cents as a decimal amount of their currency, exactly: every supported currency has two places. */
 export function formatCents(cents: number): string {
   const sign = cents < 0 ? '-' : '';
@@ -638,6 +705,13 @@ export function moneyCsv(summary: MoneySummary, people: ReadonlyMap<string, CsvP
       row(currency, 'members', 'Member', userId, 'backed', member.backedCents);
       row(currency, 'members', 'Member', userId, 'buyers', member.buyers, false);
       row(currency, 'members', 'Member', userId, 'bought', member.boughtCents);
+    }
+    for (const settled of money.settleUps) {
+      const item = `${labels.get(settled.sourceKey) ?? settled.sourceKey} (${settled.month})`;
+      const { userId } = settled;
+      row(currency, 'settle_ups', item, userId, 'declarations', settled.declarations, false);
+      row(currency, 'settle_ups', item, userId, 'declared', settled.declaredCents);
+      row(currency, 'settle_ups', item, userId, 'paid', settled.paidCents);
     }
   }
   return `${lines.join('\r\n')}\r\n`;

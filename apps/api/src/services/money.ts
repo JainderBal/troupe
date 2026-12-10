@@ -15,6 +15,7 @@ import {
   type MoneySource,
   type MoneySummary,
   payoutParts,
+  settleUpMonths,
   unknownSources,
 } from '../domain/money-summary.js';
 import {
@@ -37,6 +38,7 @@ import type {
 } from '../repositories/payouts.js';
 import type { PledgeRepository } from '../repositories/pledges.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
+import type { SettleUpRepository } from '../repositories/settle-ups.js';
 import type { UserRepository } from '../repositories/users.js';
 import { assertWebActor, type Authz } from './authz.js';
 import type { PayoutService } from './payouts.js';
@@ -57,6 +59,8 @@ export interface MoneyDeps {
   readonly payouts: PayoutRepository;
   readonly transfers: TransferRepository;
   readonly unwinds: PayoutUnwindRepository;
+  /** What receivers declared of settled-up sources (#100). */
+  readonly settleUps: SettleUpRepository;
   /** The next payout, worked out as #40 proposes it. */
   readonly previews: Pick<PayoutService, 'preview'>;
 }
@@ -201,6 +205,9 @@ export class MoneyService {
   async #summary(projectId: string, range: MoneyRange): Promise<MoneyPage> {
     const { memberships, agreements, ledger, costs, campaigns, pledges, payouts, unwinds } =
       this.#deps;
+    const declared = (await this.#deps.settleUps.ofProject(projectId)).filter(
+      ({ status }) => status !== 'cancelled',
+    );
     const listed = await memberships.list(projectId);
     const current = listed
       .filter(({ membership }) => membership.role !== 'joining')
@@ -230,6 +237,7 @@ export class MoneyService {
       ...totals.map(({ currency }) => currency),
       ...allPayouts.map(({ currency }) => currency),
       ...allCosts.map(({ currency }) => currency),
+      ...declared.map(({ currency }) => currency),
       ...(backingIn === null ? [] : [backingIn]),
     ]);
     const ordered = [...currencies].sort((a, b) => {
@@ -270,7 +278,13 @@ export class MoneyService {
       const shown = allPayouts.filter(
         (payout) => payout.currency === currency && inRange(payout.createdAt, range),
       );
+      const settleUps = settleUpMonths(
+        declared.filter((settleUp) => settleUp.currency === currency),
+        sources,
+        range,
+      );
       for (const { userId } of members) named.add(userId);
+      for (const { userId } of settleUps) named.add(userId);
       for (const payee of preview?.payees ?? []) named.add(payee.userId);
       for (const payout of shown) {
         if (payout.proposedBy !== null) named.add(payout.proposedBy);
@@ -297,6 +311,7 @@ export class MoneyService {
         payouts: shown,
         preview,
         members,
+        settleUps,
       });
     }
     const users = await this.#deps.users.getMany([...named]);

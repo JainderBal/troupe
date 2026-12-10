@@ -13,6 +13,7 @@ import {
 import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-accounts.js';
 import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from '../repositories/memory/offers.js';
+import { MemorySettleUpRepository } from '../repositories/memory/settle-ups.js';
 import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
 import { CampaignService } from '../services/campaigns.js';
 import {
@@ -41,6 +42,7 @@ import {
 } from '../repositories/memory/payouts.js';
 import { MoneyService } from '../services/money.js';
 import { OfferService } from '../services/offers.js';
+import { SettleUpService } from '../services/settle-ups.js';
 import { PayoutService } from '../services/payouts.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
@@ -174,6 +176,7 @@ export function createMemoryProjects(
   const campaignRepository = new MemoryCampaignRepository(store, unitOfWork);
   const pledgeRepository = new MemoryPledgeRepository(store, unitOfWork);
   const offerRepository = new MemoryOfferRepository(store, unitOfWork);
+  const settleUpRepository = new MemorySettleUpRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
@@ -811,6 +814,7 @@ export function createMemoryProjects(
     payouts: payoutRepository,
     transfers: transferRepository,
     unwinds: unwindRepository,
+    settleUps: settleUpRepository,
     previews: payouts,
   });
   // Offers' job (#38): a test registers its handler to run it.
@@ -824,6 +828,19 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     payments,
     jobs: offerJobs,
+    events,
+    ...deps,
+    webUrl: TEST_WEB_ORIGIN,
+  });
+  const settleUps = new SettleUpService({
+    unitOfWork,
+    authz,
+    settleUps: settleUpRepository,
+    projects: projectRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    assets: assetRepository,
+    payments,
     events,
     ...deps,
     webUrl: TEST_WEB_ORIGIN,
@@ -917,6 +934,8 @@ export function createMemoryProjects(
     offers,
     offerRepository,
     offerJobs,
+    settleUps,
+    settleUpRepository,
     payoutRepository,
     transferRepository,
     unwindRepository,

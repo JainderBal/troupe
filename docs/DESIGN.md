@@ -1087,18 +1087,18 @@ are a member.
 
 `decide` checks, in order:
 
-1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
-   actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
-   `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
-   `application.note` (§41), `kit.edit` (§42), `submission.create` (§43),
-   `submission.agent_review` (§45), `cost.read`, `cost.propose` and `cost.remind` (§52),
-   `money.read` (§56) and `offer.read` (§57), and then only as the role allows, so a member's agent moves only the tasks
-   its person made or is assigned, hands in only the work of tasks assigned to them, reviews only
-   teammates' work, proposes costs only for the tasks its person made, and only an owner's reads
-   applications. Accepting terms, approving work or asking for changes (§44), withdrawing or
+1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the actions
+   on the agent allowlist: `project.read`, `workspace.read`, `task.update`, `task.propose`,
+   `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`, `application.note` (§41),
+   `kit.edit` (§42), `submission.create` (§43), `submission.agent_review` (§45), `cost.read`,
+   `cost.propose` and `cost.remind` (§52), `money.read` (§56), `offer.read` (§57) and
+   `settle_up.read` (§58), and then only as the role allows, so a member's agent moves only the
+   tasks its person made or is assigned, hands in only the work of tasks assigned to them, reviews
+   only teammates' work, proposes costs only for the tasks its person made, and only an owner's
+   reads applications. Accepting terms, approving work or asking for changes (§44), withdrawing or
    escalating it, asking for Claude Code reviews of it (§45), deciding on applications or costs,
-   managing members, the kit's template, the review policy and moving money need the creator in
-   the web app: 403 `agent_not_allowed`.
+   managing members, the kit's template, the review policy and moving money need the creator in the
+   web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -2922,7 +2922,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§58).
+its column (§59).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3180,7 +3180,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§58);
+application and with its project, each through an index leading with its column (§59);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3267,7 +3267,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§58). `release_day` joins both notification type checks.
+leading with those columns (§59). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3369,7 +3369,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§58). Lists read the
+revision with its submission, through indexes leading with those columns (§59). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3468,10 +3468,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§58). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§59). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§58).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§59).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3608,7 +3608,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§58). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§59). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3756,7 +3756,7 @@ flowchart TD
 ```
 
 - **Whose income.** Every PaymentIntent Troupe creates, for a sale (§57), a pledge (#98) or a
-  settle-up (#100), carries its tag in metadata: `troupe_project_id`, `troupe_income_kind`
+  settle-up (§58), carries its tag in metadata: `troupe_project_id`, `troupe_income_kind`
   (`pledge`, `sale` or `settle_up`), `troupe_source_key` (the revenue source it counts under,
   §40), and, when there are, `troupe_origin_id` (the pledge, offer or settle-up) and
   `troupe_ref_code` (the member whose link brought the payer, §42). A payment without the tag
@@ -3920,7 +3920,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§58); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§59); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4227,7 +4227,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§58).
+`ended_by` doesn't cascade (§59).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4353,7 +4353,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§58).
+keys don't cascade (§59).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4520,7 +4520,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§58).
+buys, approves or decides is a person, so those keys don't cascade (§59).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4658,7 +4658,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§58). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§59). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4807,7 +4807,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§58). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§59). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5101,8 +5101,8 @@ untrusted text (§29). REST routes still refuse agent tokens (401 `agent_token_n
 | `GET /api/v1/projects/{projectId}/money.csv` | owners, members | the page as a CSV file, `?from&to`      |
 | `GET /api/v1/me/earnings`                    | anyone          | your own money, in each project and all |
 
-What each receiver declared and paid of a settled-up source, month by month, comes with
-settle-ups (#100).
+Each currency also lists what the receivers of settled-up sources declared and paid in, month by
+month (§58).
 
 There is no migration. The ledger adds up its entries by currency, kind, income kind, source, ref
 code and member in one grouped query (`LedgerRepository.totals`); transfers find the projects
@@ -5225,7 +5225,7 @@ written. Checks keep its status, title, description, price, https link, source k
 range; a currency and a source exactly when it went on sale; an archived offer's time; and Stripe's
 product and price made together, the product under Troupe's id, the price an id of Stripe's and
 charging a price in range, for a version the offer has had. Its project's key cascades, through
-the index; its writer's doesn't (§58).
+the index; its writer's doesn't (§59).
 
 Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
 that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
@@ -5238,7 +5238,144 @@ routes, versions, the Checkout's headers and the purchase limit; `src/mcp/tools/
 `src/infra/stripe.docker.test.ts` the product, the price and a Checkout that sells a price; and the
 policy's, the MCP server's and the route matrix's own tests.
 
-## 58. Conventions
+## 58. Settling up (#100)
+
+Some of what a project earns lands with one member: AdSense on a shared upload (YouTube pays only
+its uploader), a brand deal for the project, any other income outside Troupe. The terms name who
+receives each such `settled_up` source (§40). Each month, that member declares what came in, with
+links and files that show it, and pays it in through Stripe's Checkout. The payment carries
+Troupe's tag, so the ledger records it as income of its source (§47) and the next payout splits it
+(§55). Troupe can't see anyone's AdSense: it keeps the record, shows it to everyone in the
+project, and reminds each receiver every month
+([ADR 0038](adr/0038-settle-ups-declared-monthly-paid-in-through-checkout.md)).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Grace as Grace, receiver
+  participant API as Troupe API
+  participant Worker as Troupe worker
+  participant Stripe
+  Worker->>API: settle-up.remind, hourly: last month, from 9:00 on the first
+  API-->>Grace: settle_up_due, in the app and by email
+  Grace->>API: POST …/settle-ups, the month, the amount, links and files
+  Grace->>API: POST …/settle-ups/{settleUpId}/pay
+  API->>Stripe: a Checkout in payment mode, with Troupe's tag
+  API-->>Grace: checkoutUrl
+  Grace->>Stripe: card
+  Stripe-->>API: payment_intent.succeeded (§46)
+  Note over API: the ledger records settle_up income under the source (§47)
+  Stripe-->>API: checkout.session.completed
+  Note over API: the settle-up is paid, once
+```
+
+### Declaring
+
+- **What a declaration is.** One of the terms' `settled_up` sources, by its key, for one month
+  (`YYYY-MM`, in the project's time zone), from the project's first month to this one; what came
+  in, in whole cents of the terms' currency: 0 when nothing did, or from 1 to 100,000 units; up to
+  5 https links and 5 of the project's complete files that show it, a video going as a link; and a
+  note of up to 2,000 characters. Every rule broken is reported at once (422 `settle_up_invalid`:
+  `not_settled_up`, `month_invalid`, `month_too_early`, `month_in_future`, `amount_invalid`, the
+  links' and files' codes, `note_too_long`), and then every file the project doesn't hold whole
+  (`file_not_found`, `file_incomplete`, `not_a_file` for a link, `video_file`). A source that
+  lands with someone else is refused before anything else (403 `not_receiver`, with the source's
+  key). The terms in force decide: a source handed to another member is theirs to declare from
+  then on.
+- **Nothing at all.** A declaration of 0 is `paid` at once: there is nothing to pay in, and the
+  month stops being reminded.
+- **One at a time.** A source's month takes one declaration waiting to be paid in (409
+  `settle_up_open`) and at most 20 in all, cancelled ones included (409 `too_many_settle_ups`).
+  The project's row lock makes declarations of a month take turns, and a partial unique index
+  backs it. A paid declaration never changes: a correction is another declaration for the month.
+- **Who.** Only a source's receiver declares it (`settle_up.declare`, then the terms' receiver),
+  pays one in (`settle_up.pay`) and cancels one (`settle_up.cancel`), the last two as its declarer
+  (`own` grants), all in the web app only (403 `agent_not_allowed`). Everyone who works in the
+  project reads every declaration and what shows it (`settle_up.read`), in the web app or through
+  their own Claude Code with `list_settle_ups` (§29), read only, the note, links and file titles
+  marked untrusted. Someone still joining reads none (403 `not_allowed`). The writes are of the
+  `ledger` kind (§15): settled-up income keeps coming in once the project is done. The service
+  refuses declaring and paying in once a project is cancelled (409 `project_cancelled`).
+
+### Paying in
+
+- **The Checkout.** `POST …/settle-ups/{settleUpId}/pay` opens Stripe's Checkout in payment mode
+  for what was declared, cards only, with no customer: Stripe asks for an email, and Troupe never
+  sees the card. It expires within the hour. The payment carries Troupe's tag (§47): `settle_up`,
+  the source, and the settle-up as `troupe_origin_id`, with no ref code; the Checkout carries it
+  too. Paying in lands back on the settle-up's page in the web app, `?paid=1` once paid. The answer,
+  `{ checkoutUrl, expiresAt }`, comes with `Cache-Control: no-store`: Troupe never keeps or logs
+  the page, only the Checkout's id and when it ends.
+- **Once per attempt.** A Checkout open for more than 10 minutes yet is handed out again. Otherwise
+  the next attempt is taken in a unit first, the last Checkout ended, and a new one opened under
+  the key `settle-up:{id}:pay:{attempt}`, so a retry never opens a second for the same attempt.
+  One completed meanwhile is found paid instead (409 `settle_up_paid`), and one opened while
+  another request changed the settle-up is ended again (409 `settle_up_changed`). Stripe is never
+  called inside a unit.
+- **Paid, once.** At the platform endpoint (§46), `checkout.session.completed` and
+  `checkout.session.async_payment_succeeded` for a payment-mode Checkout bring the settle-up it
+  is tagged with in line: a paid Checkout marks a declared settle-up `paid`, with its payment,
+  under its row lock, so a webhook delivered twice changes it once. Checkouts of anything else
+  are left alone. The ledger records the income from the payment itself (§47), whichever comes
+  first: kind `settle_up` under the source, which the money page counts (§56) and the next payout
+  splits (§55). Stripe's fee comes out of it, as from any income.
+- **Cancelling.** Its declarer cancels a declaration not paid in yet, to declare the month again:
+  its Checkout ends first, and one paid meanwhile makes it paid instead (409 `settle_up_paid`).
+  A payment Stripe still takes for a cancelled one stays in the ledger, split like any income; the
+  settle-up stays cancelled and the log says so (`settle-up paid in once cancelled`).
+
+### Reminders
+
+Every hour at 7 past, `settle-up.remind` (attempts 1: the next run replaces one that failed) looks
+at each project not cancelled whose agreement in force settles up a source. From 9:00 on the
+first of a month, in the project's time zone, it reminds each such source's receiver of last month
+while nothing for it is declared (a cancelled declaration doesn't count), once
+(`settle_up_reminders`, one row per project, source and month). Only the months from the release
+date's to the end date's count, or the release month and the 11 after it without an end date;
+none without a release date. A receiver no longer in the project isn't reminded. The event
+`settle_up.reminded`, to the receiver only, becomes the notification `settle_up_due` with the
+source's key and label and the month, in the app and by email, linking to the project's
+settle-ups; it names no actor, as Troupe sends it.
+
+| Endpoint                                                           | Who             | Does                                       |
+| ------------------------------------------------------------------ | --------------- | ------------------------------------------ |
+| `GET /api/v1/projects/{projectId}/settle-ups`                      | owners, members | a page, newest first, `?sourceKey&status`  |
+| `POST /api/v1/projects/{projectId}/settle-ups`                     | the receiver    | declares, 201                              |
+| `GET /api/v1/projects/{projectId}/settle-ups/{settleUpId}`         | owners, members | the settle-up                              |
+| `POST /api/v1/projects/{projectId}/settle-ups/{settleUpId}/pay`    | its declarer    | `{ checkoutUrl, expiresAt }`, never cached |
+| `POST /api/v1/projects/{projectId}/settle-ups/{settleUpId}/cancel` | its declarer    | cancels it while it waits to be paid in    |
+
+A settle-up shows its source, month, amount and currency, its status, links, the files the project
+still holds, its note, who declared it and when, and when it was paid or cancelled: never Stripe's
+ids. Events, to members, each with the settle-up, its source, month, amount, currency, status and
+declarer: `settle_up.declared`, `settle_up.paid` (from Troupe, for the declarer) and
+`settle_up.cancelled`, all in the activity feed (§20); `settle_up.reminded` is the receiver's alone
+and stays out of it. The money page (§56) lists each source's months in each currency: the
+declarations made in the range that aren't cancelled, what they add up to, and what of it was paid
+in by the range's end, with the CSV's `settle_ups` rows.
+
+Migration `0053_settle_ups` adds `settle_ups`, with two indexes leading with its project, one then
+by when it was declared and the other by source and month, and a unique one on the project, source
+and month where it waits to be paid in; and `settle_up_reminders`, keyed by project, source and
+month. Checks keep its status, source key, month, amount, currency, evidence, note, Checkout and
+payment ids in range, paid exactly when it has a time paid and a payment unless nothing was
+declared, cancelled exactly when it has a time cancelled, and nothing declared paid at once without
+a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§59).
+`settle_up_due` joins both notification type checks.
+
+Tests: `src/domain/settle-ups.test.ts` the rules, every error at once, the state of a settle-up,
+and months in time zones, with a property for adding months; `test/persistence/settle-ups.*` the
+store on memory and Postgres, the reminders' projects, its checks, its index and its cascade;
+`src/services/settle-ups.test.ts` declaring as the receiver only, the terms in force, months in the
+project's time zone, nothing paid at once, one waiting at a time, files, paying in through
+Checkout into the ledger, a webhook delivered twice, Checkouts handed out again or replaced,
+cancelling, a payment racing a cancel, and reminders by time zone, terms, declarations and
+membership; `src/http/routes/settle-ups.test.ts` the routes and the money page;
+`src/mcp/tools/settle-ups.test.ts` `list_settle_ups`; `src/jobs/settle-ups.test.ts` the job;
+`src/services/money.test.ts` the months on the money page to the cent; and the policy's, the
+notifications', the MCP server's and the route matrix's own tests.
+
+## 59. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5254,7 +5391,7 @@ policy's, the MCP server's and the route matrix's own tests.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 59. Decision records
+## 60. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -5295,3 +5432,4 @@ policy's, the MCP server's and the route matrix's own tests.
 | [0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)      | Cost money released per share, or refunded less fees      |
 | [0036](adr/0036-payouts-approved-by-everyone-sent-by-jobs.md)                | Payouts approved by everyone, sent by jobs                |
 | [0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)          | Sales only once done, through Troupe's own prices         |
+| [0038](adr/0038-settle-ups-declared-monthly-paid-in-through-checkout.md)     | Settle-ups declared monthly, paid in through Checkout     |

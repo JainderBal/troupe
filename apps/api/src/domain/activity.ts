@@ -88,7 +88,8 @@ export function objectOf(
  * the reminder to set up a payout account (#37) are for their people's notifications, and so are
  * the asks and daily reminders to pay a share of a cost (#43): the feed lists the cost asking for
  * its shares, and each share paid. So is the reminder that a transfer still waits for its
- * member's payout account (#40): the feed listed it as held. Pledges
+ * member's payout account (#40): the feed listed it as held. So is a receiver's monthly reminder
+ * to declare a settled-up source (#100). Pledges
  * (#97) come and go too often to list one by one: the campaign shows what they add up to. They
  * all still reach the outbox, for anything that keeps a board or a conversation current, or tells
  * someone.
@@ -107,6 +108,7 @@ export const UNLISTED_TYPES: ReadonlySet<string> = new Set([
   'contribution.requested',
   'contribution.reminded',
   'transfer.still_held',
+  'settle_up.reminded',
 ]);
 
 /**

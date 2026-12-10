@@ -172,6 +172,14 @@ export const POLICY = {
   'offer.edit': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   'offer.activate': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   'offer.archive': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
+  // Settle-ups (#100): everyone who works in the project reads every declaration and what shows
+  // it. The member a settled-up source lands with declares it, which the service checks against
+  // the terms, and pays it in or cancels it, in the web app. Agents read them, and never declare
+  // or pay one.
+  'settle_up.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'settle_up.declare': { owner: 'yes', member: 'yes', joining: 'no', kind: 'ledger' },
+  'settle_up.pay': { owner: 'own', member: 'own', joining: 'no', kind: 'ledger' },
+  'settle_up.cancel': { owner: 'own', member: 'own', joining: 'no', kind: 'ledger' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -201,8 +209,9 @@ export function inWorkspace(role: Role): boolean {
  * change or launch it. Anyone's may read the project's shared costs, propose one for a task its
  * person created, and remind whoever hasn't paid their share (#45), but never approve, answer or
  * cancel one, pay a share or show a receipt: a cost an agent proposes waits for its own person's
- * approval too. Anyone's may read the project's money (#41), which moves none, and its offers
- * (#38), but never write one or put it on sale. Anything else, such as accepting terms or
+ * approval too. Anyone's may read the project's money (#41), which moves none, its offers (#38)
+ * and its settle-ups (#100), but never write an offer, put it on sale, or declare, pay in or
+ * cancel a settle-up. Anything else, such as accepting terms or
  * applicants, approving work, managing members or moving money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
@@ -224,6 +233,7 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'cost.remind',
   'money.read',
   'offer.read',
+  'settle_up.read',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */

@@ -11,7 +11,7 @@
     "dev:worker": "cd apps/api && node --run dev:worker",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "lint": "eslint . --max-warnings=0",
+    "lint": "NODE_OPTIONS=--max-old-space-size=4096 eslint . --max-warnings=0",
     "arch": "cd apps/api && node --run arch",
     "typecheck": "tsc -p apps/api/tsconfig.json && tsc -p packages/client/tsconfig.json",
     "test": "cd apps/api && node --run test",

@@ -15,6 +15,7 @@ import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
 import type { NotificationService } from '../services/notifications.js';
 import type { OfferService } from '../services/offers.js';
+import type { SettleUpService } from '../services/settle-ups.js';
 import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
 import type { PayoutService } from '../services/payouts.js';
@@ -45,4 +46,5 @@ export interface JobServices {
   readonly costReleases: CostReleaseService;
   readonly payouts: PayoutService;
   readonly offers: OfferService;
+  readonly settleUps: SettleUpService;
 }

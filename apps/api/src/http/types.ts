@@ -27,6 +27,7 @@ import type { CancelRequestService } from '../services/cancel-requests.js';
 import type { ContributionService } from '../services/contributions.js';
 import type { MoneyService } from '../services/money.js';
 import type { OfferService } from '../services/offers.js';
+import type { SettleUpService } from '../services/settle-ups.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
@@ -168,6 +169,8 @@ export interface HttpDeps {
   readonly money: MoneyService;
   /** What a done project sells (#38), and buying it from the project page. */
   readonly offers: OfferService;
+  /** What receivers of settled-up sources declare and pay in (#100). */
+  readonly settleUps: SettleUpService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;

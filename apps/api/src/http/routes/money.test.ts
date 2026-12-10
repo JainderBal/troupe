@@ -275,6 +275,7 @@ describe('money routes', () => {
           payouts: [],
           // No terms are agreed yet: nothing can be paid out.
           preview: null,
+          settleUps: [],
           members: [member(ada), { ...member(grace), buyers: 1, boughtCents: 2_500 }],
         },
       ],

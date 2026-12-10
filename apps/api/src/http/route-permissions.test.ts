@@ -59,6 +59,8 @@ interface Ids {
   readonly payoutId: string;
   /** Ada's draft offer, at version 1 (#38). */
   readonly offerId: string;
+  /** What Ada declared of the brand deal the terms say lands with her, not paid in yet (#100). */
+  readonly settleUpId: string;
 }
 
 interface Expectation {
@@ -483,6 +485,25 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     refusable: true,
   },
   'POST /api/v1/projects/{projectId}/offers/{offerId}/archive': { access: 'owner', ledger: true },
+  // Settle-ups (#100) go on once the project is done: settled-up income keeps coming in. Only a
+  // source's receiver declares, so this body names a source the terms don't settle up, which
+  // everyone allowed past the permission check is told with a 422. Only its declarer pays one in or
+  // cancels it: Ada, here.
+  'GET /api/v1/projects/{projectId}/settle-ups': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/settle-ups/{settleUpId}': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/settle-ups': {
+    access: 'member',
+    ledger: true,
+    body: () => ({ sourceKey: 'not-settled-up', month: '2026-01', amountCents: 0 }),
+  },
+  'POST /api/v1/projects/{projectId}/settle-ups/{settleUpId}/pay': {
+    access: 'owner',
+    ledger: true,
+  },
+  'POST /api/v1/projects/{projectId}/settle-ups/{settleUpId}/cancel': {
+    access: 'owner',
+    ledger: true,
+  },
   'POST /api/v1/public/pages/{token}/checkout': {
     access: 'public',
     body: () => ({ offerId: PARAMETER }),
@@ -570,6 +591,7 @@ function request(
     costId: PARAMETER,
     payoutId: PARAMETER,
     offerId: PARAMETER,
+    settleUpId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -590,6 +612,7 @@ function request(
     .replace('{costId}', ids.costId)
     .replace('{payoutId}', ids.payoutId)
     .replace('{offerId}', ids.offerId)
+    .replace('{settleUpId}', ids.settleUpId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -724,7 +747,8 @@ describe('route permissions', () => {
  * the project through Stripe, Ada drafted its campaign, and asked to cancel the project (#99),
  * which completing it lapses. Ada proposed a cost, for a task of hers, that she and Grace share
  * (#42), which completing it lapses too. Troupe proposed the project's first payout (#40), which
- * waits for everyone's approval, and Ada wrote a draft offer to sell once it's done (#38). Linus
+ * waits for everyone's approval, and Ada wrote a draft offer to sell once it's done (#38). The
+ * terms say a brand deal lands with Ada, who declared what it brought in this month (#100). Linus
  * is not in it.
  */
 async function matrixProject(operation: Operation) {
@@ -760,6 +784,10 @@ async function matrixProject(operation: Operation) {
     split: [
       { userId: ada, bps: 5_000 },
       { userId: grace, bps: 5_000 },
+    ],
+    sources: [
+      { key: 'own_channels', label: "Each member's own channels", kind: 'kept' },
+      { label: 'The brand deal', kind: 'settled_up', receiverId: ada },
     ],
   });
   expect(proposed.status).toBe(201);
@@ -892,6 +920,16 @@ async function matrixProject(operation: Operation) {
   const drafted = await call('ada', 'POST', 'offers', { title: 'The cut', priceCents: 2_900 });
   expect(drafted.status).toBe(201);
   const { id: offerId } = (await drafted.json()) as { id: string };
+  const deal = (await projects.agreementRepository.current(projectId))!.sources.find(
+    ({ kind }) => kind === 'settled_up',
+  )!;
+  const declared = await call('ada', 'POST', 'settle-ups', {
+    sourceKey: deal.key,
+    month: clock.now().toISOString().slice(0, 7),
+    amountCents: 25_000,
+  });
+  expect(declared.status).toBe(201);
+  const { id: settleUpId } = (await declared.json()) as { id: string };
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -914,6 +952,7 @@ async function matrixProject(operation: Operation) {
         costId,
         payoutId,
         offerId,
+        settleUpId,
       }),
     );
   };

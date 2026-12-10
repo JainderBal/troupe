@@ -19,6 +19,7 @@ import {
   paidOutOf,
   payInWords,
   payoutParts,
+  settleUpMonths,
   unknownSources,
 } from './money-summary.js';
 import type { Payout, PayoutUnwind, Statement } from './payouts.js';
@@ -397,6 +398,99 @@ describe('membersMoney', () => {
   });
 });
 
+describe('settleUpMonths', () => {
+  const settleUp = (overrides: Partial<Parameters<typeof settleUpMonths>[0][number]>) => ({
+    sourceKey: 'adsense',
+    month: '2027-03',
+    declaredBy: GRACE,
+    amountCents: 10_000,
+    status: 'paid' as const,
+    declaredAt: at,
+    paidAt: minutes(5),
+    ...overrides,
+  });
+  const sources = [{ key: 'deal' }, { key: 'adsense' }];
+
+  it('adds up each source, month and receiver, as the terms order sources, months oldest first', () => {
+    const rows = settleUpMonths(
+      [
+        settleUp({ month: '2027-04', amountCents: 5_000 }),
+        settleUp({ amountCents: 2_500, status: 'declared', paidAt: null }),
+        settleUp({}),
+        settleUp({ sourceKey: 'deal', declaredBy: ADA, amountCents: 0 }),
+        settleUp({ sourceKey: 'zine', amountCents: 700 }),
+        settleUp({ amountCents: 9_999, status: 'cancelled', paidAt: null }),
+      ],
+      sources,
+      ALL_TIME,
+    );
+    expect(rows).toEqual([
+      {
+        sourceKey: 'deal',
+        month: '2027-03',
+        userId: ADA,
+        declarations: 1,
+        declaredCents: 0,
+        paidCents: 0,
+      },
+      {
+        sourceKey: 'adsense',
+        month: '2027-03',
+        userId: GRACE,
+        declarations: 2,
+        declaredCents: 12_500,
+        paidCents: 10_000,
+      },
+      {
+        sourceKey: 'adsense',
+        month: '2027-04',
+        userId: GRACE,
+        declarations: 1,
+        declaredCents: 5_000,
+        paidCents: 5_000,
+      },
+      // A source the terms no longer name comes last.
+      {
+        sourceKey: 'zine',
+        month: '2027-03',
+        userId: GRACE,
+        declarations: 1,
+        declaredCents: 700,
+        paidCents: 700,
+      },
+    ]);
+  });
+
+  it('keeps one row per receiver when the source changed hands within a month', () => {
+    const rows = settleUpMonths([settleUp({ declaredBy: LINUS }), settleUp({})], sources, ALL_TIME);
+    expect(rows.map(({ userId }) => userId)).toEqual([GRACE, LINUS].sort());
+  });
+
+  it('takes declarations made in the range, paid in by its end', () => {
+    const range = { from: minutes(1), to: minutes(10) };
+    const rows = settleUpMonths(
+      [
+        settleUp({ declaredAt: at }),
+        settleUp({ declaredAt: minutes(2), paidAt: minutes(9), amountCents: 1_000 }),
+        settleUp({ declaredAt: minutes(3), paidAt: minutes(10), amountCents: 300 }),
+        settleUp({ declaredAt: minutes(10) }),
+      ],
+      sources,
+      range,
+    );
+    expect(rows).toEqual([
+      {
+        sourceKey: 'adsense',
+        month: '2027-03',
+        userId: GRACE,
+        declarations: 2,
+        declaredCents: 1_300,
+        paidCents: 1_000,
+      },
+    ]);
+  });
+});
+
 describe('formatCents', () => {
   it('writes cents as an amount with two places, exactly', () => {
     expect([0, 5, 99, 100, 103_000, -1_500, -5].map(formatCents)).toEqual([
@@ -530,6 +624,16 @@ describe('moneyCsv', () => {
         boughtCents: 2_500,
       },
     ],
+    settleUps: [
+      {
+        sourceKey: 'shop',
+        month: '2027-03',
+        userId: GRACE,
+        declarations: 2,
+        declaredCents: 41_250,
+        paidCents: 40_000,
+      },
+    ],
   };
   const summary: MoneySummary = {
     projectId: 'project-1',
@@ -556,6 +660,10 @@ describe('moneyCsv', () => {
     expect(lines).toContain("usd,members,Member,'@SUM(1+1)*cmd,'-grace,pay,100%");
     expect(lines).toContain("usd,members,Member,'@SUM(1+1)*cmd,'-grace,owed,0.00");
     expect(lines).toContain("usd,members,Member,'@SUM(1+1)*cmd,'-grace,bought,25.00");
+    const settled = "usd,settle_ups,'=cmd|' /C calc'!A0 (2027-03),'@SUM(1+1)*cmd,'-grace";
+    expect(lines).toContain(`${settled},declarations,2`);
+    expect(lines).toContain(`${settled},declared,412.50`);
+    expect(lines).toContain(`${settled},paid,400.00`);
     for (const line of lines.slice(1, -1)) {
       const cells = line.split(',');
       expect(cells).toHaveLength(7);

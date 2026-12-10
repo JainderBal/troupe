@@ -538,6 +538,41 @@ describe('NotificationService', () => {
       });
     });
 
+    it("reminds a settled-up source's receiver from Troupe, linking to the project's settle-ups (#100)", async () => {
+      const reminded: DomainEvent = {
+        id: randomUUID(),
+        type: 'settle_up.reminded',
+        projectId: project.id,
+        actorId: grace.userId,
+        via: 'system',
+        audience: { kind: 'users', userIds: [grace.userId] },
+        payload: { sourceKey: 'adsense', label: 'AdSense', month: '2027-02', userId: grace.userId },
+        occurredAt: clock.now(),
+      };
+      expect(await memory.notifications.deliver(reminded)).toEqual({
+        notified: 1,
+        emailed: 1,
+        forgotten: 0,
+      });
+
+      expect(await inbox(grace)).toEqual([
+        {
+          type: 'settle_up_due',
+          data: { sourceKey: 'adsense', label: 'AdSense', month: '2027-02' },
+        },
+      ]);
+      const [{ actor } = {} as never] = (await memory.notifications.list(grace)).items;
+      expect(actor).toBeNull();
+      const [email] = await mails();
+      expect(email).toMatchObject({
+        to: devEmail('grace'),
+        subject: 'What did AdSense bring in during February 2027?',
+        template: 'settle-up-due',
+      });
+      expect(email?.text).toContain(`\n${TEST_WEB_ORIGIN}/projects/${project.id}/settle-ups\n`);
+      expect(await inbox(ada)).toEqual([]);
+    });
+
     it('leaves out members who left before it was delivered, and people outside the project', async () => {
       await post(ada, '@grace @linus @margaret Cut 2 is up');
       await memory.members.leave(linus, project.id);
