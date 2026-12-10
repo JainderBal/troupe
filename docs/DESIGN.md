@@ -1993,6 +1993,7 @@ flowchart LR
 | `changes_requested`       | `submission.changes_requested` (§44)                                                                                                    | Its submitter, while they stay in the project                       |
 | `reconciliation_mismatch` | `reconciliation.completed` (§47), when it found differences it couldn't fix                                                             | The owners, except one who asked for it                             |
 | `payout_account_needed`   | `payout_account.needed` (§48): terms in force pay them money, and their payout account isn't enabled                                    | The members it names, while they stay in the project                |
+| `campaign_ended`          | `campaign.funded`, `campaign.failed` and `campaign.cancelled` (§50)                                                                     | Everyone working in the project, except an owner who cancelled it   |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
   through their own Claude Code included. What Troupe did on someone's behalf (`via: system`),
@@ -2916,7 +2917,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§50).
+its column (§51).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3174,7 +3175,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§50);
+application and with its project, each through an index leading with its column (§51);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3261,7 +3262,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§50). `release_day` joins both notification type checks.
+leading with those columns (§51). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3363,7 +3364,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§50). Lists read the
+revision with its submission, through indexes leading with those columns (§51). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3462,10 +3463,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§50). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§51). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§50).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§51).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3602,7 +3603,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§50). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§51). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3911,7 +3912,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§50); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§51); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -3981,7 +3982,7 @@ flowchart TD
   `get_campaign`, read only, the rewards' texts marked untrusted (§29): the goal and deadline, what
   active pledges add up to, in all, per reward and per member's link, and how many pledges hold
   each reward. Someone still joining reads none of it (§39), and nobody in the project sees a
-  backer's email or card: owners get backers' emails once a campaign is funded (#98).
+  backer's email or card: owners get backers' emails once a campaign is funded (#41).
 
 ### Pledges
 
@@ -4033,10 +4034,10 @@ flowchart TD
 - **Headers and the log.** Every answer about a pledge, a 404 or a 429 too, carries the page's
   headers (§37). The access log writes the path as `/api/v1/public/pages/:token/pledges`, and
   nothing logs a Checkout's page or a backer's link.
-- **Totals.** Backers and what they pledged count active pledges only. The project page (§37)
-  shows a live campaign, never a draft: its goal, what is pledged, by how many backers, the
-  deadline, when pledges close, and the rewards. Each member's kit (§42) counts the backers their
-  link brought.
+- **Totals.** Backers and what they pledged count active pledges, and from the deadline those
+  being charged, paid or waiting to be paid (§50). The project page (§37) shows a launched
+  campaign, never a draft: its goal, what is pledged, by how many backers, the deadline, when
+  pledges close, and the rewards. Each member's kit (§42) counts the backers their link brought.
 
 | Endpoint                                            | Who     | Does                                                  |
 | --------------------------------------------------- | ------- | ----------------------------------------------------- |
@@ -4079,7 +4080,162 @@ and `src/http/routes/pledges.test.ts` the routes, ETags, `no-store`, the page's 
 and the log; `src/mcp/tools/campaigns.test.ts` `get_campaign`; and the kit's, the page's and the
 terms' own tests what backing adds to them.
 
-## 50. Conventions
+## 50. Charging pledges (#98)
+
+At its deadline a campaign that reached its goal charges every saved card, and one that didn't
+lets every card go. A backer whose charge fails has a week to pay through Checkout, and the
+campaign is funded as soon as what it collected reaches its goal
+([ADR 0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)).
+
+```mermaid
+flowchart TD
+  sweep["campaign.sweep, every 5 minutes"] -->|deadline come| goal{"Active pledges reach the goal?"}
+  goal -->|no| failed["failed: every pledge released, its card taken off"]
+  goal -->|yes| collecting["collecting, for a week"]
+  collecting -->|pledge.charge, a job each| charging["charging: the payment kept, then confirmed"]
+  charging --> paid["paid"]
+  charging --> unpaid["payment_failed: a new link emailed"]
+  unpaid -->|POST …/pledges/pay, then Checkout| paid
+  paid -->|what was paid reaches the goal| funded["funded"]
+  sweep -->|the week over| week{"Collected the goal?"}
+  week -->|yes| kept["funded: unpaid pledges dropped"]
+  week -->|no| refunded["failed: unpaid pledges dropped, paid ones refunded less Stripe's fee"]
+  owner["An owner, before the deadline"] -->|POST …/campaign/cancel| cancelled["cancelled: every pledge released"]
+```
+
+### At the deadline
+
+- **Found by a sweep.** `campaign.sweep` runs every five minutes, once a run: the next run
+  replaces one that failed. It closes up to 20 live campaigns whose deadline has come and settles
+  up to 20 whose week to pay is over, each on its own, so one that can't be yet is logged and left
+  for the next run. Then it starts again the job of every pledge whose charge or refund isn't
+  finished, at most once an hour each (keyed by the hour, such as
+  `pledge.charge:<id>:2027-01-09T18`), so a job that gave up, as when Stripe was down for long,
+  runs again.
+- **Every card saved in time counts.** Closing first expires the Checkout of each pledge still
+  pending and reads it back (§49), so a card saved by the deadline counts even before Stripe's
+  webhook arrives. While one hasn't ended in Stripe, the campaign stays live until the next run.
+- **Under the goal, nothing is charged.** In a unit that locks the campaign: if its active pledges
+  add up to less than its goal, it has `failed`, and each active pledge is `released`: its card is
+  queued to be taken off (`pledge.release-card`, §49), and its backer emailed `pledge-ended`,
+  which says nothing was charged. Otherwise the campaign is `collecting` until a week after the
+  deadline (`collectUntil`), and each active pledge is queued to be charged.
+
+### Charging once
+
+- **Kept, then confirmed.** `pledge.charge` (5 attempts, a minute apart and doubling) makes the
+  pledge's payment with its saved card, unconfirmed, in the campaign's currency, tagged as the
+  ledger reads it (§47: the project, kind `pledge`, the campaign's source, the pledge and its ref
+  code), with the key `pledge:<id>:payment`. A unit that locks the pledge keeps the payment on it,
+  now `charging`, or takes the one another run kept. Only then is it confirmed off session, with
+  the key `pledge:<id>:confirm`. A payment charges at most once and a pledge keeps one, so however
+  often the job runs, alongside itself too, the backer is charged once.
+- **How it ended.** In a unit that locks the campaign, then the pledge: a charge that succeeded
+  makes the pledge `paid`, its backer emailed `pledge-paid`, and its card taken off, as nothing
+  will charge it again. One declined, or whose bank wants the backer there, makes it
+  `payment_failed`, keeping Stripe's code alone (`chargeFailure`, such as `card_declined` or
+  `authentication_required`), never anything about the card. One waiting on its bank stays
+  `charging` until Stripe says how it ended.
+- **Stripe's word.** Troupe's own endpoint (§46) takes `payment_intent.succeeded` and
+  `payment_intent.payment_failed`. The `collection.payments` handler reads the payment back from
+  Stripe and applies it to the pledge charging with it. An event twice, late, or for a payment that is
+  no pledge's changes nothing.
+- **Funded.** As soon as paid pledges add up to the goal, the campaign is `funded`, in the unit
+  that made the last of them paid. Troupe holds the money until the project ships (#40).
+
+### A week to pay
+
+- **A new link.** A backer whose charge failed is emailed `pledge-payment-failed`: what they
+  pledged, that it still counts if they pay by the end of the week, and a new link. Its token
+  replaces the old one, whose link is then 404 `pledge_not_found`.
+- **Paying through Checkout.** `POST /api/v1/public/pledges/pay` takes the token in the body and
+  answers 200 with a `checkoutUrl` and `no-store`: a Checkout in payment mode for the pledge's
+  amount, on the backer's customer, its payment tagged as a charge's is. It lasts a day, or until
+  the week ends if that comes first, and opens only while an hour of the week is left (409
+  `payment_window_closed`). Each request counts an attempt and expires the Checkout before it,
+  so only the newest takes payment (key `pledge:<id>:pay:<attempt>`). A pledge paid meanwhile is
+  409 `pledge_paid`, a request overtaken by a newer one 409 `pledge_changed`, and any other pledge
+  not waiting to be paid 409 `pledge_not_payable`. Stripe sends the backer back to `/pledges`, and
+  no URL Stripe keeps carries the token. Each request counts toward the address's pledge limit
+  (§49).
+- **Paid through Checkout.** The `collection.checkouts` handler reads a payment-mode
+  `checkout.session.completed` back from Stripe, and a paid one makes the pledge paid, as a charge
+  that succeeded does.
+- **What the backer sees.** Their preview (§49) adds the campaign's status, `chargeFailure`,
+  `payableUntil` and `paidAt`.
+
+### When the week is over
+
+- **Settled.** The sweep settles a campaign once its week to pay is over. A Checkout still open
+  to pay is expired, and one paid counts; a pledge never charged, as when Stripe was down, is
+  charged now; and while a charge still waits on its bank, the next run tries again. Then, in one
+  unit: each pledge still unpaid is `dropped`, its card taken off and its backer emailed; a
+  campaign that collected its goal is `funded`, and one that didn't has `failed`, each of its paid
+  pledges queued to be refunded.
+- **Refunds keep Stripe's fee.** `pledge.refund` (5 attempts, as charges) gives back what the
+  backer paid, less the share of it Stripe kept as its fee (fee × amount ÷ gross, to the cent,
+  since Stripe can settle in another currency), less anything already given back: Troupe never
+  pays Stripe's fees. It waits until the ledger has the payment's fee (§47), and its key names the
+  amount, so the backer is refunded once. They are emailed `pledge-refunded`: what comes back,
+  and what Stripe kept. A disputed payment is left to the backer's bank, and the sweep logs a
+  warning each hour while it stays paid.
+
+### Cancelling
+
+- **Before the deadline.** `POST /api/v1/projects/{projectId}/campaign/cancel`, by an owner in the
+  web app, as of the version in `If-Match`, cancels a live campaign (409 `campaign_not_live` once
+  its deadline has come). Every active pledge is released as at a failed deadline, and a pending
+  pledge whose card is saved afterwards is released when Stripe says so. Cancelling a funded
+  campaign, and refunding its backers in full, is #99.
+
+### Who sees what
+
+- **Totals.** A campaign's backers and what they pledged count its standing pledges: active,
+  charging, paid, and waiting to be paid. `collectedCents` counts the paid ones. The campaign's
+  view, and `get_campaign` (§49), add `collectedCents`, `collectUntil`, `endedAt`, `endedBy` and
+  `settledAt`. The project page (§37) keeps showing the campaign after its deadline, with its
+  status and what it collected.
+- **Members.** `campaign.funded`, `campaign.failed` and `campaign.cancelled` each become a
+  `campaign_ended` notification (§27) for everyone working in the project, not those still
+  joining, emailed as `campaign-ended`. The owner who cancelled isn't told, and the others see who
+  did.
+- **Backers.** Every email to a backer is a public-form email (§11), and none says anything about
+  the card.
+
+| Endpoint                                            | Who     | Does                                           |
+| --------------------------------------------------- | ------- | ---------------------------------------------- |
+| `POST /api/v1/projects/{projectId}/campaign/cancel` | owners  | Cancels the live campaign, as of `If-Match`    |
+| `POST /api/v1/public/pledges/pay`                   | backers | `{ token }`: 200 `{ checkoutUrl }`, `no-store` |
+
+Events, to members, recorded by Troupe on the creator's behalf (`via: system`):
+`campaign.funded` with what it collected; `campaign.failed` with its reason, `goal_not_reached` at
+the deadline or `not_collected` at the week's end; and `pledge.paid`, `pledge.payment_failed`,
+`pledge.released`, `pledge.dropped` and `pledge.refunded`, each with the amount, the reward and the
+ref code, never the backer, and with its reason or what went back. `campaign.cancelled` is the
+owner's.
+
+Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and `settled_at` to
+`campaigns`, and to `pledges` the payment (unique), when it was paid, the failure's code, the
+Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
+pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
+`campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
+`ended_by` doesn't cascade (§51).
+
+Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
+the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
+`src/infra/stripe.docker.test.ts` the payment, confirming it off session and each way it ends,
+the Checkout to pay, expiring it and the refund, through a recording client and against
+stripe-mock; `test/persistence/campaigns.*` due campaigns, unfinished pledges and Postgres's
+checks; `src/services/collection.test.ts` a campaign under and over its goal, a double charge,
+cards saved late, Stripe down at the deadline, declines and paying through Checkout, charges
+waiting on the bank, the week's end, refunds once the ledger has the fee, disputes, cancelling,
+the members' notifications and Stripe's events; `test/collection.pg.test.ts` a pledge charged once
+when its job runs twice at once, in Postgres; `src/jobs/collection.test.ts` the sweep's schedule
+and the jobs' retries; `src/http/routes/campaigns.test.ts` and `src/http/routes/pledges.test.ts`
+cancelling as of a version, and paying through the new link only; and the emails', the
+notifications' and the page's own tests what charging adds to them.
+
+## 51. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -4095,7 +4251,7 @@ terms' own tests what backing adds to them.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 51. Decision records
+## 52. Decision records
 
 | ADR                                                                     | Decision                                                  |
 | ----------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -4129,3 +4285,4 @@ terms' own tests what backing adds to them.
 | [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)          | The ledger mirrors Stripe's balance transactions          |
 | [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md) | Payout accounts: Stripe collects, Troupe keeps the status |
 | [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)         | Pledges save a card, charged at the deadline              |
+| [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)  | Pledges charged by a sweep, each payment kept first       |
