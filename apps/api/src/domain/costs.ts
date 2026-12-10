@@ -8,15 +8,28 @@ import { cleanLine, cleanText, textLength } from './text.js';
  * Shared costs (#42). Some work costs money: a venue, gear, travel. Whoever created a task
  * proposes what it costs and how everyone who works in the project splits it, one of them
  * covering it all if they like; any of them answers with a new version; and the cost is approved
- * only once all of them approved the same version, by hand. Nobody pays before that (#43).
+ * only once all of them approved the same version, by hand. Nobody pays before that: then Troupe
+ * asks each of them for their share (`funding`) until all of it is paid (`funded`, #43).
  * Backers' money is never spent on costs: members pay them, and the terms say whether they are
  * repaid first when the project pays out (#95, #40).
  */
-export const COST_STATUSES = ['open', 'approved', 'declined', 'cancelled'] as const;
+export const COST_STATUSES = [
+  'open',
+  'approved',
+  'funding',
+  'funded',
+  'declined',
+  'cancelled',
+] as const;
 export type CostStatus = (typeof COST_STATUSES)[number];
 
 /** A cost whose money isn't released yet (#44): it can still be cancelled. */
-export const UNRELEASED_COST_STATUSES: readonly CostStatus[] = ['open', 'approved'];
+export const UNRELEASED_COST_STATUSES: readonly CostStatus[] = [
+  'open',
+  'approved',
+  'funding',
+  'funded',
+];
 
 /** Why Troupe cancelled a cost: the team it asked changed, or the project ended. */
 export const COST_LAPSE_REASONS = [
@@ -92,6 +105,8 @@ export interface Cost extends CostTerms {
   /** Why, as whoever declined or cancelled it wrote it. */
   readonly reason: string | null;
   readonly lapseReason: CostLapseReason | null;
+  /** When the last share was paid, or the cost was approved with nobody else owing (#43). */
+  readonly fundedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -356,6 +371,7 @@ export function newCost(input: {
     decidedAt: null,
     reason: null,
     lapseReason: null,
+    fundedAt: null,
     createdAt: input.now,
     updatedAt: input.now,
   };
@@ -478,6 +494,22 @@ export function costUnanimous(cost: Pick<Cost, 'status' | 'shares' | 'approvals'
 export function approvedCost(cost: Cost, by: string, at: Date): Cost {
   if (cost.status !== 'open') throw costNotOpen();
   return { ...cost, status: 'approved', decidedBy: by, decidedAt: at, updatedAt: at };
+}
+
+/** The approved cost once Troupe asked for the shares (#43). */
+export function fundingCost(cost: Cost, at: Date): Cost {
+  if (cost.status !== 'approved') {
+    throw new Error(`Cost ${cost.id} is ${cost.status}, not approved: it can't ask for shares.`);
+  }
+  return { ...cost, status: 'funding', updatedAt: at };
+}
+
+/** The cost once every share is paid, or approved with nobody but its buyer paying (#43). */
+export function fundedCost(cost: Cost, at: Date): Cost {
+  if (cost.status !== 'approved' && cost.status !== 'funding') {
+    throw new Error(`Cost ${cost.id} is ${cost.status}: it can't be funded.`);
+  }
+  return { ...cost, status: 'funded', fundedAt: at, updatedAt: at };
 }
 
 /**
