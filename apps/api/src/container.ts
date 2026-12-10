@@ -226,6 +226,7 @@ import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
+import { CollectionService, collectionEventHandlers } from './services/collection.js';
 import { CampaignService } from './services/campaigns.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
@@ -747,18 +748,20 @@ export function createPayments(config: Config): Payments | null {
 
 /**
  * What each feature does with Stripe's events: features register their handlers here, the ledger
- * first (#39), then payout accounts (#37) and pledges (#97). An event no handler takes is stored
- * and ignored.
+ * first (#39), then payout accounts (#37), pledges (#97) and collecting them (#98). An event no
+ * handler takes is stored and ignored.
  */
 export function stripeEventHandlers(services: {
   readonly ledger: LedgerService;
   readonly payoutAccounts: PayoutAccountService;
   readonly pledges: PledgeService;
+  readonly collection: CollectionService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
     ...payoutAccountEventHandlers(services.payoutAccounts),
     ...pledgeEventHandlers(services.pledges),
+    ...collectionEventHandlers(services.collection),
   ];
 }
 
@@ -1440,20 +1443,6 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
-  const campaigns = new CampaignService({
-    unitOfWork,
-    authz,
-    campaigns: campaignRepository,
-    pledges: pledgeRepository,
-    memberships: projectRepositories.memberships,
-    agreements: agreementRepository,
-    terms: termsRepository,
-    payments,
-    events,
-    ids,
-    clock,
-    logger,
-  });
   const pledges = new PledgeService({
     unitOfWork,
     ...projectRepositories,
@@ -1468,6 +1457,36 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const collection = new CollectionService({
+    unitOfWork,
+    projects: projectRepositories.projects,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    incomes: incomeRepository,
+    payments,
+    checkouts: pledges,
+    email,
+    jobs,
+    events,
+    clock,
+    logger,
+    webUrl,
+  });
+  const campaigns = new CampaignService({
+    unitOfWork,
+    authz,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    terms: termsRepository,
+    payments,
+    collection,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1476,7 +1495,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     payments,
     jobs,
     handlers:
-      overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger, payoutAccounts, pledges }),
+      overrides.stripeEventHandlers ??
+      stripeEventHandlers({ ledger, payoutAccounts, pledges, collection }),
     clock,
     logger,
   });
@@ -1628,6 +1648,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     payoutAccounts,
     campaigns,
     pledges,
+    collection,
     ops,
     chat,
     reads,
@@ -1687,6 +1708,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           reconciliations,
           payoutAccounts,
           pledges,
+          collection,
         });
         await listener?.start();
         relayLoop.start();
