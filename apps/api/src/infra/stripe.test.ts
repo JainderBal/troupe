@@ -1147,8 +1147,51 @@ describe("StripePayments' charges (#98)", () => {
       paymentStatus: 'paid',
       paymentIntentId: 'pi_1',
       metadata: session.metadata,
+      // Its page is gone once it ended.
+      url: null,
+      expiresAt: seconds(86_400),
     });
     expect(await payments.retrievePaymentCheckout('cs_test_gone')).toBeNull();
+  });
+
+  it('reads the page of a Checkout still open, which Troupe never keeps (#43)', async () => {
+    const { payments } = stripeRecording({
+      'GET /v1/checkout/sessions/cs_test_pay': { body: session },
+    });
+
+    expect(await payments.retrievePaymentCheckout('cs_test_pay')).toMatchObject({
+      status: 'open',
+      url: session.url,
+      expiresAt: seconds(86_400),
+    });
+  });
+
+  it('opens a Checkout for a payer with no customer, grouped with the transfers it funds (#43)', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/checkout/sessions': { body: session },
+    });
+
+    await payments.createPaymentCheckout({
+      customerId: null,
+      amountCents: 10_000,
+      currency: 'usd',
+      description: 'Share of Studio rental',
+      successUrl: 'https://app.example.com/contributions?paid=1',
+      cancelUrl: 'https://app.example.com/contributions',
+      expiresAt: seconds(86_400),
+      metadata: { troupe_contribution_id: 'c1' },
+      paymentMetadata: { troupe_contribution_id: 'c1' },
+      transferGroup: 'cost_1',
+      idempotencyKey: 'contribution:c1:pay:1',
+    });
+
+    const form = Object.fromEntries(calls[0]?.form ?? []);
+    expect(form).not.toHaveProperty('customer');
+    expect(form).toMatchObject({
+      mode: 'payment',
+      'payment_intent_data[transfer_group]': 'cost_1',
+      'payment_intent_data[metadata][troupe_contribution_id]': 'c1',
+    });
   });
 
   it('expires an open Checkout, and says how one that already ended did', async () => {

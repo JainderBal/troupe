@@ -320,6 +320,22 @@ export function notificationContract(
         cancel_requested: { requestId: randomUUID() },
         project_cancelled: { campaignId: randomUUID(), by: 'ship_by_rule' },
         ship_by_warning: { shipBy: '2027-06-09', cancelOn: '2027-06-16' },
+        contribution_requested: {
+          costId: randomUUID(),
+          contributionId: randomUUID(),
+          purpose: 'Studio rental',
+          amountCents: 10_000,
+          currency: 'usd',
+          payBy: '2027-03-12',
+        },
+        contribution_reminder: {
+          costId: randomUUID(),
+          contributionId: randomUUID(),
+          purpose: 'Studio rental',
+          amountCents: 10_000,
+          currency: 'cad',
+          payBy: '2027-03-12',
+        },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };

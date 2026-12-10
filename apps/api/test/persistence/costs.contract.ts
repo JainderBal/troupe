@@ -132,6 +132,7 @@ export function costContract(name: string, create: () => Promise<CostHarness>): 
         decidedAt: null,
         reason: null,
         lapseReason: null,
+        fundedAt: null,
         createdAt: minutes(minute),
         updatedAt: minutes(minute),
         ...rest,
@@ -303,6 +304,28 @@ export function costContract(name: string, create: () => Promise<CostHarness>): 
       const unreleased = await run(() => harness.costs.unreleased(projectId, { forUpdate: true }));
       expect(unreleased).toEqual([costs[1], costs[0]]);
       expect(await harness.costs.unreleased(projectId)).toEqual([costs[1], costs[0]]);
+    });
+
+    it('lists the costs in a status across projects, oldest first, up to a limit (#43)', async () => {
+      const costs = [
+        inStatus(proposed({ minute: 2 }), 'approved'),
+        inStatus(
+          { ...proposed({ minute: 1 }), projectId: await project(), taskId: null },
+          'approved',
+        ),
+        proposed({ minute: 0 }),
+        inStatus(proposed({ minute: 3 }), 'approved'),
+      ];
+      await run(async () => {
+        for (const cost of costs) await harness.costs.insert(cost);
+      });
+      expect(await harness.costs.withStatus('approved', 10)).toEqual([
+        costs[1],
+        costs[0],
+        costs[3],
+      ]);
+      expect(await harness.costs.withStatus('approved', 2)).toEqual([costs[1], costs[0]]);
+      expect(await harness.costs.withStatus('funded', 10)).toEqual([]);
     });
 
     it('keeps a cost once its task is deleted, without the task', async () => {

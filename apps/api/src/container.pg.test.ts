@@ -642,6 +642,20 @@ describe('createContainer with Postgres', () => {
       const [general] = (
         (await (await call('GET', `${project}/channels`)).json()) as { items: { id: string }[] }
       ).items;
+      // A stream starts after the last event relayed, so the worker relays creating the project
+      // first: otherwise, on a busy machine, that event would be the first one the stream hears.
+      await expect
+        .poll(
+          async () => {
+            const waiting = await testDatabase.database.db.execute<{ count: number }>(
+              sql`select count(*)::int as count from outbox_events
+                  where project_id = ${projectId} and relayed_at is null`,
+            );
+            return waiting.rows[0]?.count;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(0);
 
       // A ticket from one instance opens a stream on another: tickets live in the database.
       const { ticket } = (await (await call('POST', '/api/v1/realtime/tickets')).json()) as {

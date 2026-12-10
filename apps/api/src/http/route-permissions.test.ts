@@ -420,6 +420,8 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'owner',
     body: () => ({ reason: 'Not needed.' }),
   },
+  'GET /api/v1/me/contributions': { access: 'signed-in' },
+  'POST /api/v1/me/contributions/{contributionId}/checkout': { access: 'signed-in' },
   'POST /api/v1/public/pages/{token}/pledges': {
     access: 'public',
     body: () => ({ email: 'backer@example.com', amountCents: 2_500 }),

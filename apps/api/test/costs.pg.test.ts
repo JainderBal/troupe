@@ -2,8 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { type Cost, DEFAULT_COST_MAX_CENTS } from '../src/domain/costs.js';
+import { fundCostJob } from '../src/jobs/contributions.js';
 import type { Actor } from '../src/domain/users.js';
 import { PostgresAgreementRepository } from '../src/infra/db/agreement-repository.js';
+import { PostgresContributionRepository } from '../src/infra/db/contribution-repository.js';
 import { PostgresCostRepository } from '../src/infra/db/cost-repository.js';
 import { PostgresOutboxRepository } from '../src/infra/db/outbox-repository.js';
 import {
@@ -13,8 +15,10 @@ import {
 import { PostgresTaskRepository } from '../src/infra/db/task-repository.js';
 import { PostgresUnitOfWork } from '../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../src/infra/db/user-repository.js';
+import { MemoryJobQueue } from '../src/infra/memory-job-queue.js';
 import { UuidV7Generator } from '../src/infra/uuid-v7.js';
 import { Authz } from '../src/services/authz.js';
+import { ContributionCanceller } from '../src/services/contributions.js';
 import { CostService } from '../src/services/costs.js';
 import { EventRecorder } from '../src/services/events.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
@@ -65,6 +69,8 @@ async function proposed() {
   const memberships = new PostgresMembershipRepository(unitOfWork);
   const tasks = new PostgresTaskRepository(unitOfWork);
   const costs = new HeldCosts(unitOfWork);
+  const contributions = new PostgresContributionRepository(unitOfWork);
+  const jobs = new MemoryJobQueue({ clock, ids, logger: silentLogger, queues: [fundCostJob] });
   const service = new CostService({
     unitOfWork,
     authz: new Authz({ projects, memberships }),
@@ -73,6 +79,9 @@ async function proposed() {
     memberships,
     agreements: new PostgresAgreementRepository(unitOfWork),
     maxCents: DEFAULT_COST_MAX_CENTS,
+    contributions,
+    canceller: new ContributionCanceller({ contributions, jobs }),
+    jobs,
     ids,
     events: new EventRecorder({ outbox: new PostgresOutboxRepository(unitOfWork), ids, clock }),
     clock,

@@ -15,6 +15,8 @@ import {
   counteredCost,
   DEFAULT_COST_MAX_CENTS,
   declinedCost,
+  fundedCost,
+  fundingCost,
   hasApprovedCost,
   lapsedCost,
   MAX_COST_PURPOSE_LENGTH,
@@ -376,6 +378,7 @@ describe('newCost', () => {
       decidedAt: null,
       reason: null,
       lapseReason: null,
+      fundedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -550,6 +553,28 @@ describe('approving a cost', () => {
   });
 });
 
+describe('funding a cost (#43)', () => {
+  it('collects the shares of an approved cost, and is funded once they are paid', () => {
+    const approved = approvedCost(proposed(), LINUS, NOW);
+    const funding = fundingCost(approved, after(1_000));
+    expect(funding).toMatchObject({ status: 'funding', fundedAt: null, updatedAt: after(1_000) });
+    expect(fundedCost(funding, after(2_000))).toMatchObject({
+      status: 'funded',
+      fundedAt: after(2_000),
+      updatedAt: after(2_000),
+    });
+    expect(fundedCost(approved, after(2_000))).toMatchObject({ status: 'funded' });
+  });
+
+  it('asks for no share of a cost that is not approved, nor funds one that ended', () => {
+    const open = proposed();
+    expect(() => fundingCost(open, NOW)).toThrow(/is open, not approved/);
+    expect(() => fundedCost(open, NOW)).toThrow(/is open: it can't be funded/);
+    const cancelled = cancelledCost(open, ADA, 'Not needed.', NOW);
+    expect(() => fundedCost(cancelled, NOW)).toThrow(/is cancelled: it can't be funded/);
+  });
+});
+
 describe('declinedCost', () => {
   it('ends the cost with why, even after approving it', () => {
     const approvedByGrace = withCostApproval(proposed(), GRACE, 1, NOW)!;
@@ -645,14 +670,16 @@ describe('cancelling a cost', () => {
       ]),
     );
     expect(lapsing).toEqual({
-      member_joined: ['open', 'approved'],
-      member_left: ['open', 'approved'],
+      member_joined: ['open', 'approved', 'funding', 'funded'],
+      member_left: ['open', 'approved', 'funding', 'funded'],
       project_completed: ['open'],
-      project_cancelled: ['open', 'approved'],
+      project_cancelled: ['open', 'approved', 'funding', 'funded'],
     });
     expect(COST_STATUSES.filter((status) => costUnreleased({ status }))).toEqual([
       'open',
       'approved',
+      'funding',
+      'funded',
     ]);
   });
 });
