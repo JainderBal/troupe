@@ -39,6 +39,7 @@ describe('worker with Postgres', () => {
         'payout.send',
         'payout.reverse',
         'payout.sweep',
+        'offer.sync',
         'events.memberships',
         'events.activity',
         'events.notifications',

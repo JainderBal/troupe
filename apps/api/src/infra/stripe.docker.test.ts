@@ -302,3 +302,50 @@ describe('StripePayments against stripe-mock: payout transfers (#40)', () => {
     expect(back?.createdAt).toBeInstanceOf(Date);
   });
 });
+
+describe('StripePayments against stripe-mock: offers (#38)', () => {
+  const metadata = {
+    troupe_project_id: '00000000-0000-7000-8000-0000000000d1',
+    troupe_offer_id: '00000000-0000-7000-8000-0000000000c1',
+  };
+
+  it("saves an offer's product under Troupe's own id, and makes its price", async () => {
+    await payments.saveProduct({
+      id: `troupe_offer_${metadata.troupe_offer_id}`,
+      name: 'The editing course',
+      metadata,
+    });
+    const price = await payments.createPrice({
+      productId: `troupe_offer_${metadata.troupe_offer_id}`,
+      currency: 'usd',
+      amountCents: 4_900,
+      metadata,
+      idempotencyKey: 'offer:stripe-mock:price:usd:4900',
+    });
+
+    expect(price.id).toMatch(/^price_/);
+  });
+
+  it("opens a Checkout that sells an offer's price to a buyer without a customer", async () => {
+    const checkout = await payments.createPaymentCheckout({
+      customerId: null,
+      amountCents: 4_900,
+      currency: 'usd',
+      description: 'The editing course, from Night Market',
+      priceId: 'price_1Q2w3E4r5T6y7U8i',
+      successUrl: 'https://app.example.com/p/token?bought=1',
+      cancelUrl: 'https://app.example.com/p/token',
+      expiresAt: new Date(Date.now() + 60 * 60_000),
+      metadata,
+      paymentMetadata: {
+        troupe_project_id: metadata.troupe_project_id,
+        troupe_income_kind: 'sale',
+        troupe_source_key: 'sales',
+        troupe_origin_id: metadata.troupe_offer_id,
+      },
+      idempotencyKey: 'sale:stripe-mock:checkout',
+    });
+
+    expect(checkout.id).toMatch(/^cs_/);
+  });
+});

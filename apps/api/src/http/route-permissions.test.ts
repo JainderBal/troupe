@@ -57,6 +57,8 @@ interface Ids {
   readonly costId: string;
   /** The project's first payout, waiting for everyone's approval (#40). */
   readonly payoutId: string;
+  /** Ada's draft offer, at version 1 (#38). */
+  readonly offerId: string;
 }
 
 interface Expectation {
@@ -460,6 +462,31 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     ledger: true,
     body: () => ({ statementVersion: 1, comment: 'The poster sale is missing.' }),
   },
+  // Offers (#38) are written before the project is done and after, to sell what it made. Putting
+  // one on sale takes a done project (409 `project_not_done` before), whose agreement lists a
+  // source paid through Troupe.
+  'GET /api/v1/projects/{projectId}/offers': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/offers': {
+    access: 'owner',
+    ledger: true,
+    body: () => ({ title: 'The editing course', priceCents: 4_900 }),
+  },
+  'GET /api/v1/projects/{projectId}/offers/{offerId}': { access: 'member' },
+  'PATCH /api/v1/projects/{projectId}/offers/{offerId}': {
+    access: 'owner',
+    ledger: true,
+    body: () => ({ priceCents: 5_900 }),
+  },
+  'POST /api/v1/projects/{projectId}/offers/{offerId}/activate': {
+    access: 'owner',
+    ledger: true,
+    refusable: true,
+  },
+  'POST /api/v1/projects/{projectId}/offers/{offerId}/archive': { access: 'owner', ledger: true },
+  'POST /api/v1/public/pages/{token}/checkout': {
+    access: 'public',
+    body: () => ({ offerId: PARAMETER }),
+  },
   'GET /api/v1/me/transfers': { access: 'signed-in' },
   'GET /api/v1/me/earnings': { access: 'signed-in' },
   'GET /api/v1/me/contributions': { access: 'signed-in' },
@@ -542,6 +569,7 @@ function request(
     ownTaskId: PARAMETER,
     costId: PARAMETER,
     payoutId: PARAMETER,
+    offerId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -561,6 +589,7 @@ function request(
     .replace('{incomeId}', ids.incomeId)
     .replace('{costId}', ids.costId)
     .replace('{payoutId}', ids.payoutId)
+    .replace('{offerId}', ids.offerId)
     .replace('{version}', '1')
     .replace(/\{[^}]+\}/g, PARAMETER);
   const writes = operation.method !== 'get' && operation.method !== 'delete';
@@ -695,7 +724,8 @@ describe('route permissions', () => {
  * the project through Stripe, Ada drafted its campaign, and asked to cancel the project (#99),
  * which completing it lapses. Ada proposed a cost, for a task of hers, that she and Grace share
  * (#42), which completing it lapses too. Troupe proposed the project's first payout (#40), which
- * waits for everyone's approval. Linus is not in it.
+ * waits for everyone's approval, and Ada wrote a draft offer to sell once it's done (#38). Linus
+ * is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects, clock } = createTestApp();
@@ -859,6 +889,9 @@ async function matrixProject(operation: Operation) {
       }),
     ),
   );
+  const drafted = await call('ada', 'POST', 'offers', { title: 'The cut', priceCents: 2_900 });
+  expect(drafted.status).toBe(201);
+  const { id: offerId } = (await drafted.json()) as { id: string };
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -880,6 +913,7 @@ async function matrixProject(operation: Operation) {
         ownTaskId: ownTaskIds.get(owner)!,
         costId,
         payoutId,
+        offerId,
       }),
     );
   };

@@ -1650,3 +1650,158 @@ describe("StripePayments' payout transfers and reversals (#40)", () => {
     }
   });
 });
+
+describe("StripePayments' offers (#38)", () => {
+  const PRODUCT = 'troupe_offer_00000000-0000-7000-8000-0000000000c1';
+  const metadata = {
+    troupe_project_id: '00000000-0000-7000-8000-000000000001',
+    troupe_offer_id: '00000000-0000-7000-8000-0000000000c1',
+  };
+  const product = { id: PRODUCT, object: 'product', name: 'The editing course', metadata };
+  const missing = {
+    status: 404,
+    body: {
+      error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such' },
+    },
+  };
+  const input = { id: PRODUCT, name: 'The editing course', metadata };
+
+  it("renames the offer's product when Stripe has it, by Troupe's own id", async () => {
+    const { payments, calls } = stripeRecording({
+      [`POST /v1/products/${PRODUCT}`]: { body: product },
+    });
+
+    await payments.saveProduct(input);
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `POST /v1/products/${PRODUCT}`,
+    ]);
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({ name: 'The editing course' });
+  });
+
+  it("makes the product under Troupe's own id when Stripe has none", async () => {
+    const { payments, calls } = stripeRecording({ 'POST /v1/products': { body: product } });
+
+    await payments.saveProduct(input);
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `POST /v1/products/${PRODUCT}`,
+      'POST /v1/products',
+    ]);
+    expect(Object.fromEntries(calls[1]?.form ?? [])).toEqual({
+      id: PRODUCT,
+      name: 'The editing course',
+      'metadata[troupe_project_id]': metadata.troupe_project_id,
+      'metadata[troupe_offer_id]': metadata.troupe_offer_id,
+    });
+  });
+
+  it('renames the product another attempt made in between', async () => {
+    let renames = 0;
+    const { payments, calls } = stripeRecording({
+      // Missing the first time, made by the time it is asked again.
+      get [`POST /v1/products/${PRODUCT}`]() {
+        renames += 1;
+        return renames === 1 ? missing : { body: product };
+      },
+      'POST /v1/products': {
+        status: 400,
+        body: {
+          error: {
+            type: 'invalid_request_error',
+            code: 'resource_already_exists',
+            message: 'Product already exists.',
+          },
+        },
+      },
+    });
+
+    await payments.saveProduct(input);
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      `POST /v1/products/${PRODUCT}`,
+      'POST /v1/products',
+      `POST /v1/products/${PRODUCT}`,
+    ]);
+  });
+
+  it("reports any other refusal to make the product as Stripe's failure", async () => {
+    const { payments } = stripeRecording({
+      'POST /v1/products': {
+        status: 400,
+        body: {
+          error: { type: 'invalid_request_error', code: 'parameter_invalid', message: 'Bad.' },
+        },
+      },
+    });
+
+    const failure = await payments.saveProduct(input).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(ExternalService);
+    expect(failure).toMatchObject({ code: 'stripe_failed', service: 'stripe' });
+  });
+
+  it('makes a price for what an offer charges, once per key', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/prices': {
+        body: { id: 'price_1Course', object: 'price', unit_amount: 4_900, currency: 'usd' },
+      },
+    });
+
+    const made = await payments.createPrice({
+      productId: PRODUCT,
+      currency: 'usd',
+      amountCents: 4_900,
+      metadata,
+      idempotencyKey: 'offer:c1:price:usd:4900',
+    });
+
+    expect(made).toEqual({ id: 'price_1Course' });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('offer:c1:price:usd:4900');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      product: PRODUCT,
+      currency: 'usd',
+      unit_amount: '4900',
+      'metadata[troupe_project_id]': metadata.troupe_project_id,
+      'metadata[troupe_offer_id]': metadata.troupe_offer_id,
+    });
+  });
+
+  it("opens a Checkout that sells the offer's price, for a buyer Stripe asks for an email", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/checkout/sessions': {
+        body: {
+          id: 'cs_test_sale',
+          object: 'checkout.session',
+          url: 'https://checkout.stripe.com/c/pay/cs_test_sale',
+          expires_at: AT.getTime() / 1_000 + 3_600,
+        },
+      },
+    });
+
+    await payments.createPaymentCheckout({
+      customerId: null,
+      amountCents: 4_900,
+      currency: 'usd',
+      description: 'The editing course, from Night Market',
+      priceId: 'price_1Course',
+      successUrl: 'https://app.example.com/p/token?bought=c1',
+      cancelUrl: 'https://app.example.com/p/token',
+      expiresAt: seconds(3_600),
+      metadata,
+      paymentMetadata: { troupe_income_kind: 'sale' },
+      idempotencyKey: 'sale:1:checkout',
+    });
+
+    const form = Object.fromEntries(calls[0]?.form ?? []);
+    expect(form).not.toHaveProperty('customer');
+    expect(Object.keys(form).filter((key) => key.includes('price_data'))).toEqual([]);
+    expect(form).toMatchObject({
+      mode: 'payment',
+      'line_items[0][quantity]': '1',
+      'line_items[0][price]': 'price_1Course',
+      'payment_intent_data[description]': 'The editing course, from Night Market',
+      'payment_intent_data[metadata][troupe_income_kind]': 'sale',
+    });
+  });
+});

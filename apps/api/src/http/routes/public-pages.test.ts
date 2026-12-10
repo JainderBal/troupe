@@ -122,6 +122,7 @@ describe('GET /api/v1/public/pages/{token}', () => {
         },
       ],
       campaign: null,
+      offers: [],
     });
     // Neither the plan nor the project's id: the page is all anyone with the link learns.
     expect(JSON.stringify(body)).not.toContain('Scenes, dates');

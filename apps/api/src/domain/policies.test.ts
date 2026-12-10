@@ -116,6 +116,12 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'payout.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'payout.propose': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'payout.respond': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  // Offers (#38): everyone who works in the project reads them; owners write them, put them on
+  // sale and take them off.
+  'offer.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'offer.edit': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'offer.activate': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'offer.archive': { owner: ALLOWED, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -128,8 +134,8 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * record income, draft or launch a campaign (#97), or ask for, decide on or even read a request
  * to cancel the project (#99), or answer, approve or cancel a shared cost (#42), or show its
  * receipt (#44): it may propose one, which waits for its person's approval by hand (#45). Nor may
- * it propose, approve or decline a payout (#40). Making agent tokens is no project action: the
- * token service refuses agents itself.
+ * it propose, approve or decline a payout (#40), or write an offer, put it on sale or take it off
+ * (#38). Making agent tokens is no project action: the token service refuses agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -172,14 +178,18 @@ const PERSON_ONLY: readonly Action[] = [
   'cost.receipt',
   'payout.propose',
   'payout.respond',
+  'offer.edit',
+  'offer.activate',
+  'offer.archive',
 ];
 
 /**
  * Actions that still work once a project is done or cancelled (#99): reading it, its work, its
  * page, its applications (#93) and its chat, taking the page out of reach (#90), taking yourself
  * off it (#92), and its money, which can still come in (#39), its campaign (#97), the request
- * that cancelled it, its shared costs (#42), a cost's receipt, which can come after (#44), and
- * its payouts, which start once it's done (#40).
+ * that cancelled it, its shared costs (#42), a cost's receipt, which can come after (#44), its
+ * payouts, which start once it's done (#40), and its offers, which go on sale once it's done
+ * (#38): the offer service refuses writing them in a cancelled one.
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
@@ -198,6 +208,10 @@ const OPEN_WHEN_DONE: readonly Action[] = [
   'payout.read',
   'payout.propose',
   'payout.respond',
+  'offer.read',
+  'offer.edit',
+  'offer.activate',
+  'offer.archive',
 ];
 
 describe('the permission policy', () => {
@@ -262,7 +276,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work, read the campaign, read, propose and remind of costs, and read the money page", () => {
+  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work, read the campaign, read, propose and remind of costs, read the money page, and read offers", () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -281,6 +295,7 @@ describe('the permission policy', () => {
       'cost.propose',
       'cost.remind',
       'money.read',
+      'offer.read',
     ]);
   });
 
@@ -382,6 +397,7 @@ describe('permissionsOf', () => {
         'cost.remind',
         'payout.read',
         'payout.respond',
+        'offer.read',
       ],
       ownActions: [
         'terms.withdraw',
@@ -413,7 +429,7 @@ describe('permissionsOf', () => {
       ownActions: ['terms.withdraw'],
     });
     // An owner's agent also reviews applicants (#96), everyone's keeps their kit (#52), and reads
-    // the campaign (#97).
+    // the campaign (#97) and the offers (#38).
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: [
         'project.read',
@@ -431,6 +447,7 @@ describe('permissionsOf', () => {
         'campaign.read',
         'cost.read',
         'cost.remind',
+        'offer.read',
       ],
       // It hands in the work assigned to its person (#33), never withdraws or escalates it, and
       // reviews teammates' work as advice (#35). It proposes costs for its person's own tasks
@@ -452,6 +469,7 @@ describe('permissionsOf', () => {
         'campaign.read',
         'cost.read',
         'cost.remind',
+        'offer.read',
       ],
       ownActions: ['task.update', 'submission.create', 'cost.propose'],
     });
@@ -462,7 +480,7 @@ describe('permissionsOf', () => {
     });
   });
 
-  it('leaves only reading, taking things off the page, money and the campaign in a done project', () => {
+  it('leaves only reading, taking things off the page, money, the campaign and offers in a done project', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
       actions: [
         'project.read',
@@ -480,6 +498,11 @@ describe('permissionsOf', () => {
         'payout.read',
         'payout.propose',
         'payout.respond',
+        // Selling the finished thing (#38).
+        'offer.read',
+        'offer.edit',
+        'offer.activate',
+        'offer.archive',
       ],
       // A buyer still shows what they spent (#44).
       ownActions: ['cost.receipt'],

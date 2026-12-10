@@ -102,6 +102,7 @@ describe('publicPage', () => {
       members: [{ displayName: 'Grace', avatarUrl: 'https://img.example.com/Grace.png' }],
       roles: [],
       campaign: null,
+      offers: [],
     });
   });
 
