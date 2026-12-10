@@ -13,6 +13,18 @@ export interface IncomeHeld {
   readonly paidAt: Date;
 }
 
+/** A member's referral code in a project (#14). */
+export interface ReferralRef {
+  readonly projectId: string;
+  readonly refCode: string;
+}
+
+/** How many payments of one kind a referral code brought (#101). */
+export interface ReferralCount extends ReferralRef {
+  readonly incomeKind: IncomeKind;
+  readonly payments: number;
+}
+
 /** A page of a project's income, newest payment first. */
 export interface IncomeQuery {
   /** Paid at or after. */
@@ -93,6 +105,12 @@ export interface LedgerRepository {
    * by member. In `compareTotals` order.
    */
   totals(projectId: string, range: MoneyRange): Promise<EntryTotal[]>;
+  /**
+   * How many payments each referral code brought into its project, by income kind (#101): its
+   * income entries, as the money page counts each member's backers and buyers (#41). Codes that
+   * brought none are left out. By project, code and kind.
+   */
+  referrals(refs: readonly ReferralRef[]): Promise<ReferralCount[]>;
 }
 
 /** Reconciliations, kept as the record of each comparison with Stripe (#39). */

@@ -60,6 +60,8 @@ export const income = pgTable(
     uniqueIndex('income_payment_intent_id_key').on(table.paymentIntentId),
     uniqueIndex('income_charge_id_key').on(table.chargeId),
     index('income_project_paid_at_idx').on(table.projectId, table.paidAt, table.id),
+    // What each member's link brought (#101), and the income list's filter by ref code.
+    index('income_project_ref_code_idx').on(table.projectId, table.refCode),
     check('income_kind_check', sql`${table.kind} in ('pledge', 'sale', 'settle_up')`),
     check(
       'income_status_check',
