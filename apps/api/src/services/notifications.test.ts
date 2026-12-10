@@ -96,7 +96,7 @@ describe('NotificationService', () => {
   }
 
   function split(...shares: [Actor, number][]): SplitLine[] {
-    return shares.map(([actor, bps]) => ({ userId: actor.userId, bps }));
+    return shares.map(([actor, bps]) => ({ userId: actor.userId, kind: 'share' as const, bps }));
   }
 
   describe('deliver', () => {

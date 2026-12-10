@@ -112,6 +112,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/invitations/claim': { access: 'signed-in', body: () => ({ token: TOKEN }) },
   'POST /api/v1/public/invitations/preview': { access: 'public', body: () => ({ token: TOKEN }) },
   'GET /api/v1/public/pages/{token}': { access: 'public' },
+  'GET /api/v1/projects/{projectId}/terms/draft': { access: 'joining' },
   'GET /api/v1/projects/{projectId}/terms/proposals': { access: 'joining' },
   'POST /api/v1/projects/{projectId}/terms/proposals': {
     access: 'joining',

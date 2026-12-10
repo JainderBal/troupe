@@ -22,9 +22,18 @@ function proposal(overrides: Partial<TermsProposal> = {}): TermsProposal {
       { key: 'film', userId: GRACE, description: 'Edit the film', quantity: 1, dueDate: null },
     ],
     split: [
-      { userId: ADA, bps: 6_000 },
-      { userId: GRACE, bps: 4_000 },
+      { userId: ADA, kind: 'share', bps: 10_000 },
+      { userId: GRACE, kind: 'fixed', cents: 50_000 },
     ],
+    releaseDate: '2026-05-01',
+    currency: 'eur',
+    sources: [
+      { key: 'backing', label: 'Backing', kind: 'through_troupe', receiverId: null },
+      { key: 'upload', label: 'The shared upload', kind: 'settled_up', receiverId: GRACE },
+    ],
+    costsRepaidFirst: false,
+    conceptOwnerId: GRACE,
+    leaverRule: 'forfeit',
     acceptances: [
       { userId: ADA, acceptedAt: day(1) },
       { userId: GRACE, acceptedAt: day(2) },
@@ -53,11 +62,19 @@ describe('agreementFrom', () => {
       notes: 'Two videos, one launch.',
       deliverables: accepted.deliverables,
       split: accepted.split,
+      // The money terms (#95), exactly as proposed.
+      releaseDate: '2026-05-01',
+      currency: 'eur',
+      sources: accepted.sources,
+      costsRepaidFirst: false,
+      conceptOwnerId: GRACE,
+      leaverRule: 'forfeit',
       acceptedBy: accepted.acceptances,
     });
     // A copy: nothing shared with the proposal it came from.
     expect(agreement.split).not.toBe(accepted.split);
     expect(agreement.deliverables[0]).not.toBe(accepted.deliverables[0]);
+    expect(agreement.sources[0]).not.toBe(accepted.sources[0]);
   });
 
   it('makes an amendment the next version, never in force before the previous one', () => {

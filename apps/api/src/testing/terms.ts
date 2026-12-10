@@ -1,3 +1,27 @@
+import {
+  DEFAULT_CURRENCY,
+  DEFAULT_LEAVER_RULE,
+  defaultSource,
+  type Terms,
+} from '../domain/terms.js';
+
+/** The money terms (#95) of a proposal that names none of them: their defaults. */
+export function defaultMoneyTerms(
+  conceptOwnerId: string,
+): Pick<
+  Terms,
+  'releaseDate' | 'currency' | 'sources' | 'costsRepaidFirst' | 'conceptOwnerId' | 'leaverRule'
+> {
+  return {
+    releaseDate: null,
+    currency: DEFAULT_CURRENCY,
+    sources: [defaultSource()],
+    costsRepaidFirst: true,
+    conceptOwnerId,
+    leaverRule: DEFAULT_LEAVER_RULE,
+  };
+}
+
 /** A request to an app as a development user, as the container and route tests make them. */
 export type DevCall = (
   name: string,

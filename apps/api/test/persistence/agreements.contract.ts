@@ -9,6 +9,7 @@ import type { ProjectRepository } from '../../src/repositories/projects.js';
 import type { TermsRepository } from '../../src/repositories/terms.js';
 import { UnitOfWorkRequiredError, type UnitOfWork } from '../../src/repositories/unit-of-work.js';
 import type { UserRepository } from '../../src/repositories/users.js';
+import { defaultMoneyTerms } from '../../src/testing/terms.js';
 
 export interface AgreementsHarness {
   readonly agreements: AgreementRepository;
@@ -99,6 +100,7 @@ export function agreementsContract(name: string, create: () => Promise<Agreement
           notes: 'Two videos, one launch.',
           deliverables: [],
           split: [],
+          ...defaultMoneyTerms(ada),
           acceptances: [],
           createdAt: at,
           closedAt: at,
@@ -135,9 +137,18 @@ export function agreementsContract(name: string, create: () => Promise<Agreement
           { key: 'k-posts', userId: ada, description: 'Posts', quantity: 3, dueDate: null },
         ],
         split: [
-          { userId: grace, bps: 4_000 },
-          { userId: ada, bps: 6_000 },
+          { userId: grace, kind: 'credit' },
+          { userId: ada, kind: 'share', bps: 10_000 },
         ],
+        releaseDate: '2026-05-01',
+        currency: 'gbp',
+        sources: [
+          { key: 'k-sales', label: 'Sales', kind: 'through_troupe', receiverId: null },
+          { key: 'k-deal', label: 'The brand deal', kind: 'settled_up', receiverId: grace },
+        ],
+        costsRepaidFirst: false,
+        conceptOwnerId: grace,
+        leaverRule: 'forfeit',
         acceptedBy: [
           { userId: ada, acceptedAt: at },
           { userId: grace, acceptedAt: hours(1) },
