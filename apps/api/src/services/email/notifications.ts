@@ -584,3 +584,31 @@ export const shipByWarningEmail: EmailTemplate<ShipByWarningEmail> = {
 <p><a href="${url}">See the project</a></p>
 ${htmlFooter(settingsUrl)}`,
 };
+
+export interface SettleUpDueEmail {
+  readonly projectTitle: string;
+  /** The source, as the terms name it. */
+  readonly label: string;
+  /** The month, in words: `March 2027`. */
+  readonly month: string;
+  readonly url: string;
+  readonly settingsUrl: string;
+}
+
+/**
+ * Reminds a settled-up source's receiver to declare what it brought in last month (#100), even
+ * when nothing came in.
+ */
+export const settleUpDueEmail: EmailTemplate<SettleUpDueEmail> = {
+  name: 'settle-up-due',
+  subject: ({ label, month }) => `What did ${label} bring in during ${month}?`,
+  text: ({ projectTitle, label, month, url, settingsUrl }) =>
+    `The terms of "${projectTitle}" on Troupe say the money from "${label}" lands with you, to ` +
+    `be split with the team. Declare what came in during ${month}, with a link or a file that ` +
+    'shows it, and pay it in through Troupe: the next payout splits it. If nothing came in, ' +
+    `declare that.\n\nDeclare it here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, label, month, url, settingsUrl }) =>
+    markup`<p>The terms of <strong>${projectTitle}</strong> on Troupe say the money from <strong>${label}</strong> lands with you, to be split with the team. Declare what came in during ${month}, with a link or a file that shows it, and pay it in through Troupe: the next payout splits it. If nothing came in, declare that.</p>
+<p><a href="${url}">Declare it</a></p>
+${htmlFooter(settingsUrl)}`,
+};

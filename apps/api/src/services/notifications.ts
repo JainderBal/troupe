@@ -26,6 +26,7 @@ import {
   toPage,
 } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
+import { monthInWords } from '../domain/settle-ups.js';
 import type { Actor, User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -60,6 +61,7 @@ import {
   mentionEmail,
   payoutAccountNeededEmail,
   payoutHeldEmail,
+  settleUpDueEmail,
   payoutProposedEmail,
   projectCancelledEmail,
   reconciliationMismatchEmail,
@@ -575,6 +577,16 @@ export class NotificationService {
         };
         return (await email.queue({ to, template: payoutHeldEmail, data })).queued;
       }
+      case 'settle_up_due': {
+        const data = {
+          projectTitle: project.title,
+          label: content.data.label,
+          month: monthInWords(content.data.month),
+          url: `${webUrl}/projects/${project.id}/settle-ups`,
+          settingsUrl: common.settingsUrl,
+        };
+        return (await email.queue({ to, template: settleUpDueEmail, data })).queued;
+      }
     }
   }
 
@@ -651,8 +663,9 @@ function shownActor(notification: Notification, actor: User | null): User | null
     // what it holds changes (#40).
     case 'payout_proposed':
       return notification.via === 'system' ? null : actor;
-    // Troupe holds a transfer for its member (#40).
+    // Troupe holds a transfer for its member (#40), and reminds receivers to settle up (#100).
     case 'payout_held':
+    case 'settle_up_due':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':
