@@ -8670,10 +8670,12 @@
             "enum": [
               "open",
               "approved",
+              "funding",
+              "funded",
               "declined",
               "cancelled"
             ],
-            "description": "`open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended."
+            "description": "`open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `funding` once Troupe asked each of them but its buyer for their share (#43); `funded` once every share is paid; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended."
           },
           "decidedBy": {
             "type": [
@@ -8711,6 +8713,14 @@
             ],
             "description": "Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled."
           },
+          "fundedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last share was paid, or when it was approved with none to pay."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time"
@@ -8741,6 +8751,7 @@
           "decidedAt",
           "reason",
           "lapseReason",
+          "fundedAt",
           "createdAt",
           "updatedAt"
         ],
@@ -8779,6 +8790,66 @@
           "userId",
           "at"
         ]
+      },
+      "CostDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Cost"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "contributions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CostContribution"
+                },
+                "description": "Once everyone approved it, what each member with a share was asked for, in join order: everyone but its buyer, who pays the vendor. Empty before."
+              }
+            },
+            "required": [
+              "contributions"
+            ]
+          }
+        ],
+        "description": "A shared cost (#42): what a task's work costs, and what each owner and member pays of it. Members pay it, never backers."
+      },
+      "CostContribution": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What they were asked for, in cents."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "paid",
+              "refunded",
+              "cancelled"
+            ],
+            "description": "`requested` until they pay it; `paid`; `cancelled` when the cost ended before they paid; `refunded` once what they paid went back to them."
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "amountCents",
+          "status",
+          "paidAt"
+        ],
+        "description": "Who was asked for their share, and whether they paid it: never how they paid."
       },
       "CostInput": {
         "type": "object",
@@ -8947,6 +9018,152 @@
           "reason"
         ],
         "additionalProperties": false
+      },
+      "ContributionPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Contribution"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "Contribution": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectTitle": {
+            "type": "string"
+          },
+          "costId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "purpose": {
+            "type": "string",
+            "description": "What the cost is for."
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "Your share, in cents: above 0."
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "By when the cost's shares are paid."
+          },
+          "buyerId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who buys what the cost is for."
+          },
+          "costStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "approved",
+              "funding",
+              "funded",
+              "declined",
+              "cancelled"
+            ],
+            "description": "`funding` while its shares are paid; `funded` once every one of them is."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "requested",
+              "paid",
+              "refunded",
+              "cancelled"
+            ],
+            "description": "`requested` until you pay it; `paid`; `cancelled` when the cost ended before you paid; `refunded` once what you paid went back to you."
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When Troupe asked you for it."
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectTitle",
+          "costId",
+          "purpose",
+          "amountCents",
+          "currency",
+          "deadline",
+          "buyerId",
+          "costStatus",
+          "status",
+          "paidAt",
+          "cancelledAt",
+          "createdAt"
+        ],
+        "description": "Your share of a cost everyone approved (#43), paid through Stripe Checkout. Your payment details stay with Stripe."
+      },
+      "ContributionCheckout": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "format": "uri",
+            "description": "Stripe's page, where you pay your share."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the page stops taking payment."
+          }
+        },
+        "required": [
+          "url",
+          "expiresAt"
+        ]
       },
       "TaskOps": {
         "type": "object",
@@ -9827,6 +10044,12 @@
           },
           {
             "$ref": "#/components/schemas/ShipByWarningNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ContributionRequestedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ContributionReminderNotification"
           }
         ],
         "discriminator": {
@@ -9848,7 +10071,9 @@
             "campaign_ended": "#/components/schemas/CampaignEndedNotification",
             "cancel_requested": "#/components/schemas/CancelRequestedNotification",
             "project_cancelled": "#/components/schemas/ProjectCancelledNotification",
-            "ship_by_warning": "#/components/schemas/ShipByWarningNotification"
+            "ship_by_warning": "#/components/schemas/ShipByWarningNotification",
+            "contribution_requested": "#/components/schemas/ContributionRequestedNotification",
+            "contribution_reminder": "#/components/schemas/ContributionReminderNotification"
           }
         }
       },
@@ -11537,6 +11762,254 @@
         ],
         "description": "To everyone who works in a funded project, 30 and 7 days before: unless it ships, Troupe cancels it and refunds its backers (#99). Completing the project, or agreeing a later release date, stops it. No actor: Troupe warns them."
       },
+      "ContributionRequestedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "contribution_requested"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "costId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "contributionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Your share, which you pay from the app."
+              },
+              "purpose": {
+                "type": "string",
+                "description": "What the cost is for."
+              },
+              "amountCents": {
+                "type": "integer",
+                "description": "Your share, in cents."
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              },
+              "payBy": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-04-30",
+                "description": "The cost's deadline, as the project's day."
+              }
+            },
+            "required": [
+              "costId",
+              "contributionId",
+              "purpose",
+              "amountCents",
+              "currency",
+              "payBy"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To a member with a share of a cost everyone approved, but its buyer: Troupe asks them to pay it through Stripe (#43). No actor: Troupe asks them."
+      },
+      "ContributionReminderNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "contribution_reminder"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "costId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "contributionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Your share, which you pay from the app."
+              },
+              "purpose": {
+                "type": "string",
+                "description": "What the cost is for."
+              },
+              "amountCents": {
+                "type": "integer",
+                "description": "Your share, in cents."
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              },
+              "payBy": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-04-30",
+                "description": "The cost's deadline, as the project's day."
+              }
+            },
+            "required": [
+              "costId",
+              "contributionId",
+              "purpose",
+              "amountCents",
+              "currency",
+              "payBy"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To a member whose share of a cost is still unpaid: once a day in the project's time zone, from the day after Troupe asked until its deadline (#43). No actor: Troupe reminds them."
+      },
       "NotificationCount": {
         "type": "object",
         "properties": {
@@ -11597,7 +12070,9 @@
               "campaign_ended",
               "cancel_requested",
               "project_cancelled",
-              "ship_by_warning"
+              "ship_by_warning",
+              "contribution_requested",
+              "contribution_reminder"
             ]
           },
           "inApp": {
@@ -11642,7 +12117,9 @@
                     "campaign_ended",
                     "cancel_requested",
                     "project_cancelled",
-                    "ship_by_warning"
+                    "ship_by_warning",
+                    "contribution_requested",
+                    "contribution_reminder"
                   ]
                 },
                 "inApp": {
@@ -11662,7 +12139,7 @@
               "additionalProperties": false
             },
             "minItems": 1,
-            "maxItems": 17,
+            "maxItems": 19,
             "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
           }
         },
@@ -26780,6 +27257,8 @@
               "enum": [
                 "open",
                 "approved",
+                "funding",
+                "funded",
                 "declined",
                 "cancelled"
               ],
@@ -27001,7 +27480,7 @@
           "Costs"
         ],
         "summary": "A shared cost",
-        "description": "For everyone who works in the project. 404 `cost_not_found` for none by that id.",
+        "description": "For everyone who works in the project, with who has paid their share. 404 `cost_not_found` for none by that id.",
         "parameters": [
           {
             "schema": {
@@ -27028,7 +27507,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Cost"
+                  "$ref": "#/components/schemas/CostDetail"
                 }
               }
             }
@@ -27589,6 +28068,232 @@
           },
           "422": {
             "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/contributions": {
+      "get": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Your shares of costs",
+        "description": "Newest first, across your projects. Never for an agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "requested",
+                "paid",
+                "refunded",
+                "cancelled"
+              ],
+              "description": "Only shares in this state: `requested` for those still to pay."
+            },
+            "required": false,
+            "description": "Only shares in this state: `requested` for those still to pay.",
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of your shares.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/contributions/{contributionId}/checkout": {
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Pay your share",
+        "description": "Stripe's page where you pay your share: the one already open while it has time left, or a new one, which closes the one before. Never stored or logged, and `Cache-Control: no-store`. 404 `contribution_not_found` for a share that is not yours; 409 `contribution_paid`, `contribution_processing` while Stripe confirms what you paid, `contribution_closed` once the cost ended, `cost_deadline_passed`, `contribution_changed` when another request opened one meanwhile, or `stripe_off` when payments are off; 502 when Stripe fails. Never for an agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "contributionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContributionCheckout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
             "content": {
               "application/problem+json": {
                 "schema": {

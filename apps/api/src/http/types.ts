@@ -24,6 +24,7 @@ import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
 import type { CampaignService } from '../services/campaigns.js';
 import type { CancelRequestService } from '../services/cancel-requests.js';
+import type { ContributionService } from '../services/contributions.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
 import type { PledgeService } from '../services/pledges.js';
@@ -154,6 +155,8 @@ export interface HttpDeps {
   readonly cancelRequests: CancelRequestService;
   /** Shared costs (#42), proposed for tasks and approved by everyone. */
   readonly costs: CostService;
+  /** Each member's share of an approved cost (#43), which they pay through Checkout. */
+  readonly contributions: ContributionService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;
