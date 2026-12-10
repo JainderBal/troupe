@@ -316,6 +316,16 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: () => ({ revision: 1, decision: 'approve' }),
   },
   'GET /api/v1/projects/{projectId}/submissions/{submissionId}/reviews': { access: 'member' },
+  // Checks (#35). Each caller acts on work they handed in: a submitter asks for Claude Code
+  // reviews of it, and escalates it (409 `nothing_to_escalate` here, past the permission check).
+  'GET /api/v1/projects/{projectId}/submissions/{submissionId}/findings': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/submissions/{submissionId}/escalate': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/submissions/{submissionId}/review-requests': {
+    access: 'member',
+  },
+  'GET /api/v1/projects/{projectId}/submissions/{submissionId}/agent-reviews': {
+    access: 'member',
+  },
   'GET /api/v1/projects/{projectId}/deliverables': { access: 'member' },
   'GET /api/v1/me/notifications': { access: 'signed-in' },
   'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },

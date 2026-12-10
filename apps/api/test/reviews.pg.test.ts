@@ -15,6 +15,7 @@ import { PostgresUnitOfWork } from '../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../src/infra/db/user-repository.js';
 import { UuidV7Generator } from '../src/infra/uuid-v7.js';
 import { Authz } from '../src/services/authz.js';
+import { Checks } from '../src/services/checks.js';
 import { EventRecorder } from '../src/services/events.js';
 import { Approvals, ReviewService } from '../src/services/reviews.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
@@ -65,6 +66,8 @@ async function reviewing(required: number) {
   const memberships = new PostgresMembershipRepository(unitOfWork);
   const tasks = new PostgresTaskRepository(unitOfWork);
   const submissions = new HeldSubmissions(unitOfWork);
+  const agreements = new PostgresAgreementRepository(unitOfWork);
+  const checks = new Checks({ submissions, tasks, projects, agreements });
   const events = new EventRecorder({
     outbox: new PostgresOutboxRepository(unitOfWork),
     ids,
@@ -74,6 +77,7 @@ async function reviewing(required: number) {
     submissions,
     tasks,
     memberships,
+    checks,
     events,
     clock,
     logger: silentLogger,
@@ -84,8 +88,9 @@ async function reviewing(required: number) {
     submissions,
     tasks,
     memberships,
-    agreements: new PostgresAgreementRepository(unitOfWork),
+    agreements,
     users,
+    checks,
     approvals,
     events,
     ids,

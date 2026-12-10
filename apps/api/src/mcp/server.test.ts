@@ -47,6 +47,9 @@ describe.each(ERAS)('the MCP endpoint, %s era', (era) => {
       'request_upload',
       'complete_upload',
       'submit_deliverable',
+      'list_review_requests',
+      'get_submission',
+      'post_review_findings',
       'add_note',
       'read_notes',
       'read_chat',
@@ -64,6 +67,8 @@ describe.each(ERAS)('the MCP endpoint, %s era', (era) => {
       'get_latest_brief',
       'list_my_tasks',
       'get_task_brief',
+      'list_review_requests',
+      'get_submission',
       'read_notes',
       'read_chat',
     ];

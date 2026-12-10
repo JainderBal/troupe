@@ -423,14 +423,43 @@ export function submissionContract(name: string, create: () => Promise<Submissio
       expect(await submissions.reviewPolicy(await project(grace))).toBeNull();
     });
 
+    it("keeps each revision's escalation once", async () => {
+      const created = await opened();
+      const escalation = {
+        submissionId: created.id,
+        revision: 1,
+        escalatedBy: grace,
+        codes: ['deliverable_not_agreed'],
+        createdAt: minutes(20),
+      };
+
+      await submissions.insertEscalation(escalation);
+
+      expect(await submissions.escalation(created.id, 1)).toEqual(escalation);
+      expect(await submissions.escalation(created.id, 2)).toBeNull();
+      await expect(
+        submissions.insertEscalation({ ...escalation, createdAt: minutes(25) }),
+      ).rejects.toMatchObject({ kind: 'conflict', code: 'already_escalated' });
+      expect(await submissions.escalation(created.id, 1)).toEqual(escalation);
+    });
+
     it('goes with its task, and everything with its project', async () => {
       const onTrailer = await opened();
       await submissions.insertReview(
         reviewOf(onTrailer, alan, { decision: 'request_changes', comment: 'Shorter.' }),
       );
+      const escalated = (of: Submission) => ({
+        submissionId: of.id,
+        revision: 1,
+        escalatedBy: grace,
+        codes: ['deliverable_not_agreed'],
+        createdAt: minutes(20),
+      });
+      await submissions.insertEscalation(escalated(onTrailer));
       await submissions.update(withdrawn(onTrailer));
       const onTeaser = await opened({ taskId: teaser });
       await submissions.insertReview(reviewOf(onTeaser, alan));
+      await submissions.insertEscalation(escalated(onTeaser));
       await submissions.saveReviewPolicy({
         projectId: film,
         requiredOwnerApprovals: 1,
@@ -445,14 +474,17 @@ export function submissionContract(name: string, create: () => Promise<Submissio
       expect(await submissions.get(film, onTrailer.id)).toBeNull();
       expect(await submissions.revisions(onTrailer.id)).toEqual([]);
       expect(await submissions.reviews(onTrailer.id)).toEqual([]);
+      expect(await submissions.escalation(onTrailer.id, 1)).toBeNull();
       expect(await submissions.get(film, onTeaser.id)).toEqual(onTeaser);
       expect(await submissions.reviews(onTeaser.id)).toHaveLength(1);
+      expect(await submissions.escalation(onTeaser.id, 1)).not.toBeNull();
 
       await harness.projects.delete(film);
 
       expect(await submissions.get(film, onTeaser.id)).toBeNull();
       expect(await submissions.revisions(onTeaser.id)).toEqual([]);
       expect(await submissions.reviews(onTeaser.id)).toEqual([]);
+      expect(await submissions.escalation(onTeaser.id, 1)).toBeNull();
       expect(await submissions.reviewPolicy(film)).toBeNull();
     });
   });
