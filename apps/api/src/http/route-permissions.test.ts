@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { paymentMetadata } from '../domain/ledger.js';
 import { newPayout } from '../domain/payouts.js';
+import type { RateLimitHit, RateLimitStore } from '../ports/rate-limit.js';
+import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import { openCancelRequest } from '../testing/cancel-requests.js';
 import { openCost } from '../testing/costs.js';
 import { createTestApp } from '../testing/http.js';
@@ -12,7 +14,8 @@ import type { Problem } from './problem.js';
 
 /**
  * The route permission matrix (#13): every operation in the OpenAPI document says who may call it,
- * and the server agrees. A new route fails here until it is added to `EXPECTATIONS`.
+ * and which rate limits it counts against (#57), and the server agrees. A new route fails here
+ * until it is added to `EXPECTATIONS`.
  */
 
 /**
@@ -23,6 +26,13 @@ type Access = 'public' | 'signed-in' | 'joining' | 'member' | 'owner';
 
 /** The levels that need a place in the project. */
 const IN_PROJECT: readonly Access[] = ['joining', 'member', 'owner'];
+
+/**
+ * The rate limits a route counts against beyond the per-address one on all of `/api` (#57): per
+ * person on profiles and handles, so nobody walks them; per address on a page's link, and on what
+ * makes a Checkout in Stripe.
+ */
+type Limit = 'lookup' | 'page' | 'pledge' | 'purchase';
 
 /**
  * Ids for the path and body: a real project, member, invitation, task, checklist item, channel,
@@ -89,6 +99,8 @@ interface Expectation {
    * reason of its own, as a cost's receipt is until its money is released (#44).
    */
   readonly refusable?: boolean;
+  /** The limits it counts against beyond the per-address one (#57). */
+  readonly limits?: readonly Limit[];
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -103,13 +115,14 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/me': { access: 'signed-in' },
   'PATCH /api/v1/me/profile': { access: 'signed-in' },
   'PUT /api/v1/me/social-links': { access: 'signed-in' },
-  'GET /api/v1/handles/{handle}/availability': { access: 'signed-in' },
-  'GET /api/v1/handles/{handle}/lookup': { access: 'signed-in' },
-  'GET /api/v1/creators/{handle}': { access: 'signed-in' },
-  'GET /api/v1/creators': { access: 'signed-in' },
-  'GET /api/v1/creators/{handle}/credits': { access: 'signed-in' },
+  'GET /api/v1/handles/{handle}/availability': { access: 'signed-in', limits: ['lookup'] },
+  'GET /api/v1/handles/{handle}/lookup': { access: 'signed-in', limits: ['lookup'] },
+  'GET /api/v1/creators/{handle}': { access: 'signed-in', limits: ['lookup'] },
+  'GET /api/v1/creators': { access: 'signed-in', limits: ['lookup'] },
+  'GET /api/v1/creators/{handle}/credits': { access: 'signed-in', limits: ['lookup'] },
   'GET /api/v1/me/credits': { access: 'signed-in' },
   'PATCH /api/v1/me/credits/{creditId}': { access: 'signed-in', body: () => ({ hidden: true }) },
+  'GET /api/v1/me/security-events': { access: 'signed-in' },
   'GET /api/v1/projects': { access: 'signed-in' },
   'POST /api/v1/projects': { access: 'signed-in' },
   'GET /api/v1/projects/{projectId}': { access: 'joining' },
@@ -148,7 +161,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/invitations/{invitationId}/decline': { access: 'signed-in' },
   'POST /api/v1/invitations/claim': { access: 'signed-in', body: () => ({ token: TOKEN }) },
   'POST /api/v1/public/invitations/preview': { access: 'public', body: () => ({ token: TOKEN }) },
-  'GET /api/v1/public/pages/{token}': { access: 'public' },
+  'GET /api/v1/public/pages/{token}': { access: 'public', limits: ['page'] },
   'GET /api/v1/projects/{projectId}/terms/draft': { access: 'joining' },
   'GET /api/v1/projects/{projectId}/terms/proposals': { access: 'joining' },
   'POST /api/v1/projects/{projectId}/terms/proposals': {
@@ -298,11 +311,16 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/pages/{token}/uploads': {
     access: 'signed-in',
     body: () => ({ filename: 'Reel.png', size: PNG.length }),
+    limits: ['page'],
   },
-  'POST /api/v1/pages/{token}/uploads/{assetId}/complete': { access: 'signed-in' },
+  'POST /api/v1/pages/{token}/uploads/{assetId}/complete': {
+    access: 'signed-in',
+    limits: ['page'],
+  },
   'POST /api/v1/pages/{token}/applications': {
     access: 'signed-in',
     body: (ids) => ({ roleId: ids.roleId }),
+    limits: ['page'],
   },
   'GET /api/v1/me/applications': { access: 'signed-in' },
   'GET /api/v1/me/applications/{applicationId}': { access: 'signed-in' },
@@ -510,6 +528,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/public/pages/{token}/checkout': {
     access: 'public',
     body: () => ({ offerId: PARAMETER }),
+    limits: ['page', 'purchase'],
   },
   'GET /api/v1/me/transfers': { access: 'signed-in' },
   'GET /api/v1/me/earnings': { access: 'signed-in' },
@@ -518,10 +537,23 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/public/pages/{token}/pledges': {
     access: 'public',
     body: () => ({ email: 'backer@example.com', amountCents: 2_500 }),
+    limits: ['page', 'pledge'],
   },
-  'POST /api/v1/public/pledges/preview': { access: 'public', body: () => ({ token: TOKEN }) },
-  'POST /api/v1/public/pledges/cancel': { access: 'public', body: () => ({ token: TOKEN }) },
-  'POST /api/v1/public/pledges/pay': { access: 'public', body: () => ({ token: TOKEN }) },
+  'POST /api/v1/public/pledges/preview': {
+    access: 'public',
+    body: () => ({ token: TOKEN }),
+    limits: ['page'],
+  },
+  'POST /api/v1/public/pledges/cancel': {
+    access: 'public',
+    body: () => ({ token: TOKEN }),
+    limits: ['page'],
+  },
+  'POST /api/v1/public/pledges/pay': {
+    access: 'public',
+    body: () => ({ token: TOKEN }),
+    limits: ['page', 'pledge'],
+  },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;
@@ -633,6 +665,21 @@ function request(
   });
 }
 
+/** A rate limit store that remembers which limits each request counted against. */
+class CountingStore implements RateLimitStore {
+  readonly #store = new MemoryRateLimitStore();
+  readonly counted = new Set<string>();
+
+  hit(key: string, windowMs: number, now: Date): Promise<RateLimitHit> {
+    this.counted.add(key.slice(0, key.indexOf(':')));
+    return this.#store.hit(key, windowMs, now);
+  }
+
+  purgeExpired(now: Date): Promise<number> {
+    return this.#store.purgeExpired(now);
+  }
+}
+
 const all = operations();
 const signedIn = all.filter((operation) => !operation.public);
 const projectScoped = all.filter((operation) => {
@@ -660,6 +707,21 @@ describe('route permissions', () => {
       expect(underProject).toBe(IN_PROJECT.includes(access));
       // A route that refuses anyone in the project below its role says so.
       if (access === 'member' || access === 'owner') expect(operation.statuses).toContain('403');
+    },
+  );
+
+  it.each(all.map((operation) => [label(operation), operation] as const))(
+    '%s counts against exactly the rate limits the matrix names',
+    async (_label, operation) => {
+      const limits = new CountingStore();
+      const { app } = createTestApp({ rateLimitStore: limits });
+      const { access, limits: extra = [] } = expectationOf(operation);
+
+      await app.request(request(operation, access === 'public' ? {} : signedInAs('ada')));
+
+      // Every address is limited across /api; health checks are cheap, and live outside it.
+      const everywhere = operation.path.startsWith('/api/') ? ['global'] : [];
+      expect([...limits.counted].sort()).toEqual([...everywhere, ...extra].sort());
     },
   );
 
