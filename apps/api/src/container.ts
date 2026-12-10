@@ -54,6 +54,7 @@ import {
 import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
 import { PostgresOfferRepository } from './infra/db/offer-repository.js';
 import { PostgresSettleUpRepository } from './infra/db/settle-up-repository.js';
+import { PostgresCreditRepository } from './infra/db/credit-repository.js';
 import {
   PostgresCancelRequestRepository,
   PostgresShipByWarningRepository,
@@ -147,6 +148,7 @@ import {
 import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from './repositories/memory/offers.js';
 import { MemorySettleUpRepository } from './repositories/memory/settle-ups.js';
+import { MemoryCreditRepository } from './repositories/memory/credits.js';
 import {
   MemoryCancelRequestRepository,
   MemoryShipByWarningRepository,
@@ -192,6 +194,7 @@ import type {
 import type { CampaignRepository } from './repositories/campaigns.js';
 import type { OfferRepository } from './repositories/offers.js';
 import type { SettleUpRepository } from './repositories/settle-ups.js';
+import type { CreditRepository } from './repositories/credits.js';
 import type {
   CancelRequestRepository,
   ShipByWarningRepository,
@@ -270,6 +273,8 @@ import { PayoutAccountService, payoutAccountEventHandlers } from './services/pay
 import { MoneyService } from './services/money.js';
 import { OfferService } from './services/offers.js';
 import { settleUpEventHandlers, SettleUpService } from './services/settle-ups.js';
+import { CreditGranter } from './services/credit-granter.js';
+import { CreditService } from './services/credits.js';
 import { PayoutService, payoutEventHandlers } from './services/payouts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
@@ -812,6 +817,11 @@ function createSettleUpRepository(persistence: Persistence): SettleUpRepository 
   return new MemorySettleUpRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createCreditRepository(persistence: Persistence): CreditRepository {
+  if (persistence.kind === 'postgres') return new PostgresCreditRepository(persistence.unitOfWork);
+  return new MemoryCreditRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createCancelRequestRepository(persistence: Persistence): CancelRequestRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresCancelRequestRepository(persistence.unitOfWork);
@@ -1172,6 +1182,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const roleRepository = createRoleRepository(persistence);
   const taskRepository = createTaskRepository(persistence);
   const submissionRepository = createSubmissionRepository(persistence);
+  const creditRepository = createCreditRepository(persistence);
   const checks = new Checks({
     submissions: submissionRepository,
     tasks: taskRepository,
@@ -1223,7 +1234,28 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     proposals,
     cancelRequests: cancelLapser,
     costs: costLapser,
+    credits: new CreditGranter({
+      credits: creditRepository,
+      memberships: projectRepositories.memberships,
+      users,
+      roles: roleRepository,
+      submissions: submissionRepository,
+      agreements: agreementRepository,
+      events,
+      ids,
+      clock,
+    }),
     events,
+    clock,
+    logger,
+  });
+  const credits = new CreditService({
+    unitOfWork,
+    credits: creditRepository,
+    ledger: ledgerRepository,
+    users,
+    memberships: projectRepositories.memberships,
+    applications: applicationRepository,
     clock,
     logger,
   });
@@ -1964,6 +1996,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     money,
     offers,
     settleUps,
+    credits,
     ops,
     chat,
     reads,
@@ -2030,6 +2063,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           payouts,
           offers,
           settleUps,
+          credits,
         });
         await listener?.start();
         relayLoop.start();

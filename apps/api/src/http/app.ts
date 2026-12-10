@@ -24,6 +24,7 @@ import {
   openApiConfig,
 } from './openapi.js';
 import { registerCreatorRoutes } from './routes/creators.js';
+import { registerCreditRoutes } from './routes/credits.js';
 import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMeRoutes } from './routes/me.js';
@@ -166,16 +167,15 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerHealthRoutes(app, deps.readiness);
   registerMetaRoutes(app);
   registerMeRoutes(app, deps.profiles);
-  registerCreatorRoutes(
-    app,
-    deps.profiles,
-    rateLimit(deps.rateLimitStore, deps.clock, {
-      name: 'lookup',
-      limit: settings.lookupRateLimit.limit,
-      windowMs: settings.lookupRateLimit.windowMs,
-      key: (c) => callerKey(c, settings.trustedProxies),
-    }),
-  );
+  // Profiles and what they show count against one per-user limit, so nobody walks every handle.
+  const lookupLimit = rateLimit(deps.rateLimitStore, deps.clock, {
+    name: 'lookup',
+    limit: settings.lookupRateLimit.limit,
+    windowMs: settings.lookupRateLimit.windowMs,
+    key: (c) => callerKey(c, settings.trustedProxies),
+  });
+  registerCreatorRoutes(app, deps.profiles, lookupLimit);
+  registerCreditRoutes(app, deps.credits, lookupLimit);
   registerProjectRoutes(app, deps.projects);
   registerMemberRoutes(app, deps.members);
   registerInvitationRoutes(app, deps.invitations);
