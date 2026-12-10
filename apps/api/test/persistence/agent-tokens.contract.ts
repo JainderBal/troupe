@@ -4,6 +4,7 @@ import { type AgentToken, base32 } from '../../src/domain/agent-tokens.js';
 import type { Project } from '../../src/domain/projects.js';
 import type { AgentTokenRepository } from '../../src/repositories/agent-tokens.js';
 import type { ProjectRepository } from '../../src/repositories/projects.js';
+import type { UnitOfWork } from '../../src/repositories/unit-of-work.js';
 import type { UserRepository } from '../../src/repositories/users.js';
 
 export interface AgentTokenHarness {
@@ -11,6 +12,8 @@ export interface AgentTokenHarness {
   /** For the people and projects tokens belong to. */
   readonly projects: ProjectRepository;
   readonly users: UserRepository;
+  /** For the writes that only go with an event (#57). */
+  readonly unitOfWork: UnitOfWork;
 }
 
 /** The contract every agent token store passes. `create` returns an empty store for each test. */
@@ -19,12 +22,13 @@ export function agentTokenContract(name: string, create: () => Promise<AgentToke
     let agentTokens: AgentTokenRepository;
     let projects: ProjectRepository;
     let users: UserRepository;
+    let unitOfWork: UnitOfWork;
     const at = new Date('2026-03-01T09:00:00.000Z');
     const minutes = (count: number) => new Date(at.getTime() + count * 60_000);
     let sequence = 0;
 
     beforeEach(async () => {
-      ({ agentTokens, projects, users } = await create());
+      ({ agentTokens, projects, users, unitOfWork } = await create());
     });
 
     /** Time-ordered ids, like production's UUIDv7 ones. */
@@ -202,6 +206,24 @@ export function agentTokenContract(name: string, create: () => Promise<AgentToke
       await agentTokens.touch(made.id, minutes(3), minutes(2));
       expect(await lastUsed()).toEqual(minutes(3));
       await agentTokens.touch(randomUUID(), minutes(4), minutes(4));
+    });
+
+    it('records the first use once, so only one caller learns it was the first (#57)', async () => {
+      const ada = await user();
+      const made = token(ada);
+      await insert(made);
+      const first = (time: Date, tokenId = made.id) =>
+        unitOfWork.run(() => agentTokens.markFirstUse(tokenId, time));
+
+      expect(await first(minutes(1))).toBe(true);
+      expect(await first(minutes(2))).toBe(false);
+      expect((await agentTokens.get(ada, made.id))?.lastUsedAt).toEqual(minutes(1));
+      // A token used before has had its first use.
+      const used = token(ada);
+      await insert(used);
+      await agentTokens.touch(used.id, minutes(3), minutes(0));
+      expect(await first(minutes(4), used.id)).toBe(false);
+      expect(await first(minutes(4), randomUUID())).toBe(false);
     });
 
     it('purges tokens revoked or expired before a time, and goes with its project', async () => {

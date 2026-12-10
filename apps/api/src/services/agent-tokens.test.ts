@@ -338,6 +338,28 @@ describe('AgentTokenService', () => {
       await caller(secret);
       expect(await lastUsed()).toEqual(new Date('2026-02-01T10:01:01.000Z'));
     });
+
+    it('tells its person when it is first used, once, though two calls race to it (#57)', async () => {
+      const { token, secret } = await make(ada, { name: 'Laptop', projectId: spring.id });
+
+      await Promise.all([caller(secret), caller(secret)]);
+      clock.advance({ minutes: 5 });
+      await caller(secret);
+
+      const firstUses = outbox('agent_token.first_used');
+      expect(firstUses).toHaveLength(1);
+      expect(firstUses[0]).toMatchObject({
+        projectId: null,
+        actorId: ada.userId,
+        via: 'claude_code',
+        audience: { kind: 'users', userIds: [ada.userId] },
+        payload: { tokenId: token.id, prefix: `trp_${token.prefix}`, limitedTo: spring.id },
+      });
+      expect(JSON.stringify(firstUses[0])).not.toContain(secret);
+      expect((await memory.agentTokenRepository.get(ada.userId, token.id))?.lastUsedAt).toEqual(
+        new Date('2026-02-01T10:05:00.000Z'),
+      );
+    });
   });
 
   describe('a token limited to a project', () => {

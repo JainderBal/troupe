@@ -22,6 +22,7 @@ async function harness() {
     users: new PostgresUserRepository(uow),
     projects: new PostgresProjectRepository(uow),
     agentTokens: new PostgresAgentTokenRepository(uow),
+    unitOfWork: uow,
   };
 }
 

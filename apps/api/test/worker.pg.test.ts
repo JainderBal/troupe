@@ -46,6 +46,7 @@ describe('worker with Postgres', () => {
         'events.notifications',
         'events.agent-tokens',
         'events.credits',
+        'events.security-events',
         'events.payout-accounts',
         'events.cost-releases',
         'events.payouts',
