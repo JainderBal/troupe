@@ -1265,6 +1265,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     roles,
     applications,
     applicantNotes,
+    kits,
     activity,
     tasks,
     taskProposals,

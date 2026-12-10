@@ -39,6 +39,7 @@ import { registerLifecycleRoutes, registerProjectRoutes } from './routes/project
 import { registerRoleRoutes } from './routes/roles.js';
 import { registerActivityRoutes } from './routes/activity.js';
 import { registerApplicantNoteRoutes } from './routes/applicant-notes.js';
+import { registerKitRoutes } from './routes/kits.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerAgentTokenRoutes } from './routes/agent-tokens.js';
 import { registerAssetRoutes } from './routes/assets.js';
@@ -179,6 +180,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerRoleRoutes(app, deps.roles);
   registerApplicationRoutes(app, deps.applications, pageLimit);
   registerApplicantNoteRoutes(app, deps.applicantNotes);
+  registerKitRoutes(app, deps.kits);
   registerAgreementRoutes(app, deps.agreements);
   registerActivityRoutes(app, deps.activity);
   registerTaskRoutes(app, deps.tasks);
