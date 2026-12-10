@@ -9,7 +9,6 @@ import {
   type Notification,
   type NotificationContent,
   type NotificationPreference,
-  type NotificationType,
   noticeOf,
   parsePreferences,
   preferencesFrom,
@@ -50,6 +49,7 @@ import {
   assignmentEmail,
   changesRequestedEmail,
   mentionEmail,
+  campaignEndedEmail,
   payoutAccountNeededEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
@@ -338,6 +338,8 @@ export class NotificationService {
       }
       case 'project_owners':
         return { ...NOBODY, userIds: ownerIds(members) };
+      case 'project_members':
+        return { ...NOBODY, userIds: workingIds(members) };
       case 'applicant': {
         const application = await this.#deps.applications.get(recipients.applicationId);
         if (application?.projectId !== projectId || application.status !== recipients.status) {
@@ -481,6 +483,10 @@ export class NotificationService {
         const data = { ...common, url: payoutSettingsUrl(webUrl) };
         return (await email.queue({ to, template: payoutAccountNeededEmail, data })).queued;
       }
+      case 'campaign_ended': {
+        const data = { ...common, outcome: content.data.outcome };
+        return (await email.queue({ to, template: campaignEndedEmail, data })).queued;
+      }
     }
   }
 
@@ -494,7 +500,7 @@ export class NotificationService {
     const projectById = new Map(titled.map(({ id, title }) => [id, { id, title }]));
     return rows.map((notification) => ({
       notification,
-      actor: shownActor(notification.type, personById.get(notification.actorId) ?? null),
+      actor: shownActor(notification, personById.get(notification.actorId) ?? null),
       project:
         notification.projectId === null ? null : (projectById.get(notification.projectId) ?? null),
     }));
@@ -516,9 +522,9 @@ interface EmailContext {
  * application shows them in full only while it is open, and an applicant is told the project
  * declined them, not which owner did.
  */
-function shownActor(type: NotificationType, actor: User | null): User | null {
+function shownActor(notification: Notification, actor: User | null): User | null {
   if (actor === null) return null;
-  switch (type) {
+  switch (notification.type) {
     case 'application_received':
       return { ...actor, handle: null, avatarUrl: null };
     case 'application_declined':
@@ -532,6 +538,9 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
     // Troupe reminds them that the terms pay them (#37).
     case 'payout_account_needed':
       return null;
+    // Troupe ends it at its deadline (#98); an owner cancels it.
+    case 'campaign_ended':
+      return notification.data.outcome === 'cancelled' ? actor : null;
     // They are in the project now, where they see who is.
     case 'application_accepted':
     case 'invitation_received':
@@ -548,4 +557,11 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
 /** The project's owners among its members. */
 function ownerIds(members: readonly MemberListing[]): string[] {
   return members.filter(({ membership }) => membership.role === 'owner').map(({ user }) => user.id);
+}
+
+/** Everyone who works in the project: its owners and members, not those still joining (#94). */
+function workingIds(members: readonly MemberListing[]): string[] {
+  return members
+    .filter(({ membership }) => membership.role !== 'joining')
+    .map(({ user }) => user.id);
 }

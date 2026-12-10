@@ -1,4 +1,5 @@
 import type { ChannelKind } from '../../domain/chat.js';
+import type { CampaignOutcome } from '../../domain/notifications.js';
 import { type EmailTemplate, markup } from './templates.js';
 
 /**
@@ -273,4 +274,50 @@ export const changesRequestedEmail: EmailTemplate<ReviewedEmail> = {
     markup`<p>${actorName} asked for changes to the work you handed in for <strong>${taskTitle}</strong> in <strong>${projectTitle}</strong> on Troupe. Hand in a new revision once you've made them.</p>
 <p><a href="${url}">See what to change</a></p>
 ${htmlFooter(settingsUrl)}`,
+};
+
+export interface CampaignEndedEmail extends NotificationEmail {
+  readonly outcome: CampaignOutcome;
+}
+
+const campaignEndedSubject: Readonly<
+  Record<CampaignOutcome, (data: CampaignEndedEmail) => string>
+> = {
+  funded: ({ projectTitle }) => `${projectTitle} is funded`,
+  failed: ({ projectTitle }) => `The campaign for ${projectTitle} fell short of its goal`,
+  cancelled: ({ actorName, projectTitle }) =>
+    `${actorName} cancelled the campaign for ${projectTitle}`,
+};
+
+/** What happens to backers' money, which every member should know: never a backer or a card. */
+const campaignEndedMoney: Readonly<Record<CampaignOutcome, string>> = {
+  funded: 'What backers paid stays with Troupe until every member approves a payout.',
+  failed:
+    'No backer is charged now, and those who already paid are refunded, less the fee Stripe ' +
+    'kept.',
+  cancelled: 'No backer is charged, and Troupe lets go of every card saved for it.',
+};
+
+function campaignEndedLead({ actorName, projectTitle, outcome }: CampaignEndedEmail): string {
+  switch (outcome) {
+    case 'funded':
+      return `The campaign for "${projectTitle}" on Troupe collected its goal.`;
+    case 'failed':
+      return `The campaign for "${projectTitle}" on Troupe ended short of its goal.`;
+    case 'cancelled':
+      return `${actorName} cancelled the campaign for "${projectTitle}" on Troupe.`;
+  }
+}
+
+/** Tells everyone who works in a project how its campaign ended (#98). */
+export const campaignEndedEmail: EmailTemplate<CampaignEndedEmail> = {
+  name: 'campaign-ended',
+  subject: (data) => campaignEndedSubject[data.outcome](data),
+  text: (data) =>
+    `${campaignEndedLead(data)} ${campaignEndedMoney[data.outcome]}\n\n` +
+    `See the campaign here:\n${data.url}\n\n${footer(data.settingsUrl)}\n`,
+  body: (data) =>
+    markup`<p>${campaignEndedLead(data)} ${campaignEndedMoney[data.outcome]}</p>
+<p><a href="${data.url}">See the campaign</a></p>
+${htmlFooter(data.settingsUrl)}`,
 };

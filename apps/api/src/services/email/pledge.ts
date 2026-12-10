@@ -32,3 +32,104 @@ export const pledgeEmail: EmailTemplate<PledgeEmail> = {
 <p><a href="${data.url}">See or cancel your pledge</a></p>
 <p>Anyone with this link can cancel the pledge, so keep it to yourself.</p>`,
 };
+
+/** What a backer is told about their pledge once the deadline has passed (#98). */
+export interface PledgeNoticeEmail {
+  readonly projectTitle: string;
+  /** What they pledged, as people read it: `$25.00`. */
+  readonly amount: string;
+  /** The reward they chose; null for none. */
+  readonly rewardTitle: string | null;
+}
+
+function pledged(data: PledgeNoticeEmail): string {
+  return data.rewardTitle === null ? data.amount : `${data.amount} for "${data.rewardTitle}"`;
+}
+
+/** Sent when a backer's card was charged at the deadline, or they paid after it failed (#98). */
+export const pledgePaidEmail: EmailTemplate<PledgeNoticeEmail> = {
+  name: 'pledge-paid',
+  subject: ({ projectTitle }) => `Your pledge to ${projectTitle} is paid`,
+  text: (data) =>
+    `"${data.projectTitle}" reached its goal, and your pledge of ${pledged(data)} is paid.\n\n` +
+    'Thank you for backing it. Troupe holds the money for the team until the project ships.\n',
+  body: (data) =>
+    markup`<p><strong>${data.projectTitle}</strong> reached its goal, and your pledge of ${pledged(data)} is paid.</p>
+<p>Thank you for backing it. Troupe holds the money for the team until the project ships.</p>`,
+};
+
+export interface PledgePaymentFailedEmail extends PledgeNoticeEmail {
+  /** Until when they can pay, such as `2027-01-16 18:00 UTC`. */
+  readonly payBy: string;
+  /** Where they see the pledge and pay, with the token in the fragment. */
+  readonly url: string;
+}
+
+/**
+ * Sent when the card couldn't be charged at the deadline (#98): declined, or its bank wants the
+ * backer to confirm. It never says anything about the card.
+ */
+export const pledgePaymentFailedEmail: EmailTemplate<PledgePaymentFailedEmail> = {
+  name: 'pledge-payment-failed',
+  subject: ({ projectTitle }) => `Your pledge to ${projectTitle} couldn't be charged`,
+  text: (data) =>
+    `"${data.projectTitle}" reached its goal, but your card couldn't be charged for your pledge ` +
+    `of ${pledged(data)}.\n\n` +
+    `Your pledge still counts if you pay by ${data.payBy}:\n${data.url}\n\n` +
+    'This link replaces the one we sent before. Anyone with it can see the pledge and pay it, ' +
+    'so keep it to yourself.\n',
+  body: (data) =>
+    markup`<p><strong>${data.projectTitle}</strong> reached its goal, but your card couldn't be charged for your pledge of ${pledged(data)}.</p>
+<p>Your pledge still counts if you pay by ${data.payBy}.</p>
+<p><a href="${data.url}">Pay your pledge</a></p>
+<p>This link replaces the one we sent before. Anyone with it can see the pledge and pay it, so keep it to yourself.</p>`,
+};
+
+/** Why a pledge ended without being charged (#98). */
+export type PledgeEnd = 'goal_not_reached' | 'cancelled' | 'not_paid';
+
+export interface PledgeEndedEmail extends PledgeNoticeEmail {
+  readonly reason: PledgeEnd;
+}
+
+function ending(data: PledgeEndedEmail): string {
+  switch (data.reason) {
+    case 'goal_not_reached':
+      return `"${data.projectTitle}" didn't reach its goal by its deadline, so your pledge of ${pledged(data)} was not charged.`;
+    case 'cancelled':
+      return `The team cancelled the campaign for "${data.projectTitle}", so your pledge of ${pledged(data)} was not charged.`;
+    case 'not_paid':
+      return `The week to pay your pledge of ${pledged(data)} to "${data.projectTitle}" is over, so the pledge was dropped. You were not charged.`;
+  }
+}
+
+/** Sent when a pledge ends uncharged: its campaign failed or was cancelled, or it went unpaid. */
+export const pledgeEndedEmail: EmailTemplate<PledgeEndedEmail> = {
+  name: 'pledge-ended',
+  subject: ({ projectTitle }) => `Your pledge to ${projectTitle} was not charged`,
+  text: (data) => `${ending(data)}\n\nTroupe has let go of your card: it can't be charged again.\n`,
+  body: (data) =>
+    markup`<p>${ending(data)}</p>
+<p>Troupe has let go of your card: it can't be charged again.</p>`,
+};
+
+export interface PledgeRefundedEmail extends PledgeNoticeEmail {
+  /** What went back to them, such as `$24.01`. */
+  readonly refunded: string;
+  /** What Stripe kept as its fee, such as `$0.99`. */
+  readonly fee: string;
+}
+
+/** Sent when a paid pledge is refunded because the campaign fell short after all (#98). */
+export const pledgeRefundedEmail: EmailTemplate<PledgeRefundedEmail> = {
+  name: 'pledge-refunded',
+  subject: ({ projectTitle }) => `Your pledge to ${projectTitle} was refunded`,
+  text: (data) =>
+    `"${data.projectTitle}" fell short of its goal once every pledge was charged, so your ` +
+    `pledge of ${pledged(data)} was refunded.\n\n` +
+    `${data.refunded} is on its way back to your card: what you paid, less the ${data.fee} ` +
+    'Stripe kept as its fee. Banks take 5 to 10 days to show it.\n',
+  body: (data) =>
+    markup`<p><strong>${data.projectTitle}</strong> fell short of its goal once every pledge was charged, so your pledge of ${pledged(data)} was refunded.</p>
+<p>${data.refunded} is on its way back to your card: what you paid, less the ${data.fee} Stripe kept as its fee. Banks take 5 to 10 days to show it.</p>`,
+};

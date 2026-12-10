@@ -8,6 +8,7 @@ import {
   type PledgeTotals,
   sameDraft,
 } from '../domain/campaigns.js';
+import { cancelledCampaign } from '../domain/collection.js';
 import { Conflict, InvalidState } from '../domain/errors.js';
 import type { Currency } from '../domain/money.js';
 import type { Actor } from '../domain/users.js';
@@ -23,6 +24,7 @@ import type { MembershipRepository } from '../repositories/projects.js';
 import type { TermsRepository } from '../repositories/terms.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
+import type { CollectionService } from './collection.js';
 import type { EventRecorder } from './events.js';
 
 export interface CampaignServiceDeps {
@@ -37,6 +39,8 @@ export interface CampaignServiceDeps {
   readonly terms: TermsRepository;
   /** Null without a Stripe key: then no campaign launches, as nobody could pledge. */
   readonly payments: Payments | null;
+  /** Releases a cancelled campaign's pledges (#98). */
+  readonly collection: Pick<CollectionService, 'releaseActive'>;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
   readonly clock: Clock;
@@ -59,7 +63,10 @@ export interface CampaignView {
    * or null without one.
    */
   readonly currency: Currency | null;
-  /** What its active pledges add up to, all of them, per reward and per ref code. */
+  /**
+   * What its standing pledges add up to, all of them, per reward and per ref code, and what its
+   * paid ones collected (#98).
+   */
   readonly totals: PledgeTotals;
   /** How many pledges hold each reward now (`holdsReward`), by its id. */
   readonly held: ReadonlyMap<string, number>;
@@ -160,6 +167,10 @@ export class CampaignService {
           currency: null,
           launchedAt: null,
           launchedBy: null,
+          collectUntil: null,
+          endedAt: null,
+          endedBy: null,
+          settledAt: null,
           version: FIRST_VERSION,
           createdBy: actor.userId,
           createdAt: now,
@@ -234,8 +245,37 @@ export class CampaignService {
     return this.#view(campaign);
   }
 
+  /**
+   * Cancels the live campaign before its deadline, as of `expectedVersion` (#98): nothing is
+   * charged, and every active pledge is released, its card taken off and its backer told. A pledge
+   * whose Checkout is still open is released once Stripe says it saved a card.
+   *
+   * @throws Forbidden `not_allowed` for anyone but an owner, `agent_not_allowed` for an agent
+   * @throws NotFound `campaign_not_found`
+   * @throws PreconditionFailed `stale_version`
+   * @throws InvalidState `campaign_not_live`, also once its deadline has come
+   * @throws Conflict `project_done`
+   */
+  async cancel(actor: Actor, projectId: string, expectedVersion: number): Promise<CampaignView> {
+    const { unitOfWork, authz, campaigns, collection, clock, logger } = this.#deps;
+    const { campaign, released } = await unitOfWork.run(async () => {
+      await authz.require(actor, projectId, 'campaign.cancel', { forUpdate: true });
+      const current = await campaigns.byProject(projectId, { forUpdate: true });
+      if (current === null) throw campaignNotFound();
+      assertVersion(current.version, expectedVersion, 'campaign');
+      const at = clock.now();
+      const cancelled = cancelledCampaign(current, actor.userId, at);
+      await campaigns.update(cancelled);
+      const count = await collection.releaseActive(cancelled, 'cancelled', at);
+      await this.#record('campaign.cancelled', actor, cancelled);
+      return { campaign: cancelled, released: count };
+    });
+    logger.info({ projectId, campaignId: campaign.id, released }, 'campaign cancelled');
+    return this.#view(campaign);
+  }
+
   async #record(
-    type: 'campaign.created' | 'campaign.updated' | 'campaign.launched',
+    type: 'campaign.created' | 'campaign.updated' | 'campaign.launched' | 'campaign.cancelled',
     actor: Actor,
     campaign: Campaign,
   ): Promise<void> {
