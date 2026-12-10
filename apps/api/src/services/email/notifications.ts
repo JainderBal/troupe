@@ -366,6 +366,58 @@ export const projectCancelledEmail: EmailTemplate<ProjectCancelledEmail> = {
 ${htmlFooter(data.settingsUrl)}`,
 };
 
+export interface ContributionEmail extends NotificationEmail {
+  /** What the cost is for. */
+  readonly purpose: string;
+  /** The member's share with its currency, such as `$100.00`. */
+  readonly amount: string;
+  /** The cost's deadline, as the project's day (`YYYY-MM-DD`). */
+  readonly payBy: string;
+}
+
+const CONTRIBUTION_MONEY =
+  "You pay on Stripe's page: Troupe never sees your card. The money waits with Troupe until " +
+  "the cost's rules release it to whoever buys it, and comes back to you if the cost is " +
+  'cancelled first.';
+
+/** Asks a member to pay their share of a cost everyone approved (#43). */
+export const contributionRequestedEmail: EmailTemplate<ContributionEmail> = {
+  name: 'contribution-requested',
+  subject: ({ amount, projectTitle }) => `Pay your ${amount} share for ${projectTitle}`,
+  text: ({ projectTitle, purpose, amount, payBy, url, settingsUrl }) =>
+    `Everyone on "${projectTitle}" approved a shared cost: ${purpose}. Your share is ${amount}, ` +
+    `to pay by ${payBy}. ${CONTRIBUTION_MONEY}
+
+Pay it here:
+${url}
+
+${footer(settingsUrl)}
+`,
+  body: ({ projectTitle, purpose, amount, payBy, url, settingsUrl }) =>
+    markup`<p>Everyone on <strong>${projectTitle}</strong> approved a shared cost: ${purpose}. Your share is <strong>${amount}</strong>, to pay by ${payBy}. ${CONTRIBUTION_MONEY}</p>
+<p><a href="${url}">Pay your share</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+/** Reminds a member, once a day, of their unpaid share of a cost until its deadline (#43). */
+export const contributionReminderEmail: EmailTemplate<ContributionEmail> = {
+  name: 'contribution-reminder',
+  subject: ({ amount, projectTitle }) => `Your ${amount} share for ${projectTitle} is unpaid`,
+  text: ({ projectTitle, purpose, amount, payBy, url, settingsUrl }) =>
+    `Your ${amount} share of a cost on "${projectTitle}" (${purpose}) is still unpaid. It is due ` +
+    `by ${payBy}. ${CONTRIBUTION_MONEY}
+
+Pay it here:
+${url}
+
+${footer(settingsUrl)}
+`,
+  body: ({ projectTitle, purpose, amount, payBy, url, settingsUrl }) =>
+    markup`<p>Your <strong>${amount}</strong> share of a cost on <strong>${projectTitle}</strong> (${purpose}) is still unpaid. It is due by ${payBy}. ${CONTRIBUTION_MONEY}</p>
+<p><a href="${url}">Pay your share</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
 export interface ShipByWarningEmail extends NotificationEmail {
   /** 90 days after the release date (`YYYY-MM-DD`). */
   readonly shipBy: string;

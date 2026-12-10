@@ -2,6 +2,7 @@ import { CHANNEL_KINDS, type ChannelKind } from './chat.js';
 import { Validation } from './errors.js';
 import { type DomainEvent, type EventChannel, InvalidEvent } from './events.js';
 import { isUuid } from './ids.js';
+import { type Currency, isCurrency } from './money.js';
 
 /**
  * Notifications (#25): what someone should know about, kept for them alone. The notification
@@ -44,6 +45,10 @@ export const NOTIFICATION_TYPES = [
   'project_cancelled',
   /** To everyone who works in the project: Troupe cancels it unless it ships by a date (#99). */
   'ship_by_warning',
+  /** To a member with a share of a cost everyone approved: Troupe asks them to pay it (#43). */
+  'contribution_requested',
+  /** To a member whose share of a cost is unpaid: once a day, until its deadline (#43). */
+  'contribution_reminder',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -151,6 +156,18 @@ export interface ShipByWarningData {
   readonly cancelOn: string;
 }
 
+/** A member's share of a cost (#43), which Troupe asks them to pay: never how they would pay. */
+export interface ContributionNoticeData {
+  readonly costId: string;
+  readonly contributionId: string;
+  /** What the cost is for. */
+  readonly purpose: string;
+  readonly amountCents: number;
+  readonly currency: Currency;
+  /** The cost's deadline, as the project's day (`YYYY-MM-DD`). */
+  readonly payBy: string;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -170,6 +187,8 @@ export interface NotificationDataByType {
   readonly cancel_requested: CancelRequestedData;
   readonly project_cancelled: ProjectCancelledData;
   readonly ship_by_warning: ShipByWarningData;
+  readonly contribution_requested: ContributionNoticeData;
+  readonly contribution_reminder: ContributionNoticeData;
 }
 
 /** A type with its data. */
@@ -259,6 +278,8 @@ export const NOTIFYING_EVENT_TYPES = [
   'project.cancel_requested',
   'project.cancelled',
   'project.ship_by_warned',
+  'contribution.requested',
+  'contribution.reminded',
   'member.left',
   'user.deleted',
 ] as const;
@@ -333,6 +354,23 @@ function dayAt(event: DomainEvent, key: string): string {
   const value = event.payload[key];
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw malformed(event, key);
   return value;
+}
+
+function currencyAt(event: DomainEvent, key: string): Currency {
+  const value = event.payload[key];
+  if (typeof value !== 'string' || !isCurrency(value)) throw malformed(event, key);
+  return value;
+}
+
+function contributionData(event: DomainEvent): ContributionNoticeData {
+  return {
+    costId: idAt(event, 'costId'),
+    contributionId: idAt(event, 'contributionId'),
+    purpose: textAt(event, 'purpose'),
+    amountCents: countAt(event, 'amountCents'),
+    currency: currencyAt(event, 'currency'),
+    payBy: dayAt(event, 'payBy'),
+  };
 }
 
 function projectOf(event: DomainEvent): string {
@@ -524,6 +562,19 @@ export function noticeOf(event: DomainEvent): Notice | null {
           data: { shipBy: dayAt(event, 'shipBy'), cancelOn: dayAt(event, 'cancelOn') },
         },
         { kind: 'project_members' },
+      );
+    case 'contribution.requested':
+    case 'contribution.reminded':
+      return notify(
+        event,
+        {
+          type:
+            event.type === 'contribution.requested'
+              ? 'contribution_requested'
+              : 'contribution_reminder',
+          data: contributionData(event),
+        },
+        { kind: 'users', userIds: [idAt(event, 'userId')] },
       );
     case 'member.left':
       return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };
