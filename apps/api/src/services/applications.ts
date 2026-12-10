@@ -104,6 +104,8 @@ export interface ApplicationReview {
   readonly applicant: Applicant;
   /** The member whose link brought the applicant, while they are in the project. */
   readonly referrer: Referrer | null;
+  /** How many files the applicant sent with it. */
+  readonly fileCount: number;
 }
 
 /** The same, with the files the applicant sent. */
@@ -151,8 +153,9 @@ function applicationPayload(application: Application, role: Role | null): EventP
  * project's files, and only their applicant and the project's owners download them.
  *
  * Applying, withdrawing and an applicant's own reads are for the web app alone, as are the
- * owners' reads and decisions (`application.read` and `application.decide`): no agent applies,
- * declines or accepts anyone.
+ * owners' decisions (`application.decide`): no agent applies, declines or accepts anyone. The
+ * owners' reads (`application.read`) are open to their own Claude Code too (#96), which helps
+ * them review the applications and keeps notes on them (`ApplicantNoteService`).
  */
 export class ApplicationService {
   readonly #deps: ApplicationServiceDeps;
@@ -403,7 +406,7 @@ export class ApplicationService {
    * A page of the project's applications, newest first, of one role or status or all.
    *
    * @throws NotFound `project_not_found`
-   * @throws Forbidden `not_allowed` for a member, `agent_not_allowed` for an agent
+   * @throws Forbidden `not_allowed` for anyone but an owner, and their own Claude Code
    * @throws Validation `invalid_cursor`
    */
   async list(
@@ -429,7 +432,7 @@ export class ApplicationService {
    * One of the project's applications, with the files the applicant sent.
    *
    * @throws NotFound `project_not_found` or `application_not_found`
-   * @throws Forbidden `not_allowed` for a member, `agent_not_allowed` for an agent
+   * @throws Forbidden `not_allowed` for anyone but an owner, and their own Claude Code
    */
   async get(
     actor: Actor,
@@ -559,10 +562,11 @@ export class ApplicationService {
   }
 
   /**
-   * A URL to download a file sent with one of the project's applications.
+   * A URL to download a file sent with one of the project's applications, for
+   * `DOWNLOAD_URL_TTL_MS`.
    *
    * @throws NotFound `project_not_found`, `application_not_found` or `asset_not_found`
-   * @throws Forbidden `not_allowed` for a member, `agent_not_allowed` for an agent
+   * @throws Forbidden `not_allowed` for anyone but an owner, and their own Claude Code
    * @throws ExternalService `storage_unavailable`
    */
   async download(
@@ -701,11 +705,12 @@ export class ApplicationService {
     projectId: string,
     applications: readonly Application[],
   ): Promise<ApplicationReview[]> {
-    const { users, memberships, roles } = this.#deps;
-    const [applicants, members, projectRoles] = await Promise.all([
+    const { users, memberships, roles, assets } = this.#deps;
+    const [applicants, members, projectRoles, fileCounts] = await Promise.all([
       users.getMany([...new Set(applications.map(({ applicantId }) => applicantId))]),
       memberships.list(projectId),
       roles.list(projectId),
+      assets.applicationFileCounts(applications.map(({ id }) => id)),
     ]);
     const people = new Map<string, User>(applicants.map((user) => [user.id, user]));
     const referrers = new Map(
@@ -728,6 +733,7 @@ export class ApplicationService {
             application.referredBy === null
               ? null
               : (referrers.get(application.referredBy) ?? null),
+          fileCount: fileCounts.get(application.id) ?? 0,
         },
       ];
     });

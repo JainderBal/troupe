@@ -17,6 +17,7 @@ import { MemoryAgreementRepository } from '../repositories/memory/agreements.js'
 import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
 import { MemoryRoleRepository } from '../repositories/memory/roles.js';
+import { MemoryApplicantNoteRepository } from '../repositories/memory/applicant-notes.js';
 import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -50,6 +51,7 @@ import { LifecycleService } from '../services/lifecycle.js';
 import { ProjectPageService } from '../services/project-pages.js';
 import { PublicPageService } from '../services/public-pages.js';
 import { RoleService } from '../services/roles.js';
+import { ApplicantNoteService } from '../services/applicant-notes.js';
 import { ApplicationService } from '../services/applications.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
@@ -234,6 +236,16 @@ export function createMemoryProjects(
     events,
     proposals,
     refCodes,
+    ...deps,
+  });
+  const applicantNoteRepository = new MemoryApplicantNoteRepository(store);
+  const applicantNotes = new ApplicantNoteService({
+    unitOfWork,
+    authz,
+    notes: applicantNoteRepository,
+    applications: applicationRepository,
+    users,
+    events,
     ...deps,
   });
   const chatRepository = new MemoryChatRepository(store);
@@ -429,6 +441,7 @@ export function createMemoryProjects(
     publicPages,
     roles,
     applications,
+    applicantNotes,
     activity,
     tasks,
     ops,
@@ -471,6 +484,7 @@ export function createMemoryProjects(
     briefRepository,
     roleRepository,
     applicationRepository,
+    applicantNoteRepository,
     pageVisitRepository,
     storage,
     streamTickets,
