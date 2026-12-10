@@ -187,6 +187,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerPledgeRoutes(
     app,
     deps.pledges,
+    deps.collection,
     pageLimit,
     rateLimit(deps.rateLimitStore, deps.clock, {
       name: 'pledge',

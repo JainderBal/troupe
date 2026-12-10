@@ -89,10 +89,12 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   // Money (#39): what came in is for everyone who works in the project; reconciling, for owners.
   'money.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'money.reconcile': { owner: ALLOWED, member: ROLE, joining: ROLE },
-  // Backing (#97): everyone who works in the project reads the campaign; owners draft and launch it.
+  // Backing (#97, #98): everyone who works in the project reads the campaign; owners draft it,
+  // launch it and cancel it.
   'campaign.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'campaign.edit': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'campaign.launch': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'campaign.cancel': { owner: ALLOWED, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -136,6 +138,7 @@ const PERSON_ONLY: readonly Action[] = [
   'money.reconcile',
   'campaign.edit',
   'campaign.launch',
+  'campaign.cancel',
 ];
 
 /**

@@ -3,6 +3,7 @@ import {
   assertRewardLeft,
   assertTakingPledges,
   type Campaign,
+  type CampaignStatus,
   cancellable,
   checkPledge,
   isPledgeToken,
@@ -12,6 +13,7 @@ import {
   type PledgeInput,
   type Reward,
 } from '../domain/campaigns.js';
+import { cardReleasable, payableUntil, releasedPledge } from '../domain/collection.js';
 import { InvalidState } from '../domain/errors.js';
 import { systemActor } from '../domain/events.js';
 import { parseRefCode } from '../domain/memberships.js';
@@ -28,12 +30,12 @@ import type { PledgeRepository } from '../repositories/pledges.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { EmailService } from './email/email-service.js';
-import { pledgeEmail } from './email/pledge.js';
+import { pledgeEmail, pledgeEndedEmail } from './email/pledge.js';
 import type { EventRecorder } from './events.js';
 import { hashSecretToken, newSecretToken } from './secret-tokens.js';
 import type { StripeEventHandler } from './stripe-events.js';
 
-/** The job that takes a cancelled pledge's card off its customer in Stripe (`releaseCard`). */
+/** The job that takes a pledge's card off its customer in Stripe once unneeded (`releaseCard`). */
 export const PLEDGE_CARD_QUEUE = 'pledge.release-card';
 
 export interface PledgeServiceDeps {
@@ -67,8 +69,12 @@ export interface PledgeView {
   readonly currency: Currency;
   readonly reward: Reward | null;
   readonly deadline: Date;
+  /** Where the campaign is (#98): live, collecting, funded, failed or cancelled. */
+  readonly campaignStatus: CampaignStatus;
   /** Whether the backer can still cancel it. */
   readonly cancellable: boolean;
+  /** Until when the backer can pay it after its charge failed (#98); null when they can't. */
+  readonly payableUntil: Date | null;
 }
 
 function stripeOff(): InvalidState {
@@ -184,6 +190,15 @@ export class PledgeService {
         updatedAt: at,
         activatedAt: null,
         cancelledAt: null,
+        paymentIntentId: null,
+        paidAt: null,
+        chargeFailure: null,
+        payCheckoutSessionId: null,
+        payCheckoutExpiresAt: null,
+        payAttempts: 0,
+        refundId: null,
+        refundedCents: null,
+        endedAt: null,
       });
     });
     logger.info({ projectId: project.id, campaignId: campaign.id, pledgeId }, 'pledge opened');
@@ -193,8 +208,10 @@ export class PledgeService {
   /**
    * Brings a pledge in line with its Checkout, which Stripe's webhook said completed or expired:
    * active once Stripe saved the card, when the backer is emailed their link; expired when the
-   * Checkout ended without one. It reads the Checkout from Stripe first, so it is safe to run
-   * twice, in any order, and for a Checkout that is no pledge's.
+   * Checkout ended without one, or Stripe has no such Checkout. A card saved after its campaign was
+   * cancelled is released at once (#98). It reads the Checkout from Stripe first, so it is safe to
+   * run twice, in any order, and for a Checkout that is no pledge's. Closing a campaign calls it
+   * for each pending pledge (#98).
    */
   async syncCheckout(sessionId: string): Promise<void> {
     this.#outsideUnit('syncCheckout');
@@ -206,19 +223,16 @@ export class PledgeService {
       return;
     }
     const checkout = await payments.retrieveSetupCheckout(sessionId);
-    if (checkout === null) {
-      logger.warn({ pledgeId: pledge.id }, 'pledge not synced: Stripe has no such Checkout');
-      return;
-    }
     await unitOfWork.run(async () => {
       const current = await pledges.byCheckoutSession(sessionId, { forUpdate: true });
       if (current?.status !== 'pending') return;
       const at = clock.now();
-      if (checkout.status === 'complete') {
+      if (checkout?.status === 'complete') {
         await this.#activate(current, checkout, at);
-      } else if (checkout.status === 'expired') {
+      } else if (checkout === null || checkout.status === 'expired') {
+        // A Checkout Stripe doesn't have can't have saved a card.
         await pledges.update({ ...current, status: 'expired', updatedAt: at });
-        logger.info({ pledgeId: current.id }, 'pledge expired');
+        logger.info({ pledgeId: current.id, known: checkout !== null }, 'pledge expired');
       }
     });
   }
@@ -232,6 +246,14 @@ export class PledgeService {
       return;
     }
     const { campaign, project } = await this.#campaignOf(pledge);
+    if (campaign.status !== 'live') {
+      const saved = {
+        setupIntentId: checkout.setupIntentId,
+        paymentMethodId: checkout.paymentMethodId,
+      };
+      await this.#releaseLate(pledge, saved, campaign, project, at);
+      return;
+    }
     const { token, hash } = newSecretToken();
     const active: Pledge = {
       ...pledge,
@@ -260,6 +282,42 @@ export class PledgeService {
     });
     await this.#record('pledge.activated', active, campaign, project);
     logger.info({ pledgeId: pledge.id, campaignId: campaign.id }, 'pledge active');
+  }
+
+  /**
+   * Releases a pending pledge whose Checkout saved a card after its campaign stopped taking
+   * pledges, as when owners cancelled it meanwhile (#98): the card is taken off, and the backer
+   * told that nothing was charged.
+   */
+  async #releaseLate(
+    pledge: Pledge,
+    saved: { readonly setupIntentId: string; readonly paymentMethodId: string },
+    campaign: Campaign,
+    project: Project,
+    at: Date,
+  ): Promise<void> {
+    const { pledges, jobs, email, logger } = this.#deps;
+    const released = releasedPledge(pledge, at, saved);
+    await pledges.update(released);
+    await jobs.enqueue(
+      PLEDGE_CARD_QUEUE,
+      { pledgeId: pledge.id },
+      { key: `pledge-card:${pledge.id}` },
+    );
+    const reward = campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null;
+    await email.queue({
+      to: pledge.email,
+      template: pledgeEndedEmail,
+      source: 'public_form',
+      data: {
+        projectTitle: project.title,
+        amount: formatMoney(pledge.amountCents, campaign.currency!),
+        rewardTitle: reward?.title ?? null,
+        reason: campaign.status === 'failed' ? 'goal_not_reached' : 'cancelled',
+      },
+    });
+    await this.#record('pledge.released', released, campaign, project);
+    logger.info({ pledgeId: pledge.id, campaignId: campaign.id }, 'late pledge released');
   }
 
   /**
@@ -313,19 +371,20 @@ export class PledgeService {
   }
 
   /**
-   * Takes a cancelled pledge's card off its customer in Stripe, so that it can never be charged.
-   * Safe to run twice; a pledge that is still active keeps its card.
+   * Takes a pledge's card off its customer in Stripe once it is no longer needed, so that it can
+   * never be charged: the pledge was cancelled, released or dropped, or it is paid (#98). Safe to
+   * run twice; a pledge that may still be charged keeps its card.
    */
   async releaseCard(pledgeId: string): Promise<void> {
     this.#outsideUnit('releaseCard');
     const { pledges, payments, logger } = this.#deps;
     const pledge = await pledges.get(pledgeId);
-    if (pledge?.status !== 'cancelled' || pledge.paymentMethodId === null) return;
+    if (pledge === null || !cardReleasable(pledge)) return;
     if (payments === null) {
       logger.warn({ pledgeId }, 'pledge card not released: payments are off');
       return;
     }
-    await payments.detachPaymentMethod(pledge.paymentMethodId);
+    await payments.detachPaymentMethod(pledge.paymentMethodId!);
     logger.info({ pledgeId }, 'pledge card released');
   }
 
@@ -340,7 +399,7 @@ export class PledgeService {
   }
 
   async #record(
-    type: 'pledge.activated' | 'pledge.cancelled',
+    type: 'pledge.activated' | 'pledge.cancelled' | 'pledge.released',
     pledge: Pledge,
     campaign: Campaign,
     project: Project,
@@ -363,13 +422,16 @@ export class PledgeService {
 
   async #view(pledge: Pledge): Promise<PledgeView> {
     const { campaign, project } = await this.#campaignOf(pledge);
+    const now = this.#deps.clock.now();
     return {
       pledge,
       projectTitle: project.title,
       currency: campaign.currency!,
       reward: campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null,
       deadline: campaign.deadline,
-      cancellable: cancellable(pledge, campaign, this.#deps.clock.now()),
+      campaignStatus: campaign.status,
+      cancellable: cancellable(pledge, campaign, now),
+      payableUntil: payableUntil(pledge, campaign, now),
     };
   }
 }

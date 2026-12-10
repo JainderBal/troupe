@@ -77,11 +77,14 @@ export class PublicPageService {
     return publicPage(project, members, projectRoles, campaign);
   }
 
-  /** The project's live campaign, with its progress; null for none, or only a draft. */
+  /**
+   * The project's campaign once launched, with its progress, also after the deadline (#98); null
+   * for none, or only a draft.
+   */
   async #campaign(projectId: string): Promise<PageCampaign | null> {
     const { campaigns, pledges, clock } = this.#deps;
     const campaign = await campaigns.byProject(projectId);
-    if (campaign?.status !== 'live') return null;
+    if (campaign === null || campaign.status === 'draft') return null;
     const [totals, held] = await Promise.all([
       pledges.totals(campaign.id),
       pledges.held(campaign.id, clock.now()),

@@ -4,6 +4,7 @@ import {
   applicationDeclinedEmail,
   applicationReceivedEmail,
   assignmentEmail,
+  campaignEndedEmail,
   changesRequestedEmail,
   mentionEmail,
   payoutAccountNeededEmail,
@@ -251,5 +252,26 @@ describe('notification emails', () => {
         '<a href="https://app.troupe.test/settings/notifications">Choose which you get</a>',
       );
     }
+  });
+
+  it("tells everyone in the project how its campaign ended, and what happens to backers' money", () => {
+    const funded = renderEmail(campaignEndedEmail, { ...common, outcome: 'funded' });
+    expect(funded.subject).toBe('Spring & Summer is funded');
+    expect(funded.text).toContain(
+      'The campaign for "Spring & Summer" on Troupe collected its goal. What backers paid stays ' +
+        'with Troupe until every member approves a payout.',
+    );
+    expect(funded.text).toContain('\nhttps://app.troupe.test/notifications\n');
+    expect(funded.text).not.toContain('Lovelace');
+
+    const failed = renderEmail(campaignEndedEmail, { ...common, outcome: 'failed' });
+    expect(failed.subject).toBe('The campaign for Spring & Summer fell short of its goal');
+    expect(failed.text).toContain('those who already paid are refunded, less the fee Stripe kept');
+
+    const cancelled = renderEmail(campaignEndedEmail, { ...common, outcome: 'cancelled' });
+    expect(cancelled.subject).toBe('Ada <Lovelace> cancelled the campaign for Spring & Summer');
+    expect(cancelled.html).toContain(
+      '<p>Ada &lt;Lovelace&gt; cancelled the campaign for &quot;Spring &amp; Summer&quot; on Troupe.',
+    );
   });
 });

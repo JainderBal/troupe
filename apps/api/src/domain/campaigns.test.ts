@@ -19,9 +19,11 @@ import {
   PLEDGE_STATUSES,
   type PledgeChange,
   pledgesCloseAt,
+  type PledgeStatus,
   pledgeTransition,
   rewardLeft,
   sameDraft,
+  totalsOf,
 } from './campaigns.js';
 import { InvalidState, Validation } from './errors.js';
 import type { RevenueSource } from './terms.js';
@@ -65,6 +67,10 @@ function campaign(changes: Partial<Campaign> = {}): Campaign {
     currency: null,
     launchedAt: null,
     launchedBy: null,
+    collectUntil: null,
+    endedAt: null,
+    endedBy: null,
+    settledAt: null,
     rewards: [
       { id: reward1, title: 'Signed print', description: null, minimumCents: 2_500, limit: 2 },
       { id: reward2, title: 'Thanks', description: null, minimumCents: 500, limit: null },
@@ -347,9 +353,27 @@ describe('pledgeTransition', () => {
   const allowed: Record<string, string> = {
     'pending complete': 'active',
     'pending expire': 'expired',
+    'pending release': 'released',
     'active cancel': 'cancelled',
+    'active release': 'released',
+    'active charge': 'charging',
+    'charging succeed': 'paid',
+    'charging fail': 'payment_failed',
+    'paid refund': 'refunded',
+    'payment_failed succeed': 'paid',
+    'payment_failed drop': 'dropped',
   };
-  const changes: readonly PledgeChange[] = ['complete', 'expire', 'cancel'];
+  const changes: readonly PledgeChange[] = [
+    'complete',
+    'expire',
+    'cancel',
+    'release',
+    'charge',
+    'succeed',
+    'fail',
+    'drop',
+    'refund',
+  ];
   it.each(PLEDGE_STATUSES.flatMap((status) => changes.map((change) => [status, change] as const)))(
     '%s, then %s',
     (status, change) => {
@@ -433,6 +457,12 @@ describe('holding rewards', () => {
     ['pending', expires, new Date(expires.getTime() + PLEDGE_HOLD_GRACE_MS), false],
     ['expired', expires, now, false],
     ['cancelled', expires, now, false],
+    ['charging', expires, now, true],
+    ['paid', expires, now, true],
+    ['payment_failed', expires, now, true],
+    ['released', expires, now, false],
+    ['dropped', expires, now, false],
+    ['refunded', expires, now, false],
   ] as const)('a %s pledge whose Checkout ends at %s, at %s: %s', (status, at, when, holds) => {
     expect(holdsReward({ status, checkoutExpiresAt: at }, when)).toBe(holds);
   });
@@ -459,26 +489,36 @@ describe('cancellable', () => {
     ['pending', live, now, false],
     ['cancelled', live, now, false],
     ['active', campaign(), now, false],
+    ['active', { ...live, status: 'cancelled' }, now, false],
+    ['charging', { ...live, status: 'collecting' }, now, false],
+    ['paid', { ...live, status: 'funded' }, now, false],
   ] as const)('a %s pledge: %s', (status, of, at, expected) => {
     expect(cancellable({ status }, of, at)).toBe(expected);
   });
 });
 
 describe('pageCampaign', () => {
+  const none = { backers: 0, pledgedCents: 0 };
+
   it('shows nothing of a draft', () => {
-    expect(pageCampaign(campaign(), { backers: 0, pledgedCents: 0 }, new Map())).toBeNull();
+    expect(pageCampaign(campaign(), { ...none, collected: none }, new Map())).toBeNull();
   });
 
   it("shows a live campaign's progress, and what's left of each reward", () => {
     const live = launch();
     expect(
-      pageCampaign(live, { backers: 3, pledgedCents: 7_500 }, new Map([[reward1, 1]])),
+      pageCampaign(
+        live,
+        { backers: 3, pledgedCents: 7_500, collected: none },
+        new Map([[reward1, 1]]),
+      ),
     ).toEqual({
       status: 'live',
       goalCents: 500_000,
       currency: 'usd',
       pledgedCents: 7_500,
       backers: 3,
+      collectedCents: 0,
       deadline: live.deadline,
       pledgesCloseAt: pledgesCloseAt(live),
       rewards: [
@@ -486,6 +526,49 @@ describe('pageCampaign', () => {
         { ...live.rewards[1], left: null },
       ],
     });
+  });
+
+  it('shows how a campaign ended, with what it collected', () => {
+    const failed: Campaign = { ...launch(), status: 'failed', endedAt: now };
+    const totals = {
+      backers: 2,
+      pledgedCents: 5_000,
+      collected: { backers: 1, pledgedCents: 2_500 },
+    };
+    expect(pageCampaign(failed, totals, new Map())).toMatchObject({
+      status: 'failed',
+      backers: 2,
+      pledgedCents: 5_000,
+      collectedCents: 2_500,
+    });
+  });
+});
+
+describe('totalsOf', () => {
+  const group = (status: PledgeStatus, rewardId: string | null, refCode: string | null) => ({
+    status,
+    rewardId,
+    refCode,
+    backers: 1,
+    pledgedCents: 1_000,
+  });
+
+  it('counts the pledges that stand, and what the paid ones collected', () => {
+    const totals = totalsOf([
+      group('active', reward1, 'ada'),
+      group('charging', reward1, null),
+      group('paid', reward2, 'ada'),
+      group('payment_failed', null, null),
+      ...(['pending', 'expired', 'cancelled', 'released', 'dropped', 'refunded'] as const).map(
+        (status) => group(status, reward1, 'ada'),
+      ),
+    ]);
+    expect(totals.backers).toBe(4);
+    expect(totals.pledgedCents).toBe(4_000);
+    expect(totals.collected).toEqual({ backers: 1, pledgedCents: 1_000 });
+    expect(totals.byReward.get(reward1)).toEqual({ backers: 2, pledgedCents: 2_000 });
+    expect(totals.byRef.get('ada')).toEqual({ backers: 2, pledgedCents: 2_000 });
+    expect(totals.byRef.get(null)).toEqual({ backers: 2, pledgedCents: 2_000 });
   });
 });
 

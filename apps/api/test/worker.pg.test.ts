@@ -25,6 +25,9 @@ describe('worker with Postgres', () => {
         'ledger.fee',
         'ledger.reconcile',
         'pledge.release-card',
+        'campaign.sweep',
+        'pledge.charge',
+        'pledge.refund',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -43,6 +46,8 @@ describe('worker with Postgres', () => {
         { name: 'assets.clean-up', cron: '*/15 * * * *', timezone: 'UTC' },
         // Finds each project's morning in its own time zone.
         { name: 'brief.sweep', cron: '*/15 * * * *', timezone: 'UTC' },
+        // Closes campaigns at their deadline, and settles them a week later.
+        { name: 'campaign.sweep', cron: '*/5 * * * *', timezone: 'UTC' },
         { name: 'invitations.expire', cron: '*/15 * * * *', timezone: 'UTC' },
         // Compares the ledger with Stripe once a day, at a quiet minute.
         { name: 'ledger.reconcile', cron: '23 4 * * *', timezone: 'UTC' },

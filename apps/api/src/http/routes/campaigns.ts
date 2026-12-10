@@ -63,7 +63,9 @@ const CampaignInputSchema = z
   .openapi('CampaignInput');
 
 const tally = {
-  backers: z.number().int().openapi({ description: 'Active pledges.' }),
+  backers: z.number().int().openapi({
+    description: 'Pledges that stand: active ones, and once charging began, those not given up.',
+  }),
   pledgedCents: z.number().int().openapi({ description: 'What they add up to.' }),
 };
 
@@ -103,7 +105,11 @@ const CampaignSchema = z
     id: z.uuid(),
     projectId: z.uuid(),
     status: z.enum(CAMPAIGN_STATUSES).openapi({
-      description: '`draft` while the owners write it; `live` once launched.',
+      description:
+        '`draft` while the owners write it; `live` once launched. At the deadline it `failed` ' +
+        'under its goal, and is `collecting` at or over it, while each card is charged; `funded` ' +
+        'once what it collected reaches the goal, or `failed` if that never happens within the ' +
+        'week backers have to pay a failed charge. `cancelled` when owners cancelled it while live.',
     }),
     goalCents: z.number().int(),
     currency: CurrencySchema.nullable().openapi({
@@ -120,12 +126,30 @@ const CampaignSchema = z
     }),
     rewards: z.array(RewardSchema),
     ...tally,
+    collectedCents: z.number().int().openapi({
+      description: 'What charging pledges brought in so far: the paid ones (#98).',
+    }),
     referrals: z.array(ReferralSchema).openapi({
       description:
         'Who brought the pledges, most money first. A link that brought none is not here.',
     }),
     launchedAt: z.iso.datetime().nullable(),
     launchedBy: z.uuid().nullable(),
+    collectUntil: z.iso
+      .datetime()
+      .nullable()
+      .openapi({
+        description:
+          'Until when backers whose charge failed can still pay: a week after the deadline, once ' +
+          'charging began; null before.',
+      }),
+    endedAt: z.iso.datetime().nullable().openapi({
+      description: 'When it was funded, failed or cancelled.',
+    }),
+    endedBy: z.uuid().nullable().openapi({ description: 'The owner who cancelled it.' }),
+    settledAt: z.iso.datetime().nullable().openapi({
+      description: 'When the week to pay was over: unpaid pledges dropped, and the ending final.',
+    }),
     createdBy: z.uuid(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -224,6 +248,26 @@ const launchCampaign = createRoute({
   },
 });
 
+const cancelCampaign = createRoute({
+  method: 'post',
+  path: `${PATH}/cancel`,
+  tags: ['Backing'],
+  summary: 'Cancel the campaign',
+  description:
+    'Owners only, in the web app, as of the version in If-Match, while it is live and before ' +
+    'its deadline (409 `campaign_not_live`). Nothing is charged: every pledge is released, its ' +
+    'card taken off in Stripe, and its backer emailed.',
+  request: { params: ProjectParamsSchema, headers: IfMatchHeaderSchema },
+  responses: {
+    200: campaignResponse('The cancelled campaign.'),
+    ...problemResponses(400, 401, 403, 404, 409, 412, 429, 502),
+  },
+});
+
+function iso(at: Date | null): string | null {
+  return at?.toISOString() ?? null;
+}
+
 function toCampaign(view: CampaignView): z.infer<typeof CampaignSchema> {
   const { campaign, currency, totals, held, referrals } = view;
   const none: PledgeTally = { backers: 0, pledgedCents: 0 };
@@ -243,14 +287,19 @@ function toCampaign(view: CampaignView): z.infer<typeof CampaignSchema> {
     })),
     backers: totals.backers,
     pledgedCents: totals.pledgedCents,
+    collectedCents: totals.collected.pledgedCents,
     referrals: referrals.map(({ refCode, userId, backers, pledgedCents }) => ({
       refCode,
       userId,
       backers,
       pledgedCents,
     })),
-    launchedAt: campaign.launchedAt?.toISOString() ?? null,
+    launchedAt: iso(campaign.launchedAt),
     launchedBy: campaign.launchedBy,
+    collectUntil: iso(campaign.collectUntil),
+    endedAt: iso(campaign.endedAt),
+    endedBy: campaign.endedBy,
+    settledAt: iso(campaign.settledAt),
     createdBy: campaign.createdBy,
     createdAt: campaign.createdAt.toISOString(),
     updatedAt: campaign.updatedAt.toISOString(),
@@ -264,7 +313,7 @@ function inputOf({ deadline, ...rest }: CampaignBody) {
   return { ...rest, deadline: new Date(deadline) };
 }
 
-/** The project's all-or-nothing campaign (#97), for the people in it. */
+/** The project's all-or-nothing campaign (#97, #98), for the people in it. */
 export function registerCampaignRoutes(app: OpenAPIHono<AppEnv>, campaigns: CampaignService): void {
   app.openapi(getCampaign, async (c) => {
     const view = await campaigns.get(actorOf(c), c.req.valid('param').projectId);
@@ -301,6 +350,14 @@ export function registerCampaignRoutes(app: OpenAPIHono<AppEnv>, campaigns: Camp
     const { projectId } = c.req.valid('param');
     const version = versionFromIfMatch(c.req.valid('header')['if-match']);
     const view = await campaigns.launch(actorOf(c), projectId, version);
+    setETag(c, view.campaign.version);
+    return c.json(toCampaign(view), 200);
+  });
+
+  app.openapi(cancelCampaign, async (c) => {
+    const { projectId } = c.req.valid('param');
+    const version = versionFromIfMatch(c.req.valid('header')['if-match']);
+    const view = await campaigns.cancel(actorOf(c), projectId, version);
     setETag(c, view.campaign.version);
     return c.json(toCampaign(view), 200);
   });

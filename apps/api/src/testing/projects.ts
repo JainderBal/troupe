@@ -3,6 +3,7 @@ import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { MemoryJobQueue } from '../infra/memory-job-queue.js';
 import { recordFeeJob } from '../jobs/ledger.js';
+import { chargePledgeJob, refundPledgeJob } from '../jobs/collection.js';
 import { releasePledgeCardJob } from '../jobs/pledges.js';
 import {
   MemoryIncomeRepository,
@@ -13,6 +14,7 @@ import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-acc
 import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
 import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
 import { CampaignService } from '../services/campaigns.js';
+import { CollectionService } from '../services/collection.js';
 import { PledgeService } from '../services/pledges.js';
 import { LedgerService } from '../services/ledger.js';
 import { ReconciliationService } from '../services/reconciliations.js';
@@ -589,19 +591,12 @@ export function createMemoryProjects(
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
-  const campaigns = new CampaignService({
-    unitOfWork,
-    authz,
-    campaigns: campaignRepository,
-    pledges: pledgeRepository,
-    memberships: membershipRepository,
-    agreements: agreementRepository,
-    terms: termsRepository,
-    payments,
-    events,
+  // Pledges' jobs (#97, #98): a test registers their handlers to run them.
+  const pledgeJobs = new MemoryJobQueue({
     ...deps,
+    unitOfWork,
+    queues: [releasePledgeCardJob, chargePledgeJob, refundPledgeJob],
   });
-  const pledgeJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [releasePledgeCardJob] });
   const pledges = new PledgeService({
     unitOfWork,
     ...repositories,
@@ -612,6 +607,33 @@ export function createMemoryProjects(
     jobs: pledgeJobs,
     events,
     webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
+  const collection = new CollectionService({
+    unitOfWork,
+    projects: repositories.projects,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    incomes: incomeRepository,
+    payments,
+    checkouts: pledges,
+    email: mail.email,
+    jobs: pledgeJobs,
+    events,
+    webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
+  const campaigns = new CampaignService({
+    unitOfWork,
+    authz,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    terms: termsRepository,
+    payments,
+    collection,
+    events,
     ...deps,
   });
 
@@ -687,6 +709,7 @@ export function createMemoryProjects(
     pledgeRepository,
     campaigns,
     pledges,
+    collection,
     pledgeJobs,
     ledger,
     ledgerJobs,

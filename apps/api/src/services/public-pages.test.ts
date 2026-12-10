@@ -151,6 +151,7 @@ describe('PublicPageService', () => {
       currency: 'usd',
       pledgedCents: 3_000,
       backers: 1,
+      collectedCents: 0,
       deadline: campaign.deadline,
       pledgesCloseAt: new Date(campaign.deadline.getTime() - 60 * 60_000),
       rewards: [

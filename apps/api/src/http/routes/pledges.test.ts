@@ -69,6 +69,17 @@ async function setup(settings: Partial<HttpSettings> = {}) {
   };
 }
 
+/** The token of the link in the newest email to `email`. */
+async function linkFor(
+  projects: Awaited<ReturnType<typeof setup>>['projects'],
+  email: string,
+): Promise<string> {
+  const [newest] = (await projects.mail.email.mailbox()).filter(({ to }) => to === email);
+  const token = /#token=([\w-]+)/.exec(newest?.text ?? '')?.[1];
+  if (token === undefined) throw new Error(`No link was sent to ${email}.`);
+  return token;
+}
+
 describe('pledge routes', () => {
   it("takes a pledge from anyone with the page's link, and answers with Stripe's Checkout, which nothing keeps", async () => {
     const { post, pledgesPath, projects, campaign, credits, graceCode, token, logger } =
@@ -144,9 +155,15 @@ describe('pledge routes', () => {
       currency: 'usd',
       reward: { title: 'Your name in the credits', description: null },
       deadline: campaign.deadline.toISOString(),
+      campaignStatus: 'live',
       activatedAt: clock.now().toISOString(),
       cancelledAt: null,
       cancellable: true,
+      paidAt: null,
+      chargeFailure: null,
+      payableUntil: null,
+      refundedCents: null,
+      endedAt: null,
     });
 
     clock.advance({ days: 1 });
@@ -220,6 +237,7 @@ describe('pledge routes', () => {
       currency: 'usd',
       pledgedCents: 0,
       backers: 0,
+      collectedCents: 0,
       deadline: campaign.deadline.toISOString(),
       pledgesCloseAt: new Date(campaign.deadline.getTime() - 60 * 60_000).toISOString(),
       rewards: [
@@ -234,5 +252,67 @@ describe('pledge routes', () => {
         },
       ],
     });
+  });
+
+  it('opens a Checkout to pay a pledge whose charge failed, through its new link only', async () => {
+    const { post, projects, campaign, clock, logger, token: pageToken } = await setup();
+    const stripe = projects.payments!;
+    const { pledgeId, token } = await pledgeWithCard(projects, stripe, pageToken, {
+      email: 'backer@example.com',
+      amountCents: 100_000,
+    });
+    const card = (await projects.pledgeRepository.get(pledgeId))!.paymentMethodId!;
+    stripe.cardOutcomes.set(card, { status: 'failed', code: 'card_declined' });
+
+    const early = await post('/api/v1/public/pledges/pay', { token });
+    expect(early.status).toBe(409);
+    expect((await problemOf(early)).code).toBe('pledge_not_payable');
+
+    clock.set(campaign.deadline);
+    await projects.collection.sweep();
+    await projects.collection.charge(pledgeId);
+    const link = await linkFor(projects, 'backer@example.com');
+
+    const old = await post('/api/v1/public/pledges/pay', { token });
+    expect(old.status).toBe(404);
+    expect((await problemOf(old)).code).toBe('pledge_not_found');
+
+    const response = await post('/api/v1/public/pledges/pay', { token: link });
+    expect(response.status).toBe(200);
+    expect(pageHeaders(response)).toEqual(PAGE_HEADERS);
+    const { checkoutUrl } = (await response.json()) as { checkoutUrl: string };
+    expect(checkoutUrl).toMatch(/^https:\/\/checkout\.stripe\.test\/c\/pay\//);
+    const logged = JSON.stringify(logger.entries);
+    expect(logged).not.toContain(link);
+    expect(logged).not.toContain(checkoutUrl);
+
+    const preview = await post('/api/v1/public/pledges/preview', { token: link });
+    expect(await preview.json()).toMatchObject({
+      status: 'payment_failed',
+      campaignStatus: 'collecting',
+      chargeFailure: 'card_declined',
+      payableUntil: new Date(campaign.deadline.getTime() + 7 * 24 * 60 * 60_000).toISOString(),
+      paidAt: null,
+    });
+
+    stripe.payCheckout(checkoutIdOf(checkoutUrl));
+    const paid = await post('/api/v1/public/pledges/pay', { token: link });
+    expect(paid.status).toBe(409);
+    expect((await problemOf(paid)).code).toBe('pledge_paid');
+    expect(
+      await (await post('/api/v1/public/pledges/preview', { token: link })).json(),
+    ).toMatchObject({ status: 'paid', paidAt: clock.now().toISOString(), payableUntil: null });
+  });
+
+  it("counts each request to pay against the address's pledge limit", async () => {
+    const { post } = await setup({ pledgeRateLimit: { limit: 1, windowMs: 60 * 60_000 } });
+    const token = 'a'.repeat(43);
+
+    expect((await post('/api/v1/public/pledges/pay', { token })).status).toBe(404);
+    const limited = await post('/api/v1/public/pledges/pay', { token });
+    expect(limited.status).toBe(429);
+    expect(pageHeaders(limited)).toEqual(PAGE_HEADERS);
+    // Reading a pledge through its link is no payment.
+    expect((await post('/api/v1/public/pledges/preview', { token })).status).toBe(404);
   });
 });

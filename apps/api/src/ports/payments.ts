@@ -66,6 +66,11 @@ export interface PaymentRecord {
   /** Troupe's tag says whose income it is (`readPaymentTag`). */
   readonly metadata: Readonly<Record<string, string>>;
   readonly createdAt: Date;
+  /**
+   * Why its last attempt to charge failed, in the provider's words for it, such as
+   * `card_declined` or `authentication_required`; null when none failed. Never the card's details.
+   */
+  readonly failureCode: string | null;
   /** Its latest charge, with how much of it was refunded and whether it was disputed. */
   readonly charge: {
     /** `ch_…` */
@@ -187,6 +192,92 @@ export interface SetupCheckoutState {
 }
 
 /**
+ * A payment that charges a saved card without its owner (#98). It is made unconfirmed, so that
+ * Troupe can keep its id before any money moves, and confirmed after.
+ */
+export interface NewOffSessionPayment {
+  readonly customerId: string;
+  /** The saved card (`pm_…`). */
+  readonly paymentMethodId: string;
+  readonly amountCents: number;
+  /** Lowercase. */
+  readonly currency: string;
+  /** What the payment is for, as the payer's receipt says it. */
+  readonly description: string;
+  /** Troupe's tag (`paymentMetadata`), which the ledger reads (#39), and Troupe's ids. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** The same key makes the same payment, so a retry never makes a second one. */
+  readonly idempotencyKey: string;
+}
+
+/** How charging a saved card ended. */
+export type ChargeOutcome =
+  /** The money moved. */
+  | { readonly status: 'succeeded' }
+  /** The bank hasn't answered yet: the provider's webhook says how it ends. */
+  | { readonly status: 'processing' }
+  /**
+   * The card was declined, or its bank wants its owner to confirm the payment themselves. `code`
+   * is the provider's, such as `card_declined` or `authentication_required`.
+   */
+  | { readonly status: 'failed'; readonly code: string };
+
+/** A Checkout in payment mode (#98): the payer pays once, on the provider's own page. */
+export interface NewPaymentCheckout {
+  readonly customerId: string;
+  readonly amountCents: number;
+  /** Lowercase. */
+  readonly currency: string;
+  /** The one line the payer pays for, such as `Your pledge to Night Market`. */
+  readonly description: string;
+  /** Where the payer lands once they have paid. */
+  readonly successUrl: string;
+  /** Where the payer goes back to when they leave the page. */
+  readonly cancelUrl: string;
+  /** When the page stops taking payment: from 30 minutes to 24 hours ahead. */
+  readonly expiresAt: Date;
+  /** Troupe's ids, on the Checkout. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** Troupe's tag and ids, on the payment the Checkout makes, which the ledger reads (#39). */
+  readonly paymentMetadata: Readonly<Record<string, string>>;
+  readonly idempotencyKey: string;
+}
+
+/** A payment-mode Checkout, just opened. Its URL is the payer's to open: never log or keep it. */
+export type PaymentCheckout = SetupCheckout;
+
+/** A payment-mode Checkout as the provider has it now. */
+export interface PaymentCheckoutState {
+  readonly id: string;
+  /** `open`, then `complete` once paid, or `expired` when it ended without a payment. */
+  readonly status: string;
+  /** `paid` once the money moved; `unpaid` before. */
+  readonly paymentStatus: string;
+  /** The payment it made (`pi_…`), once it made one. */
+  readonly paymentIntentId: string | null;
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/** Money given back from a payment on Troupe's own account (#98, #99). */
+export interface NewRefund {
+  readonly paymentIntentId: string;
+  /** In the payment's currency: at most what is left of it. */
+  readonly amountCents: number;
+  /** Troupe's ids. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** The same key makes the same refund, so a retry never gives back twice. */
+  readonly idempotencyKey: string;
+}
+
+export interface RefundRecord {
+  /** `re_…` */
+  readonly id: string;
+  readonly amountCents: number;
+  /** The provider's status: `pending`, then `succeeded`, or `failed` when the bank refused it. */
+  readonly status: string;
+}
+
+/**
  * Calls to the payment provider: Stripe, in test mode only. None is made inside a unit of work,
  * so a slow or failing call holds no lock and has nothing to roll back. Features add the calls
  * they make (#37 onwards), each with contract tests against stripe-mock.
@@ -232,4 +323,23 @@ export interface Payments {
    * taken off, or one the provider doesn't have, is no error.
    */
   detachPaymentMethod(paymentMethodId: string): Promise<void>;
+  /** Makes a payment that charges a saved card without its owner, unconfirmed (#98). */
+  createOffSessionPayment(payment: NewOffSessionPayment): Promise<{ readonly id: string }>;
+  /**
+   * Confirms a payment `createOffSessionPayment` made, which charges the card. Confirming one that
+   * was confirmed already only says how it ended, so a retry never charges twice.
+   */
+  confirmOffSessionPayment(paymentIntentId: string, idempotencyKey: string): Promise<ChargeOutcome>;
+  /** Opens a Checkout in payment mode for a customer (#98). */
+  createPaymentCheckout(checkout: NewPaymentCheckout): Promise<PaymentCheckout>;
+  /** Reads a payment-mode Checkout; null when the provider has none by that id. */
+  retrievePaymentCheckout(sessionId: string): Promise<PaymentCheckoutState | null>;
+  /**
+   * Expires a Checkout now, if it is open, so that it takes nothing more. Gives back its status
+   * after: `expired`, or `complete` when the payer finished first. Null when the provider has none
+   * by that id.
+   */
+  expireCheckoutSession(sessionId: string): Promise<string | null>;
+  /** Gives money back from a payment (#98, #99). */
+  refundPayment(refund: NewRefund): Promise<RefundRecord>;
 }

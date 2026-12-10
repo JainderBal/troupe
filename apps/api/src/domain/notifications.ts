@@ -34,7 +34,10 @@ export const NOTIFICATION_TYPES = [
   'changes_requested',
   /** To owners: comparing the ledger with Stripe found differences it couldn't fix (#39). */
   'reconciliation_mismatch',
+  /** To a member whom the terms pay: their payout account isn't ready to be paid (#37). */
   'payout_account_needed',
+  /** To everyone who works in the project: its campaign was funded, failed or cancelled (#98). */
+  'campaign_ended',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -105,6 +108,16 @@ export interface PayoutAccountNoticeData {
   readonly agreementVersion: number;
 }
 
+/** How a campaign ended (#98). */
+export const CAMPAIGN_OUTCOMES = ['funded', 'failed', 'cancelled'] as const;
+export type CampaignOutcome = (typeof CAMPAIGN_OUTCOMES)[number];
+
+/** The campaign that ended, and how. */
+export interface CampaignEndedData {
+  readonly campaignId: string;
+  readonly outcome: CampaignOutcome;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -120,6 +133,7 @@ export interface NotificationDataByType {
   readonly changes_requested: SubmissionNoticeData;
   readonly reconciliation_mismatch: ReconciliationNoticeData;
   readonly payout_account_needed: PayoutAccountNoticeData;
+  readonly campaign_ended: CampaignEndedData;
 }
 
 /** A type with its data. */
@@ -157,6 +171,8 @@ export type Recipients =
   | { readonly kind: 'reviewers'; readonly applicationId: string }
   /** The project's owners. */
   | { readonly kind: 'project_owners' }
+  /** Everyone who works in the project, owners included, but not those still joining (#94). */
+  | { readonly kind: 'project_members' }
   /**
    * Who applied, while their application stays as the event left it: declined, when they are no
    * member, or accepted, while they are in the project.
@@ -199,6 +215,9 @@ export const NOTIFYING_EVENT_TYPES = [
   'submission.changes_requested',
   'reconciliation.completed',
   'payout_account.needed',
+  'campaign.funded',
+  'campaign.failed',
+  'campaign.cancelled',
   'member.left',
   'user.deleted',
 ] as const;
@@ -420,6 +439,21 @@ export function noticeOf(event: DomainEvent): Notice | null {
         },
         { kind: 'users', userIds: idsAt(event, 'userIds') },
       );
+    case 'campaign.funded':
+    case 'campaign.failed':
+    case 'campaign.cancelled': {
+      const outcome: CampaignOutcome =
+        event.type === 'campaign.funded'
+          ? 'funded'
+          : event.type === 'campaign.failed'
+            ? 'failed'
+            : 'cancelled';
+      return notify(
+        event,
+        { type: 'campaign_ended', data: { campaignId: idAt(event, 'campaignId'), outcome } },
+        { kind: 'project_members' },
+      );
+    }
     case 'member.left':
       return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };
     case 'user.deleted':

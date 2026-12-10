@@ -358,6 +358,7 @@ describe("StripePayments' reads for the ledger", () => {
       metadata: intent.metadata,
       createdAt: AT,
       charge: { id: 'ch_test_1', refundedCents: 1_000, disputed: true },
+      failureCode: null,
     });
     expect(expand(sent[0]!)).toEqual(['latest_charge']);
   });
@@ -963,6 +964,298 @@ describe("StripePayments' backers (#97)", () => {
       'GET /v1/checkout/sessions/cs_test_1': () => payments.retrieveSetupCheckout('cs_test_1'),
       'POST /v1/payment_methods/pm_1Card/detach': () => payments.detachPaymentMethod('pm_1Card'),
     } as Record<string, () => Promise<unknown>>;
+
+    const failure = await calls[route]?.().catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(ExternalService);
+    expect(failure).toMatchObject({
+      code: 'stripe_failed',
+      message: 'Stripe failed: StripeInvalidRequestError.',
+    });
+  });
+});
+
+describe("StripePayments' charges (#98)", () => {
+  const tag = {
+    troupe_project_id: '00000000-0000-7000-8000-000000000001',
+    troupe_income_kind: 'pledge',
+    troupe_source_key: 'backing',
+    troupe_origin_id: '00000000-0000-7000-8000-000000000002',
+  };
+  const intent = {
+    id: 'pi_1Pledge',
+    object: 'payment_intent',
+    status: 'succeeded',
+    amount: 3_000,
+    currency: 'usd',
+    metadata: tag,
+    last_payment_error: null,
+  };
+  const session = {
+    id: 'cs_test_pay',
+    object: 'checkout.session',
+    mode: 'payment',
+    status: 'open',
+    payment_status: 'unpaid',
+    payment_intent: null,
+    url: 'https://checkout.stripe.com/c/pay/cs_test_pay',
+    expires_at: AT.getTime() / 1_000 + 86_400,
+    customer: 'cus_1Backer',
+    metadata: { troupe_pledge_id: tag.troupe_origin_id },
+  };
+  const declined = {
+    status: 402,
+    body: {
+      error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' },
+    },
+  };
+  const confirmPath = 'POST /v1/payment_intents/pi_1Pledge/confirm';
+
+  function confirm(payments: StripePayments) {
+    return payments.confirmOffSessionPayment('pi_1Pledge', 'pledge:2:confirm');
+  }
+
+  it("makes a pledge's payment with its saved card, without confirming it, once per key", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/payment_intents': { body: { ...intent, status: 'requires_confirmation' } },
+    });
+
+    const made = await payments.createOffSessionPayment({
+      customerId: 'cus_1Backer',
+      paymentMethodId: 'pm_1Card',
+      amountCents: 3_000,
+      currency: 'usd',
+      description: 'Your pledge to Night Market',
+      metadata: tag,
+      idempotencyKey: 'pledge:2:payment',
+    });
+
+    expect(made).toEqual({ id: 'pi_1Pledge' });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:2:payment');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      amount: '3000',
+      currency: 'usd',
+      customer: 'cus_1Backer',
+      payment_method: 'pm_1Card',
+      'allowed_payment_method_types[0]': 'card',
+      description: 'Your pledge to Night Market',
+      'metadata[troupe_project_id]': tag.troupe_project_id,
+      'metadata[troupe_income_kind]': 'pledge',
+      'metadata[troupe_source_key]': 'backing',
+      'metadata[troupe_origin_id]': tag.troupe_origin_id,
+    });
+  });
+
+  it.each([
+    ['succeeded', null, { status: 'succeeded' }],
+    ['processing', null, { status: 'processing' }],
+    ['requires_capture', null, { status: 'processing' }],
+    ['requires_action', null, { status: 'failed', code: 'authentication_required' }],
+    ['requires_payment_method', 'card_declined', { status: 'failed', code: 'card_declined' }],
+    ['requires_payment_method', null, { status: 'failed', code: 'card_error' }],
+    ['canceled', null, { status: 'failed', code: 'card_error' }],
+    ['some_new_status', null, { status: 'processing' }],
+  ])('confirms off session: %s, with %s as the error, is %j', async (status, code, outcome) => {
+    const last = code === null ? null : { type: 'card_error', code };
+    const { payments, calls } = stripeRecording({
+      [confirmPath]: { body: { ...intent, status, last_payment_error: last } },
+    });
+
+    expect(await confirm(payments)).toEqual(outcome);
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:2:confirm');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({ off_session: 'true' });
+  });
+
+  it("reads a declined card as a failed charge, by Stripe's code alone", async () => {
+    const { payments } = stripeRecording({ [confirmPath]: declined });
+
+    expect(await confirm(payments)).toEqual({ status: 'failed', code: 'card_declined' });
+  });
+
+  it('reads how a payment confirmed before ended, when the answer to that was lost', async () => {
+    const { payments, calls } = stripeRecording({
+      [confirmPath]: {
+        status: 400,
+        body: {
+          error: {
+            type: 'invalid_request_error',
+            code: 'payment_intent_unexpected_state',
+            message: 'This PaymentIntent has already succeeded.',
+          },
+        },
+      },
+      'GET /v1/payment_intents/pi_1Pledge': { body: intent },
+    });
+
+    expect(await confirm(payments)).toEqual({ status: 'succeeded' });
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      confirmPath,
+      'GET /v1/payment_intents/pi_1Pledge',
+    ]);
+  });
+
+  it("opens a Checkout to pay a pledge, with the payment's own description and tag", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/checkout/sessions': { body: session },
+    });
+
+    const opened = await payments.createPaymentCheckout({
+      customerId: 'cus_1Backer',
+      amountCents: 3_000,
+      currency: 'usd',
+      description: 'Your pledge to Night Market',
+      successUrl: 'https://app.example.com/pledges?paid=1',
+      cancelUrl: 'https://app.example.com/pledges',
+      expiresAt: seconds(86_400),
+      metadata: session.metadata,
+      paymentMetadata: tag,
+      idempotencyKey: 'pledge:2:pay:1',
+    });
+
+    expect(opened).toEqual({ id: session.id, url: session.url, expiresAt: seconds(86_400) });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:2:pay:1');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      mode: 'payment',
+      customer: 'cus_1Backer',
+      'allowed_payment_method_types[0]': 'card',
+      'line_items[0][quantity]': '1',
+      'line_items[0][price_data][currency]': 'usd',
+      'line_items[0][price_data][unit_amount]': '3000',
+      'line_items[0][price_data][product_data][name]': 'Your pledge to Night Market',
+      success_url: 'https://app.example.com/pledges?paid=1',
+      cancel_url: 'https://app.example.com/pledges',
+      expires_at: String(AT.getTime() / 1_000 + 86_400),
+      'metadata[troupe_pledge_id]': tag.troupe_origin_id,
+      'payment_intent_data[description]': 'Your pledge to Night Market',
+      'payment_intent_data[metadata][troupe_project_id]': tag.troupe_project_id,
+      'payment_intent_data[metadata][troupe_income_kind]': 'pledge',
+      'payment_intent_data[metadata][troupe_source_key]': 'backing',
+      'payment_intent_data[metadata][troupe_origin_id]': tag.troupe_origin_id,
+    });
+  });
+
+  it("reads a paid Checkout with its payment, and null for one Stripe doesn't have", async () => {
+    const { payments } = stripeRecording({
+      'GET /v1/checkout/sessions/cs_test_pay': {
+        body: { ...session, status: 'complete', payment_status: 'paid', payment_intent: 'pi_1' },
+      },
+    });
+
+    expect(await payments.retrievePaymentCheckout('cs_test_pay')).toEqual({
+      id: 'cs_test_pay',
+      status: 'complete',
+      paymentStatus: 'paid',
+      paymentIntentId: 'pi_1',
+      metadata: session.metadata,
+    });
+    expect(await payments.retrievePaymentCheckout('cs_test_gone')).toBeNull();
+  });
+
+  it('expires an open Checkout, and says how one that already ended did', async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/checkout/sessions/cs_test_pay': { body: session },
+      'POST /v1/checkout/sessions/cs_test_pay/expire': { body: { ...session, status: 'expired' } },
+      'GET /v1/checkout/sessions/cs_test_done': {
+        body: { ...session, id: 'cs_test_done', status: 'complete' },
+      },
+    });
+
+    expect(await payments.expireCheckoutSession('cs_test_pay')).toBe('expired');
+    expect(await payments.expireCheckoutSession('cs_test_done')).toBe('complete');
+    expect(await payments.expireCheckoutSession('cs_test_gone')).toBeNull();
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/checkout/sessions/cs_test_pay',
+      'POST /v1/checkout/sessions/cs_test_pay/expire',
+      'GET /v1/checkout/sessions/cs_test_done',
+      'GET /v1/checkout/sessions/cs_test_gone',
+    ]);
+  });
+
+  it('reads the Checkout again when it ended as Troupe expired it', async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/checkout/sessions/cs_test_pay': { body: session },
+      'POST /v1/checkout/sessions/cs_test_pay/expire': {
+        status: 400,
+        body: { error: { type: 'invalid_request_error', message: 'Only open sessions expire.' } },
+      },
+    });
+
+    expect(await payments.expireCheckoutSession('cs_test_pay')).toBe('open');
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/checkout/sessions/cs_test_pay',
+      'POST /v1/checkout/sessions/cs_test_pay/expire',
+      'GET /v1/checkout/sessions/cs_test_pay',
+    ]);
+  });
+
+  it('refunds part of a payment, once per key', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/refunds': {
+        body: { id: 're_1', object: 'refund', amount: 2_883, status: 'succeeded' },
+      },
+    });
+
+    const refund = await payments.refundPayment({
+      paymentIntentId: 'pi_1Pledge',
+      amountCents: 2_883,
+      metadata: { troupe_pledge_id: tag.troupe_origin_id },
+      idempotencyKey: 'pledge:2:refund:2883',
+    });
+
+    expect(refund).toEqual({ id: 're_1', amountCents: 2_883, status: 'succeeded' });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:2:refund:2883');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      payment_intent: 'pi_1Pledge',
+      amount: '2883',
+      'metadata[troupe_pledge_id]': tag.troupe_origin_id,
+    });
+  });
+
+  it.each([
+    ['making a payment', 'POST /v1/payment_intents'],
+    ['confirming one', confirmPath],
+    ['opening a Checkout', 'POST /v1/checkout/sessions'],
+    ['refunding', 'POST /v1/refunds'],
+  ])("reports a refusal %s as Stripe's failure, without Stripe's words", async (_case, route) => {
+    const { payments } = stripeRecording({
+      [route]: {
+        status: 400,
+        body: { error: { type: 'invalid_request_error', message: 'cus_1Backer cannot do that' } },
+      },
+    });
+    const calls: Record<string, () => Promise<unknown>> = {
+      'POST /v1/payment_intents': () =>
+        payments.createOffSessionPayment({
+          customerId: 'cus_1Backer',
+          paymentMethodId: 'pm_1Card',
+          amountCents: 3_000,
+          currency: 'usd',
+          description: 'Pledge',
+          metadata: tag,
+          idempotencyKey: 'k',
+        }),
+      [confirmPath]: () => confirm(payments),
+      'POST /v1/checkout/sessions': () =>
+        payments.createPaymentCheckout({
+          customerId: 'cus_1Backer',
+          amountCents: 3_000,
+          currency: 'usd',
+          description: 'Pledge',
+          successUrl: 'https://app.example.com/pledges?paid=1',
+          cancelUrl: 'https://app.example.com/pledges',
+          expiresAt: seconds(86_400),
+          metadata: {},
+          paymentMetadata: tag,
+          idempotencyKey: 'k',
+        }),
+      'POST /v1/refunds': () =>
+        payments.refundPayment({
+          paymentIntentId: 'pi_1Pledge',
+          amountCents: 100,
+          metadata: {},
+          idempotencyKey: 'k',
+        }),
+    };
 
     const failure = await calls[route]?.().catch((e: unknown) => e);
 

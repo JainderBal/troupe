@@ -114,6 +114,15 @@ describe('PledgeService', () => {
         updatedAt: clock.now(),
         activatedAt: null,
         cancelledAt: null,
+        paymentIntentId: null,
+        paidAt: null,
+        chargeFailure: null,
+        payCheckoutSessionId: null,
+        payCheckoutExpiresAt: null,
+        payAttempts: 0,
+        refundId: null,
+        refundedCents: null,
+        endedAt: null,
       });
       const metadata = { troupe_project_id: project.id, troupe_pledge_id: pledge!.id };
       expect(stripe.customers.get(pledge!.stripeCustomerId)).toEqual({
@@ -346,7 +355,9 @@ describe('PledgeService', () => {
         currency: 'usd',
         reward: credits,
         deadline: campaign.deadline,
+        campaignStatus: 'live',
         cancellable: true,
+        payableUntil: null,
       });
       for (const unknown of ['a'.repeat(43), 'short', `${token}x`]) {
         await expect(memory.pledges.preview(unknown)).rejects.toMatchObject({

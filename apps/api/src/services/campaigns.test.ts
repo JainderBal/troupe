@@ -99,6 +99,10 @@ describe('CampaignService', () => {
         currency: null,
         launchedAt: null,
         launchedBy: null,
+        collectUntil: null,
+        endedAt: null,
+        endedBy: null,
+        settledAt: null,
         rewards: [
           {
             id: expect.any(String) as string,
@@ -382,6 +386,7 @@ describe('CampaignService', () => {
             [graceCode, { backers: 1, pledgedCents: 3_000 }],
             [null, { backers: 1, pledgedCents: 1_000 }],
           ]),
+          collected: { backers: 0, pledgedCents: 0 },
         });
         expect(view.held).toEqual(new Map([[credits!.id, 2]]));
         expect(view.referrals).toEqual([
