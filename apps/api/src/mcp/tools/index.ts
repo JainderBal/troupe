@@ -9,6 +9,7 @@ import { costTools } from './costs.js';
 import { kitTools } from './kits.js';
 import { moneyTools } from './money.js';
 import { noteTools } from './notes.js';
+import { offerTools } from './offers.js';
 import { projectTools } from './projects.js';
 import { proposalTools } from './proposals.js';
 import { reviewTools } from './reviews.js';
@@ -27,6 +28,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
     ...campaignTools(services),
     ...costTools(services),
     ...moneyTools(services),
+    ...offerTools(services),
     ...briefTools(services),
     ...taskTools(services),
     ...submissionTools(services),
