@@ -121,6 +121,7 @@ export class ProjectService {
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         ...DRAFT_PAGE,
         createdBy: user.id,
         createdAt: now,

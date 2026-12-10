@@ -441,6 +441,23 @@ export class StripePayments implements Payments {
     }
   }
 
+  async cancelPayment(paymentIntentId: string, idempotencyKey: string): Promise<string | null> {
+    const intents = this.#stripe.paymentIntents;
+    try {
+      const intent = await intents.cancel(
+        paymentIntentId,
+        { cancellation_reason: 'abandoned' },
+        { idempotencyKey },
+      );
+      return intent.status;
+    } catch (error) {
+      if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) throw stripeFailure(error);
+      // Only a payment that hasn't charged cancels: read how it stands, if Stripe has it.
+      const intent = await missingAsNull(() => intents.retrieve(paymentIntentId));
+      return intent?.status ?? null;
+    }
+  }
+
   async createPaymentCheckout(checkout: NewPaymentCheckout): Promise<PaymentCheckout> {
     const session = await this.#stripe.checkout.sessions
       .create(

@@ -1,4 +1,5 @@
 import type { Application } from '../domain/applications.js';
+import { awaiting } from '../domain/cancel-requests.js';
 import { NotFound } from '../domain/errors.js';
 import { type DomainEvent, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
@@ -29,6 +30,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { ApplicationRepository } from '../repositories/applications.js';
+import type { CancelRequestRepository } from '../repositories/cancel-requests.js';
 import type { InvitationRepository } from '../repositories/invitations.js';
 import type { NotificationRepository } from '../repositories/notifications.js';
 import type {
@@ -47,12 +49,15 @@ import {
   applicationDeclinedEmail,
   applicationReceivedEmail,
   assignmentEmail,
+  campaignEndedEmail,
+  cancelRequestedEmail,
   changesRequestedEmail,
   mentionEmail,
-  campaignEndedEmail,
   payoutAccountNeededEmail,
+  projectCancelledEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
+  shipByWarningEmail,
   submissionApprovedEmail,
   suggestionEmail,
   termsWaitingEmail,
@@ -69,6 +74,8 @@ export interface NotificationServiceDeps {
   readonly invitations: InvitationRepository;
   readonly terms: TermsRepository;
   readonly applications: ApplicationRepository;
+  /** Requests to cancel a project (#99), whose members are asked while one is open. */
+  readonly cancelRequests: CancelRequestRepository;
   readonly events: EventRecorder;
   readonly email: EmailService;
   readonly ids: IdGenerator;
@@ -340,6 +347,11 @@ export class NotificationService {
         return { ...NOBODY, userIds: ownerIds(members) };
       case 'project_members':
         return { ...NOBODY, userIds: workingIds(members) };
+      case 'cancel_awaiting': {
+        const request = await this.#deps.cancelRequests.get(projectId, recipients.requestId);
+        if (request?.status !== 'open') return NOBODY;
+        return { ...NOBODY, userIds: awaiting(request, workingIds(members)) };
+      }
       case 'applicant': {
         const application = await this.#deps.applications.get(recipients.applicationId);
         if (application?.projectId !== projectId || application.status !== recipients.status) {
@@ -487,6 +499,16 @@ export class NotificationService {
         const data = { ...common, outcome: content.data.outcome };
         return (await email.queue({ to, template: campaignEndedEmail, data })).queued;
       }
+      case 'cancel_requested':
+        return (await email.queue({ to, template: cancelRequestedEmail, data: common })).queued;
+      case 'project_cancelled': {
+        const data = { ...common, by: content.data.by };
+        return (await email.queue({ to, template: projectCancelledEmail, data })).queued;
+      }
+      case 'ship_by_warning': {
+        const data = { ...common, shipBy: content.data.shipBy, cancelOn: content.data.cancelOn };
+        return (await email.queue({ to, template: shipByWarningEmail, data })).queued;
+      }
     }
   }
 
@@ -541,6 +563,12 @@ function shownActor(notification: Notification, actor: User | null): User | null
     // Troupe ends it at its deadline (#98); an owner cancels it.
     case 'campaign_ended':
       return notification.data.outcome === 'cancelled' ? actor : null;
+    // Everyone who works in it cancels it, the last to approve last; or Troupe, by the rule (#99).
+    case 'project_cancelled':
+      return notification.data.by === 'members' ? actor : null;
+    // Troupe warns them (#99).
+    case 'ship_by_warning':
+      return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':
     case 'invitation_received':
@@ -550,6 +578,7 @@ function shownActor(notification: Notification, actor: User | null): User | null
     case 'terms_waiting':
     case 'submission_approved':
     case 'changes_requested':
+    case 'cancel_requested':
       return actor;
   }
 }

@@ -1,5 +1,5 @@
 import type { ChannelKind } from '../../domain/chat.js';
-import type { CampaignOutcome } from '../../domain/notifications.js';
+import type { CampaignOutcome, CancelledBy } from '../../domain/notifications.js';
 import { type EmailTemplate, markup } from './templates.js';
 
 /**
@@ -320,4 +320,76 @@ export const campaignEndedEmail: EmailTemplate<CampaignEndedEmail> = {
     markup`<p>${campaignEndedLead(data)} ${campaignEndedMoney[data.outcome]}</p>
 <p><a href="${data.url}">See the campaign</a></p>
 ${htmlFooter(data.settingsUrl)}`,
+};
+
+/**
+ * Asks everyone who works in a project to decide on cancelling it (#99). The owner's reason stays
+ * in the app, where they decide.
+ */
+export const cancelRequestedEmail: EmailTemplate<NotificationEmail> = {
+  name: 'cancel-requested',
+  subject: ({ actorName, projectTitle }) => `${actorName} asked to cancel ${projectTitle}`,
+  text: ({ actorName, projectTitle, url, settingsUrl }) =>
+    `${actorName} asked to cancel "${projectTitle}" on Troupe and refund its backers. It is ` +
+    'cancelled only if everyone who works in it approves, and one decline ends the request.\n\n' +
+    `Read why, then approve or decline, here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, url, settingsUrl }) =>
+    markup`<p>${actorName} asked to cancel <strong>${projectTitle}</strong> on Troupe and refund its backers. It is cancelled only if everyone who works in it approves, and one decline ends the request.</p>
+<p><a href="${url}">Read why, then approve or decline</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export interface ProjectCancelledEmail extends NotificationEmail {
+  readonly by: CancelledBy;
+}
+
+function cancelledLead({ projectTitle, by }: ProjectCancelledEmail): string {
+  return by === 'members'
+    ? `Everyone who works on "${projectTitle}" approved cancelling it on Troupe.`
+    : `"${projectTitle}" didn't ship within 90 days of its release date, so Troupe cancelled it.`;
+}
+
+const CANCELLED_MONEY =
+  'Every backer who paid is refunded what they paid, less the fee Stripe kept, and no one is ' +
+  'charged again. The project is read-only from now on, and its page is closed.';
+
+/** Tells everyone who works in a project that it was cancelled, and its backers refunded (#99). */
+export const projectCancelledEmail: EmailTemplate<ProjectCancelledEmail> = {
+  name: 'project-cancelled',
+  subject: ({ projectTitle }) => `${projectTitle} was cancelled`,
+  text: (data) =>
+    `${cancelledLead(data)} ${CANCELLED_MONEY}\n\nSee it here:\n${data.url}\n\n` +
+    `${footer(data.settingsUrl)}\n`,
+  body: (data) =>
+    markup`<p>${cancelledLead(data)} ${CANCELLED_MONEY}</p>
+<p><a href="${data.url}">See the project</a></p>
+${htmlFooter(data.settingsUrl)}`,
+};
+
+export interface ShipByWarningEmail extends NotificationEmail {
+  /** 90 days after the release date (`YYYY-MM-DD`). */
+  readonly shipBy: string;
+  /** The day Troupe cancels the project unless it ships (`YYYY-MM-DD`). */
+  readonly cancelOn: string;
+}
+
+/**
+ * Warns everyone who works in a funded project that Troupe cancels it, and refunds its backers,
+ * unless it ships in time (#99).
+ */
+export const shipByWarningEmail: EmailTemplate<ShipByWarningEmail> = {
+  name: 'ship-by-warning',
+  subject: ({ projectTitle, cancelOn }) =>
+    `${projectTitle} is cancelled on ${cancelOn} unless it ships`,
+  text: ({ projectTitle, shipBy, cancelOn, url, settingsUrl }) =>
+    `Backers funded "${projectTitle}" on Troupe, which ships by ${shipBy}, 90 days after its ` +
+    `release date. Unless it ships, Troupe cancels it on ${cancelOn} and refunds every backer.\n\n` +
+    'Once it ships, an owner completes the project. If it needs more time, agree a later release ' +
+    'date in new terms: the date moves with it.\n\n' +
+    `See the project here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, shipBy, cancelOn, url, settingsUrl }) =>
+    markup`<p>Backers funded <strong>${projectTitle}</strong> on Troupe, which ships by ${shipBy}, 90 days after its release date. Unless it ships, Troupe cancels it on ${cancelOn} and refunds every backer.</p>
+<p>Once it ships, an owner completes the project. If it needs more time, agree a later release date in new terms: the date moves with it.</p>
+<p><a href="${url}">See the project</a></p>
+${htmlFooter(settingsUrl)}`,
 };

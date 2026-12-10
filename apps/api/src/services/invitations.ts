@@ -23,7 +23,7 @@ import {
   toPage,
 } from '../domain/pagination.js';
 import { decide } from '../domain/policies.js';
-import type { Project } from '../domain/projects.js';
+import { type Project, projectEnded, projectEndedError } from '../domain/projects.js';
 import { type Actor, reaches, type User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -341,9 +341,7 @@ export class InvitationService {
       const { invitation, project } = await this.#lockForInvitee(actor, invitationId);
       const now = clock.now();
       assertTransition(invitation, 'accepted', now);
-      if (project.status === 'done') {
-        throw new InvalidState('project_done', 'This project is done, so it no longer changes.');
-      }
+      if (projectEnded(project.status)) throw projectEndedError(project.status);
       await this.#assertNotMember(project.id, actor.userId);
       await this.#assertRoom(project.id);
 

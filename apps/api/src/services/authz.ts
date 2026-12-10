@@ -45,6 +45,12 @@ function refusalError(action: Action, refusal: Refusal): DomainError {
       return new InvalidState('project_done', 'This project is done, so it no longer changes.', {
         details: { action, status: 'done' },
       });
+    case 'cancelled':
+      return new InvalidState(
+        'project_cancelled',
+        'This project was cancelled, so it no longer changes.',
+        { details: { action, status: 'cancelled' } },
+      );
   }
 }
 
@@ -60,7 +66,7 @@ export function assertWebActor(actor: Actor): void {
 
 /**
  * Refuses an action the policy does not allow: 403 `agent_not_allowed` or `not_allowed`, or 409
- * `project_done`.
+ * `project_done` or `project_cancelled`.
  */
 export function assertAllowed(
   actor: Actor,
