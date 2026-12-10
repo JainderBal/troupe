@@ -15,6 +15,7 @@ import type {
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import type { ApprovalSettler } from './submissions.js';
 import type { TaskUnassigner } from './tasks.js';
 import type { ProposalCanceller } from './terms.js';
 
@@ -28,6 +29,11 @@ export interface MembershipServiceDeps {
   readonly proposals: ProposalCanceller;
   /** Unassigns the leaver's tasks (#19): nobody else can see them on the board otherwise. */
   readonly tasks: TaskUnassigner;
+  /**
+   * Approves the work whose approvals meet the rule once an owner leaves or steps down (#34): the
+   * approval they would have given is no longer waited for.
+   */
+  readonly approvals: ApprovalSettler;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -253,6 +259,9 @@ export class MembershipService {
         to: role,
       },
     });
+    if (membership.role === 'owner' && role !== 'owner') {
+      await this.#deps.approvals.settle(membership.projectId, actor);
+    }
     return changed;
   }
 
@@ -295,5 +304,6 @@ export class MembershipService {
     if (heir !== undefined) {
       await this.#setRole(actor, heir.membership, 'owner');
     }
+    if (membership.role === 'owner') await this.#deps.approvals.settle(projectId, actor);
   }
 }

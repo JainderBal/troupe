@@ -39,6 +39,18 @@ import type { UserRepository } from '../repositories/users.js';
 import { assertAllowed, type Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
 
+/**
+ * The approval rule (#34), at work when what it depends on changes: who the project's owners are,
+ * or how many approvals its policy asks for.
+ */
+export interface ApprovalSettler {
+  /**
+   * Approves, in the unit of work that made the change, each submission open for review whose
+   * approvals already given now meet the rule.
+   */
+  settle(projectId: string, actor: EventActor): Promise<void>;
+}
+
 export interface SubmissionServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly authz: Authz;
@@ -47,6 +59,8 @@ export interface SubmissionServiceDeps {
   readonly assets: AssetRepository;
   readonly memberships: MembershipRepository;
   readonly users: UserRepository;
+  /** Fewer approvals asked for may leave enough given already. */
+  readonly approvals: ApprovalSettler;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
   readonly clock: Clock;
@@ -262,7 +276,8 @@ export class SubmissionService {
 
   /**
    * Changes how the project's deliveries are approved, as of `expectedVersion`. Owners only, in
-   * the web app. The same policy again changes nothing.
+   * the web app. The same policy again changes nothing. Work whose approvals meet the new rule is
+   * approved in the same unit (#34).
    *
    * @throws Forbidden `not_allowed`, or `agent_not_allowed` for an agent
    * @throws PreconditionFailed `stale_version`
@@ -275,7 +290,8 @@ export class SubmissionService {
     input: ReviewPolicyInput,
     expectedVersion: number,
   ): Promise<ReviewPolicy> {
-    const { unitOfWork, authz, submissions, memberships, events, clock, logger } = this.#deps;
+    const { unitOfWork, authz, submissions, memberships, approvals, events, clock, logger } =
+      this.#deps;
     return unitOfWork.run(async () => {
       await authz.require(actor, projectId, 'review_policy.update', { forUpdate: true });
       const current = await this.#policy(projectId);
@@ -291,6 +307,7 @@ export class SubmissionService {
         audience: { kind: 'members' },
         payload: { version: change.policy.version, fields: change.fields },
       });
+      await approvals.settle(projectId, actor);
       logger.info({ projectId, version: change.policy.version }, 'review policy updated');
       return change.policy;
     });
@@ -507,9 +524,10 @@ async function withdraw(
 
 /**
  * Puts a task at the top of a column for its review, past the board's own rules, which keep
- * `in_review` for this: `task.moved`, as on the board. A task in that column already stays.
+ * `in_review`, and moving out of it, for this (#33, #34): `task.moved`, as on the board. A task in
+ * that column already stays.
  */
-async function placeTask(
+export async function placeTask(
   deps: Pick<SubmissionServiceDeps, 'tasks' | 'events'>,
   task: Task,
   to: TaskStatus,

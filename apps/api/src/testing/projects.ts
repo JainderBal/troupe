@@ -55,6 +55,7 @@ import { PublicPageService } from '../services/public-pages.js';
 import { RoleService } from '../services/roles.js';
 import { ApplicantNoteService } from '../services/applicant-notes.js';
 import { KitService } from '../services/kits.js';
+import { Approvals, ReviewService } from '../services/reviews.js';
 import { SubmissionService, TaskSubmissions } from '../services/submissions.js';
 import { ApplicationService } from '../services/applications.js';
 import { MembershipService } from '../services/memberships.js';
@@ -235,6 +236,13 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const approvals = new Approvals({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    memberships: membershipRepository,
+    events,
+    ...deps,
+  });
   const submissions = new SubmissionService({
     unitOfWork,
     authz,
@@ -243,6 +251,19 @@ export function createMemoryProjects(
     assets: assetRepository,
     memberships: membershipRepository,
     users,
+    approvals,
+    events,
+    ...deps,
+  });
+  const reviews = new ReviewService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    users,
+    approvals,
     events,
     ...deps,
   });
@@ -383,6 +404,7 @@ export function createMemoryProjects(
       submissions: taskSubmissions,
       clock: deps.clock,
     }),
+    approvals,
     ...deps,
   });
   const streamTickets = new MemoryStreamTicketRepository(store);
@@ -484,6 +506,7 @@ export function createMemoryProjects(
     tasks,
     ops,
     submissions,
+    reviews,
     chat,
     reads,
     realtime,
