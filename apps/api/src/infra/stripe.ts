@@ -1,9 +1,14 @@
 import Stripe from 'stripe';
 import { z } from 'zod';
+import { ExternalService } from '../domain/errors.js';
+import type { BalanceMove } from '../domain/ledger.js';
 import type { RequestHeaders } from '../ports/identity.js';
 import type {
+  ChargeRecord,
   PaymentEndpoint,
   PaymentEvent,
+  PaymentList,
+  PaymentRecord,
   PaymentWebhookReceipt,
   PaymentWebhooks,
   Payments,
@@ -148,26 +153,157 @@ export class StripePayments implements Payments {
   }
 
   async retrieveEvent(eventId: string, account: string | null): Promise<PaymentEvent | null> {
-    let retrieved: unknown;
-    try {
-      retrieved = await this.#stripe.events.retrieve(
-        eventId,
-        {},
-        account === null ? {} : { stripeAccount: account },
-      );
-    } catch (error) {
-      if (
-        error instanceof Stripe.errors.StripeInvalidRequestError &&
-        error.code === 'resource_missing'
-      ) {
-        return null;
-      }
-      throw error;
-    }
+    const retrieved = await missingAsNull(() =>
+      this.#stripe.events.retrieve(eventId, {}, account === null ? {} : { stripeAccount: account }),
+    );
+    if (retrieved === null) return null;
     const event = readStripeEvent(retrieved);
     if (event === null) {
       throw new Error(`Stripe answered with event ${eventId} in a shape Troupe cannot read.`);
     }
     return event;
   }
+
+  async retrievePayment(paymentIntentId: string): Promise<PaymentRecord | null> {
+    const intent = await missingAsNull(() =>
+      this.#stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] }),
+    );
+    return intent === null ? null : paymentRecord(intent);
+  }
+
+  async retrieveCharge(chargeId: string): Promise<ChargeRecord | null> {
+    const charge = await missingAsNull(() =>
+      this.#stripe.charges.retrieve(chargeId, { expand: ['balance_transaction'] }),
+    );
+    if (charge === null) return null;
+    const [refunds, disputes] = await Promise.all([
+      this.#stripe.refunds
+        .list({
+          charge: chargeId,
+          limit: 100,
+          expand: ['data.balance_transaction', 'data.failure_balance_transaction'],
+        })
+        .autoPagingToArray({ limit: MAX_LISTED }),
+      this.#stripe.disputes
+        .list({ charge: chargeId, limit: 100 })
+        .autoPagingToArray({ limit: MAX_LISTED }),
+    ]).catch((error: unknown) => {
+      throw stripeFailure(error);
+    });
+    return {
+      id: charge.id,
+      paymentIntentId: idOf(charge.payment_intent),
+      amountCents: charge.amount,
+      currency: charge.currency,
+      refundedCents: charge.amount_refunded,
+      payerEmail: charge.billing_details.email,
+      payerCountry: charge.billing_details.address?.country ?? null,
+      createdAt: fromSeconds(charge.created),
+      balance: moveOf(charge.balance_transaction, `charge ${charge.id}`),
+      refunds: refunds.map((refund) => ({
+        id: refund.id,
+        balance: moveOf(refund.balance_transaction, `refund ${refund.id}`),
+        failureBalance: moveOf(refund.failure_balance_transaction ?? null, `refund ${refund.id}`),
+      })),
+      disputes: disputes.map((dispute) => ({
+        id: dispute.id,
+        status: dispute.status,
+        balances: dispute.balance_transactions.map((move) => balanceMove(move)),
+      })),
+    };
+  }
+
+  async listPayments(since: Date, limit: number): Promise<PaymentList> {
+    // One more than asked for says whether there were more.
+    const intents = await this.#stripe.paymentIntents
+      .list({
+        created: { gte: Math.floor(since.getTime() / 1_000) },
+        limit: Math.min(limit + 1, 100),
+        expand: ['data.latest_charge'],
+      })
+      .autoPagingToArray({ limit: limit + 1 })
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return {
+      payments: intents.slice(0, limit).map(paymentRecord),
+      complete: intents.length <= limit,
+    };
+  }
+}
+
+/** The most refunds or disputes of one charge Troupe reads: far more than a charge ever has. */
+const MAX_LISTED = 1_000;
+
+/**
+ * Stripe's failure as Troupe reports it: an `ExternalService` error naming only its type and
+ * code, since Stripe's message can quote the end of the key.
+ */
+export function stripeFailure(error: unknown): unknown {
+  if (!(error instanceof Stripe.errors.StripeError)) return error;
+  const code = error.code === undefined ? '' : ` (${error.code})`;
+  return new ExternalService('stripe', 'stripe_failed', `Stripe failed: ${error.type}${code}.`);
+}
+
+/** Stripe's answer, or null when it has no such object. Any other failure throws. */
+async function missingAsNull<T>(call: () => Promise<T>): Promise<T | null> {
+  try {
+    return await call();
+  } catch (error) {
+    if (
+      error instanceof Stripe.errors.StripeInvalidRequestError &&
+      error.code === 'resource_missing'
+    ) {
+      return null;
+    }
+    throw stripeFailure(error);
+  }
+}
+
+function fromSeconds(seconds: number): Date {
+  return new Date(seconds * 1_000);
+}
+
+/** The id of a field Stripe gives as an id or, expanded, as the object. */
+function idOf(value: string | { readonly id: string } | null): string | null {
+  return value === null || typeof value === 'string' ? value : value.id;
+}
+
+function balanceMove(move: Stripe.BalanceTransaction): BalanceMove {
+  return {
+    id: move.id,
+    amountCents: move.amount,
+    feeCents: move.fee,
+    netCents: move.net,
+    currency: move.currency,
+    createdAt: fromSeconds(move.created),
+  };
+}
+
+/** A balance transaction Troupe asked Stripe to expand; null when there is none yet. */
+function moveOf(value: string | Stripe.BalanceTransaction | null, of: string): BalanceMove | null {
+  if (value === null) return null;
+  if (typeof value === 'string') {
+    throw new Error(`Stripe answered with the balance transaction of ${of} unexpanded.`);
+  }
+  return balanceMove(value);
+}
+
+function paymentRecord(intent: Stripe.PaymentIntent): PaymentRecord {
+  const charge = intent.latest_charge;
+  if (typeof charge === 'string') {
+    throw new Error(`Stripe answered with the latest charge of ${intent.id} unexpanded.`);
+  }
+  return {
+    id: intent.id,
+    status: intent.status,
+    amountCents: intent.amount_received,
+    currency: intent.currency,
+    metadata: intent.metadata,
+    createdAt: fromSeconds(intent.created),
+    charge:
+      charge === null
+        ? null
+        : { id: charge.id, refundedCents: charge.amount_refunded, disputed: charge.disputed },
+  };
 }

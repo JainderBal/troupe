@@ -1,3 +1,4 @@
+import type { ChargeMoves } from '../domain/ledger.js';
 import type { RequestHeaders } from './identity.js';
 
 /**
@@ -51,6 +52,50 @@ export interface PaymentWebhooks {
   ): Promise<PaymentWebhookReceipt>;
 }
 
+/** A payment into Troupe's own account (a PaymentIntent), as the ledger reads it. */
+export interface PaymentRecord {
+  /** `pi_…` */
+  readonly id: string;
+  /** The provider's status. The ledger records only `succeeded` payments. */
+  readonly status: string;
+  /** What the provider received, in cents. */
+  readonly amountCents: number;
+  /** Lowercase, as the provider gives it. */
+  readonly currency: string;
+  /** Troupe's tag says whose income it is (`readPaymentTag`). */
+  readonly metadata: Readonly<Record<string, string>>;
+  readonly createdAt: Date;
+  /** Its latest charge, with how much of it was refunded and whether it was disputed. */
+  readonly charge: {
+    /** `ch_…` */
+    readonly id: string;
+    readonly refundedCents: number;
+    readonly disputed: boolean;
+  } | null;
+}
+
+/** A charge on Troupe's own account, with everything that has moved money for it. */
+export interface ChargeRecord extends ChargeMoves {
+  /** `ch_…` */
+  readonly id: string;
+  /** The payment it belongs to; null for a charge made without one. */
+  readonly paymentIntentId: string | null;
+  readonly amountCents: number;
+  readonly currency: string;
+  readonly refundedCents: number;
+  /** From the payment's billing details, when the payer gave them. */
+  readonly payerEmail: string | null;
+  readonly payerCountry: string | null;
+  readonly createdAt: Date;
+}
+
+/** The payments listed, newest first, and whether they are all there are. */
+export interface PaymentList {
+  readonly payments: readonly PaymentRecord[];
+  /** False when there were more than the limit asked for. */
+  readonly complete: boolean;
+}
+
 /**
  * Calls to the payment provider: Stripe, in test mode only. None is made inside a unit of work,
  * so a slow or failing call holds no lock and has nothing to roll back. Features add the calls
@@ -64,4 +109,13 @@ export interface Payments {
    * on the connected `account` it happened on. Null when it has no event by that id there.
    */
   retrieveEvent(eventId: string, account: string | null): Promise<PaymentEvent | null>;
+  /** Reads a payment on Troupe's own account; null when the provider has none by that id. */
+  retrievePayment(paymentIntentId: string): Promise<PaymentRecord | null>;
+  /**
+   * Reads a charge on Troupe's own account with its balance transaction, its refunds and their
+   * balance transactions, and its disputes and theirs; null when the provider has none by that id.
+   */
+  retrieveCharge(chargeId: string): Promise<ChargeRecord | null>;
+  /** The payments made on Troupe's own account since `since`, newest first, at most `limit`. */
+  listPayments(since: Date, limit: number): Promise<PaymentList>;
 }
