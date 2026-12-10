@@ -466,6 +466,65 @@ ${footer(settingsUrl)}
 ${htmlFooter(settingsUrl)}`,
 };
 
+export interface PayoutProposedEmail extends NotificationEmail {
+  /** 1, 2, 3, … within the project. */
+  readonly number: number;
+  readonly statementVersion: number;
+  /** What the project holds to pay out, with its currency, such as `$1,200.00`. */
+  readonly held: string;
+}
+
+/**
+ * Asks everyone who works in a completed project to approve a payout's statement by hand (#40):
+ * no money moves until all of them approve the same version, and a new version starts over.
+ */
+export const payoutProposedEmail: EmailTemplate<PayoutProposedEmail> = {
+  name: 'payout-proposed',
+  subject: ({ number, projectTitle }) => `Approve payout ${String(number)} for ${projectTitle}`,
+  text: ({ projectTitle, number, statementVersion, held, url, settingsUrl }) =>
+    `Payout ${String(number)} of "${projectTitle}" pays out the ${held} it holds, by the terms ` +
+    `you agreed: version ${String(statementVersion)} of its statement waits for your approval. ` +
+    'No money moves until everyone who works in the project approves the same version, by hand.' +
+    `
+
+Read the statement, then approve it or decline it with a comment:
+${url}
+
+${footer(settingsUrl)}
+`,
+  body: ({ projectTitle, number, statementVersion, held, url, settingsUrl }) =>
+    markup`<p>Payout ${String(number)} of <strong>${projectTitle}</strong> pays out the <strong>${held}</strong> it holds, by the terms you agreed: version ${String(statementVersion)} of its statement waits for your approval. No money moves until everyone who works in the project approves the same version, by hand.</p>
+<p><a href="${url}">Read the statement</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export interface PayoutHeldEmail extends NotificationEmail {
+  /** The member's transfer, with its currency, such as `$400.00`. */
+  readonly amount: string;
+}
+
+/**
+ * Tells a member that Troupe holds their transfer from a payout until their payout account can
+ * receive it (#40), and again two weeks on.
+ */
+export const payoutHeldEmail: EmailTemplate<PayoutHeldEmail> = {
+  name: 'payout-held',
+  subject: ({ amount, projectTitle }) => `${amount} from ${projectTitle} waits for you`,
+  text: ({ projectTitle, amount, url, settingsUrl }) =>
+    `Everyone on "${projectTitle}" approved a payout that sends you ${amount}. Troupe holds it ` +
+    `until your payout account can receive money, and sends it as soon as it can.
+
+Set up your payout account here:
+${url}
+
+${footer(settingsUrl)}
+`,
+  body: ({ projectTitle, amount, url, settingsUrl }) =>
+    markup`<p>Everyone on <strong>${projectTitle}</strong> approved a payout that sends you <strong>${amount}</strong>. Troupe holds it until your payout account can receive money, and sends it as soon as it can.</p>
+<p><a href="${url}">Set up your payout account</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
 export interface CostReceiptOverdueEmail extends NotificationEmail {
   /** What the cost is for. */
   readonly purpose: string;
