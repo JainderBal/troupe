@@ -1373,3 +1373,96 @@ describe("StripePayments' charges (#98)", () => {
     });
   });
 });
+
+describe("StripePayments' transfers (#44)", () => {
+  const transfer = {
+    id: 'tr_1Studio',
+    object: 'transfer',
+    amount: 9_680,
+    currency: 'usd',
+    balance_transaction: 'txn_1Transfer',
+    destination: 'acct_1Grace',
+    source_transaction: 'ch_1Share',
+    transfer_group: 'cost_00000000-0000-7000-8000-000000000003',
+    metadata: { troupe_contribution_id: '00000000-0000-7000-8000-000000000004' },
+    created: AT.getTime() / 1_000,
+  };
+  const sending = {
+    destination: 'acct_1Grace',
+    amountCents: 9_680,
+    currency: 'usd',
+    sourceChargeId: 'ch_1Share',
+    group: transfer.transfer_group,
+    metadata: transfer.metadata,
+    idempotencyKey: 'contribution:00000000-0000-7000-8000-000000000004:release',
+  } as const;
+  const record = {
+    id: 'tr_1Studio',
+    amountCents: 9_680,
+    currency: 'usd',
+    balanceTransactionId: 'txn_1Transfer',
+    metadata: transfer.metadata,
+    createdAt: AT,
+  };
+
+  it("sends a share's money from its own charge to the buyer, grouped by cost, once per key", async () => {
+    const { payments, calls } = stripeRecording({ 'POST /v1/transfers': { body: transfer } });
+
+    expect(await payments.createTransfer(sending)).toEqual(record);
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe(sending.idempotencyKey);
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      destination: 'acct_1Grace',
+      amount: '9680',
+      currency: 'usd',
+      source_transaction: 'ch_1Share',
+      transfer_group: transfer.transfer_group,
+      'metadata[troupe_contribution_id]': transfer.metadata.troupe_contribution_id,
+    });
+  });
+
+  it("lists a cost's transfers by their group, to send none twice once Stripe forgot a key", async () => {
+    const { payments, sent } = stripeRouting({
+      '/v1/transfers': {
+        body: {
+          object: 'list',
+          url: '/v1/transfers',
+          has_more: false,
+          data: [transfer, { ...transfer, id: 'tr_2Studio', balance_transaction: { id: 'txn_2' } }],
+        },
+      },
+    });
+
+    expect(await payments.listTransfers(transfer.transfer_group)).toEqual([
+      record,
+      { ...record, id: 'tr_2Studio', balanceTransactionId: 'txn_2' },
+    ]);
+    expect(sent[0]?.searchParams.get('transfer_group')).toBe(transfer.transfer_group);
+    expect(sent[0]?.searchParams.get('limit')).toBe('100');
+  });
+
+  it("refuses a transfer Stripe answered without its balance transaction, and reports a refusal as Stripe's failure", async () => {
+    const { payments: unread } = stripeRecording({
+      'POST /v1/transfers': { body: { ...transfer, balance_transaction: null } },
+    });
+    expect(await unread.createTransfer(sending).catch((e: unknown) => e)).toMatchObject({
+      code: 'stripe_failed',
+      message: 'Stripe made transfer tr_1Studio without a balance transaction.',
+    });
+    const refusal = {
+      status: 400,
+      body: { error: { type: 'invalid_request_error', message: 'acct_1Grace cannot receive' } },
+    };
+    const { payments: refused } = stripeRecording({ 'POST /v1/transfers': refusal });
+    const { payments: unlisted } = stripeRouting({ '/v1/transfers': refusal });
+    for (const failure of [
+      await refused.createTransfer(sending).catch((e: unknown) => e),
+      await unlisted.listTransfers(transfer.transfer_group).catch((e: unknown) => e),
+    ]) {
+      expect(failure).toBeInstanceOf(ExternalService);
+      expect(failure).toMatchObject({
+        code: 'stripe_failed',
+        message: 'Stripe failed: StripeInvalidRequestError.',
+      });
+    }
+  });
+});

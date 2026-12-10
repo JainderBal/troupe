@@ -380,6 +380,55 @@ describe('noticeOf', () => {
     );
   });
 
+  it("tells only a cost's buyer that the money is held until their payout account is ready (#44)", () => {
+    const held = {
+      costId: objectId,
+      version: 1,
+      buyerId: grace,
+      purpose: 'Studio rental',
+      amountCents: 20_000,
+      currency: 'usd',
+      holdUntil: '2026-03-22',
+    };
+    expect(noticeOf(event('cost.release_held', held, { via: 'system' }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: {
+        type: 'cost_release_held',
+        data: {
+          costId: objectId,
+          purpose: 'Studio rental',
+          amountCents: 20_000,
+          currency: 'usd',
+          holdUntil: '2026-03-22',
+        },
+      },
+      recipients: { kind: 'users', userIds: [grace] },
+    });
+    expect(() => noticeOf(event('cost.release_held', { ...held, holdUntil: '22 March' }))).toThrow(
+      'no valid "holdUntil"',
+    );
+    expect(() => noticeOf(event('cost.release_held', { ...held, buyerId: 7 }))).toThrow(
+      'no valid "buyerId"',
+    );
+  });
+
+  it("tells everyone who works in the project that a cost's receipt is overdue (#44)", () => {
+    const overdue = { costId: objectId, version: 1, purpose: 'Studio rental', buyerId: grace };
+    expect(noticeOf(event('cost.receipt_overdue', overdue, { via: 'system' }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: {
+        type: 'cost_receipt_overdue',
+        data: { costId: objectId, purpose: 'Studio rental', buyerId: grace },
+      },
+      recipients: { kind: 'project_members' },
+    });
+    expect(() => noticeOf(event('cost.receipt_overdue', { ...overdue, purpose: null }))).toThrow(
+      'no valid "purpose"',
+    );
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

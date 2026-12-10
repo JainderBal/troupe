@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { Actor } from '../../domain/users.js';
+import { fundCostJob } from '../../jobs/contributions.js';
+import { releaseCostJob } from '../../jobs/costs.js';
+import { registerJobs } from '../../jobs/definition.js';
 import { createTestApp } from '../../testing/http.js';
 import { signedInAs } from '../../testing/identity.js';
+import { stubJobServices } from '../../testing/jobs.js';
 import { addMember } from '../../testing/projects.js';
 import type { Problem } from '../problem.js';
 
@@ -113,6 +117,11 @@ describe('cost routes', () => {
       reason: null,
       lapseReason: null,
       fundedAt: null,
+      releaseHeldAt: null,
+      releasedAt: null,
+      receipt: null,
+      receiptRemindedAt: null,
+      refundedAt: null,
       createdAt: at,
       updatedAt: at,
     });
@@ -289,6 +298,8 @@ describe('cost routes', () => {
       ['POST', `${cost}/approve`, { version: 1 }],
       ['POST', `${cost}/decline`, { version: 1, reason: 'No.' }],
       ['POST', `${cost}/cancel`, { reason: 'No.' }],
+      ['POST', `${cost}/receipt`, { spentCents: 0 }],
+      ['GET', `${cost}/history`, undefined],
     ] as const) {
       const response = await app.request(route, {
         method,
@@ -302,5 +313,143 @@ describe('cost routes', () => {
         'agent_token_not_accepted',
       );
     }
+  });
+
+  it("show a cost's receipt once its money is released, and read its history", async () => {
+    const { call, clock, path, ada, grace, project, projects, studio } = await setup();
+    await registerJobs(
+      projects.costJobs,
+      [fundCostJob, releaseCostJob],
+      stubJobServices({
+        contributions: projects.contributions,
+        costReleases: projects.costReleases,
+      }),
+    );
+    // Grace buys the studio and pays for all of it: nobody owes a share.
+    const proposed = await call('POST', path, 'grace', {
+      ...studio,
+      shares: [
+        { userId: ada.userId, amountCents: 0 },
+        { userId: grace.userId, amountCents: 30_000 },
+      ],
+    });
+    const { id } = (await proposed.json()) as CostBody;
+    const receiptPath = `${path}/${id}/receipt`;
+    const early = await call('POST', receiptPath, 'grace', { assetId: null, spentCents: 0 });
+    expect(await problemOf(early, 409)).toMatchObject({
+      code: 'cost_not_released',
+      details: { status: 'open' },
+    });
+
+    clock.advance({ minutes: 1 });
+    expect((await call('POST', `${path}/${id}/approve`, 'ada', { version: 1 })).status).toBe(200);
+    await projects.costJobs.drain();
+    const released = (await (await call('GET', `${path}/${id}`, 'ada')).json()) as CostBody;
+    expect(released).toMatchObject({
+      status: 'released',
+      releasedAt: clock.now().toISOString(),
+      receipt: null,
+    });
+
+    const bytes = new Uint8Array(64);
+    bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const ticket = await projects.assets.requestUpload(grace, project.id, {
+      filename: 'receipt.png',
+      size: bytes.length,
+    });
+    await projects.storage.upload(ticket.upload, bytes);
+    const file = await projects.assets.complete(grace, project.id, ticket.asset.id);
+
+    // Only its buyer shows it, as the rules say.
+    const byAda = await call('POST', receiptPath, 'ada', { assetId: file.id, spentCents: 1 });
+    expect((await problemOf(byAda, 403)).code).toBe('not_allowed');
+    for (const broken of [
+      { assetId: file.id, spentCents: 1, extra: true },
+      { assetId: 'one', spentCents: 1 },
+      { assetId: file.id, spentCents: 1.5 },
+      { assetId: file.id },
+    ]) {
+      expect(
+        (await call('POST', receiptPath, 'grace', broken)).status,
+        JSON.stringify(broken),
+      ).toBe(400);
+    }
+    const invalid = await call('POST', receiptPath, 'grace', { spentCents: -1, note: ' ' });
+    expect(await problemOf(invalid, 422)).toMatchObject({
+      code: 'cost_receipt_invalid',
+      errors: [
+        expect.objectContaining({ path: 'assetId', code: 'receipt_missing' }),
+        expect.objectContaining({ path: 'spentCents', code: 'spent_invalid' }),
+        expect.objectContaining({ path: 'note', code: 'note_invalid' }),
+      ],
+    });
+    const elsewhere = await call('POST', receiptPath, 'grace', { assetId: UNKNOWN, spentCents: 1 });
+    expect((await problemOf(elsewhere, 404)).code).toBe('asset_not_found');
+
+    clock.advance({ hours: 1 });
+    const shown = await call('POST', receiptPath, 'grace', {
+      assetId: file.id,
+      spentCents: 29_000,
+      note: 'Paid at the door.',
+    });
+    expect(shown.status).toBe(200);
+    // The cost as a write returns it: without its shares.
+    expect(await shown.json()).toEqual({
+      ...released,
+      contributions: undefined,
+      status: 'completed',
+      receipt: {
+        assetId: file.id,
+        spentCents: 29_000,
+        note: 'Paid at the door.',
+        at: clock.now().toISOString(),
+      },
+      updatedAt: clock.now().toISOString(),
+    });
+    const again = await call('POST', receiptPath, 'grace', { assetId: null, spentCents: 0 });
+    expect(await problemOf(again, 409)).toMatchObject({
+      code: 'cost_not_released',
+      details: { status: 'completed' },
+    });
+
+    const history = await call('GET', `${path}/${id}/history`, 'ada');
+    expect(history.status).toBe(200);
+    const { items } = (await history.json()) as { items: Record<string, unknown>[] };
+    expect(
+      items.map(({ from, to, by, rule, details }) => ({ from, to, by, rule, details })),
+    ).toEqual([
+      {
+        from: null,
+        to: 'open',
+        by: { userId: grace.userId, via: 'web' },
+        rule: null,
+        details: { totalCents: 30_000 },
+      },
+      {
+        from: 'open',
+        to: 'approved',
+        by: { userId: ada.userId, via: 'web' },
+        rule: null,
+        details: {},
+      },
+      { from: 'approved', to: 'funded', by: null, rule: 'nothing_owed', details: {} },
+      { from: 'funded', to: 'released', by: null, rule: 'released', details: { shares: 0 } },
+      {
+        from: 'released',
+        to: 'completed',
+        by: { userId: grace.userId, via: 'web' },
+        rule: null,
+        details: { spentCents: 29_000, withFile: true },
+      },
+    ]);
+    expect(items[4]).toMatchObject({
+      id: expect.any(String) as string,
+      version: 1,
+      at: clock.now().toISOString(),
+    });
+    expect(
+      (await problemOf(await call('GET', `${path}/${UNKNOWN}/history`, 'ada'), 404)).code,
+    ).toBe('cost_not_found');
+    expect((await call('GET', `${path}/one/history`, 'ada')).status).toBe(400);
   });
 });

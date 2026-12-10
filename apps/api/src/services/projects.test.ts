@@ -343,14 +343,15 @@ describe('ProjectService', () => {
       const created = await project(ada, grace);
 
       // An owner hands in only the work of tasks assigned to them (#33), escalates only their own
-      // (#35), withdraws only the request to cancel they made (#99), and proposes costs only for
-      // the tasks they created (#42).
+      // (#35), withdraws only the request to cancel they made (#99), proposes costs only for the
+      // tasks they created (#42), and shows a receipt only for the costs they buy (#44).
       const ownersOwn: Action[] = [
         'submission.create',
         'submission.escalate',
         'message.edit',
         'cancel_request.withdraw',
         'cost.propose',
+        'cost.receipt',
       ];
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',

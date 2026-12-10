@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { type SQL, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import type { Cost } from '../../src/domain/costs.js';
+import { PostgresCostChangeRepository } from '../../src/infra/db/cost-change-repository.js';
 import { PostgresCostRepository } from '../../src/infra/db/cost-repository.js';
 import { sqlStateOf } from '../../src/infra/db/errors.js';
 import { PostgresProjectRepository } from '../../src/infra/db/project-repository.js';
@@ -21,6 +22,7 @@ async function harness() {
   const unitOfWork = new PostgresUnitOfWork(db, silentLogger);
   return {
     costs: new PostgresCostRepository(unitOfWork),
+    changes: new PostgresCostChangeRepository(unitOfWork),
     unitOfWork,
     projects: new PostgresProjectRepository(unitOfWork),
     tasks: new PostgresTaskRepository(unitOfWork),
@@ -122,6 +124,11 @@ describe('shared costs in Postgres', () => {
       reason: null,
       lapseReason: null,
       fundedAt: null,
+      releaseHeldAt: null,
+      releasedAt: null,
+      receipt: null,
+      receiptRemindedAt: null,
+      refundedAt: null,
       createdAt: at,
       updatedAt: at,
     };
@@ -208,6 +215,124 @@ describe('shared costs in Postgres', () => {
     ).toEqual([]);
   });
 
+  it('refuse where its money went outside the rules (#44)', async () => {
+    const { ada, grace, projectId } = await project();
+    type Row = Readonly<{
+      status?: string;
+      decidedBy?: string | null;
+      decidedAt?: Date | null;
+      reason?: string | null;
+      lapseReason?: string | null;
+      fundedAt?: Date | null;
+      releaseHeldAt?: Date | null;
+      releasedAt?: Date | null;
+      spentCents?: number | null;
+      receiptNote?: string | null;
+      completedAt?: Date | null;
+      receiptRemindedAt?: Date | null;
+      refundedAt?: Date | null;
+    }>;
+    const cost = (row: Row = {}) => sql`
+      insert into costs
+        (id, project_id, task_id, proposed_by, purpose, total_cents, currency, deadline, buyer_id,
+         receipt_required, version, version_by, status, decided_by, decided_at, reason,
+         lapse_reason, funded_at, release_held_at, released_at, spent_cents, receipt_note,
+         completed_at, receipt_reminded_at, refunded_at, created_at, updated_at)
+      values (${randomUUID()}, ${projectId}, null, ${ada}, 'Studio rental', 30000, 'usd',
+              ${later}, ${ada}, true, 1, ${ada}, ${row.status ?? 'open'}, ${row.decidedBy ?? null},
+              ${row.decidedAt ?? null}, ${row.reason ?? null}, ${row.lapseReason ?? null},
+              ${row.fundedAt ?? null}, ${row.releaseHeldAt ?? null}, ${row.releasedAt ?? null},
+              ${row.spentCents ?? null}, ${row.receiptNote ?? null}, ${row.completedAt ?? null},
+              ${row.receiptRemindedAt ?? null}, ${row.refundedAt ?? null}, ${at}, ${later})`;
+    const decided = { decidedBy: grace, decidedAt: later };
+    const funded = { ...decided, status: 'funded', fundedAt: later };
+    const released = { ...funded, status: 'released', releasedAt: later };
+    const completed = { ...released, status: 'completed', completedAt: later, spentCents: 100 };
+    const lapsed = { decidedAt: later, lapseReason: 'buyer_not_ready', fundedAt: later };
+
+    for (const broken of [
+      // Released once, after it was funded, and held only once funded,
+      { ...funded, status: 'released' },
+      { ...funded, releasedAt: later },
+      { ...decided, status: 'approved', releaseHeldAt: later },
+      { ...decided, status: 'approved', receiptRemindedAt: later },
+      // completed with what was spent, and a note of 1 to 1,000 characters if any,
+      { ...released, status: 'completed' },
+      { ...released, completedAt: later, spentCents: 100 },
+      { ...completed, spentCents: null },
+      { ...completed, spentCents: -1 },
+      { ...completed, receiptNote: '' },
+      { ...completed, receiptNote: 'x'.repeat(1_001) },
+      // and refunded once, when Troupe gave everything back.
+      { ...lapsed, status: 'refunded' },
+      { ...lapsed, status: 'cancelled', refundedAt: later },
+      { ...lapsed, status: 'refunding', lapseReason: 'bored' },
+      { ...decided, status: 'refunding' },
+    ]) {
+      expect(await refused(cost(broken)), JSON.stringify(broken)).toBe('23514');
+    }
+    for (const fine of [
+      funded,
+      { ...funded, releaseHeldAt: later },
+      { ...released, releaseHeldAt: later, receiptRemindedAt: later },
+      completed,
+      { ...completed, spentCents: 0, receiptNote: 'x'.repeat(1_000) },
+      { ...lapsed, status: 'refunding', releaseHeldAt: later },
+      { ...lapsed, status: 'refunded', refundedAt: later },
+      { decidedAt: later, lapseReason: 'deadline_passed', status: 'refunding' },
+      { ...decided, status: 'refunding', reason: 'We can borrow one.', fundedAt: later },
+    ]) {
+      expect(await refused(cost(fine)), JSON.stringify(fine)).toBeUndefined();
+    }
+  });
+
+  it('keeps who changed a cost by hand, or which rule did, and goes with it (#44)', async () => {
+    const { costs, unitOfWork, ada, grace, projectId } = await project();
+    const kept = proposed(projectId, ada, grace);
+    await unitOfWork.run(() => costs.insert(kept));
+    const change = ({
+      version = 1,
+      actorId = ada,
+      via = 'web',
+      rule = null,
+      to = 'open',
+    }: Readonly<{
+      version?: number;
+      actorId?: string | null;
+      via?: string | null;
+      rule?: string | null;
+      to?: string;
+    }> = {}) => sql`
+      insert into cost_changes (id, cost_id, from_status, to_status, version, actor_id, via, rule,
+                                details, at)
+      values (${randomUUID()}, ${kept.id}, null, ${to}, ${version}, ${actorId}, ${via}, ${rule},
+              '{}'::jsonb, ${at})`;
+    for (const broken of [
+      { to: 'paused' },
+      { version: 0 },
+      { actorId: null },
+      { via: null },
+      { via: 'email' },
+      { rule: 'released' },
+      { actorId: null, via: null },
+      { actorId: null, via: null, rule: 'bored' },
+    ]) {
+      expect(await refused(change(broken)), JSON.stringify(broken)).toBe('23514');
+    }
+    for (const fine of [
+      {},
+      { via: 'claude_code' },
+      { actorId: null, via: null, rule: 'released', to: 'released' },
+      { actorId: null, via: null, rule: 'deadline_passed', to: 'cancelled' },
+    ]) {
+      expect(await refused(change(fine)), JSON.stringify(fine)).toBeUndefined();
+    }
+    expect(await cascadesWithoutIndex(testDatabase.database, ['cost_changes'])).toEqual([]);
+
+    await testDatabase.database.db.execute(sql`delete from costs where id = ${kept.id}`);
+    expect(await count('cost_changes')).toBe(0);
+  });
+
   it("keeps every version's approvals, as the record of who approved what", async () => {
     const { costs, unitOfWork, ada, grace, projectId } = await project();
     const cost = proposed(projectId, ada, grace);
@@ -237,14 +362,58 @@ describe('shared costs in Postgres', () => {
     ]);
   });
 
-  it('goes with its project, its shares and approvals too', async () => {
+  it("loses a receipt's file once it is deleted, keeping what was spent (#44)", async () => {
     const { costs, unitOfWork, ada, grace, projectId } = await project();
-    await unitOfWork.run(() => costs.insert(proposed(projectId, ada, grace)));
+    const assetId = randomUUID();
+    await testDatabase.database.db.execute(sql`
+      insert into assets (id, project_id, kind, status, title, file_name, media_type, size,
+                          storage_key, added_by, via, created_at, added_at)
+      values (${assetId}, ${projectId}, 'file', 'ready', 'Receipt', 'receipt.png', 'image/png', 10,
+              ${randomUUID()}, ${ada}, 'web', now(), now())`);
+    const receipt = { assetId, spentCents: 29_000, note: null, at: later };
+    const completed: Cost = {
+      ...proposed(projectId, ada, grace),
+      status: 'completed',
+      decidedBy: grace,
+      decidedAt: later,
+      fundedAt: later,
+      releasedAt: later,
+      receipt,
+      updatedAt: later,
+    };
+    await unitOfWork.run(() => costs.insert(completed));
+    expect(await costs.get(projectId, completed.id)).toEqual(completed);
+
+    await testDatabase.database.db.execute(sql`delete from assets where id = ${assetId}`);
+    expect(await costs.get(projectId, completed.id)).toEqual({
+      ...completed,
+      receipt: { ...receipt, assetId: null },
+    });
+  });
+
+  it('goes with its project, its shares, approvals and history too', async () => {
+    const { costs, changes, unitOfWork, ada, grace, projectId } = await project();
+    const cost = proposed(projectId, ada, grace);
+    await unitOfWork.run(async () => {
+      await costs.insert(cost);
+      await changes.insert({
+        id: randomUUID(),
+        costId: cost.id,
+        from: null,
+        to: 'open',
+        version: 1,
+        by: { userId: ada, via: 'web' },
+        rule: null,
+        details: { totalCents: cost.totalCents },
+        at,
+      });
+    });
     expect(await count('cost_shares')).toBe(2);
     expect(await count('cost_approvals')).toBe(1);
+    expect(await count('cost_changes')).toBe(1);
 
     await testDatabase.database.db.execute(sql`delete from projects where id = ${projectId}`);
-    for (const table of ['costs', 'cost_shares', 'cost_approvals']) {
+    for (const table of ['costs', 'cost_shares', 'cost_approvals', 'cost_changes']) {
       expect(await count(table), table).toBe(0);
     }
   });

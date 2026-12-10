@@ -24,6 +24,7 @@ import { APPLICATIONS } from './applications.js';
 import { MemoryAssetTables } from './assets.js';
 import { BRIEFS } from './briefs.js';
 import { CONTRIBUTIONS } from './contributions.js';
+import { COST_CHANGES } from './cost-changes.js';
 import { COSTS } from './costs.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
@@ -99,6 +100,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #agentReviews: MemoryTable<ProjectRow>;
   readonly #costs: MemoryTable<ProjectRow>;
   readonly #contributions: MemoryTable<ProjectRow>;
+  readonly #costChanges: MemoryTable<{ readonly id: string; readonly costId: string }>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -140,6 +142,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#agentReviews = new MemoryTable(store, AGENT_REVIEWS);
     this.#costs = new MemoryTable(store, COSTS);
     this.#contributions = new MemoryTable(store, CONTRIBUTIONS);
+    this.#costChanges = new MemoryTable(store, COST_CHANGES);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -185,11 +188,21 @@ export class MemoryProjectRepository implements ProjectRepository {
     // it, its briefs, its roles and the applications to them (their files with the rest, and the
     // owners' notes on them), its page's visits and visitors, and its kit: the template, each
     // member's own and release day's reminders, its submissions with their revisions and its
-    // review policy, and its shared costs with the contributions asked for them (#42, #43).
+    // review policy, and its shared costs with the contributions asked for them and their
+    // histories (#42, #43, #44).
     // Only a forming project can be deleted, and it has no costs yet; this keeps the store
     // honest all the same.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
+    const costIds = new Set(
+      this.#costs
+        .all()
+        .filter((cost) => cost.projectId === id)
+        .map((cost) => cost.id),
+    );
+    for (const change of this.#costChanges.all()) {
+      if (costIds.has(change.costId)) this.#costChanges.delete(change.id);
+    }
     for (const table of [
       this.#memberships,
       this.#invitations,

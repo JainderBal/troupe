@@ -5,6 +5,7 @@ import type { CancelRequest } from '../src/domain/cancel-requests.js';
 import type { Actor } from '../src/domain/users.js';
 import { PostgresAgreementRepository } from '../src/infra/db/agreement-repository.js';
 import { PostgresContributionRepository } from '../src/infra/db/contribution-repository.js';
+import { PostgresCostChangeRepository } from '../src/infra/db/cost-change-repository.js';
 import { PostgresCostRepository } from '../src/infra/db/cost-repository.js';
 import { PostgresCampaignRepository } from '../src/infra/db/campaign-repository.js';
 import {
@@ -26,6 +27,7 @@ import { Authz } from '../src/services/authz.js';
 import { CancelRequestLapser } from '../src/services/cancel-request-lapser.js';
 import { CancelRequestService } from '../src/services/cancel-requests.js';
 import { ContributionCanceller } from '../src/services/contributions.js';
+import { CostHistory } from '../src/services/cost-history.js';
 import { CostLapser } from '../src/services/cost-lapser.js';
 import { EventRecorder } from '../src/services/events.js';
 import { ProposalCanceller } from '../src/services/terms.js';
@@ -95,8 +97,13 @@ async function asked() {
     costs: new CostLapser({
       costs: new PostgresCostRepository(unitOfWork),
       canceller: new ContributionCanceller({
+        costs: new PostgresCostRepository(unitOfWork),
         contributions: new PostgresContributionRepository(unitOfWork),
         jobs: new MemoryJobQueue({ clock, ids, logger: silentLogger, queues: [] }),
+        history: new CostHistory({
+          changes: new PostgresCostChangeRepository(unitOfWork),
+          ids,
+        }),
       }),
       events,
       clock,

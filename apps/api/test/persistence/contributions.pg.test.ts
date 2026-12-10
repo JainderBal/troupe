@@ -121,6 +121,11 @@ describe('contributions in Postgres', () => {
         reason: null,
         lapseReason: null,
         fundedAt: null,
+        releaseHeldAt: null,
+        releasedAt: null,
+        receipt: null,
+        receiptRemindedAt: null,
+        refundedAt: null,
         createdAt: at,
         updatedAt: at,
       });
@@ -144,15 +149,17 @@ describe('contributions in Postgres', () => {
       feeCents = null as number | null,
       paidAt = null as Date | null,
       cancelledAt = null as Date | null,
+      refundedAt = null as Date | null,
       updatedAt = at,
     } = {}) => sql`
       insert into cost_contributions
         (id, cost_id, project_id, user_id, amount_cents, currency, status, checkout_session_id,
          checkout_expires_at, pay_attempts, payment_intent_id, charge_id, fee_cents, paid_at,
-         cancelled_at, created_at, updated_at)
+         cancelled_at, refunded_at, created_at, updated_at)
       values (${id}, ${costId}, ${projectId}, ${userId}, ${amountCents}, ${currency}, ${status},
               ${checkoutSessionId}, ${checkoutExpiresAt}, ${payAttempts}, ${paymentIntentId},
-              ${chargeId}, ${feeCents}, ${paidAt}, ${cancelledAt}, ${at}, ${updatedAt})`;
+              ${chargeId}, ${feeCents}, ${paidAt}, ${cancelledAt}, ${refundedAt}, ${at},
+              ${updatedAt})`;
 
     for (const broken of [
       { status: 'owed' },
@@ -193,6 +200,7 @@ describe('contributions in Postgres', () => {
         paidAt: later,
         chargeId: 'ch_test_1',
         feeCents: 0,
+        refundedAt: later,
       },
     ]) {
       expect(await refused(contribution(fine)), JSON.stringify(fine)).toBeUndefined();
@@ -206,6 +214,63 @@ describe('contributions in Postgres', () => {
       where user_id = ${grace}`),
     ).toBe('23505');
     expect(await cascadesWithoutIndex(testDatabase.database, ['cost_contributions'])).toEqual([]);
+  });
+
+  it("refuse a share's money going anywhere outside the rules (#44)", async () => {
+    const { ada, grace, projectId, costId } = await collecting();
+    type Row = Readonly<{
+      userId?: string;
+      status?: string;
+      chargeId?: string | null;
+      transferId?: string | null;
+      releasedAt?: Date | null;
+      refundId?: string | null;
+      refundedAt?: Date | null;
+    }>;
+    const share = (row: Row = {}) => {
+      const chargeId = row.chargeId === undefined ? 'ch_test_1' : row.chargeId;
+      return sql`
+        insert into cost_contributions
+          (id, cost_id, project_id, user_id, amount_cents, currency, status, pay_attempts,
+           payment_intent_id, charge_id, fee_cents, paid_at, transfer_id, released_at, refund_id,
+           refunded_at, created_at, updated_at)
+        values (${randomUUID()}, ${costId}, ${projectId}, ${row.userId ?? ada}, 10000, 'usd',
+                ${row.status ?? 'paid'}, 1, ${`pi_test_${randomUUID()}`}, ${chargeId},
+                ${chargeId === null ? null : 320}, ${at}, ${row.transferId ?? null},
+                ${row.releasedAt ?? null}, ${row.refundId ?? null}, ${row.refundedAt ?? null},
+                ${at}, ${later})`;
+    };
+    const clear = sql`delete from cost_contributions where cost_id = ${costId}`;
+
+    for (const broken of [
+      // Released only once paid and settled, with its transfer if one was sent,
+      { releasedAt: later, chargeId: null },
+      { status: 'refunded', refundedAt: later, releasedAt: later },
+      { transferId: 'tr_test_1' },
+      // and refunded once, saying when, with its refund if one was due.
+      { status: 'refunded' },
+      { refundedAt: later },
+      { refundId: 're_test_1' },
+    ]) {
+      expect(await refused(share(broken)), JSON.stringify(broken)).toBe('23514');
+    }
+    for (const fine of [
+      { releasedAt: later },
+      { transferId: 'tr_test_1', releasedAt: later },
+      { status: 'refunded', refundedAt: later },
+      { status: 'refunded', refundId: 're_test_1', refundedAt: later },
+    ]) {
+      expect(await refused(share(fine)), JSON.stringify(fine)).toBeUndefined();
+      await testDatabase.database.db.execute(clear);
+    }
+    // One share per transfer and per refund.
+    const sent = { transferId: 'tr_test_1', releasedAt: later };
+    expect(await refused(share(sent))).toBeUndefined();
+    expect(await refused(share({ ...sent, userId: grace }))).toBe('23505');
+    const back = { status: 'refunded', refundId: 're_test_1', refundedAt: later };
+    await testDatabase.database.db.execute(clear);
+    expect(await refused(share(back))).toBeUndefined();
+    expect(await refused(share({ ...back, userId: grace }))).toBe('23505');
   });
 
   it('refuse a cost funded without saying when, or before it was', async () => {

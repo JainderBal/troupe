@@ -10,6 +10,7 @@ import type {
   NewPaymentCheckout,
   NewRefund,
   NewSetupCheckout,
+  NewTransfer,
   OnboardingUrls,
   PaymentCheckout,
   PaymentCheckoutState,
@@ -21,6 +22,7 @@ import type {
   RefundRecord,
   SetupCheckout,
   SetupCheckoutState,
+  TransferRecord,
 } from '../ports/payments.js';
 
 /** A payment as a test makes it, with what the test leaves out filled in. */
@@ -173,6 +175,8 @@ export class FakePayments implements Payments {
   readonly offSessionPayments = new Map<string, FakeOffSessionPayment>();
   /** Payment-mode Checkouts, by id. */
   readonly paymentCheckouts = new Map<string, FakePaymentCheckout>();
+  /** Transfers to members' payout accounts (#44), by id, as made. */
+  readonly transfers = new Map<string, NewTransfer & TransferRecord>();
   /** What confirming each payment answered, by idempotency key. */
   readonly #confirmed = new Map<string, ChargeOutcome>();
   /** The customer, or the Checkout, each idempotency key made. */
@@ -785,6 +789,71 @@ export class FakePayments implements Payments {
       return { id, amountCents: input.amountCents, status: 'succeeded' };
     });
   }
+
+  /**
+   * Sends money from a charge to a connected account, as Stripe does: never more than is left of
+   * the charge, in its currency, and only to an account that can receive transfers.
+   */
+  createTransfer(input: NewTransfer): Promise<TransferRecord> {
+    return Promise.resolve().then(() => {
+      this.#call(`createTransfer ${input.sourceChargeId}`);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      const existing = made === undefined ? undefined : this.transfers.get(made);
+      if (existing !== undefined) return transferRecord(existing);
+      const charge = this.#charge(input.sourceChargeId);
+      const account = this.#accounts.get(input.destination);
+      if (account?.transfers !== 'active') {
+        throw new Error(`The fake's account ${input.destination} can't receive transfers.`);
+      }
+      const sent = [...this.transfers.values()]
+        .filter(({ sourceChargeId }) => sourceChargeId === charge.id)
+        .reduce((total, { amountCents }) => total + amountCents, 0);
+      const currency = charge.balance?.currency ?? charge.currency;
+      if (input.currency !== currency) {
+        throw new Error(
+          `The fake's charge ${charge.id} settled in ${currency}, not ${input.currency}.`,
+        );
+      }
+      if (
+        input.amountCents <= 0 ||
+        input.amountCents + sent > charge.amountCents - refunded(charge)
+      ) {
+        throw new Error(`Sending ${input.amountCents} is more than is left of ${charge.id}.`);
+      }
+      const transfer = {
+        ...input,
+        id: this.#next('tr'),
+        balanceTransactionId: this.#next('txn'),
+        createdAt: charge.createdAt,
+      };
+      this.transfers.set(transfer.id, transfer);
+      this.#objectKeys.set(input.idempotencyKey, transfer.id);
+      return transferRecord(transfer);
+    });
+  }
+
+  listTransfers(group: string): Promise<TransferRecord[]> {
+    return Promise.resolve().then(() => {
+      this.#call(`listTransfers ${group}`);
+      return [...this.transfers.values()]
+        .filter((transfer) => transfer.group === group)
+        .reverse()
+        .map(transferRecord);
+    });
+  }
+
+  /**
+   * Forgets every idempotency key, as Stripe does a day after a key is used: a request made again
+   * then is made anew.
+   */
+  forgetKeys(): void {
+    this.#objectKeys.clear();
+  }
+}
+
+function transferRecord(transfer: NewTransfer & TransferRecord): TransferRecord {
+  const { id, amountCents, currency, balanceTransactionId, metadata, createdAt } = transfer;
+  return { id, amountCents, currency, balanceTransactionId, metadata, createdAt };
 }
 
 function outcomeOf(payment: FakeOffSessionPayment): ChargeOutcome {

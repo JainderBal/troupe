@@ -1,9 +1,13 @@
+import type { CostChange } from '../domain/cost-changes.js';
 import {
   approvedCost,
+  assertReceiptDue,
   cancelledCost,
+  completedCost,
   type Cost,
   type CostCounterInput,
   type CostInput,
+  type CostReceiptInput,
   type CostRules,
   type CostStatus,
   costAwaiting,
@@ -13,6 +17,7 @@ import {
   declinedCost,
   newCost,
   parseCost,
+  parseCostReceipt,
   withCostApproval,
 } from '../domain/costs.js';
 import type { ContributionStatus } from '../domain/contributions.js';
@@ -26,6 +31,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { JobQueue } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
+import { assetNotFound, type AssetRepository } from '../repositories/assets.js';
 import type { ContributionRepository } from '../repositories/contributions.js';
 import type { CostRepository } from '../repositories/costs.js';
 import type { MembershipRepository } from '../repositories/projects.js';
@@ -33,6 +39,7 @@ import { taskNotFound, type TaskRepository } from '../repositories/tasks.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertAllowed, assertWebActor, type Authz } from './authz.js';
 import { type ContributionCanceller, FUND_COST_QUEUE } from './contributions.js';
+import type { CostHistory } from './cost-history.js';
 import type { EventRecorder } from './events.js';
 
 /** A cost as the project's people see it. */
@@ -83,6 +90,10 @@ export interface CostServiceDeps {
   readonly canceller: ContributionCanceller;
   /** Asks for the shares of a cost everyone approved. */
   readonly jobs: Pick<JobQueue, 'enqueue'>;
+  /** Each cost's history (#44). */
+  readonly history: CostHistory;
+  /** The files and links a receipt shows (#44). */
+  readonly assets: Pick<AssetRepository, 'get'>;
   readonly ids: IdGenerator;
   readonly events: EventRecorder;
   readonly clock: Clock;
@@ -97,12 +108,17 @@ function projectForming(): InvalidState {
   );
 }
 
-/** What a member was asked for of a cost and whether they paid: never how they paid. */
+/**
+ * What a member was asked for of a cost, whether they paid, and where the money went (#44): never
+ * how they paid.
+ */
 export interface CostContribution {
   readonly userId: string;
   readonly amountCents: number;
   readonly status: ContributionStatus;
   readonly paidAt: Date | null;
+  readonly releasedAt: Date | null;
+  readonly refundedAt: Date | null;
 }
 
 /** A cost with who has paid their share, once it asked for them (#43). */
@@ -157,12 +173,16 @@ export class CostService {
     const asked = await contributions.ofCost(cost.id);
     return {
       ...view(cost),
-      contributions: asked.map(({ userId, amountCents, status, paidAt }) => ({
-        userId,
-        amountCents,
-        status,
-        paidAt,
-      })),
+      contributions: asked.map(
+        ({ userId, amountCents, status, paidAt, releasedAt, refundedAt }) => ({
+          userId,
+          amountCents,
+          status,
+          paidAt,
+          releasedAt,
+          refundedAt,
+        }),
+      ),
     };
   }
 
@@ -200,6 +220,7 @@ export class CostService {
         now,
       });
       await costs.insert(cost);
+      await this.#deps.history.record(null, cost, { actor }, { totalCents: cost.totalCents });
       await events.record({
         type: 'cost.proposed',
         projectId,
@@ -244,6 +265,12 @@ export class CostService {
       const cost = await this.#locked(projectId, costId);
       const next = counteredCost(cost, input, await this.#rules(projectId, actor, clock.now()));
       await costs.update(next);
+      await this.#deps.history.record(
+        cost,
+        next,
+        { actor },
+        { basedOnVersion: cost.version, totalCents: next.totalCents },
+      );
       await events.record({
         type: 'cost.countered',
         projectId,
@@ -319,6 +346,7 @@ export class CostService {
       const cost = await this.#locked(projectId, costId);
       const next = declinedCost(cost, actor.userId, input.version, input.reason, clock.now());
       await costs.update(next);
+      await this.#deps.history.record(cost, next, { actor });
       await events.record({
         type: 'cost.declined',
         projectId,
@@ -347,20 +375,22 @@ export class CostService {
     input: CostCancelInput,
   ): Promise<CostView> {
     assertWebActor(actor);
-    const { unitOfWork, authz, costs, canceller, events, clock, logger } = this.#deps;
+    const { unitOfWork, authz, canceller, events, clock, logger } = this.#deps;
     const cancelled = await unitOfWork.run(async () => {
       const access = await authz.require(actor, projectId, 'cost.read', { forUpdate: true });
       const cost = await this.#locked(projectId, costId);
       assertAllowed(actor, access, 'cost.cancel', { createdBy: cost.proposedBy });
-      const next = cancelledCost(cost, actor.userId, input.reason, clock.now());
-      await costs.update(next);
-      await canceller.cancel(next, next.updatedAt);
+      const next = await canceller.cancel(
+        cost,
+        cancelledCost(cost, actor.userId, input.reason, clock.now()),
+        { actor },
+      );
       await events.record({
         type: 'cost.cancelled',
         projectId,
         actor,
         audience: { kind: 'members' },
-        payload: { costId, version: next.version, lapseReason: null },
+        payload: { costId, version: next.version, lapseReason: null, status: next.status },
       });
       return view(next);
     });
@@ -369,14 +399,85 @@ export class CostService {
   }
 
   /**
+   * Shows what the buyer spent of a released cost's money, as its buyer (#44): the amount, the
+   * receipt's file or link from the project's own, unless the cost needs none, and a note. The
+   * cost is completed. Once only: a receipt isn't changed after.
+   *
+   * @throws NotFound `cost_not_found` or `asset_not_found`
+   * @throws Forbidden `not_allowed` for anyone but the buyer
+   * @throws InvalidState `cost_not_released`
+   * @throws Validation `cost_receipt_invalid`
+   */
+  async receipt(
+    actor: Actor,
+    projectId: string,
+    costId: string,
+    input: CostReceiptInput,
+  ): Promise<CostView> {
+    assertWebActor(actor);
+    const { unitOfWork, authz, costs, assets, history, events, clock, logger, maxCents } =
+      this.#deps;
+    const completed = await unitOfWork.run(async () => {
+      const access = await authz.require(actor, projectId, 'cost.read', { forUpdate: true });
+      const cost = await this.#locked(projectId, costId);
+      assertAllowed(actor, access, 'cost.receipt', { createdBy: cost.buyerId });
+      assertReceiptDue(cost);
+      const receipt = parseCostReceipt(cost, input, maxCents);
+      if (receipt.assetId !== null) {
+        const asset = await assets.get(projectId, receipt.assetId);
+        if (asset?.scope !== 'project' || asset.status !== 'ready') throw assetNotFound();
+      }
+      const next = completedCost(cost, receipt, clock.now());
+      await costs.update(next);
+      await history.record(
+        cost,
+        next,
+        { actor },
+        { spentCents: receipt.spentCents, withFile: receipt.assetId !== null },
+      );
+      await events.record({
+        type: 'cost.completed',
+        projectId,
+        actor,
+        audience: { kind: 'members' },
+        payload: {
+          costId,
+          version: next.version,
+          spentCents: receipt.spentCents,
+          currency: next.currency,
+          assetId: receipt.assetId,
+        },
+      });
+      return view(next);
+    });
+    logger.info({ projectId, costId }, 'cost receipt shown');
+    return completed;
+  }
+
+  /**
+   * The cost's history (#44): every change to it, oldest first, with who made it or the rule that
+   * did.
+   *
+   * @throws NotFound `cost_not_found`
+   */
+  async history(actor: Actor, projectId: string, costId: string): Promise<CostChange[]> {
+    const { authz, costs, history } = this.#deps;
+    await authz.require(actor, projectId, 'cost.read');
+    const cost = await costs.get(projectId, costId);
+    if (cost === null) throw costNotFound();
+    return history.of(cost.id);
+  }
+
+  /**
    * The cost approved, once everyone with a share approved its version, and its shares asked for
    * after the unit (#43); else as it is.
    */
   async #approveIfUnanimous(cost: Cost, actor: Actor): Promise<CostView> {
-    const { costs, jobs, events, clock } = this.#deps;
+    const { costs, jobs, history, events, clock } = this.#deps;
     if (!costUnanimous(cost)) return view(cost);
     const approved = approvedCost(cost, actor.userId, clock.now());
     await costs.update(approved);
+    await history.record(cost, approved, { actor });
     await events.record({
       type: 'cost.approved',
       projectId: approved.projectId,

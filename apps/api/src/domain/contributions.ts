@@ -60,6 +60,15 @@ export interface Contribution {
   readonly remindedOn: string | null;
   /** When Troupe stopped asking for it, as its cost ended. */
   readonly cancelledAt: Date | null;
+  /** The transfer that sent what it paid, less Stripe's fee, to the cost's buyer (#44). */
+  readonly transferId: string | null;
+  readonly releasedAt: Date | null;
+  /**
+   * The refund that gave back what it paid, less Stripe's fee, once its cost ended (#44): null
+   * when there was nothing left to give back, or a dispute gave it back instead.
+   */
+  readonly refundId: string | null;
+  readonly refundedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
 }
@@ -92,6 +101,10 @@ export function contributionsOf(cost: Cost, ids: () => string, at: Date): Contri
       paidAt: null,
       remindedOn: null,
       cancelledAt: null,
+      transferId: null,
+      releasedAt: null,
+      refundId: null,
+      refundedAt: null,
       createdAt: at,
       updatedAt: at,
     }));
@@ -219,4 +232,40 @@ export function remindedContribution(
 /** Whether every share a cost asked for is paid. */
 export function allPaid(contributions: readonly Contribution[]): boolean {
   return contributions.every(({ status }) => status === 'paid');
+}
+
+/** Whether Troupe read the charge of the share's payment, which releasing it needs (#44). */
+export function settled(
+  contribution: Contribution,
+): contribution is Contribution & { readonly chargeId: string; readonly feeCents: number } {
+  return contribution.chargeId !== null && contribution.feeCents !== null;
+}
+
+/** The paid share once its money went to the buyer, by `transferId` when there was any (#44). */
+export function releasedContribution(
+  contribution: Contribution,
+  transferId: string | null,
+  at: Date,
+): Contribution {
+  if (contribution.status !== 'paid' || contribution.releasedAt !== null) {
+    throw new Error(`Contribution ${contribution.id} can't be released.`);
+  }
+  return { ...contribution, transferId, releasedAt: at, updatedAt: at };
+}
+
+/** The paid share once what it paid was given back, by `refundId` when there was any (#44). */
+export function refundedContribution(
+  contribution: Contribution,
+  refundId: string | null,
+  at: Date,
+): Contribution {
+  if (contribution.status !== 'paid' || contribution.releasedAt !== null) {
+    throw new Error(`Contribution ${contribution.id} can't be refunded.`);
+  }
+  return { ...contribution, status: 'refunded', refundId, refundedAt: at, updatedAt: at };
+}
+
+/** Whether nothing members paid for an ended cost is still to give back (#44). */
+export function allRefunded(contributions: readonly Contribution[]): boolean {
+  return contributions.every(({ status }) => status !== 'paid');
 }

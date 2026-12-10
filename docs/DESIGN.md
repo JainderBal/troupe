@@ -2920,7 +2920,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§54).
+its column (§55).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3178,7 +3178,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§54);
+application and with its project, each through an index leading with its column (§55);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3265,7 +3265,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§54). `release_day` joins both notification type checks.
+leading with those columns (§55). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3367,7 +3367,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§54). Lists read the
+revision with its submission, through indexes leading with those columns (§55). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3466,10 +3466,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§54). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§55). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§54).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§55).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3606,7 +3606,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§54). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§55). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3780,9 +3780,10 @@ flowchart TD
 | `dispute`, `dispute_fee`          | A dispute's withdrawal, and its fee                                            |
 | `dispute_reversal`, `dispute_fee` | The money reinstated when a dispute is won                                     |
 
-- **Troupe's own movements.** A share of a cost paid in (#43) or released (#44), a cost repaid
-  (#40), and transfers to members and their reversals (#40) will be entries too:
-  `cost_contribution`, `cost_release`, `cost_repaid`, `transfer` and `transfer_reversal`.
+- **Troupe's own movements.** A share of a cost paid in (§53) or released to its buyer (§54) is
+  an entry too, outside any income: `cost_contribution` or `cost_release`. A cost repaid, and
+  transfers to members and their reversals (#40), will be: `cost_repaid`, `transfer` and
+  `transfer_reversal`.
 - **Append-only.** A trigger refuses any update or delete of `ledger_entries`; a correction is a
   new entry. What a project holds is the sum of its entries, in each currency. A project that has
   taken money can't be deleted (409 `project_has_income`).
@@ -3916,7 +3917,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§54); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§55); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4223,7 +4224,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§54).
+`ended_by` doesn't cascade (§55).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4349,7 +4350,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§54).
+keys don't cascade (§55).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4395,7 +4396,7 @@ flowchart TD
 - **The terms.** `purpose` is one line of 1 to 200 characters. `totalCents` is from one unit of the
   currency to `COST_MAX_CENTS`, in whole cents. `deadline`, by when every share is to be paid
   (#43), is 1 to 60 days away. `buyerId`, who pays the vendor and gets the money once it is
-  released (#44), works in the project: whoever proposes it when left out. `receiptRequired` is
+  released (§54), works in the project: whoever proposes it when left out. `receiptRequired` is
   true when left out.
 - **A share each.** The shares name every owner and member once, and nobody still joining (§39),
   who isn't part of costs. They are all amounts in cents, 0 or more, that add up to the total, or
@@ -4423,8 +4424,9 @@ flowchart TD
   a share but the version's own proposer (409 `own_version`), who cancels instead. A reason is 1 to
   1,000 characters (422 `cost_reason_invalid`).
 - **Cancelling.** `POST …/cancel` with `{ reason }` ends a cost whose money isn't released yet:
-  open, approved, or collecting its shares (§53). Whoever proposed it or an owner cancels it (403
-  `not_allowed`). A cost that ended is 409 `cost_ended`.
+  open, approved, collecting its shares (§53), or funded. Whatever members paid for it is given
+  back (§54). Whoever proposed it or an owner cancels it (403 `not_allowed`). A cost released or
+  ended is 409 `cost_ended`.
 - **By hand only.** No Claude Code reads, proposes or decides on a cost: no MCP tool offers one
   yet (#45), an agent token is 401 `agent_token_not_accepted` on these routes as on every REST
   route (§28), and the service refuses any agent with 403 `agent_not_allowed`.
@@ -4439,10 +4441,12 @@ not yet released, in the same unit as the change, by nobody (`decidedBy` null) a
 | --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------- |
 | Someone still joining becomes a member, through new terms (§39) | `member_joined`     | Every one not yet released (§53)                              |
 | An owner or member leaves, or is removed                        | `member_left`       | Every one not yet released (§53)                              |
-| The project is completed (§19)                                  | `project_completed` | Open only: the others are still paid (§53) and released (#44) |
+| The project is completed (§19)                                  | `project_completed` | Open only: the others are still paid (§53) and released (§54) |
 | The project is cancelled, by hand or by the 90-day rule (§51)   | `project_cancelled` | Every one not yet released (§53)                              |
 
-Someone still joining who leaves changes nothing. Deleting a task keeps its costs, without the task
+Troupe also cancels a cost whose deadline passes before everyone paid (`deadline_passed`), and one
+whose buyer can't be paid in time (`buyer_not_ready`), giving back what was paid (§54). Someone
+still joining who leaves changes nothing. Deleting a task keeps its costs, without the task
 (`taskId` null).
 
 | Endpoint                                                   | Who                  | Does                                       |
@@ -4473,7 +4477,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§54).
+buys, approves or decides is a person, so those keys don't cascade (§55).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4489,7 +4493,7 @@ configuration's, permissions' and route matrix's own tests what costs add to the
 
 Once everyone approves a cost (§52), Troupe asks each member for their share, and each pays it on
 Stripe's Checkout page. The money waits in Troupe's own Stripe account until the cost's rules
-release it to whoever buys it, or give it back (#44). It is the members' own money: backers' money
+release it to whoever buys it, or give it back (§54). It is the members' own money: backers' money
 never pays a cost
 ([ADR 0034](adr/0034-shares-paid-through-checkout-held-until-released.md)).
 
@@ -4534,7 +4538,7 @@ flowchart TD
 - **The Checkout.** Payment mode, on Troupe's own account: `Share of <purpose>`, the share's
   amount in the cost's currency, and no Stripe customer, so Stripe asks for an email. The Checkout
   and its payment carry `troupe_contribution_id` and `troupe_cost_id`, and the payment the transfer
-  group `cost_<id>`, for #44 to pay the buyer from. It lasts 24 hours and never past the cost's
+  group `cost_<id>`, for the release to pay the buyer from (§54). It lasts 24 hours and never past the cost's
   deadline, but at least 31 minutes, a minute over the least Stripe allows. Stripe sends the
   member back to `/contributions?paid=1` on the first `WEB_ORIGIN`, or `/contributions` when they
   go back.
@@ -4574,8 +4578,7 @@ Cancelling a cost, by hand or by Troupe (§52), now also ends any cost still col
 (`funding`) or `funded`: in the same unit, each share still asked for is `cancelled`, with
 `cancelledAt`, and a job (`contribution.expire-checkout`) expires its Checkout after the unit. A
 Checkout paid meanwhile is refunded by the settle job, as a payment the share didn't need. Paid
-shares stay `paid` until #44 releases or refunds them. Completing the project keeps the costs
-collecting their shares.
+shares are given back (§54). Completing the project keeps the costs collecting their shares.
 
 | Endpoint                                                  | Who                | Does                                                        |
 | --------------------------------------------------------- | ------------------ | ----------------------------------------------------------- |
@@ -4583,7 +4586,7 @@ collecting their shares.
 | `POST /api/v1/me/contributions/{contributionId}/checkout` | the share's member | `{ url, expiresAt }`: a Checkout to pay it                  |
 
 Each share listed shows its project's title, the cost's purpose, deadline, buyer and status, the
-amount and currency, its status (`requested`, `paid`, `refunded` from #44, or `cancelled`) and
+amount and currency, its status (`requested`, `paid`, `refunded` (§54), or `cancelled`) and
 when it was paid or cancelled. A cost's detail (`GET …/costs/{costId}`, §52) now lists its
 contributions: whose, how much, whether paid and when. Neither shows how anyone paid.
 
@@ -4601,7 +4604,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§54). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§55). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4619,7 +4622,160 @@ Postgres; `src/http/routes/contributions.test.ts` the routes; `src/jobs/contribu
 jobs; and the notifications', emails', activity's, container's, worker's and route matrix's own
 tests what shares add to them.
 
-## 54. Conventions
+## 54. Releasing or refunding costs (#44)
+
+Once everyone has paid their share of a cost (§53), Troupe sends the money to whoever buys it, and
+they show what they spent. A cost that ends before that gives everyone back what they paid. No
+person and no Claude Code moves the money: Troupe's jobs do, by the cost's rules, and every change
+goes in the cost's history
+([ADR 0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)).
+
+```mermaid
+flowchart TD
+  funded["funded: every share paid (§53)"] -->|cost.release| ready{"can the buyer's payout account receive money?"}
+  ready -->|yes| released["released: each share's money, less Stripe's fee, sent to the buyer"]
+  ready -->|not yet| held["held, and the buyer told once"]
+  held -->|their account can receive money| released
+  held -->|still not a week after funding, or by the deadline if later| cancelled
+  released -->|POST …/receipt, by the buyer| completed["completed"]
+  released -->|no receipt two weeks on| overdue["everyone in the project told, once"]
+  unfunded["open, approved or funding"] -->|its deadline passes| cancelled["cancelled"]
+  ended["cancelled by hand, or as the team or project changes (§52)"] --> cancelled
+  cancelled -->|anyone paid| refunding["refunding: each share paid given back, less Stripe's fee"]
+  refunding -->|every share given back| refunded["refunded"]
+```
+
+### Releasing
+
+- **Once the last share is paid.** The unit that funds a cost enqueues `cost.release`, keyed by
+  the cost. While the cost is `funded`, the job checks that the buyer can be paid (below), waits
+  for Stripe to settle each share's payment (§53's settle job runs first: until then the release
+  fails, to run again), then marks the cost `released`, with `releasedAt`, under the project's
+  lock and the cost's (`cost.released`, with how many shares). From then on it can't be
+  cancelled (409 `cost_ended`).
+- **Each share from its own payment.** After that unit, for each paid share not yet sent, Troupe
+  transfers to the buyer's payout account (§48) what Stripe holds of that payment: what the member
+  paid less Stripe's fee, in the currency Stripe settled it in. The transfer draws on the share's
+  own charge (`source_transaction`), so Stripe never sends money it doesn't hold yet. It carries
+  the cost's transfer group, `cost_<id>`, and `troupe_contribution_id` and `troupe_cost_id`. Each
+  is a `cost_release` entry in the ledger (§47), negative, for the buyer, and the share keeps the
+  transfer and `releasedAt`.
+- **Never twice.** A share's transfer has the idempotency key `contribution:<id>:release`. Stripe
+  forgets keys after a day, so the job first lists the cost's transfers by its group, and makes
+  none a share has already. A transfer that fails fails the job, to run again, and the hourly
+  sweep starts it again for any released cost with money still to send.
+- **A buyer who paid it all.** A cost nobody else owed anything for is released at once, with no
+  transfer: the buyer pays the vendor themselves.
+- **A disputed payment.** Of a payment disputed before its transfer, Stripe holds nothing to send:
+  the share counts as released, with no transfer, and the bank decides.
+
+### Held for the buyer
+
+- **A payout account first.** While the buyer's payout account can't receive money (§48), the
+  money stays in Troupe's balance, held for them. The cost keeps `releaseHeldAt`, and the buyer
+  hears once (`cost.release_held`, the notification `cost_release_held`, in the app and by email):
+  what members paid, and the day it's held until, in the project's time zone.
+- **Sent once they can.** An account that becomes `enabled` (`payout_account.updated`) starts the
+  release of every funded cost its person buys, keyed by the cost and the change.
+- **Until when.** A week after the cost was funded (`RELEASE_HOLD_MS`), or its deadline if that is
+  later. After that, the next try cancels the cost (`buyer_not_ready`) and gives back what was
+  paid. The hourly sweep tries each funded cost again, so a hold ends on time without an event.
+
+### Refunds
+
+- **A cost that ends before its release.** Cancelling a cost, by hand or by Troupe (§52), now
+  covers `funded` costs too. A cost with shares paid becomes `refunding` in the same unit, and each
+  paid share gets a `contribution.refund` job after it, keyed by the share. Shares still asked for
+  are cancelled as before (§53). A cost nobody paid for stays `cancelled`.
+- **The deadline.** The hourly sweep cancels each cost still `open`, `approved` or `funding` once
+  its deadline passes (`deadline_passed`), giving back what was paid.
+- **What goes back.** What the member paid, less the part of Stripe's fee it bore, less anything
+  given back already, as backers get (§51): Troupe never pays Stripe's fees. The refund's key
+  names its amount, `contribution:<id>:refund:<amount>`. A disputed payment is left to the bank:
+  the share is refunded with nothing sent. Once Stripe settles the refund, its entries go in the
+  ledger, the share is `refunded` (`contribution.refunded`, with the amount), and the last share
+  makes the cost `refunded`, with `refundedAt` (`cost.refunded`).
+- **Until it goes.** A refund Stripe hasn't settled fails the job, to run again, and the hourly
+  sweep starts again the refund of each share still paid of a cost refunding.
+
+### Receipts
+
+- **The buyer shows what they spent.** `POST /api/v1/projects/{projectId}/costs/{costId}/receipt`
+  with `{ spentCents, assetId?, note? }` completes the cost (`cost.completed`). Only its buyer
+  (403 `not_allowed`), once the money is released (409 `cost_not_released` before, and once a
+  receipt is shown), still in a done or cancelled project, as a receipt can come after.
+- **The receipt.** `spentCents` is in whole cents, from 0 to `COST_MAX_CENTS`: more or less than
+  the cost, if it was. `assetId` is one of the project's own files or links, ready (404
+  `asset_not_found`), needed unless the cost was proposed with `receiptRequired: false`. A note is
+  1 to 1,000 characters. Every rule broken is reported at once: 422 `cost_receipt_invalid`.
+  Deleting the file later keeps the receipt, without it.
+- **Two weeks on.** A buyer who hasn't shown a receipt two weeks after the release
+  (`RECEIPT_DUE_MS`) leaves the hourly sweep to tell everyone in the project, once
+  (`cost.receipt_overdue`, the notification `cost_receipt_overdue`, in the app and by email). The
+  cost keeps `receiptRemindedAt`.
+
+### History
+
+Each change to a cost goes in its history, in the unit that makes it: what it was and became, its
+version, and who made it, from the web or Claude Code, or which rule did. The rules are
+`shares_asked`, `nothing_owed`, `all_paid`, `release_held`, `released`, `receipt_overdue`,
+`refunds_started`, `all_refunded` and each lapse reason. Some changes keep details, such as the
+total proposed, how many shares were released, or what was spent. A cost proposed before
+migration `0050` has history from then.
+
+| Endpoint                                                   | Who             | Does                                         |
+| ---------------------------------------------------------- | --------------- | -------------------------------------------- |
+| `POST /api/v1/projects/{projectId}/costs/{costId}/receipt` | its buyer       | `{ spentCents, assetId?, note? }`: completes |
+| `GET /api/v1/projects/{projectId}/costs/{costId}/history`  | owners, members | `{ items }`: its changes, oldest first       |
+
+A cost now shows `releaseHeldAt`, `releasedAt`, its `receipt` (`assetId`, `spentCents`, `note` and
+`at`), `receiptRemindedAt` and `refundedAt`, and each of its contributions when it was released or
+refunded. The policy (§15) adds `cost.receipt` (owners and members, `own`: the costs they buy, still
+in a done project). Neither route takes an agent token (401 `agent_token_not_accepted`, §28), and
+the service refuses a receipt from any agent with 403 `agent_not_allowed`.
+
+Events, to members, each with the cost and its version: `cost.release_held` (with the buyer,
+purpose, amount, currency and the day it's held until), `cost.released` (with the buyer and how
+many shares), `cost.completed` (with what was spent, the currency and the file),
+`cost.receipt_overdue` (with the purpose and the buyer), `cost.refunded`, and
+`contribution.refunded` (with the member, what went back and the currency). `cost.cancelled` now
+says whether the cost is `cancelled` or `refunding` (`status`). All of them reach the activity
+feed (§20).
+
+| Job                   | When                                                        | Tries                             |
+| --------------------- | ----------------------------------------------------------- | --------------------------------- |
+| `cost.release`        | A cost is funded, or its buyer's account can receive money  | 10, from a minute apart, doubling |
+| `contribution.refund` | A cost with shares paid is cancelled                        | 10, from a minute apart, doubling |
+| `cost.sweep`          | Every hour, at 53 past (`53 * * * *`): restarts both, above | Once: the next run takes over     |
+
+The `cost-releases` consumer starts releases on `payout_account.updated`. The sweep starts a
+release or refund again at most once an hour each, and never calls Stripe itself.
+
+Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
+`cost_changes_cost_idx`, and whose person doesn't cascade (§55). Its checks keep each change by a
+person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
+`release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
+and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
+sweeps. Deleting a receipt's file sets `receipt_asset_id` null, through `costs_receipt_asset_idx`.
+Checks keep a cost released only once funded, held only once funded, completed with what was
+spent, and refunded saying when. `cost_contributions` gains `transfer_id`, `released_at`,
+`refund_id` and `refunded_at`, each transfer and refund one share's. Checks release only a paid
+share whose charge is settled, and keep a refunded share with when. The partial
+`cost_contributions_unreleased_idx` finds the money still to send. Both notification type checks
+take the two new types.
+
+Tests: `src/domain/costs.test.ts` releasing, holds, receipts and refunds;
+`src/domain/contributions.test.ts` a share released or refunded; `src/domain/cost-changes.test.ts`
+the history; `src/domain/ledger.test.ts` what Stripe holds of a payment;
+`test/persistence/costs.*` and `test/persistence/contributions.*` the new columns, the sweeps'
+queries and the history, on memory and Postgres, with Postgres's checks and cascades;
+`src/services/cost-releases.test.ts` releasing, holds, refunds, the sweep, receipts and every
+guard, against a fake Stripe; `src/http/routes/costs.test.ts` the receipt and history routes;
+`src/jobs/costs.test.ts` the jobs and the consumer; `src/infra/stripe.test.ts` and
+`src/infra/stripe.docker.test.ts` transfers; and the notifications', emails', worker's,
+permissions' and route matrix's own tests what releases add to them.
+
+## 55. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -4635,7 +4791,7 @@ tests what shares add to them.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 55. Decision records
+## 56. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -4673,3 +4829,4 @@ tests what shares add to them.
 | [0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md) | Funded projects cancelled by everyone, or the 90-day rule |
 | [0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)            | Shared costs approved by everyone, per version            |
 | [0034](adr/0034-shares-paid-through-checkout-held-until-released.md)         | Shares paid through Checkout, held until released         |
+| [0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)      | Cost money released per share, or refunded less fees      |

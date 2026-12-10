@@ -108,6 +108,7 @@ describe('createContainer', () => {
         ['campaign.sweep', { cron: '*/5 * * * *', payload: {} }],
         ['project.ship-by-sweep', { cron: '17 * * * *', payload: {} }],
         ['contribution.sweep', { cron: '41 * * * *', payload: {} }],
+        ['cost.sweep', { cron: '53 * * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});

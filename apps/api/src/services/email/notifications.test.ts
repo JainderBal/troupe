@@ -9,6 +9,8 @@ import {
   changesRequestedEmail,
   contributionReminderEmail,
   contributionRequestedEmail,
+  costReceiptOverdueEmail,
+  costReleaseHeldEmail,
   mentionEmail,
   payoutAccountNeededEmail,
   projectCancelledEmail,
@@ -342,6 +344,53 @@ describe('notification emails', () => {
     expect(reminded.html).toContain('(Studio &lt;rental&gt;) is still unpaid');
     // Troupe asks, not whoever approved last.
     for (const rendered of [asked, reminded]) expect(rendered.text).not.toContain('Lovelace');
+  });
+
+  it("tells a cost's buyer that Troupe holds the money until they can receive it (#44)", () => {
+    const held = renderEmail(costReleaseHeldEmail, {
+      ...common,
+      url: 'https://app.troupe.test/settings/payouts',
+      purpose: 'Studio <rental>',
+      amount: '$200.00',
+      holdUntil: '2027-03-22',
+    });
+    expect(held.subject).toBe('Members paid $200.00 for Studio <rental>: set up payouts');
+    expect(held.text).toContain(
+      'Everyone on "Spring & Summer" paid their share of a cost you buy: Studio <rental>. Troupe ' +
+        "holds the $200.00 they paid, less Stripe's fees, until your payout account can receive " +
+        'it. Unless it can by 2027-03-22, Troupe cancels the cost and gives the money back.',
+    );
+    expect(held.text).toContain(
+      'Set up your payout account here:\nhttps://app.troupe.test/settings/payouts\n',
+    );
+    expect(held.html).toContain(
+      'paid their share of a cost you buy: Studio &lt;rental&gt;. Troupe holds the ' +
+        '<strong>$200.00</strong> they paid',
+    );
+    expect(held.html).toContain('<a href="https://app.troupe.test/settings/payouts">');
+    expect(held.text).not.toContain('Lovelace');
+  });
+
+  it("tells everyone in a project that a cost's receipt is overdue, its buyer as you (#44)", () => {
+    const overdue = { ...common, purpose: 'Studio <rental>' };
+    const toTeam = renderEmail(costReceiptOverdueEmail, {
+      ...overdue,
+      buyerName: 'Grace <Hopper>',
+    });
+    expect(toTeam.subject).toBe('A receipt is overdue on Spring & Summer');
+    expect(toTeam.text).toContain(
+      'Grace <Hopper> received the money members paid for a cost on "Spring & Summer" (Studio ' +
+        "<rental>) two weeks ago, and hasn't shown what was spent yet. The cost's history shows " +
+        'where its money went.',
+    );
+    expect(toTeam.text).toContain('See it here:\nhttps://app.troupe.test/notifications\n');
+    expect(toTeam.html).toContain('<p>Grace &lt;Hopper&gt; received the money members paid');
+    const toBuyer = renderEmail(costReceiptOverdueEmail, { ...overdue, buyerName: null });
+    expect(toBuyer.text).toContain(
+      'You received the money members paid for a cost on "Spring & Summer" (Studio <rental>) ' +
+        "two weeks ago, and haven't shown what was spent yet.",
+    );
+    for (const rendered of [toTeam, toBuyer]) expect(rendered.text).not.toContain('Lovelace');
   });
 
   it('warns everyone in a funded project of the day Troupe cancels it unless it ships (#99)', () => {

@@ -5,7 +5,9 @@ import { type Cost, DEFAULT_COST_MAX_CENTS } from '../src/domain/costs.js';
 import { fundCostJob } from '../src/jobs/contributions.js';
 import type { Actor } from '../src/domain/users.js';
 import { PostgresAgreementRepository } from '../src/infra/db/agreement-repository.js';
+import { PostgresAssetRepository } from '../src/infra/db/asset-repository.js';
 import { PostgresContributionRepository } from '../src/infra/db/contribution-repository.js';
+import { PostgresCostChangeRepository } from '../src/infra/db/cost-change-repository.js';
 import { PostgresCostRepository } from '../src/infra/db/cost-repository.js';
 import { PostgresOutboxRepository } from '../src/infra/db/outbox-repository.js';
 import {
@@ -19,6 +21,7 @@ import { MemoryJobQueue } from '../src/infra/memory-job-queue.js';
 import { UuidV7Generator } from '../src/infra/uuid-v7.js';
 import { Authz } from '../src/services/authz.js';
 import { ContributionCanceller } from '../src/services/contributions.js';
+import { CostHistory } from '../src/services/cost-history.js';
 import { CostService } from '../src/services/costs.js';
 import { EventRecorder } from '../src/services/events.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
@@ -71,6 +74,7 @@ async function proposed() {
   const costs = new HeldCosts(unitOfWork);
   const contributions = new PostgresContributionRepository(unitOfWork);
   const jobs = new MemoryJobQueue({ clock, ids, logger: silentLogger, queues: [fundCostJob] });
+  const history = new CostHistory({ changes: new PostgresCostChangeRepository(unitOfWork), ids });
   const service = new CostService({
     unitOfWork,
     authz: new Authz({ projects, memberships }),
@@ -80,8 +84,10 @@ async function proposed() {
     agreements: new PostgresAgreementRepository(unitOfWork),
     maxCents: DEFAULT_COST_MAX_CENTS,
     contributions,
-    canceller: new ContributionCanceller({ contributions, jobs }),
+    canceller: new ContributionCanceller({ costs, contributions, jobs, history }),
     jobs,
+    history,
+    assets: new PostgresAssetRepository(unitOfWork),
     ids,
     events: new EventRecorder({ outbox: new PostgresOutboxRepository(unitOfWork), ids, clock }),
     clock,

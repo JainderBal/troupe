@@ -285,6 +285,40 @@ export interface RefundRecord {
 }
 
 /**
+ * Money sent from Troupe's own account to a member's payout account (#44): what a charge brought
+ * in, sent on as soon as it is paid, even before Stripe makes it available.
+ */
+export interface NewTransfer {
+  /** `acct_…`: the member's connected account. */
+  readonly destination: string;
+  /** In the currency the charge settled in: at most what Stripe holds of it. */
+  readonly amountCents: number;
+  /** Lowercase: the charge's settlement currency. */
+  readonly currency: string;
+  /** `ch_…`: the charge whose money it sends. */
+  readonly sourceChargeId: string;
+  /** Groups the transfers that pay one thing, such as `cost_<id>`. */
+  readonly group: string;
+  /** Troupe's ids. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** The same key makes the same transfer, so a retry never sends twice. */
+  readonly idempotencyKey: string;
+}
+
+export interface TransferRecord {
+  /** `tr_…` */
+  readonly id: string;
+  readonly amountCents: number;
+  /** Lowercase, as the provider gives it. */
+  readonly currency: string;
+  /** `txn_…`: what it took from Troupe's own balance, which the ledger records. */
+  readonly balanceTransactionId: string;
+  /** Troupe's ids, as it was made with them. */
+  readonly metadata: Readonly<Record<string, string>>;
+  readonly createdAt: Date;
+}
+
+/**
  * Calls to the payment provider: Stripe, in test mode only. None is made inside a unit of work,
  * so a slow or failing call holds no lock and has nothing to roll back. Features add the calls
  * they make (#37 onwards), each with contract tests against stripe-mock.
@@ -355,4 +389,11 @@ export interface Payments {
   expireCheckoutSession(sessionId: string): Promise<string | null>;
   /** Gives money back from a payment (#98, #99). */
   refundPayment(refund: NewRefund): Promise<RefundRecord>;
+  /** Sends what a charge brought in to a member's payout account (#44). */
+  createTransfer(transfer: NewTransfer): Promise<TransferRecord>;
+  /**
+   * The transfers made in a group, newest first: up to 100, more than one cost ever makes. Stripe
+   * forgets an idempotency key after a day, so a retry looks here before it sends anything again.
+   */
+  listTransfers(group: string): Promise<TransferRecord[]>;
 }

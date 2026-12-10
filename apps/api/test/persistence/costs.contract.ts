@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { CostChange } from '../../src/domain/cost-changes.js';
 import type { Cost, CostStatus } from '../../src/domain/costs.js';
 import type { Task } from '../../src/domain/tasks.js';
+import type { CostChangeRepository } from '../../src/repositories/cost-changes.js';
 import type { CostQuery, CostRepository } from '../../src/repositories/costs.js';
 import type { ProjectRepository } from '../../src/repositories/projects.js';
 import type { TaskRepository } from '../../src/repositories/tasks.js';
@@ -10,6 +12,8 @@ import type { UserRepository } from '../../src/repositories/users.js';
 
 export interface CostHarness {
   readonly costs: CostRepository;
+  /** Each cost's history (#44). */
+  readonly changes: CostChangeRepository;
   readonly unitOfWork: UnitOfWork;
   /** For the projects and tasks costs are for, and the people who share them. */
   readonly projects: ProjectRepository;
@@ -133,6 +137,11 @@ export function costContract(name: string, create: () => Promise<CostHarness>): 
         reason: null,
         lapseReason: null,
         fundedAt: null,
+        releaseHeldAt: null,
+        releasedAt: null,
+        receipt: null,
+        receiptRemindedAt: null,
+        refundedAt: null,
         createdAt: minutes(minute),
         updatedAt: minutes(minute),
         ...rest,
@@ -143,6 +152,21 @@ export function costContract(name: string, create: () => Promise<CostHarness>): 
       const ended = status === 'open' ? {} : { decidedBy: ada, decidedAt: minutes(30) };
       const reason = status === 'declined' || status === 'cancelled' ? { reason: 'No.' } : {};
       return { ...cost, status, ...ended, ...reason, updatedAt: minutes(30) };
+    }
+
+    /** The cost approved, then funded 40 minutes in (#43). */
+    function funded(cost: Cost): Cost {
+      return { ...inStatus(cost, 'funded'), fundedAt: minutes(40), updatedAt: minutes(40) };
+    }
+
+    /** The cost funded, then its money released to its buyer `minute` minutes in (#44). */
+    function released(cost: Cost, minute: number): Cost {
+      return {
+        ...funded(cost),
+        status: 'released',
+        releasedAt: minutes(minute),
+        updatedAt: minutes(minute),
+      };
     }
 
     beforeEach(async () => {
@@ -333,6 +357,150 @@ export function costContract(name: string, create: () => Promise<CostHarness>): 
       await run(() => harness.costs.insert(cost));
       await run(() => harness.tasks.delete(projectId, taskId));
       expect(await harness.costs.get(projectId, cost.id)).toEqual({ ...cost, taskId: null });
+    });
+
+    it('keeps where its money went: held, released, its receipt and reminder, or refunds (#44)', async () => {
+      const cost = funded(proposed());
+      const other = funded(proposed({ minute: 1 }));
+      await run(async () => {
+        await harness.costs.insert(cost);
+        await harness.costs.insert(other);
+      });
+      const held = { ...cost, releaseHeldAt: minutes(41), updatedAt: minutes(41) };
+      const completed: Cost = {
+        ...released(held, 45),
+        status: 'completed',
+        receiptRemindedAt: minutes(60),
+        receipt: { assetId: null, spentCents: 29_000, note: 'Paid at the door.', at: minutes(80) },
+        updatedAt: minutes(80),
+      };
+      for (const next of [held, released(held, 45), completed]) {
+        await run(() => harness.costs.update(next));
+        expect(await harness.costs.get(projectId, cost.id)).toEqual(next);
+      }
+      const refunding: Cost = {
+        ...other,
+        status: 'refunding',
+        decidedBy: null,
+        decidedAt: minutes(50),
+        lapseReason: 'buyer_not_ready',
+        releaseHeldAt: minutes(41),
+        updatedAt: minutes(50),
+      };
+      const refunded: Cost = { ...refunding, status: 'refunded', refundedAt: minutes(90) };
+      for (const next of [refunding, refunded]) {
+        await run(() => harness.costs.update(next));
+        expect(await harness.costs.get(projectId, other.id)).toEqual(next);
+      }
+    });
+
+    it("keeps each cost's history in the order it was made, only in a unit of work (#44)", async () => {
+      const cost = proposed();
+      const other = proposed({ minute: 1 });
+      await run(async () => {
+        await harness.costs.insert(cost);
+        await harness.costs.insert(other);
+      });
+      const change = (overrides: Partial<CostChange>): CostChange => ({
+        id: nextId(),
+        costId: cost.id,
+        from: null,
+        to: 'open',
+        version: 1,
+        by: { userId: grace, via: 'claude_code' },
+        rule: null,
+        details: { totalCents: 30_000 },
+        at: minutes(0),
+        ...overrides,
+      });
+      const opened = change({});
+      const approved = change({
+        from: 'open',
+        to: 'approved',
+        by: { userId: linus, via: 'web' },
+        details: {},
+        at: minutes(5),
+      });
+      const funded = change({
+        from: 'approved',
+        to: 'funded',
+        by: null,
+        rule: 'nothing_owed',
+        details: { shares: 0, held: false, note: null },
+        at: minutes(5),
+      });
+      await expect(harness.changes.insert(opened)).rejects.toBeInstanceOf(UnitOfWorkRequiredError);
+      await run(async () => {
+        for (const made of [funded, change({ costId: other.id }), approved, opened]) {
+          await harness.changes.insert(made);
+        }
+      });
+      expect(await harness.changes.ofCost(cost.id)).toEqual([opened, approved, funded]);
+      expect(await harness.changes.ofCost(nextId())).toEqual([]);
+    });
+
+    it('lists the costs not yet funded past their deadline, soonest first, up to a limit (#44)', async () => {
+      const costs = [
+        proposed({ minute: 1, deadline: minutes(100) }),
+        inStatus(proposed({ minute: 2, deadline: minutes(50) }), 'approved'),
+        inStatus(
+          {
+            ...proposed({ minute: 3, deadline: minutes(60) }),
+            projectId: await project(),
+            taskId: null,
+          },
+          'funding',
+        ),
+        funded(proposed({ minute: 4, deadline: minutes(10) })),
+        inStatus(proposed({ minute: 5, deadline: minutes(10) }), 'cancelled'),
+        proposed({ minute: 6, deadline: minutes(1_000) }),
+      ];
+      await run(async () => {
+        for (const cost of costs) await harness.costs.insert(cost);
+      });
+      expect(await harness.costs.pastDeadline(minutes(100), 10)).toEqual([
+        costs[1],
+        costs[2],
+        costs[0],
+      ]);
+      expect(await harness.costs.pastDeadline(minutes(100), 2)).toEqual([costs[1], costs[2]]);
+      expect(await harness.costs.pastDeadline(minutes(99), 10)).toEqual([costs[1], costs[2]]);
+    });
+
+    it('lists the costs someone buys in a status, across projects, oldest first (#44)', async () => {
+      const costs = [
+        funded(proposed({ minute: 2 })),
+        funded({ ...proposed({ minute: 1 }), projectId: await project(), taskId: null }),
+        proposed({ minute: 0 }),
+        funded({ ...proposed({ minute: 3 }), buyerId: linus }),
+      ];
+      await run(async () => {
+        for (const cost of costs) await harness.costs.insert(cost);
+      });
+      expect(await harness.costs.boughtBy(grace, 'funded')).toEqual([costs[1], costs[0]]);
+      expect(await harness.costs.boughtBy(grace, 'open')).toEqual([costs[2]]);
+      expect(await harness.costs.boughtBy(linus, 'funded')).toEqual([costs[3]]);
+      expect(await harness.costs.boughtBy(ada, 'funded')).toEqual([]);
+    });
+
+    it('lists released costs whose receipt is overdue, oldest release first, until members hear (#44)', async () => {
+      const costs = [
+        released(proposed({ minute: 1 }), 50),
+        released({ ...proposed({ minute: 2 }), projectId: await project(), taskId: null }, 45),
+        { ...released(proposed({ minute: 3 }), 41), receiptRemindedAt: minutes(60) },
+        released(proposed({ minute: 4 }), 70),
+        {
+          ...released(proposed({ minute: 5 }), 42),
+          status: 'completed' as const,
+          receipt: { assetId: null, spentCents: 0, note: null, at: minutes(43) },
+        },
+      ];
+      await run(async () => {
+        for (const cost of costs) await harness.costs.insert(cost);
+      });
+      expect(await harness.costs.receiptsOverdue(minutes(50), 10)).toEqual([costs[1], costs[0]]);
+      expect(await harness.costs.receiptsOverdue(minutes(50), 1)).toEqual([costs[1]]);
+      expect(await harness.costs.receiptsOverdue(minutes(44), 10)).toEqual([]);
     });
   });
 }

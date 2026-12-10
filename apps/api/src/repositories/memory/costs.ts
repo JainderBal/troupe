@@ -1,4 +1,4 @@
-import { type Cost, type CostStatus, costUnreleased } from '../../domain/costs.js';
+import { type Cost, type CostStatus, costLapses, costUnreleased } from '../../domain/costs.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import { type CostQuery, type CostRepository, newestCostsFirst } from '../costs.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
@@ -81,6 +81,48 @@ export class MemoryCostRepository implements CostRepository {
         .all()
         .filter((cost) => cost.status === status)
         .sort((a, b) => newestCostsFirst(b, a))
+        .slice(0, limit),
+    );
+  }
+
+  pastDeadline(now: Date, limit: number): Promise<Cost[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((cost) => costLapses(cost, 'deadline_passed') && cost.deadline <= now)
+        .sort(
+          (a, b) =>
+            a.deadline.getTime() - b.deadline.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
+        .slice(0, limit),
+    );
+  }
+
+  boughtBy(userId: string, status: CostStatus): Promise<Cost[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((cost) => cost.buyerId === userId && cost.status === status)
+        .sort((a, b) => newestCostsFirst(b, a)),
+    );
+  }
+
+  receiptsOverdue(releasedBefore: Date, limit: number): Promise<Cost[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (cost) =>
+            cost.status === 'released' &&
+            cost.receiptRemindedAt === null &&
+            cost.releasedAt !== null &&
+            cost.releasedAt <= releasedBefore,
+        )
+        .sort(
+          (a, b) =>
+            a.releasedAt!.getTime() - b.releasedAt!.getTime() ||
+            (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+        )
         .slice(0, limit),
     );
   }

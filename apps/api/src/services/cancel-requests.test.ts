@@ -748,8 +748,8 @@ describe('CancelRequestService', () => {
         });
       }
       expect(events('cost.cancelled').map(({ payload }) => payload)).toEqual([
-        { costId: open.id, version: 1, lapseReason: 'project_cancelled' },
-        { costId: approved.id, version: 1, lapseReason: 'project_cancelled' },
+        { costId: open.id, version: 1, lapseReason: 'project_cancelled', status: 'cancelled' },
+        { costId: approved.id, version: 1, lapseReason: 'project_cancelled', status: 'cancelled' },
       ]);
     });
   });

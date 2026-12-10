@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { Contribution } from '../src/domain/contributions.js';
 import type { Cost } from '../src/domain/costs.js';
 import { PostgresContributionRepository } from '../src/infra/db/contribution-repository.js';
+import { PostgresCostChangeRepository } from '../src/infra/db/cost-change-repository.js';
 import { PostgresCostRepository } from '../src/infra/db/cost-repository.js';
 import { PostgresLedgerRepository } from '../src/infra/db/ledger-repository.js';
 import { PostgresOutboxRepository } from '../src/infra/db/outbox-repository.js';
@@ -20,7 +21,9 @@ import {
   fundCostJob,
   settleContributionJob,
 } from '../src/jobs/contributions.js';
+import { releaseCostJob } from '../src/jobs/costs.js';
 import { ContributionService } from '../src/services/contributions.js';
+import { CostHistory } from '../src/services/cost-history.js';
 import { EventRecorder } from '../src/services/events.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
 import { silentLogger } from '../src/testing/memory-logger.js';
@@ -77,7 +80,7 @@ async function collecting() {
     clock,
     ids,
     logger: silentLogger,
-    queues: [fundCostJob, settleContributionJob, expireContributionCheckoutJob],
+    queues: [fundCostJob, settleContributionJob, expireContributionCheckoutJob, releaseCostJob],
   });
   const service = new ContributionService({
     unitOfWork,
@@ -87,6 +90,7 @@ async function collecting() {
     ledger: new PostgresLedgerRepository(unitOfWork),
     payments: stripe,
     jobs,
+    history: new CostHistory({ changes: new PostgresCostChangeRepository(unitOfWork), ids }),
     ids,
     events: new EventRecorder({ outbox: new PostgresOutboxRepository(unitOfWork), ids, clock }),
     clock,
@@ -133,6 +137,11 @@ async function collecting() {
     reason: null,
     lapseReason: null,
     fundedAt: null,
+    releaseHeldAt: null,
+    releasedAt: null,
+    receipt: null,
+    receiptRemindedAt: null,
+    refundedAt: null,
     createdAt: at,
     updatedAt: at,
   };
@@ -210,6 +219,10 @@ async function collecting() {
         paidAt: null,
         remindedOn: null,
         cancelledAt: null,
+        transferId: null,
+        releasedAt: null,
+        refundId: null,
+        refundedAt: null,
         createdAt: at,
         updatedAt: at,
       }),

@@ -1,11 +1,14 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { COST_RULES, type CostChange } from '../../domain/cost-changes.js';
 import {
   COST_LAPSE_REASONS,
   COST_STATUSES,
   type CostShareInput,
   MAX_COST_PURPOSE_LENGTH,
   MAX_COST_REASON_LENGTH,
+  MAX_COST_RECEIPT_NOTE_LENGTH,
 } from '../../domain/costs.js';
+import { ACTOR_CHANNELS } from '../../domain/users.js';
 import { MAX_MEMBERS } from '../../domain/invitations.js';
 import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import { TOTAL_BPS } from '../../domain/split.js';
@@ -32,6 +35,26 @@ const CostApprovalSchema = z
     at: z.iso.datetime(),
   })
   .openapi('CostApproval');
+
+const CostReceiptSchema = z
+  .object({
+    assetId: z
+      .uuid()
+      .nullable()
+      .openapi({
+        description:
+          "The receipt: one of the project's files or links. Null when the cost needs none and " +
+          'its buyer showed none, or once the file is deleted.',
+      }),
+    spentCents: z.number().int().openapi({
+      description: "What the buyer says they spent, in cents of the cost's currency.",
+    }),
+    note: z.string().nullable().openapi({ description: 'What the buyer wrote with it.' }),
+    at: z.iso.datetime(),
+  })
+  .openapi('CostReceipt', {
+    description: 'What the buyer showed they spent of the money released to them (#44).',
+  });
 
 const CostSchema = z
   .object({
@@ -73,9 +96,13 @@ const CostSchema = z
       description:
         '`open` while everyone with a share decides; `approved` once all of them approved the ' +
         'same version, after which it stays as it is; `funding` once Troupe asked each of them ' +
-        'but its buyer for their share (#43); `funded` once every share is paid; `declined` by ' +
-        'one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team ' +
-        'changed or the project ended.',
+        'but its buyer for their share (#43); `funded` once every share is paid; `released` ' +
+        "once Troupe sent what they paid, less Stripe's fees, to its buyer (#44); `completed` " +
+        'once the buyer showed what they spent. `declined` by one of them; `cancelled` by ' +
+        'whoever proposed it, an owner, or Troupe when the team changed, the project ended, its ' +
+        "deadline passed before everyone paid, or its buyer couldn't be paid in time; then " +
+        "`refunding` while Troupe gives back what members paid, less Stripe's fees, and " +
+        '`refunded` once it has.',
     }),
     decidedBy: z
       .uuid()
@@ -96,10 +123,37 @@ const CostSchema = z
       .openapi({
         description:
           'Why Troupe cancelled it: someone joined or left the work, or the project was ' +
-          'completed while it was open, or cancelled.',
+          'completed while it was open, or cancelled; its deadline passed before everyone paid; ' +
+          "or its buyer's payout account couldn't receive the money in time (#44).",
       }),
     fundedAt: z.iso.datetime().nullable().openapi({
       description: 'When the last share was paid, or when it was approved with none to pay.',
+    }),
+    releaseHeldAt: z.iso
+      .datetime()
+      .nullable()
+      .openapi({
+        description:
+          "When Troupe first held the money for its buyer, whose payout account couldn't receive " +
+          'it yet: it is cancelled unless the account can a week after funding, or by the ' +
+          'deadline if later.',
+      }),
+    releasedAt: z.iso.datetime().nullable().openapi({
+      description: "When Troupe released the money to its buyer: it can't be cancelled after.",
+    }),
+    receipt: CostReceiptSchema.nullable().openapi({
+      description: 'Once completed: what the buyer showed they spent.',
+    }),
+    receiptRemindedAt: z.iso
+      .datetime()
+      .nullable()
+      .openapi({
+        description:
+          "When everyone heard that its buyer hadn't shown what they spent, 14 days after the " +
+          'release: once only.',
+      }),
+    refundedAt: z.iso.datetime().nullable().openapi({
+      description: 'When everything members paid for it was given back.',
     }),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -117,9 +171,15 @@ const CostContributionSchema = z
     status: z.enum(CONTRIBUTION_STATUSES).openapi({
       description:
         '`requested` until they pay it; `paid`; `cancelled` when the cost ended before they ' +
-        'paid; `refunded` once what they paid went back to them.',
+        "paid; `refunded` once what they paid went back to them, less Stripe's fee.",
     }),
     paidAt: z.iso.datetime().nullable(),
+    releasedAt: z.iso.datetime().nullable().openapi({
+      description: "When what they paid, less Stripe's fee, went to the cost's buyer (#44).",
+    }),
+    refundedAt: z.iso.datetime().nullable().openapi({
+      description: "When what they paid, less Stripe's fee, went back to them (#44).",
+    }),
   })
   .openapi('CostContribution', {
     description: 'Who was asked for their share, and whether they paid it: never how they paid.',
@@ -245,6 +305,67 @@ const CostDeclineSchema = z
   .openapi('CostDecline');
 
 const CostCancelSchema = z.strictObject({ reason: reasonField }).openapi('CostCancel');
+
+const CostReceiptInputSchema = z
+  .strictObject({
+    assetId: z
+      .uuid()
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "The receipt: one of the project's files or links, added first. Needed when the cost " +
+          'needs a receipt (422 `cost_receipt_invalid`); 404 `asset_not_found` for none.',
+      }),
+    spentCents: z.number().int().openapi({
+      description:
+        "What you spent, in cents of the cost's currency: from 0 up to the most a cost is.",
+    }),
+    note: z
+      .string()
+      .nullable()
+      .optional()
+      .openapi({
+        description: `Anything to say with it: 1 to ${String(MAX_COST_RECEIPT_NOTE_LENGTH)} characters.`,
+      }),
+  })
+  .openapi('CostReceiptInput');
+
+const CostChangeSchema = z
+  .object({
+    id: z.uuid(),
+    from: z
+      .enum(COST_STATUSES)
+      .nullable()
+      .openapi({ description: 'What it was before; null when it was proposed.' }),
+    to: z.enum(COST_STATUSES),
+    version: z.number().int().openapi({ description: 'Its version after the change.' }),
+    by: z
+      .object({ userId: z.uuid(), via: z.enum(ACTOR_CHANNELS) })
+      .nullable()
+      .openapi({ description: "Who changed it, and how; null when one of Troupe's rules did." }),
+    rule: z
+      .enum(COST_RULES)
+      .nullable()
+      .openapi({
+        description:
+          'The rule that changed it, when nobody did: `shares_asked`, `nothing_owed`, ' +
+          '`all_paid`, `release_held`, `released`, `receipt_overdue`, `refunds_started`, ' +
+          '`all_refunded`, or why Troupe cancelled it.',
+      }),
+    details: z
+      .record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.null()]))
+      .openapi({ description: 'Small facts about the change, such as amounts: never money ids.' }),
+    at: z.iso.datetime(),
+  })
+  .openapi('CostChange', {
+    description:
+      "One change in a cost's history (#44): by a person, by hand, or by one of Troupe's rules.",
+  });
+
+const CostHistorySchema = z
+  .object({ items: z.array(CostChangeSchema) })
+  .openapi('CostHistory', { description: 'Every change to a cost, oldest first.' });
 
 const ProjectParamsSchema = z.object({
   projectId: z.uuid().openapi({ param: { name: 'projectId', in: 'path' } }),
@@ -393,8 +514,58 @@ const cancelCost = createRoute({
   },
 });
 
+const showReceipt = createRoute({
+  method: 'post',
+  path: `${PATH}/{costId}/receipt`,
+  tags: ['Costs'],
+  summary: 'Show what you spent of a released cost',
+  description:
+    'Only its buyer (403 `not_allowed` for anyone else), once Troupe released the money to them ' +
+    '(409 `cost_not_released` before, and once a receipt is shown): what they spent, the ' +
+    "receipt, from the project's files or links, unless the cost needs none, and a note. The " +
+    'cost is completed. Still allowed once the project is done or cancelled, as a receipt can ' +
+    `come after. ${BY_HAND}`,
+  request: { params: CostParamsSchema, body: jsonBody(CostReceiptInputSchema) },
+  responses: {
+    200: costResponse('The completed cost.'),
+    ...WRITE_PROBLEMS,
+  },
+});
+
+const costHistory = createRoute({
+  method: 'get',
+  path: `${PATH}/{costId}/history`,
+  tags: ['Costs'],
+  summary: "A shared cost's history",
+  description:
+    'For everyone who works in the project: every change to the cost, oldest first, with who ' +
+    "made it or the rule that did. Troupe's rules move the money; people only propose, answer, " +
+    'cancel before the release, and show receipts. 404 `cost_not_found` for none by that id.',
+  request: { params: CostParamsSchema },
+  responses: {
+    200: {
+      description: "The cost's history.",
+      content: { 'application/json': { schema: CostHistorySchema } },
+    },
+    ...problemResponses(400, 401, 403, 404, 429, 502),
+  },
+});
+
 function iso(at: Date | null): string | null {
   return at?.toISOString() ?? null;
+}
+
+function toChange(change: CostChange): z.infer<typeof CostChangeSchema> {
+  return {
+    id: change.id,
+    from: change.from,
+    to: change.to,
+    version: change.version,
+    by: change.by === null ? null : { userId: change.by.userId, via: change.by.via },
+    rule: change.rule,
+    details: { ...change.details },
+    at: change.at.toISOString(),
+  };
 }
 
 function toCost({ cost, awaiting }: CostView): z.infer<typeof CostSchema> {
@@ -420,6 +591,19 @@ function toCost({ cost, awaiting }: CostView): z.infer<typeof CostSchema> {
     reason: cost.reason,
     lapseReason: cost.lapseReason,
     fundedAt: iso(cost.fundedAt),
+    releaseHeldAt: iso(cost.releaseHeldAt),
+    releasedAt: iso(cost.releasedAt),
+    receipt:
+      cost.receipt === null
+        ? null
+        : {
+            assetId: cost.receipt.assetId,
+            spentCents: cost.receipt.spentCents,
+            note: cost.receipt.note,
+            at: cost.receipt.at.toISOString(),
+          },
+    receiptRemindedAt: iso(cost.receiptRemindedAt),
+    refundedAt: iso(cost.refundedAt),
     createdAt: cost.createdAt.toISOString(),
     updatedAt: cost.updatedAt.toISOString(),
   };
@@ -428,11 +612,13 @@ function toCost({ cost, awaiting }: CostView): z.infer<typeof CostSchema> {
 function toCostDetail(detail: CostDetailView): z.infer<typeof CostDetailSchema> {
   return {
     ...toCost(detail),
-    contributions: detail.contributions.map(({ userId, amountCents, status, paidAt }) => ({
-      userId,
-      amountCents,
-      status,
-      paidAt: iso(paidAt),
+    contributions: detail.contributions.map((contribution) => ({
+      userId: contribution.userId,
+      amountCents: contribution.amountCents,
+      status: contribution.status,
+      paidAt: iso(contribution.paidAt),
+      releasedAt: iso(contribution.releasedAt),
+      refundedAt: iso(contribution.refundedAt),
     })),
   };
 }
@@ -446,7 +632,10 @@ function shareOf(share: z.infer<typeof CostShareInputSchema>): CostShareInput {
   };
 }
 
-/** Shared costs (#42): proposed for tasks, and approved by everyone, by hand. */
+/**
+ * Shared costs (#42): proposed for tasks, and approved by everyone, by hand; their receipts and
+ * history (#44).
+ */
 export function registerCostRoutes(app: OpenAPIHono<AppEnv>, costs: CostService): void {
   app.openapi(listCosts, async (c) => {
     const page = await costs.list(actorOf(c), c.req.valid('param').projectId, c.req.valid('query'));
@@ -503,5 +692,22 @@ export function registerCostRoutes(app: OpenAPIHono<AppEnv>, costs: CostService)
     const { projectId, costId } = c.req.valid('param');
     const view = await costs.cancel(actorOf(c), projectId, costId, c.req.valid('json'));
     return c.json(toCost(view), 200);
+  });
+
+  app.openapi(showReceipt, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    const { assetId, spentCents, note } = c.req.valid('json');
+    const view = await costs.receipt(actorOf(c), projectId, costId, {
+      spentCents,
+      ...(assetId === undefined ? {} : { assetId }),
+      ...(note === undefined ? {} : { note }),
+    });
+    return c.json(toCost(view), 200);
+  });
+
+  app.openapi(costHistory, async (c) => {
+    const { projectId, costId } = c.req.valid('param');
+    const changes = await costs.history(actorOf(c), projectId, costId);
+    return c.json({ items: changes.map(toChange) }, 200);
   });
 }

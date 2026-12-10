@@ -53,6 +53,8 @@ import {
   campaignEndedEmail,
   contributionReminderEmail,
   contributionRequestedEmail,
+  costReceiptOverdueEmail,
+  costReleaseHeldEmail,
   cancelRequestedEmail,
   changesRequestedEmail,
   mentionEmail,
@@ -528,6 +530,27 @@ export class NotificationService {
             : contributionReminderEmail;
         return (await email.queue({ to, template, data })).queued;
       }
+      case 'cost_release_held': {
+        const { purpose, amountCents, currency, holdUntil } = content.data;
+        const data = {
+          ...common,
+          url: payoutSettingsUrl(webUrl),
+          purpose,
+          amount: formatMoney(amountCents, currency),
+          holdUntil,
+        };
+        return (await email.queue({ to, template: costReleaseHeldEmail, data })).queued;
+      }
+      case 'cost_receipt_overdue': {
+        const { purpose, buyerId } = content.data;
+        const buyer = buyerId === person.id ? null : await users.get(buyerId);
+        const data = {
+          ...common,
+          purpose,
+          buyerName: buyerId === person.id ? null : (buyer?.displayName ?? 'Its buyer'),
+        };
+        return (await email.queue({ to, template: costReceiptOverdueEmail, data })).queued;
+      }
     }
   }
 
@@ -591,6 +614,10 @@ function shownActor(notification: Notification, actor: User | null): User | null
     // Troupe asks them for their share of a cost, and reminds them (#43).
     case 'contribution_requested':
     case 'contribution_reminder':
+      return null;
+    // Troupe holds a cost's money for its buyer, and tells everyone a receipt is overdue (#44).
+    case 'cost_release_held':
+    case 'cost_receipt_overdue':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':

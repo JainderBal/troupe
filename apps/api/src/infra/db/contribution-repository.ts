@@ -1,10 +1,10 @@
-import { and, asc, desc, eq, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Contribution } from '../../domain/contributions.js';
 import type {
   ContributionQuery,
   ContributionRepository,
 } from '../../repositories/contributions.js';
-import { costContributions } from './schema/costs.js';
+import { costContributions, costs } from './schema/costs.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 /** Contributions to costs (#43) in Postgres. */
@@ -78,5 +78,23 @@ export class PostgresContributionRepository implements ContributionRepository {
       .where(eq(costContributions.status, 'requested'))
       .orderBy(asc(costContributions.createdAt), asc(costContributions.id))
       .limit(limit);
+  }
+
+  async awaitingRelease(limit: number): Promise<Contribution[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({ contribution: costContributions })
+      .from(costContributions)
+      .innerJoin(costs, eq(costs.id, costContributions.costId))
+      .where(
+        and(
+          eq(costContributions.status, 'paid'),
+          isNull(costContributions.releasedAt),
+          inArray(costs.status, ['released', 'completed']),
+        ),
+      )
+      .orderBy(asc(costContributions.createdAt), asc(costContributions.id))
+      .limit(limit);
+    return rows.map(({ contribution }) => contribution);
   }
 }

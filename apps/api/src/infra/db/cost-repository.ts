@@ -1,10 +1,36 @@
-import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, lte, type SQL, sql } from 'drizzle-orm';
 import { type Cost, type CostStatus, UNRELEASED_COST_STATUSES } from '../../domain/costs.js';
 import type { CostQuery, CostRepository } from '../../repositories/costs.js';
 import { costApprovals, costShares, costs } from './schema/costs.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 type CostRow = typeof costs.$inferSelect;
+
+/** The costs not yet funded, which a deadline that passes cancels (#44). */
+const UNFUNDED_STATUSES: readonly CostStatus[] = ['open', 'approved', 'funding'];
+
+/** A cost's own row: its receipt in its columns, its shares and approvals in their tables. */
+function toRow(cost: Cost): typeof costs.$inferInsert {
+  const { shares: _shares, approvals: _approvals, receipt, ...row } = cost;
+  return {
+    ...row,
+    receiptAssetId: receipt?.assetId ?? null,
+    spentCents: receipt?.spentCents ?? null,
+    receiptNote: receipt?.note ?? null,
+    completedAt: receipt?.at ?? null,
+  };
+}
+
+function fromRow(row: CostRow): Omit<Cost, 'shares' | 'approvals'> {
+  const { receiptAssetId, spentCents, receiptNote, completedAt, ...cost } = row;
+  return {
+    ...cost,
+    receipt:
+      completedAt === null || spentCents === null
+        ? null
+        : { assetId: receiptAssetId, spentCents, note: receiptNote, at: completedAt },
+  };
+}
 
 /** Shared costs in Postgres, with their shares and every version's approvals. */
 export class PostgresCostRepository implements CostRepository {
@@ -15,14 +41,13 @@ export class PostgresCostRepository implements CostRepository {
   }
 
   async insert(cost: Cost): Promise<void> {
-    const { shares: _shares, approvals: _approvals, ...row } = cost;
-    await this.#uow.transaction('CostRepository.insert').insert(costs).values(row);
+    await this.#uow.transaction('CostRepository.insert').insert(costs).values(toRow(cost));
     await this.#share(cost);
     await this.#approve(cost);
   }
 
   async update(cost: Cost): Promise<void> {
-    const { id, shares: _shares, approvals: _approvals, ...changes } = cost;
+    const { id, ...changes } = toRow(cost);
     const tx = this.#uow.transaction('CostRepository.update');
     const updated = await tx
       .update(costs)
@@ -124,6 +149,44 @@ export class PostgresCostRepository implements CostRepository {
     return this.#complete(rows);
   }
 
+  async pastDeadline(now: Date, limit: number): Promise<Cost[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(costs)
+      .where(and(inArray(costs.status, [...UNFUNDED_STATUSES]), lte(costs.deadline, now)))
+      .orderBy(asc(costs.deadline), asc(costs.id))
+      .limit(limit);
+    return this.#complete(rows);
+  }
+
+  async boughtBy(userId: string, status: CostStatus): Promise<Cost[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(costs)
+      .where(and(eq(costs.buyerId, userId), eq(costs.status, status)))
+      .orderBy(asc(costs.createdAt), asc(costs.id));
+    return this.#complete(rows);
+  }
+
+  async receiptsOverdue(releasedBefore: Date, limit: number): Promise<Cost[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(costs)
+      .where(
+        and(
+          eq(costs.status, 'released'),
+          isNull(costs.receiptRemindedAt),
+          lte(costs.releasedAt, releasedBefore),
+        ),
+      )
+      .orderBy(asc(costs.releasedAt), asc(costs.id))
+      .limit(limit);
+    return this.#complete(rows);
+  }
+
   /** The rows with their shares, in order, and their versions' approvals, in the order given. */
   async #complete(rows: readonly CostRow[]): Promise<Cost[]> {
     if (rows.length === 0) return [];
@@ -140,7 +203,7 @@ export class PostgresCostRepository implements CostRepository {
       .where(inArray(costApprovals.costId, ids))
       .orderBy(asc(costApprovals.approvedAt), asc(costApprovals.userId));
     return rows.map((row) => ({
-      ...row,
+      ...fromRow(row),
       shares: shares
         .filter(({ costId }) => costId === row.id)
         .map(({ userId, amountCents }) => ({ userId, amountCents })),

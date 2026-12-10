@@ -14,6 +14,7 @@ import type {
   NewPaymentCheckout,
   NewRefund,
   NewSetupCheckout,
+  NewTransfer,
   OnboardingUrls,
   PaymentCheckout,
   PaymentCheckoutState,
@@ -28,6 +29,7 @@ import type {
   RefundRecord,
   SetupCheckout,
   SetupCheckoutState,
+  TransferRecord,
 } from '../ports/payments.js';
 
 /**
@@ -542,6 +544,53 @@ export class StripePayments implements Payments {
       });
     return { id: made.id, amountCents: made.amount, status: made.status ?? 'pending' };
   }
+
+  async createTransfer(transfer: NewTransfer): Promise<TransferRecord> {
+    const made = await this.#stripe.transfers
+      .create(
+        {
+          destination: transfer.destination,
+          amount: transfer.amountCents,
+          currency: transfer.currency,
+          // Sent as soon as the charge is paid: the money reaches the member when Stripe makes it
+          // available, instead of waiting for Troupe's own balance.
+          source_transaction: transfer.sourceChargeId,
+          transfer_group: transfer.group,
+          metadata: { ...transfer.metadata },
+        },
+        { idempotencyKey: transfer.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return transferRecord(made);
+  }
+
+  async listTransfers(group: string): Promise<TransferRecord[]> {
+    const listed = await this.#stripe.transfers
+      .list({ transfer_group: group, limit: 100 })
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return listed.data.map(transferRecord);
+  }
+}
+
+/** A transfer as Troupe reads it: what it took from Troupe's own balance included. */
+function transferRecord(transfer: Stripe.Transfer): TransferRecord {
+  const balanceTransactionId = idOf(transfer.balance_transaction);
+  if (balanceTransactionId === null) {
+    const message = `Stripe made transfer ${transfer.id} without a balance transaction.`;
+    throw new ExternalService('stripe', 'stripe_failed', message);
+  }
+  return {
+    id: transfer.id,
+    amountCents: transfer.amount,
+    currency: transfer.currency,
+    balanceTransactionId,
+    metadata: { ...transfer.metadata },
+    createdAt: new Date(transfer.created * 1000),
+  };
 }
 
 /** How a confirmed payment stands, as Troupe reads it. */
