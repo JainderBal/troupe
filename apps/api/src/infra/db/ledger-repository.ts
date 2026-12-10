@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, lt, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import type {
   Holding,
@@ -9,6 +9,7 @@ import type {
 } from '../../domain/ledger.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import type {
+  IncomeHeld,
   IncomeQuery,
   IncomeRepository,
   LedgerQuery,
@@ -220,6 +221,46 @@ export class PostgresLedgerRepository implements LedgerRepository {
       .where(and(eq(ledgerEntries.projectId, projectId), eq(ledgerEntries.kind, 'transfer')))
       .limit(1);
     return row !== undefined;
+  }
+
+  async payable(projectId: string): Promise<Holding[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({
+        currency: ledgerEntries.currency,
+        cents: sql<string>`sum(${ledgerEntries.cents})`,
+      })
+      .from(ledgerEntries)
+      .where(
+        and(
+          eq(ledgerEntries.projectId, projectId),
+          or(
+            isNotNull(ledgerEntries.incomeId),
+            inArray(ledgerEntries.kind, ['transfer', 'transfer_reversal', 'cost_repaid']),
+          ),
+        ),
+      )
+      .groupBy(ledgerEntries.currency)
+      .orderBy(asc(ledgerEntries.currency));
+    return rows.map(({ currency, cents }) => ({ currency, cents: Number(cents) }));
+  }
+
+  async incomeHeld(projectId: string): Promise<IncomeHeld[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({
+        incomeId: income.id,
+        agreementVersion: income.agreementVersion,
+        currency: ledgerEntries.currency,
+        cents: sql<string>`sum(${ledgerEntries.cents})`,
+        paidAt: income.paidAt,
+      })
+      .from(ledgerEntries)
+      .innerJoin(income, eq(income.id, ledgerEntries.incomeId))
+      .where(eq(ledgerEntries.projectId, projectId))
+      .groupBy(income.id, ledgerEntries.currency)
+      .orderBy(asc(income.paidAt), asc(income.id));
+    return rows.map((row) => ({ ...row, cents: Number(row.cents) }));
   }
 }
 

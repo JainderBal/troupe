@@ -98,6 +98,19 @@ export class MemoryCostRepository implements CostRepository {
     );
   }
 
+  repayable(projectId: string): Promise<Cost[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (cost) =>
+            cost.projectId === projectId &&
+            (cost.status === 'released' || cost.status === 'completed'),
+        )
+        .sort((a, b) => newestCostsFirst(b, a)),
+    );
+  }
+
   boughtBy(userId: string, status: CostStatus): Promise<Cost[]> {
     return Promise.resolve(
       this.#rows

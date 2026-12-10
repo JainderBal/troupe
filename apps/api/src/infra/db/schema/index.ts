@@ -37,3 +37,4 @@ export * from './payout-accounts.js';
 export * from './campaigns.js';
 export * from './cancel-requests.js';
 export * from './costs.js';
+export * from './payouts.js';
