@@ -15126,9 +15126,10 @@
               "payout.member_approved",
               "cost.member_approved",
               "project.cancel_approved",
-              "member.role_changed"
+              "member.role_changed",
+              "data_export.requested"
             ],
-            "description": "What happened: an agent token made, first used or revoked; your payout account made or changed; a payout, a cost or cancelling a project approved by you; your role changed.",
+            "description": "What happened: an agent token made, first used or revoked; your payout account made or changed; a payout, a cost or cancelling a project approved by you; your role changed; an export of your data asked for.",
             "example": "agent_token.first_used"
           },
           "projectId": {
@@ -15137,7 +15138,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The project it happened in; null for your tokens and your payout account."
+            "description": "The project it happened in; null for your tokens, your payout account and your exports."
           },
           "actor": {
             "allOf": [
@@ -15161,7 +15162,7 @@
           "details": {
             "type": "object",
             "additionalProperties": {},
-            "description": "The event's facts, by type: a token's id, shown prefix and scope; an account's status; the payout, cost or request approved; the role before and after. Never secrets."
+            "description": "The event's facts, by type: a token's id, shown prefix and scope; an account's status; the payout, cost or request approved; the role before and after; an export's id. Never secrets."
           },
           "occurredAt": {
             "type": "string",
@@ -15178,6 +15179,225 @@
           "occurredAt"
         ],
         "description": "One entry of your security log: something to recognize, or to act on if not."
+      },
+      "DataExport": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "ready",
+              "failed",
+              "expired"
+            ],
+            "description": "`pending` while it is made, which takes a few minutes; `ready` to download; `failed` if it could not be made (ask for a new one); `expired` a week after it was ready, just before it is deleted.",
+            "example": "ready"
+          },
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The archive's size, once ready."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "readyAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it is deleted: a week after it is ready."
+          }
+        },
+        "required": [
+          "id",
+          "state",
+          "bytes",
+          "createdAt",
+          "readyAt",
+          "expiresAt"
+        ],
+        "description": "An export of everything Troupe keeps about you."
+      },
+      "DataExportList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DataExport"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ]
+      },
+      "PrivacyRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 320,
+            "example": "backer@example.com"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "export",
+              "erase"
+            ],
+            "description": "`export` for a copy of what Troupe keeps under the address, `erase` to remove it.",
+            "example": "export"
+          }
+        },
+        "required": [
+          "email",
+          "kind"
+        ]
+      },
+      "PrivacyOutcome": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "export"
+                ]
+              },
+              "archive": {
+                "$ref": "#/components/schemas/BackerArchive"
+              }
+            },
+            "required": [
+              "kind",
+              "archive"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "erase"
+                ]
+              },
+              "erased": {
+                "$ref": "#/components/schemas/Erased"
+              }
+            },
+            "required": [
+              "kind",
+              "erased"
+            ]
+          }
+        ]
+      },
+      "BackerArchive": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "example": "troupe-export/1"
+          },
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "about": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "pledges": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "description": "Each pledge: its project, amount, reward, status and dates."
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "description": "Each payment: its project, kind, amount, refunds, status and country."
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {}
+            },
+            "description": "Each invitation sent to the address: its project, status and dates."
+          }
+        },
+        "required": [
+          "format",
+          "exportedAt",
+          "about",
+          "email",
+          "pledges",
+          "payments",
+          "invitations"
+        ]
+      },
+      "Erased": {
+        "type": "object",
+        "properties": {
+          "pledges": {
+            "type": "integer",
+            "description": "Pledges that forgot the address, those still cancellable cancelled first."
+          },
+          "payments": {
+            "type": "integer",
+            "description": "Payments that forgot it."
+          },
+          "invitations": {
+            "type": "integer",
+            "description": "Invitations to it, deleted."
+          }
+        },
+        "required": [
+          "pledges",
+          "payments",
+          "invitations"
+        ]
+      },
+      "PrivacyConfirm": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "The token from the emailed link's fragment."
+          }
+        },
+        "required": [
+          "token"
+        ]
       },
       "AgentSessionPage": {
         "type": "object",
@@ -15579,6 +15799,85 @@
           },
           "401": {
             "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Delete your account",
+        "description": "Deletes your account at once: your profile is anonymized, you leave every project (an owner hands it to the member who joined first), shared costs not yet released are cancelled and what was paid for them given back, your open applications are withdrawn and their files deleted, and your tokens, credits, exports and security log go. Then Troupe deletes you in Clerk, so you can never sign in again. Money records stay, anonymized, as the books must. Only in the web app (403 `agent_not_allowed`). It cannot be undone.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
+              "description": "Delete every message you wrote too, in every project, each as if you deleted it yourself. Otherwise they stay, shown as written by \"Deleted user\".",
+              "example": "true"
+            },
+            "required": false,
+            "description": "Delete every message you wrote too, in every project, each as if you deleted it yourself. Otherwise they stay, shown as written by \"Deleted user\".",
+            "name": "deleteMessages",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The account is deleted."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -38299,7 +38598,7 @@
           "Account"
         ],
         "summary": "List your security events",
-        "description": "What happened to your keys and money, newest first: your agent tokens made, first used and revoked, your payout account made and changed, the payouts, costs and cancellations you approved, and changes to your role in a project. Anything you did not do is worth acting on: revoke the token, or tell the project.",
+        "description": "What happened to your keys, money and data, newest first: your agent tokens made, first used and revoked, your payout account made and changed, the payouts, costs and cancellations you approved, changes to your role in a project, and exports of your data. Anything you did not do is worth acting on: revoke the token, or tell the project.",
         "parameters": [
           {
             "schema": {
@@ -38379,6 +38678,365 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/data-exports": {
+      "post": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Ask for an export of your data",
+        "description": "Starts an export of everything Troupe keeps about you: profile and settings, projects, applications, the messages you wrote, your tasks, the work you handed in, settle-ups, shared costs you paid, earnings, transfers, credits, agent tokens (never their secrets) and your security log. It is made in a few minutes; Troupe emails you when it is ready, and it is deleted a week later. One at a time (409 `data_export_in_progress`). Only in the web app: never through Claude Code (403 `agent_not_allowed`). It shows in your security log.",
+        "responses": {
+          "202": {
+            "description": "The export, being made.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "List your data exports",
+        "description": "Your exports from the last week, newest first, and whether each is ready.",
+        "responses": {
+          "200": {
+            "description": "Your exports.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DataExportList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/data-exports/{exportId}/download": {
+      "get": {
+        "tags": [
+          "Account"
+        ],
+        "summary": "Download a data export",
+        "description": "The archive, one JSON document (format `troupe-export/1`), as an attachment that no cache keeps. 409 `data_export_not_ready` while it is made, `data_export_failed` if it could not be; 410 `data_export_expired` after its week. Anyone else gets 404.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "exportId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The archive.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "No longer available: it expired.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/privacy/requests": {
+      "post": {
+        "tags": [
+          "Privacy"
+        ],
+        "summary": "Ask for your data, or its erasure, by email",
+        "description": "For backers, buyers and people invited by address, who have no account: Troupe emails a link, valid for a day, that confirms the request. The answer is the same whether or not Troupe keeps anything under the address. 503 `privacy_requests_unavailable` while Troupe sends no email.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "If the address is valid, the email is on its way."
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Not set up on this server.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/privacy/requests/confirm": {
+      "post": {
+        "tags": [
+          "Privacy"
+        ],
+        "summary": "Confirm a request by email",
+        "description": "Runs the request the emailed link confirms, once: an export answers with what Troupe keeps under the address; an erasure cancels each pledge that can still be cancelled and removes the address from pledges, payments and invitations. Amounts and dates stay in the books. A link unknown, used or past its day is 404 `privacy_request_not_found`. The token travels in the body, never in a URL that could be logged, and no cache keeps the answer.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivacyConfirm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the request did.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyOutcome"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
             "content": {
               "application/problem+json": {
                 "schema": {

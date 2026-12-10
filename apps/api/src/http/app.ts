@@ -26,6 +26,7 @@ import {
 } from './openapi.js';
 import { registerCreatorRoutes } from './routes/creators.js';
 import { registerCreditRoutes } from './routes/credits.js';
+import { registerPrivacyRoutes } from './routes/privacy.js';
 import { registerSecurityEventRoutes } from './routes/security-events.js';
 import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
@@ -268,6 +269,22 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerNotificationRoutes(app, deps.notifications);
   registerAgentTokenRoutes(app, deps.agentTokens);
   registerSecurityEventRoutes(app, deps.securityEvents);
+  registerPrivacyRoutes(
+    app,
+    deps,
+    rateLimit(deps.rateLimitStore, deps.clock, {
+      name: 'export',
+      limit: settings.exportRateLimit.limit,
+      windowMs: settings.exportRateLimit.windowMs,
+      key: (c) => callerKey(c, settings.trustedProxies),
+    }),
+    rateLimit(deps.rateLimitStore, deps.clock, {
+      name: 'privacy',
+      limit: settings.privacyRateLimit.limit,
+      windowMs: settings.privacyRateLimit.windowMs,
+      key: (c) => `ip:${clientAddress(c, settings.trustedProxies)}`,
+    }),
+  );
   registerClaudeCodeRoutes(app, deps);
   registerWebhookRoutes(app, deps.userSync, deps.stripeEvents);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);

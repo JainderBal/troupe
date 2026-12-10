@@ -200,7 +200,76 @@ export interface paths {
         };
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Delete your account
+         * @description Deletes your account at once: your profile is anonymized, you leave every project (an owner hands it to the member who joined first), shared costs not yet released are cancelled and what was paid for them given back, your open applications are withdrawn and their files deleted, and your tokens, credits, exports and security log go. Then Troupe deletes you in Clerk, so you can never sign in again. Money records stay, anonymized, as the books must. Only in the web app (403 `agent_not_allowed`). It cannot be undone.
+         */
+        delete: {
+            parameters: {
+                query?: {
+                    /** @description Delete every message you wrote too, in every project, each as if you deleted it yourself. Otherwise they stay, shown as written by "Deleted user". */
+                    deleteMessages?: "true" | "false";
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The account is deleted. */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -20621,7 +20690,7 @@ export interface paths {
         };
         /**
          * List your security events
-         * @description What happened to your keys and money, newest first: your agent tokens made, first used and revoked, your payout account made and changed, the payouts, costs and cancellations you approved, and changes to your role in a project. Anything you did not do is worth acting on: revoke the token, or tell the project.
+         * @description What happened to your keys, money and data, newest first: your agent tokens made, first used and revoked, your payout account made and changed, the payouts, costs and cancellations you approved, changes to your role in a project, and exports of your data. Anything you did not do is worth acting on: revoke the token, or tell the project.
          */
         get: {
             parameters: {
@@ -20695,6 +20764,402 @@ export interface paths {
         };
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/data-exports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List your data exports
+         * @description Your exports from the last week, newest first, and whether each is ready.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Your exports. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DataExportList"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Ask for an export of your data
+         * @description Starts an export of everything Troupe keeps about you: profile and settings, projects, applications, the messages you wrote, your tasks, the work you handed in, settle-ups, shared costs you paid, earnings, transfers, credits, agent tokens (never their secrets) and your security log. It is made in a few minutes; Troupe emails you when it is ready, and it is deleted a week later. One at a time (409 `data_export_in_progress`). Only in the web app: never through Claude Code (403 `agent_not_allowed`). It shows in your security log.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The export, being made. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DataExport"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/data-exports/{exportId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download a data export
+         * @description The archive, one JSON document (format `troupe-export/1`), as an attachment that no cache keeps. 409 `data_export_not_ready` while it is made, `data_export_failed` if it could not be; 410 `data_export_expired` after its week. Anyone else gets 404.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    exportId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The archive. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            [key: string]: unknown;
+                        };
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description No longer available: it expired. */
+                410: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/privacy/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for your data, or its erasure, by email
+         * @description For backers, buyers and people invited by address, who have no account: Troupe emails a link, valid for a day, that confirms the request. The answer is the same whether or not Troupe keeps anything under the address. 503 `privacy_requests_unavailable` while Troupe sends no email.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivacyRequest"];
+                };
+            };
+            responses: {
+                /** @description If the address is valid, the email is on its way. */
+                202: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not set up on this server. */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/privacy/requests/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a request by email
+         * @description Runs the request the emailed link confirms, once: an export answers with what Troupe keeps under the address; an erasure cancels each pledge that can still be cancelled and removes the address from pledges, payments and invitations. Amounts and dates stay in the books. A link unknown, used or past its day is 404 `privacy_request_not_found`. The token travels in the body, never in a URL that could be logged, and no cache keeps the answer.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PrivacyConfirm"];
+                };
+            };
+            responses: {
+                /** @description What the request did. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PrivacyOutcome"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -26997,14 +27462,14 @@ export interface components {
              */
             id: string;
             /**
-             * @description What happened: an agent token made, first used or revoked; your payout account made or changed; a payout, a cost or cancelling a project approved by you; your role changed.
+             * @description What happened: an agent token made, first used or revoked; your payout account made or changed; a payout, a cost or cancelling a project approved by you; your role changed; an export of your data asked for.
              * @example agent_token.first_used
              * @enum {string}
              */
-            type: "agent_token.created" | "agent_token.first_used" | "agent_token.revoked" | "payout_account.created" | "payout_account.updated" | "payout.member_approved" | "cost.member_approved" | "project.cancel_approved" | "member.role_changed";
+            type: "agent_token.created" | "agent_token.first_used" | "agent_token.revoked" | "payout_account.created" | "payout_account.updated" | "payout.member_approved" | "cost.member_approved" | "project.cancel_approved" | "member.role_changed" | "data_export.requested";
             /**
              * Format: uuid
-             * @description The project it happened in; null for your tokens and your payout account.
+             * @description The project it happened in; null for your tokens, your payout account and your exports.
              */
             projectId: string | null;
             actor: components["schemas"]["Person"] & unknown;
@@ -27013,12 +27478,88 @@ export interface components {
              * @enum {string}
              */
             via: "web" | "claude_code" | "system";
-            /** @description The event's facts, by type: a token's id, shown prefix and scope; an account's status; the payout, cost or request approved; the role before and after. Never secrets. */
+            /** @description The event's facts, by type: a token's id, shown prefix and scope; an account's status; the payout, cost or request approved; the role before and after; an export's id. Never secrets. */
             details: {
                 [key: string]: unknown;
             };
             /** Format: date-time */
             occurredAt: string;
+        };
+        /** @description An export of everything Troupe keeps about you. */
+        DataExport: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description `pending` while it is made, which takes a few minutes; `ready` to download; `failed` if it could not be made (ask for a new one); `expired` a week after it was ready, just before it is deleted.
+             * @example ready
+             * @enum {string}
+             */
+            state: "pending" | "ready" | "failed" | "expired";
+            /** @description The archive's size, once ready. */
+            bytes: number | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            readyAt: string | null;
+            /**
+             * Format: date-time
+             * @description When it is deleted: a week after it is ready.
+             */
+            expiresAt: string | null;
+        };
+        DataExportList: {
+            items: components["schemas"]["DataExport"][];
+        };
+        PrivacyRequest: {
+            /** @example backer@example.com */
+            email: string;
+            /**
+             * @description `export` for a copy of what Troupe keeps under the address, `erase` to remove it.
+             * @example export
+             * @enum {string}
+             */
+            kind: "export" | "erase";
+        };
+        PrivacyOutcome: {
+            /** @enum {string} */
+            kind: "export";
+            archive: components["schemas"]["BackerArchive"];
+        } | {
+            /** @enum {string} */
+            kind: "erase";
+            erased: components["schemas"]["Erased"];
+        };
+        BackerArchive: {
+            /** @example troupe-export/1 */
+            format: string;
+            /** Format: date-time */
+            exportedAt: string;
+            about: string;
+            email: string;
+            /** @description Each pledge: its project, amount, reward, status and dates. */
+            pledges: {
+                [key: string]: unknown;
+            }[];
+            /** @description Each payment: its project, kind, amount, refunds, status and country. */
+            payments: {
+                [key: string]: unknown;
+            }[];
+            /** @description Each invitation sent to the address: its project, status and dates. */
+            invitations: {
+                [key: string]: unknown;
+            }[];
+        };
+        Erased: {
+            /** @description Pledges that forgot the address, those still cancellable cancelled first. */
+            pledges: number;
+            /** @description Payments that forgot it. */
+            payments: number;
+            /** @description Invitations to it, deleted. */
+            invitations: number;
+        };
+        PrivacyConfirm: {
+            /** @description The token from the emailed link's fragment. */
+            token: string;
         };
         AgentSessionPage: {
             items: components["schemas"]["AgentSession"][];
