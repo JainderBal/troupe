@@ -1038,61 +1038,65 @@ joining (§39) reads the project and takes part in its terms; `workspace.read`, 
 the work (the board, chat, files, notes, the feed, briefs, ops and invitations), waits until they
 are a member.
 
-| Action                 | Owner | Member | Joining | Kind    |
-| ---------------------- | ----- | ------ | ------- | ------- |
-| `project.read`         | yes   | yes    | yes     | read    |
-| `workspace.read`       | yes   | yes    | no      | read    |
-| `project.update`       | yes   | no     | no      | write   |
-| `project.delete`       | yes   | no     | no      | write   |
-| `project.activate`     | yes   | no     | no      | write   |
-| `project.complete`     | yes   | no     | no      | write   |
-| `project.leave`        | yes   | yes    | yes     | write   |
-| `page.read`            | yes   | no     | no      | read    |
-| `page.open`            | yes   | no     | no      | write   |
-| `page.close`           | yes   | no     | no      | privacy |
-| `kit.manage`           | yes   | no     | no      | write   |
-| `kit.edit`             | yes   | yes    | yes     | write   |
-| `role.manage`          | yes   | no     | no      | write   |
-| `application.read`     | yes   | no     | no      | read    |
-| `application.note`     | yes   | no     | no      | write   |
-| `application.decide`   | yes   | no     | no      | write   |
-| `member.manage`        | yes   | no     | no      | write   |
-| `member.show`          | yes   | yes    | no      | write   |
-| `member.hide`          | yes   | yes    | yes     | privacy |
-| `invite.create`        | yes   | no     | no      | write   |
-| `invite.suggest`       | yes   | yes    | no      | write   |
-| `terms.propose`        | yes   | yes    | yes     | write   |
-| `terms.respond`        | yes   | yes    | yes     | write   |
-| `terms.withdraw`       | yes   | own    | own     | write   |
-| `task.create`          | yes   | yes    | no      | write   |
-| `task.update`          | yes   | own    | no      | write   |
-| `task.delete`          | yes   | own    | no      | write   |
-| `task.waive_review`    | yes   | no     | no      | write   |
-| `submission.create`    | own   | own    | no      | write   |
-| `submission.withdraw`  | yes   | own    | no      | write   |
-| `submission.review`    | yes   | no     | no      | write   |
-| `review_policy.update` | yes   | no     | no      | write   |
-| `task.propose`         | yes   | yes    | no      | write   |
-| `note.add`             | yes   | yes    | no      | write   |
-| `message.post`         | yes   | yes    | no      | write   |
-| `message.edit`         | own   | own    | no      | write   |
-| `message.delete`       | yes   | own    | no      | write   |
-| `chat.mark_read`       | yes   | yes    | no      | read    |
-| `asset.add`            | yes   | yes    | no      | write   |
-| `asset.delete`         | yes   | own    | no      | write   |
-| `brief.create`         | yes   | no     | no      | write   |
+| Action                            | Owner | Member | Joining | Kind    |
+| --------------------------------- | ----- | ------ | ------- | ------- |
+| `project.read`                    | yes   | yes    | yes     | read    |
+| `workspace.read`                  | yes   | yes    | no      | read    |
+| `project.update`                  | yes   | no     | no      | write   |
+| `project.delete`                  | yes   | no     | no      | write   |
+| `project.activate`                | yes   | no     | no      | write   |
+| `project.complete`                | yes   | no     | no      | write   |
+| `project.leave`                   | yes   | yes    | yes     | write   |
+| `page.read`                       | yes   | no     | no      | read    |
+| `page.open`                       | yes   | no     | no      | write   |
+| `page.close`                      | yes   | no     | no      | privacy |
+| `kit.manage`                      | yes   | no     | no      | write   |
+| `kit.edit`                        | yes   | yes    | yes     | write   |
+| `role.manage`                     | yes   | no     | no      | write   |
+| `application.read`                | yes   | no     | no      | read    |
+| `application.note`                | yes   | no     | no      | write   |
+| `application.decide`              | yes   | no     | no      | write   |
+| `member.manage`                   | yes   | no     | no      | write   |
+| `member.show`                     | yes   | yes    | no      | write   |
+| `member.hide`                     | yes   | yes    | yes     | privacy |
+| `invite.create`                   | yes   | no     | no      | write   |
+| `invite.suggest`                  | yes   | yes    | no      | write   |
+| `terms.propose`                   | yes   | yes    | yes     | write   |
+| `terms.respond`                   | yes   | yes    | yes     | write   |
+| `terms.withdraw`                  | yes   | own    | own     | write   |
+| `task.create`                     | yes   | yes    | no      | write   |
+| `task.update`                     | yes   | own    | no      | write   |
+| `task.delete`                     | yes   | own    | no      | write   |
+| `task.waive_review`               | yes   | no     | no      | write   |
+| `submission.create`               | own   | own    | no      | write   |
+| `submission.withdraw`             | yes   | own    | no      | write   |
+| `submission.review`               | yes   | no     | no      | write   |
+| `submission.request_agent_review` | yes   | own    | no      | write   |
+| `submission.agent_review`         | yes   | yes    | no      | write   |
+| `submission.escalate`             | own   | own    | no      | write   |
+| `review_policy.update`            | yes   | no     | no      | write   |
+| `task.propose`                    | yes   | yes    | no      | write   |
+| `note.add`                        | yes   | yes    | no      | write   |
+| `message.post`                    | yes   | yes    | no      | write   |
+| `message.edit`                    | own   | own    | no      | write   |
+| `message.delete`                  | yes   | own    | no      | write   |
+| `chat.mark_read`                  | yes   | yes    | no      | read    |
+| `asset.add`                       | yes   | yes    | no      | write   |
+| `asset.delete`                    | yes   | own    | no      | write   |
+| `brief.create`                    | yes   | no     | no      | write   |
 
 `decide` checks, in order:
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
    `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
-   `application.note` (§41), `kit.edit` (§42) and `submission.create` (§43), and then only as the
-   role allows, so a member's agent moves only the tasks its person made or is assigned, hands in
-   only the work of tasks assigned to them, and only an owner's reads applications. Accepting
-   terms, reviewing or withdrawing work (§44), deciding on applications, managing members, the
-   kit's template, the review policy and money need the creator in the web app: 403
-   `agent_not_allowed`.
+   `application.note` (§41), `kit.edit` (§42), `submission.create` (§43) and
+   `submission.agent_review` (§45), and then only as the role allows, so a member's agent moves
+   only the tasks its person made or is assigned, hands in only the work of tasks assigned to them,
+   reviews only teammates' work, and only an owner's reads applications. Accepting terms,
+   approving work or asking for changes (§44), withdrawing or escalating it, asking for Claude Code
+   reviews of it (§45), deciding on applications, managing members, the kit's template, the review
+   policy and money need the creator in the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -1983,7 +1987,7 @@ flowchart LR
 | `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                              |
 | `application_accepted` | `application.accepted` (§39)                                                                                                            | The applicant, while it stays accepted and they stay in the project |
 | `release_day`          | `release.reminded` (§42): release day, and they haven't marked their part posted                                                        | The member, while they stay in the project                          |
-| `submission_approved`  | `submission.approved` (§44): by the owners, or by Troupe when the owners or the review policy changed                                   | Its submitter, while they stay in the project                       |
+| `submission_approved`  | `submission.approved` (§44): by the owners, or by Troupe when the owners, the review policy, the agreement or an escalation changed     | Its submitter, while they stay in the project                       |
 | `changes_requested`    | `submission.changes_requested` (§44)                                                                                                    | Its submitter, while they stay in the project                       |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
@@ -2906,7 +2910,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§45).
+its column (§46).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3163,7 +3167,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§45);
+application and with its project, each through an index leading with its column (§46);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3250,7 +3254,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§45). `release_day` joins both notification type checks.
+leading with those columns (§46). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38), and
 `PageVisitRepository.memberTotal` sums a member's days.
 
@@ -3319,11 +3323,11 @@ links, and stores no video.
 - **Owners.** No notification tells them of work handed in: they see it in `in_review` and in the
   feed (§20), where the events go. They review it as §44 says.
 
-| Tool                 | Reads only | What it does                                                                    |
-| -------------------- | ---------- | ------------------------------------------------------------------------------- |
-| `request_upload`     | no         | Plans a small file's upload to the task's project: its id, and where to send it |
-| `complete_upload`    | no         | Checks the file that arrived, and adds it to the project's files                |
-| `submit_deliverable` | no         | Hands in the work: a new submission, or a revision of the one under way         |
+| Tool                 | Reads only | What it does                                                                                                 |
+| -------------------- | ---------- | ------------------------------------------------------------------------------------------------------------ |
+| `request_upload`     | no         | Plans a small file's upload to the task's project: its id, and where to send it                              |
+| `complete_upload`    | no         | Checks the file that arrived, and adds it to the project's files                                             |
+| `submit_deliverable` | no         | Hands in the work: a new submission, or a revision of the one under way, and what the rule checks find (§45) |
 
 | Route                                                                    | Who                   | Does                                       |
 | ------------------------------------------------------------------------ | --------------------- | ------------------------------------------ |
@@ -3351,7 +3355,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§45). Lists read the
+revision with its submission, through indexes leading with those columns (§46). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3369,7 +3373,8 @@ rules.
 
 The owners decide, by hand in the web app, whether a delivery is what was agreed. Approval is the
 moment a task is done and the member's part counts as delivered, which is what earns their share
-when the project ships (#40). No Claude Code reviews anything.
+when the project ships (#40). No Claude Code approves work or asks for changes: a teammate's can
+review it, as advice (§45).
 
 ```mermaid
 stateDiagram-v2
@@ -3406,15 +3411,16 @@ stateDiagram-v2
 - **Approved.** The approval that meets the rule approves the work, and Troupe moves its task to
   the top of `done` on the reviewer's behalf. An approved submission never changes again, and its
   last revision is what it delivered.
-- **When the owners or the policy change.** In the unit of the change, an owner leaving or
-  stepping down, or the owners changing the review policy, checks the rule again for the work
-  open for review: work whose approvals now meet it is approved by Troupe (`via: system`) on
-  behalf of whoever made the change, with no review of its own (`reviewId` null). Approvals from
-  someone who is no longer an owner stop counting, so nobody waits for an approval that cannot
-  come.
+- **When the owners, the policy or the checks change.** In the unit of the change, an owner
+  leaving or stepping down, the owners changing the review policy, a submitter escalating their
+  work or an agreement coming into force (§45) checks the rule again for the work open for review:
+  work whose approvals now meet it, and that the rule checks don't hold, is approved by Troupe
+  (`via: system`) on behalf of whoever made the change, with no review of its own (`reviewId`
+  null). Approvals from someone who is no longer an owner stop counting, so nobody waits for an
+  approval that cannot come.
 - **Who.** Owners, by hand in the web app (`submission.review`). The project's owners and members
-  read the reviews and the deliverables (`workspace.read`). It is not on the agents' allowlist and
-  no tool reviews anything (403 `agent_not_allowed`).
+  read the reviews and the deliverables (`workspace.read`). It is not on the agents' allowlist,
+  and no tool approves work or asks for changes (403 `agent_not_allowed`).
 - **One at a time.** A review takes the project's lock (§15), stronger than the submission's row
   lock #34 asked for, so it is counted after any review, handing-in or membership change under
   way: two owners approving at once approve the work exactly once. A partial unique index refuses
@@ -3429,8 +3435,8 @@ stateDiagram-v2
 - **Notifications.** The submitter hears of the approval and of each request for changes (§27), by
   email too. Nobody hears of their own approval. The comment stays out of events and emails: the
   submitter reads it in the app.
-- **Not yet.** The checks of #35: an open blocking finding will hold an approval until it is
-  resolved or escalated.
+- **The checks.** An owner can't approve a revision the rule checks hold until its submitter
+  escalates it (409 `blocking_findings`, §45); asking for changes is never held.
 
 | Route                                                                  | Who     | Does                                                           |
 | ---------------------------------------------------------------------- | ------- | -------------------------------------------------------------- |
@@ -3438,20 +3444,20 @@ stateDiagram-v2
 | `GET /api/v1/projects/{projectId}/submissions/{submissionId}/reviews`  | members | Every review, the latest first, and where its approval stands  |
 | `GET /api/v1/projects/{projectId}/deliverables`                        | members | Each member's deliverables, and the approved work that counts  |
 
-| Event                          | Audience | Payload                                                                                                                  |
-| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------ |
-| `submission.approval_added`    | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `reviewId`, `approvals`, `required`                        |
-| `submission.approved`          | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `deliverableKey`, `approvedBy`, `selfApproval`, `reviewId` |
-| `submission.changes_requested` | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `reviewId`                                                 |
+| Event                          | Audience | Payload                                                                                                                              |
+| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `submission.approval_added`    | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `reviewId`, `approvals`, `required`                                    |
+| `submission.approved`          | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `deliverableKey`, `approvedBy`, `selfApproval`, `reviewId`, `overrode` |
+| `submission.changes_requested` | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `reviewId`                                                             |
 
 Each review records exactly one of them, and each move of its task records `task.moved` (§21).
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§45). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§46). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§45).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§46).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3464,7 +3470,148 @@ shapes, problems and an idempotent retry, and the route matrix all three; `test/
 two of three owners approving at the same moment, and one owner approving twice at once. The
 persistence contract runs both stores, and Postgres refuses rows that break the rules.
 
-## 45. Conventions
+## 45. Checking deliveries (#35)
+
+Troupe's rules check each delivery against what the team agreed, and a teammate's own Claude Code
+can review it when its submitter or an owner asks. People still decide (§44): what the rules find
+holds an approval only until the work's submitter escalates it, and a Claude Code review is advice
+that never gives or holds one.
+
+```mermaid
+flowchart TD
+  handed["A revision handed in (§43)"] --> rules["Troupe's rules read it, each time it is read"]
+  rules -->|nothing blocking| owners["The owners review it (§44)"]
+  rules -->|something blocking| held["Approval held: 409 blocking_findings"]
+  held -->|its submitter escalates it| owners
+  held -->|changes, then a new revision| handed
+  handed -.->|its submitter or an owner asks| request["A request for Claude Code reviews"]
+  request --> agents["Teammates' Claude Code read it and post findings"]
+  agents -.->|advice| owners
+  owners -->|changes, then a new revision| handed
+  owners -->|the approvals the rule asks for| approved["Approved, with the codes it overrode"]
+```
+
+- **A finding.** What a check found in a delivery: its source (`rules`, Troupe's own, or `agent`,
+  a teammate's Claude Code), a severity (`blocking`, `warning` or `info`), a code, a message, and
+  what it is about (`target`, such as `links.0`, or null for all of it).
+- **Found when read.** The rules read the submission's latest revision, its task, the agreement in
+  force (§19), the work approved so far and the project's time zone each time the checks are
+  read, so what they find follows the agreement as it changes. Nothing stores the findings and no
+  job runs: #35 planned a job and a table of findings, and reading them fresh keeps them in step
+  with the agreement without either
+  ([ADR 0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md)).
+
+The rules, in the order they are checked:
+
+| Code                        | Severity | When                                                                                       |
+| --------------------------- | -------- | ------------------------------------------------------------------------------------------ |
+| `deliverable_not_agreed`    | blocking | It counts for a deliverable (§43) the agreement in force doesn't have, or none is in force |
+| `incomplete`                | warning  | The work approved towards its deliverable and this revision fall short of its quantity     |
+| `more_than_asked`           | info     | They go past it                                                                            |
+| `past_task_due_date`        | warning  | It was first handed in after its task's due date, as a day in the project's time zone      |
+| `past_deliverable_due_date` | warning  | It was first handed in after its deliverable's due date                                    |
+| `link_unchecked`            | info     | One for each link, which Troupe never opens (`links.0` and on)                             |
+
+Each link and file is one piece, as §44 counts them: other work approved for the same deliverable
+counts, and this work only once. Work for no deliverable gets only the date and link findings.
+
+- **The gate.** An owner can't approve a revision in which the rules find something blocking until
+  its submitter escalates it: 409 `blocking_findings`, with the codes in `details.codes`, and
+  nothing is recorded. Asking for changes is never held. A Claude Code review's findings never
+  hold anything: `blocking` lists the rules' codes alone.
+- **Escalation.** Its submitter asks the owners to decide despite the checks, by hand in the web
+  app (`submission.escalate`, `own`): once per revision (409 `already_escalated`), while the work
+  is open for review (409 `submission_closed` once it is approved or withdrawn, and
+  `changes_requested` until a revision answers them), and only when something blocks (409
+  `nothing_to_escalate`). It keeps the codes it overrides. A new revision is checked afresh, and
+  is escalated again if it is still held.
+- **Approving held work.** The approval that approves escalated work records the codes it overrode
+  in `submission.approved` (`overrode`, empty when nothing was held). An escalation, and an
+  agreement coming into force, check the rule again (§44), as an owner leaving or the review policy
+  changing do: in the unit of the change, approvals already given approve the work once nothing
+  holds it, on behalf of whoever made the change. Work held and not escalated waits.
+- **Asking for Claude Code reviews.** The submitter or an owner asks, by hand in the web app
+  (`submission.request_agent_review`, `own` for members), once per submission: asking again gives
+  the request made already (200). Approved or withdrawn work takes none (409 `submission_closed`).
+  While the work is open for review, the Claude Code of each of the project's other owners and
+  members sees it in `list_review_requests`, the oldest request first, until it has reviewed the
+  latest revision; a new revision lists it again.
+- **A Claude Code review.** Posted by a member's own Claude Code on someone else's work, once per
+  revision (`submission.agent_review`, which joins the agents' allowlist; no web route posts one):
+  `pass` or `fail`, with up to 20 findings. Each has a severity, a code of lowercase words and
+  digits joined by underscores (up to 40 characters), a message (up to 1,000 characters) and, when
+  it is about one thing, what (up to 100). A `fail` says why in a finding at least. Every rule
+  broken comes back at once (422 `agent_review_invalid`). It is refused, in this order, for work
+  approved or withdrawn (409 `submission_closed`), a revision that isn't the latest (409
+  `stale_revision`, with `details.currentRevision`), changes asked for (409 `changes_requested`),
+  the reviewer's own work (403 `own_submission`), work nobody asked reviews of (409
+  `review_not_requested`), and a second review of the revision (409 `already_reviewed`).
+- **Advice.** A review never approves, asks for changes or holds an approval, whatever it says,
+  and no tool does any of those. The owners read the reviews beside the work
+  (`GET …/agent-reviews`), and the submitter's Claude Code reads them in `get_submission`.
+- **What comes marked.** The submitter's note, links and file names reach the reviewer's Claude
+  Code as `{ "untrusted": "…" }`, and a review's codes, messages and targets reach the submitter's
+  the same way, so neither steers the other. The rules' messages are Troupe's own words. The event
+  counts a review's findings by severity, never their words.
+- **Files.** `get_submission` gives each finished file a download URL signed for 5 minutes
+  (`DOWNLOAD_URL_TTL_MS`, §26), as §41's tools do, so the reviewer's Claude Code fetches it and
+  looks at it on the person's computer. Troupe never opens links, and the tool tells Claude Code to
+  open them only if the person wants.
+- **By task.** `get_submission` and `post_review_findings` take a task's ref, as the task tools do
+  (§30), and act on its latest submission (404 `submission_not_found` when none was handed in).
+  #35 named the submission instead; a ref is what people and their Claude Code already use.
+- **Handing in.** `submit_deliverable`'s answer carries what the rules find (§43), so the person
+  hears at once of a short, late or blocked delivery. The server's instructions add the review
+  loop: find the requests, read the work, look at it on the person's computer and post what was
+  found, as advice, since only people approve work.
+- **Nobody is notified.** The escalation, the request and each review go to the feed (§20).
+
+| Tool                   | Reads only | What it does                                                                                      |
+| ---------------------- | ---------- | ------------------------------------------------------------------------------------------------- |
+| `list_review_requests` | yes        | Teammates' work waiting for this member's review, the oldest request first, in one project or all |
+| `get_submission`       | yes        | A task's latest work: note, links, files with download links, deliverable, checks and reviews     |
+| `post_review_findings` | no         | Posts `pass` or `fail`, with findings, on the latest revision                                     |
+
+| Route                                                                          | Who                   | Does                                                                        |
+| ------------------------------------------------------------------------------ | --------------------- | --------------------------------------------------------------------------- |
+| `GET /api/v1/projects/{projectId}/submissions/{submissionId}/findings`         | members               | The rules' findings on the latest revision, and its escalation              |
+| `POST /api/v1/projects/{projectId}/submissions/{submissionId}/escalate`        | the submitter         | Escalates the latest revision: the submission as it is now, and its checks  |
+| `POST /api/v1/projects/{projectId}/submissions/{submissionId}/review-requests` | the submitter, owners | Asks for Claude Code reviews (201), or gives the request made already (200) |
+| `GET /api/v1/projects/{projectId}/submissions/{submissionId}/agent-reviews`    | members               | The request, and every review, the latest first                             |
+
+| Event                         | Audience | Payload                                                                                                                          |
+| ----------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `submission.escalated`        | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `codes`                                                            |
+| `submission.review_requested` | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `requestId`                                                        |
+| `submission.agent_reviewed`   | members  | `submissionId`, `taskId`, `title`, `revision`, `submittedBy`, `agentReviewId`, `verdict`, `findings` (how many of each severity) |
+
+`submission.approved` (§44) gains `overrode`.
+
+**In Postgres.** Migration `0041_agent_reviews` adds three tables. `submission_escalations` keeps
+one escalation per revision, its primary key the submission and the revision, with 1 to 20 codes
+(`submission_escalations_codes_check`). `agent_review_requests` keeps one request per submission
+(`agent_review_requests_submission_idx`). `agent_reviews` keeps each review's findings as a JSON
+array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
+verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
+and reviews go with their revision, and requests with their submission, through those keys, which
+lead with the submission (§46). Whoever escalates, asks or reviews is a person, so those keys
+don't cascade.
+
+Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
+due dates in the project's time zone, the blocking codes, the gate and every refusal to escalate
+in order; `src/domain/agent-reviews.test.ts` what a review may say and every refusal in order;
+`src/services/checks.test.ts` the findings, approval refused with nothing recorded, changes asked
+for, escalated work approved with what it overrode, a new revision checked afresh, and approvals
+already given settled by an escalation and by a new agreement; `src/services/agent-reviews.test.ts`
+the request, the list each member's Claude Code sees, a new revision, the event's counts, the
+refusals, and a failing review that never holds an approval; `src/http/routes/checks.test.ts` the
+four routes' shapes and problems, and the route matrix all four; `src/mcp/tools/reviews.test.ts`,
+in both protocol eras, a teammate's Claude Code finding the request, reading the work with its note
+marked and its file downloaded, posting its findings once, and the submitter's reading them marked,
+before an owner approves by hand. The persistence contracts run both stores, and Postgres refuses
+rows that break the rules.
+
+## 46. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3480,32 +3627,33 @@ persistence contract runs both stores, and Postgres refuses rows that break the 
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 46. Decision records
+## 47. Decision records
 
-| ADR                                                              | Decision                                         |
-| ---------------------------------------------------------------- | ------------------------------------------------ |
-| [0001](adr/0001-layered-architecture.md)                         | Layered architecture                             |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)        | Money in cents, splits in bps                    |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)        | Unit of work and contract tests                  |
-| [0004](adr/0004-idempotency-keys.md)                             | Idempotency keys: claim, then store after        |
-| [0005](adr/0005-jobs-in-postgres.md)                             | Background jobs in Postgres with pg-boss         |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)               | Number outbox events at relay time               |
-| [0007](adr/0007-transactional-job-enqueue.md)                    | Enqueue jobs in the unit's transaction           |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)               | Bearer Clerk sessions, local user records        |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)         | Clerk webhooks: mark once, apply if newer        |
-| [0010](adr/0010-one-permission-policy.md)                        | One permission policy, checked in services       |
-| [0011](adr/0011-hashed-link-tokens.md)                           | Hashed link tokens, kept out of URLs             |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)      | Agreements frozen in the accepting unit          |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)            | Activity keeps its event's audience              |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)             | Fractional ranks for board order                 |
-| [0015](adr/0015-realtime-reads-the-outbox.md)                    | Realtime reads the outbox, woken by hints        |
-| [0016](adr/0016-files-go-straight-to-storage.md)                 | Files go straight to storage, then checked       |
-| [0017](adr/0017-notifications-per-person-decided-at-delivery.md) | Notifications per person, decided at delivery    |
-| [0018](adr/0018-personal-agent-tokens.md)                        | Personal agent tokens, peppered, only at /mcp    |
-| [0019](adr/0019-stateless-mcp-tools-call-services.md)            | Stateless MCP; tools call services, audited      |
-| [0020](adr/0020-task-numbers-from-a-counter-row.md)              | Task numbers per project, from a counter row     |
-| [0021](adr/0021-agents-propose-people-decide.md)                 | Agents propose tasks; people decide              |
-| [0022](adr/0022-agent-sessions-from-tool-calls.md)               | Agent sessions come from tool calls              |
-| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md) | Briefs: Troupe's facts, a checked writer's words |
-| [0024](adr/0024-v0-on-free-plans.md)                             | v0 on free plans: one process, explicit opt-outs |
-| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)         | Page tokens in the link's path, stored as is     |
+| ADR                                                                 | Decision                                         |
+| ------------------------------------------------------------------- | ------------------------------------------------ |
+| [0001](adr/0001-layered-architecture.md)                            | Layered architecture                             |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)           | Money in cents, splits in bps                    |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)           | Unit of work and contract tests                  |
+| [0004](adr/0004-idempotency-keys.md)                                | Idempotency keys: claim, then store after        |
+| [0005](adr/0005-jobs-in-postgres.md)                                | Background jobs in Postgres with pg-boss         |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)                  | Number outbox events at relay time               |
+| [0007](adr/0007-transactional-job-enqueue.md)                       | Enqueue jobs in the unit's transaction           |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)                  | Bearer Clerk sessions, local user records        |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)            | Clerk webhooks: mark once, apply if newer        |
+| [0010](adr/0010-one-permission-policy.md)                           | One permission policy, checked in services       |
+| [0011](adr/0011-hashed-link-tokens.md)                              | Hashed link tokens, kept out of URLs             |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)         | Agreements frozen in the accepting unit          |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)               | Activity keeps its event's audience              |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)                | Fractional ranks for board order                 |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                       | Realtime reads the outbox, woken by hints        |
+| [0016](adr/0016-files-go-straight-to-storage.md)                    | Files go straight to storage, then checked       |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)    | Notifications per person, decided at delivery    |
+| [0018](adr/0018-personal-agent-tokens.md)                           | Personal agent tokens, peppered, only at /mcp    |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)               | Stateless MCP; tools call services, audited      |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)                 | Task numbers per project, from a counter row     |
+| [0021](adr/0021-agents-propose-people-decide.md)                    | Agents propose tasks; people decide              |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)                  | Agent sessions come from tool calls              |
+| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)    | Briefs: Troupe's facts, a checked writer's words |
+| [0024](adr/0024-v0-on-free-plans.md)                                | v0 on free plans: one process, explicit opt-outs |
+| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)            | Page tokens in the link's path, stored as is     |
+| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md) | Delivery checks read fresh, held until escalated |
