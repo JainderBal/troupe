@@ -78,6 +78,7 @@ describe.each(ERAS)('the campaign tool, %s era', (era) => {
       pledgesCloseAt: new Date(campaign.deadline.getTime() - 60 * 60_000).toISOString(),
       backers: 1,
       pledgedCents: 3_000,
+      collectedCents: 0,
       rewards: [
         {
           id: campaign.rewards[0]?.id,
@@ -92,6 +93,8 @@ describe.each(ERAS)('the campaign tool, %s era', (era) => {
       ],
       referrals: [{ refCode: graceCode, userId: grace.userId, backers: 1, pledgedCents: 3_000 }],
       launchedAt: campaign.launchedAt?.toISOString(),
+      collectUntil: null,
+      endedAt: null,
       version: 2,
     });
     expect(JSON.stringify(read)).not.toContain('backer@example.com');

@@ -270,6 +270,26 @@ describe('noticeOf', () => {
     ).toThrow('no valid "userIds"');
   });
 
+  it.each([
+    ['campaign.funded', 'funded', 'system'],
+    ['campaign.failed', 'failed', 'system'],
+    ['campaign.cancelled', 'cancelled', 'web'],
+  ] as const)(
+    'tells everyone who works in the project that its campaign ended: %s',
+    (type, outcome, via) => {
+      const ended = { campaignId: objectId, version: 3 };
+      expect(noticeOf(event(type, ended, { via, audience: { kind: 'members' } }))).toEqual({
+        kind: 'notify',
+        projectId,
+        content: { type: 'campaign_ended', data: { campaignId: objectId, outcome } },
+        recipients: { kind: 'project_members' },
+      });
+      expect(() => noticeOf(event(type, { ...ended, campaignId: 'c1' }))).toThrow(
+        'no valid "campaignId"',
+      );
+    },
+  );
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

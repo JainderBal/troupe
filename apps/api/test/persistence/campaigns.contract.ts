@@ -99,6 +99,10 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
         currency: null,
         launchedAt: null,
         launchedBy: null,
+        collectUntil: null,
+        endedAt: null,
+        endedBy: null,
+        settledAt: null,
         rewards,
         version: 1,
         createdBy: owner,
@@ -150,6 +154,15 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
         updatedAt: at,
         activatedAt: null,
         cancelledAt: null,
+        paymentIntentId: null,
+        paidAt: null,
+        chargeFailure: null,
+        payCheckoutSessionId: null,
+        payCheckoutExpiresAt: null,
+        payAttempts: 0,
+        refundId: null,
+        refundedCents: null,
+        endedAt: null,
         ...changes,
       };
     }
@@ -170,6 +183,74 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
 
     function cancelled(kept: Pledge): Pledge {
       return { ...kept, status: 'cancelled', cancelledAt: minutes(20), updatedAt: minutes(20) };
+    }
+
+    /** An active pledge its campaign let go of (#98), never charged. */
+    function released(kept: Pledge): Pledge {
+      return { ...kept, status: 'released', endedAt: minutes(30), updatedAt: minutes(30) };
+    }
+
+    /** An active pledge charged at the deadline (#98), its payment kept before it is confirmed. */
+    function charging(kept: Pledge, updatedAt = minutes(30)): Pledge {
+      const n = kept.checkoutSessionId.slice('cs_test'.length);
+      return { ...kept, status: 'charging', paymentIntentId: `pi_test${n}`, updatedAt };
+    }
+
+    function paid(kept: Pledge, updatedAt = minutes(31)): Pledge {
+      return { ...charging(kept), status: 'paid', paidAt: updatedAt, updatedAt };
+    }
+
+    function failed(kept: Pledge, updatedAt = minutes(31)): Pledge {
+      return {
+        ...charging(kept),
+        status: 'payment_failed',
+        chargeFailure: 'card_declined',
+        updatedAt,
+      };
+    }
+
+    function dropped(kept: Pledge): Pledge {
+      return { ...failed(kept), status: 'dropped', endedAt: minutes(40), updatedAt: minutes(40) };
+    }
+
+    function refunded(kept: Pledge): Pledge {
+      const n = kept.checkoutSessionId.slice('cs_test'.length);
+      return {
+        ...paid(kept),
+        status: 'refunded',
+        refundId: `re_test${n}`,
+        refundedCents: kept.amountCents - 100,
+        endedAt: minutes(40),
+        updatedAt: minutes(40),
+      };
+    }
+
+    const DAY = 24 * 60 * 60_000;
+    const collectUntil = new Date(deadline.getTime() + 7 * DAY);
+
+    /** Saves a campaign as it moved on (#98). */
+    async function moved(campaign: Campaign, changes: Partial<Campaign>): Promise<Campaign> {
+      const next = {
+        ...campaign,
+        ...changes,
+        version: campaign.version + 1,
+        updatedAt: minutes(60),
+      };
+      await run(() => harness.campaigns.update(next));
+      return next;
+    }
+
+    /** A campaign past its deadline (#98): collecting its pledges, funded or failed. */
+    async function ended(
+      status: 'collecting' | 'funded' | 'failed',
+      changes: Partial<Campaign> = {},
+    ): Promise<Campaign> {
+      return moved(await launched(), {
+        status,
+        collectUntil,
+        endedAt: status === 'collecting' ? null : deadline,
+        ...changes,
+      });
     }
 
     async function keep(...kept: Pledge[]): Promise<void> {
@@ -297,7 +378,7 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
       ).rejects.toThrow();
     });
 
-    it("adds up a campaign's active pledges: in all, per reward and per ref code", async () => {
+    it("adds up a campaign's standing pledges: in all, per reward and per ref code", async () => {
       const campaign = await launched([reward(1), reward(2)]);
       const [signed, credit] = campaign.rewards as [Reward, Reward];
       const other = await launched();
@@ -306,31 +387,42 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
         saved(pledge(campaign, { rewardId: signed.id, refCode: 'GRACE234', amountCents: 2_500 })),
         saved(pledge(campaign, { refCode: 'ADA22222', amountCents: 1_000 })),
         saved(pledge(campaign, { rewardId: credit.id, amountCents: 3_000 })),
-        // Pending, expired and cancelled pledges count for nothing, nor do another campaign's.
+        // Charged at the deadline, they stand until they're given up on (#98).
+        charging(saved(pledge(campaign, { refCode: 'GRACE234', amountCents: 400 }))),
+        paid(saved(pledge(campaign, { rewardId: credit.id, amountCents: 600 }))),
+        paid(saved(pledge(campaign, { refCode: 'ADA22222', amountCents: 700 }))),
+        failed(saved(pledge(campaign, { rewardId: credit.id, amountCents: 800 }))),
+        // Pending, expired, cancelled, released, dropped and refunded pledges count for nothing,
+        // nor do another campaign's.
         pledge(campaign, { rewardId: signed.id, refCode: 'ADA22222', amountCents: 9_000 }),
         pledge(campaign, { status: 'expired', amountCents: 9_000 }),
         cancelled(saved(pledge(campaign, { refCode: 'ADA22222', amountCents: 9_000 }))),
+        released(saved(pledge(campaign, { refCode: 'ADA22222', amountCents: 9_000 }))),
+        dropped(saved(pledge(campaign, { rewardId: credit.id, amountCents: 9_000 }))),
+        refunded(saved(pledge(campaign, { refCode: 'GRACE234', amountCents: 9_000 }))),
         saved(pledge(other, { refCode: 'ADA22222', amountCents: 9_000 })),
       );
 
       expect(await harness.pledges.totals(campaign.id)).toEqual({
-        backers: 4,
-        pledgedCents: 11_500,
+        backers: 8,
+        pledgedCents: 14_000,
         byReward: new Map([
           [signed.id, { backers: 2, pledgedCents: 7_500 }],
-          [credit.id, { backers: 1, pledgedCents: 3_000 }],
+          [credit.id, { backers: 3, pledgedCents: 4_400 }],
         ]),
         byRef: new Map([
-          ['ADA22222', { backers: 2, pledgedCents: 6_000 }],
-          ['GRACE234', { backers: 1, pledgedCents: 2_500 }],
-          [null, { backers: 1, pledgedCents: 3_000 }],
+          ['ADA22222', { backers: 3, pledgedCents: 6_700 }],
+          ['GRACE234', { backers: 2, pledgedCents: 2_900 }],
+          [null, { backers: 3, pledgedCents: 4_400 }],
         ]),
+        collected: { backers: 2, pledgedCents: 1_300 },
       });
       expect(await harness.pledges.totals((await launched()).id)).toEqual({
         backers: 0,
         pledgedCents: 0,
         byReward: new Map(),
         byRef: new Map(),
+        collected: { backers: 0, pledgedCents: 0 },
       });
     });
 
@@ -345,26 +437,43 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
         pledge(campaign, { rewardId: signed.id, status: 'expired' }),
         cancelled(saved(pledge(campaign, { rewardId: credit.id }))),
         pledge(campaign),
+        // Charged ones hold theirs (#98); released, dropped and refunded ones let it go.
+        paid(saved(pledge(campaign, { rewardId: credit.id }))),
+        released(saved(pledge(campaign, { rewardId: signed.id }))),
+        dropped(saved(pledge(campaign, { rewardId: signed.id }))),
+        refunded(saved(pledge(campaign, { rewardId: credit.id }))),
       );
 
-      expect(await harness.pledges.held(campaign.id, at)).toEqual(new Map([[signed.id, 2]]));
+      expect(await harness.pledges.held(campaign.id, at)).toEqual(
+        new Map([
+          [signed.id, 2],
+          [credit.id, 1],
+        ]),
+      );
       expect(await harness.pledges.held(campaign.id, minutes(119))).toEqual(
-        new Map([[signed.id, 2]]),
+        new Map([
+          [signed.id, 2],
+          [credit.id, 1],
+        ]),
       );
       expect(await harness.pledges.held(campaign.id, minutes(120))).toEqual(
-        new Map([[signed.id, 1]]),
+        new Map([
+          [signed.id, 1],
+          [credit.id, 1],
+        ]),
       );
       expect(await harness.pledges.held((await launched()).id, at)).toEqual(new Map());
     });
 
-    it("counts the active pledges a ref code brought to the project's campaign", async () => {
+    it("counts the standing pledges a ref code brought to the project's campaign", async () => {
       const campaign = await launched();
       const other = await launched();
       await keep(
         saved(pledge(campaign, { refCode: 'ADA22222' })),
-        saved(pledge(campaign, { refCode: 'ADA22222' })),
+        paid(saved(pledge(campaign, { refCode: 'ADA22222' }))),
         pledge(campaign, { refCode: 'ADA22222' }),
         cancelled(saved(pledge(campaign, { refCode: 'ADA22222' }))),
+        released(saved(pledge(campaign, { refCode: 'ADA22222' }))),
         saved(pledge(campaign, { refCode: 'GRACE234' })),
         saved(pledge(other, { refCode: 'ADA22222' })),
       );
@@ -373,6 +482,159 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
       expect(await harness.pledges.countReferred(campaign.projectId, 'GRACE234')).toBe(1);
       expect(await harness.pledges.countReferred(campaign.projectId, 'BABBAGE2')).toBe(0);
       expect(await harness.pledges.countReferred(await project(), 'ADA22222')).toBe(0);
+    });
+
+    it('finds the live campaigns whose deadline came, the earliest first', async () => {
+      const first = await launched();
+      const later = await moved(await launched(), {
+        deadline: new Date(deadline.getTime() + DAY),
+      });
+      await moved(await launched(), { status: 'cancelled', endedAt: at, endedBy: owner });
+      const drafted = await project();
+      await run(() =>
+        harness.campaigns.insert({
+          ...draft(drafted),
+          deadline: new Date(deadline.getTime() - DAY),
+        }),
+      );
+      const past = new Date(deadline.getTime() + 2 * DAY);
+
+      expect(await harness.campaigns.closeDue(new Date(deadline.getTime() - 1), 10)).toEqual([]);
+      expect(await harness.campaigns.closeDue(deadline, 10)).toEqual([first.id]);
+      expect(await harness.campaigns.closeDue(past, 10)).toEqual([first.id, later.id]);
+      expect(await harness.campaigns.closeDue(past, 1)).toEqual([first.id]);
+      await moved(first, { status: 'collecting', collectUntil });
+      expect(await harness.campaigns.closeDue(past, 10)).toEqual([later.id]);
+    });
+
+    it('finds the campaigns that collected and whose week to pay is over, until settled', async () => {
+      const collecting = await ended('collecting');
+      const funded = await ended('funded', {
+        collectUntil: new Date(collectUntil.getTime() + 60_000),
+      });
+      await ended('funded', { settledAt: collectUntil });
+      await ended('failed', { settledAt: collectUntil });
+      await launched();
+      const over = new Date(collectUntil.getTime() + DAY);
+
+      expect(await harness.campaigns.settleDue(new Date(collectUntil.getTime() - 1), 10)).toEqual(
+        [],
+      );
+      expect(await harness.campaigns.settleDue(collectUntil, 10)).toEqual([collecting.id]);
+      expect(await harness.campaigns.settleDue(over, 10)).toEqual([collecting.id, funded.id]);
+      expect(await harness.campaigns.settleDue(over, 1)).toEqual([collecting.id]);
+      await moved(funded, { settledAt: over });
+      expect(await harness.campaigns.settleDue(over, 10)).toEqual([collecting.id]);
+    });
+
+    it('keeps how a campaign ended, and locks it by id', async () => {
+      const film = await ended('failed', { settledAt: collectUntil });
+      expect(await harness.campaigns.get(film.id)).toEqual(film);
+      expect(await run(() => harness.campaigns.get(film.id, { forUpdate: true }))).toEqual(film);
+      const cancelled = await moved(await launched(), {
+        status: 'cancelled',
+        endedAt: minutes(30),
+        endedBy: owner,
+      });
+      expect(await harness.campaigns.get(cancelled.id)).toEqual(cancelled);
+    });
+
+    it('keeps a pledge through its charge and refund, and locks it by id', async () => {
+      const campaign = await ended('collecting');
+      const active = saved(pledge(campaign));
+      await keep(active);
+
+      for (const next of [charging(active), paid(active), refunded(active)]) {
+        await run(() => harness.pledges.update(next));
+        expect(await harness.pledges.get(active.id)).toEqual(next);
+      }
+      expect(await run(() => harness.pledges.get(active.id, { forUpdate: true }))).toEqual(
+        refunded(active),
+      );
+
+      const declined = saved(pledge(campaign));
+      await keep(failed(declined));
+      await run(() => harness.pledges.update(dropped(declined)));
+      expect(await harness.pledges.get(declined.id)).toEqual(dropped(declined));
+    });
+
+    it("lists a campaign's pledges by status, the oldest first", async () => {
+      const campaign = await launched();
+      const older = saved(pledge(campaign, { createdAt: minutes(-30) }));
+      const newer = saved(pledge(campaign));
+      const pending = pledge(campaign, { createdAt: minutes(-60) });
+      await keep(newer, older, pending, cancelled(saved(pledge(campaign))));
+      await keep(saved(pledge(await launched())));
+
+      expect(await harness.pledges.listByStatus(campaign.id, ['active'])).toEqual([older, newer]);
+      expect(await harness.pledges.listByStatus(campaign.id, ['active', 'pending'])).toEqual([
+        pending,
+        older,
+        newer,
+      ]);
+      expect(await harness.pledges.listByStatus(campaign.id, ['paid'])).toEqual([]);
+    });
+
+    it('finds the pledges still to charge or refund, the longest waiting first', async () => {
+      const collecting = await ended('collecting');
+      const funded = await ended('funded');
+      const failedOne = await ended('failed', { settledAt: collectUntil });
+      const live = await launched();
+      const toCharge = { ...saved(pledge(collecting)), updatedAt: minutes(12) };
+      const stuck = charging(saved(pledge(collecting)), minutes(11));
+      const late = { ...saved(pledge(funded)), updatedAt: minutes(13) };
+      const toRefund = paid(saved(pledge(failedOne)), minutes(10));
+      await keep(
+        toCharge,
+        stuck,
+        late,
+        toRefund,
+        // Done, or not due: paid in a campaign that collects, declined and waiting for its
+        // backer, refunded, and active in a live campaign.
+        paid(saved(pledge(collecting))),
+        failed(saved(pledge(collecting))),
+        refunded(saved(pledge(failedOne))),
+        saved(pledge(live)),
+      );
+
+      expect(await harness.pledges.unfinished(10)).toEqual([
+        { pledgeId: toRefund.id, work: 'refund' },
+        { pledgeId: stuck.id, work: 'charge' },
+        { pledgeId: toCharge.id, work: 'charge' },
+        { pledgeId: late.id, work: 'charge' },
+      ]);
+      expect(await harness.pledges.unfinished(2)).toEqual([
+        { pledgeId: toRefund.id, work: 'refund' },
+        { pledgeId: stuck.id, work: 'charge' },
+      ]);
+    });
+
+    it('finds a pledge by its pay Checkout, and keeps one pledge per payment and per pay Checkout', async () => {
+      const campaign = await ended('collecting');
+      const declined = {
+        ...failed(saved(pledge(campaign))),
+        payCheckoutSessionId: 'cs_test_pay1',
+        payCheckoutExpiresAt: minutes(24 * 60),
+        payAttempts: 1,
+      };
+      await keep(declined);
+
+      expect(await harness.pledges.byPayCheckoutSession('cs_test_pay1')).toEqual(declined);
+      expect(
+        await run(() => harness.pledges.byPayCheckoutSession('cs_test_pay1', { forUpdate: true })),
+      ).toEqual(declined);
+      expect(await harness.pledges.byPayCheckoutSession('cs_test_none')).toBeNull();
+
+      await expect(
+        keep({ ...charging(saved(pledge(campaign))), paymentIntentId: declined.paymentIntentId }),
+      ).rejects.toThrow();
+      await expect(
+        keep({
+          ...failed(saved(pledge(campaign))),
+          payCheckoutSessionId: 'cs_test_pay1',
+          payCheckoutExpiresAt: minutes(60),
+        }),
+      ).rejects.toThrow();
     });
   });
 }

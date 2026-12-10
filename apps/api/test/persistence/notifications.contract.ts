@@ -315,6 +315,7 @@ export function notificationContract(
         },
         reconciliation_mismatch: { reconciliationId: randomUUID(), mismatches: 2 },
         payout_account_needed: { agreementVersion: 1 },
+        campaign_ended: { campaignId: randomUUID(), outcome: 'funded' },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };

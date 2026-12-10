@@ -2,16 +2,23 @@ import type { BalanceMove } from '../domain/ledger.js';
 import type { ConnectedAccountState } from '../domain/payout-accounts.js';
 import type {
   AccountLink,
+  ChargeOutcome,
   ChargeRecord,
   NewConnectedAccount,
   NewCustomer,
+  NewOffSessionPayment,
+  NewPaymentCheckout,
+  NewRefund,
   NewSetupCheckout,
   OnboardingUrls,
+  PaymentCheckout,
+  PaymentCheckoutState,
   PaymentEvent,
   PaymentList,
   PaymentRecord,
   Payments,
   PlatformAccount,
+  RefundRecord,
   SetupCheckout,
   SetupCheckoutState,
 } from '../ports/payments.js';
@@ -60,6 +67,27 @@ interface FakeCharge {
   balance: BalanceMove | null;
   refunds: FakeRefund[];
   disputes: FakeDispute[];
+}
+
+/** A payment that charges a saved card (#98), as the fake keeps it before and after it charges. */
+export interface FakeOffSessionPayment extends NewOffSessionPayment {
+  readonly id: string;
+  /** `requires_confirmation`, then `succeeded`, `processing` or `requires_payment_method`. */
+  readonly status: string;
+  readonly failureCode: string | null;
+}
+
+/** A payment-mode Checkout (#98), with what it was opened with. */
+export interface FakePaymentCheckout extends PaymentCheckoutState {
+  readonly url: string;
+  readonly customerId: string;
+  readonly amountCents: number;
+  readonly currency: string;
+  readonly description: string;
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+  readonly expiresAt: Date;
+  readonly paymentMetadata: Readonly<Record<string, string>>;
 }
 
 /** A connected account as the fake keeps it: Stripe's state, and what it was made with. */
@@ -127,6 +155,17 @@ export class FakePayments implements Payments {
   readonly checkouts = new Map<string, FakeCheckout>();
   /** Saved cards, by id, with the customer each is on: null once taken off. */
   readonly cards = new Map<string, { readonly customerId: string | null }>();
+  /**
+   * How charging a saved card without its owner ends, by card (#98): each succeeds unless a test
+   * says it is declined, wants its owner, or waits on the bank.
+   */
+  readonly cardOutcomes = new Map<string, ChargeOutcome>();
+  /** Payments that charge a saved card, by id, as made and as they stand. */
+  readonly offSessionPayments = new Map<string, FakeOffSessionPayment>();
+  /** Payment-mode Checkouts, by id. */
+  readonly paymentCheckouts = new Map<string, FakePaymentCheckout>();
+  /** What confirming each payment answered, by idempotency key. */
+  readonly #confirmed = new Map<string, ChargeOutcome>();
   /** The customer, or the Checkout, each idempotency key made. */
   readonly #objectKeys = new Map<string, string>();
   #counter = 0;
@@ -172,6 +211,7 @@ export class FakePayments implements Payments {
       currency,
       metadata: input.metadata ?? {},
       createdAt,
+      failureCode: null,
     });
     this.#charges.set(chargeId, {
       id: chargeId,
@@ -318,7 +358,21 @@ export class FakePayments implements Payments {
   retrievePayment(paymentIntentId: string): Promise<PaymentRecord | null> {
     return Promise.resolve().then(() => {
       this.#call(`retrievePayment ${paymentIntentId}`);
-      return this.#record(paymentIntentId);
+      const charged = this.#record(paymentIntentId);
+      if (charged !== null) return charged;
+      const payment = this.offSessionPayments.get(paymentIntentId);
+      if (payment === undefined) return null;
+      return {
+        id: payment.id,
+        status: payment.status,
+        // Nothing received until it succeeds, when it is a charged payment like any other.
+        amountCents: 0,
+        currency: payment.currency,
+        metadata: payment.metadata,
+        createdAt: new Date('2026-12-09T10:00:00.000Z'),
+        failureCode: payment.failureCode,
+        charge: null,
+      };
     });
   }
 
@@ -513,6 +567,192 @@ export class FakePayments implements Payments {
       if (this.cards.has(paymentMethodId)) this.cards.set(paymentMethodId, { customerId: null });
     });
   }
+
+  createOffSessionPayment(input: NewOffSessionPayment): Promise<{ readonly id: string }> {
+    return Promise.resolve().then(() => {
+      this.#call(`createOffSessionPayment ${input.paymentMethodId}`);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      if (made !== undefined) return { id: made };
+      const id = this.#next('pi');
+      this.offSessionPayments.set(id, {
+        ...input,
+        metadata: { ...input.metadata },
+        id,
+        status: 'requires_confirmation',
+        failureCode: null,
+      });
+      this.#objectKeys.set(input.idempotencyKey, id);
+      return { id };
+    });
+  }
+
+  confirmOffSessionPayment(
+    paymentIntentId: string,
+    idempotencyKey: string,
+  ): Promise<ChargeOutcome> {
+    return Promise.resolve().then(() => {
+      this.#call(`confirmOffSessionPayment ${paymentIntentId}`);
+      const replayed = this.#confirmed.get(idempotencyKey);
+      if (replayed !== undefined) return replayed;
+      const payment = this.offSessionPayments.get(paymentIntentId);
+      if (payment === undefined) throw new Error(`The fake has no payment ${paymentIntentId}.`);
+      if (payment.status !== 'requires_confirmation') return outcomeOf(payment);
+      const card = this.cards.get(payment.paymentMethodId);
+      if (card?.customerId !== payment.customerId) {
+        throw new Error(
+          `Card ${payment.paymentMethodId} is not on customer ${payment.customerId}: it can't be charged.`,
+        );
+      }
+      const outcome = this.cardOutcomes.get(payment.paymentMethodId) ?? { status: 'succeeded' };
+      this.#settleOffSession(payment, outcome);
+      this.#confirmed.set(idempotencyKey, outcome);
+      return outcome;
+    });
+  }
+
+  /** A payment waiting on the bank ends as `outcome` says (#98). */
+  finishPayment(paymentIntentId: string, outcome: ChargeOutcome): void {
+    const payment = this.offSessionPayments.get(paymentIntentId);
+    if (payment?.status !== 'processing') {
+      throw new Error(`Payment ${paymentIntentId} is not waiting on the bank.`);
+    }
+    this.#settleOffSession(payment, outcome);
+  }
+
+  #settleOffSession(payment: FakeOffSessionPayment, outcome: ChargeOutcome): void {
+    const status =
+      outcome.status === 'failed'
+        ? 'requires_payment_method'
+        : outcome.status === 'processing'
+          ? 'processing'
+          : 'succeeded';
+    this.offSessionPayments.set(payment.id, {
+      ...payment,
+      status,
+      failureCode: outcome.status === 'failed' ? outcome.code : null,
+    });
+    if (status === 'succeeded') {
+      const customer = this.customers.get(payment.customerId);
+      this.pay({
+        id: payment.id,
+        amountCents: payment.amountCents,
+        currency: payment.currency,
+        metadata: payment.metadata,
+        payerEmail: customer?.email ?? null,
+      });
+    }
+  }
+
+  createPaymentCheckout(input: NewPaymentCheckout): Promise<PaymentCheckout> {
+    return Promise.resolve().then(() => {
+      this.#call(`createPaymentCheckout ${input.customerId}`);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      if (made === undefined) {
+        if (!this.customers.has(input.customerId)) {
+          throw new Error(`The fake has no customer ${input.customerId}.`);
+        }
+        const id = this.#next('cs');
+        this.paymentCheckouts.set(id, {
+          id,
+          status: 'open',
+          paymentStatus: 'unpaid',
+          paymentIntentId: null,
+          metadata: { ...input.metadata },
+          url: `https://checkout.stripe.test/c/pay/${id}`,
+          customerId: input.customerId,
+          amountCents: input.amountCents,
+          currency: input.currency,
+          description: input.description,
+          successUrl: input.successUrl,
+          cancelUrl: input.cancelUrl,
+          expiresAt: input.expiresAt,
+          paymentMetadata: { ...input.paymentMetadata },
+        });
+        this.#objectKeys.set(input.idempotencyKey, id);
+      }
+      const checkout = this.paymentCheckout(made ?? this.#objectKeys.get(input.idempotencyKey)!);
+      return { id: checkout.id, url: checkout.url, expiresAt: checkout.expiresAt };
+    });
+  }
+
+  paymentCheckout(sessionId: string): FakePaymentCheckout {
+    const checkout = this.paymentCheckouts.get(sessionId);
+    if (checkout === undefined) throw new Error(`The fake has no payment Checkout ${sessionId}.`);
+    return checkout;
+  }
+
+  /** The payer pays on a payment-mode Checkout's page, which completes it. Returns the payment. */
+  payCheckout(sessionId: string): string {
+    const checkout = this.paymentCheckout(sessionId);
+    if (checkout.status !== 'open') throw new Error(`Checkout ${sessionId} is ${checkout.status}.`);
+    const payment = this.pay({
+      amountCents: checkout.amountCents,
+      currency: checkout.currency,
+      metadata: checkout.paymentMetadata,
+      payerEmail: this.customers.get(checkout.customerId)?.email ?? null,
+    });
+    this.paymentCheckouts.set(sessionId, {
+      ...checkout,
+      status: 'complete',
+      paymentStatus: 'paid',
+      paymentIntentId: payment.id,
+    });
+    return payment.id;
+  }
+
+  retrievePaymentCheckout(sessionId: string): Promise<PaymentCheckoutState | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`retrievePaymentCheckout ${sessionId}`);
+      const checkout = this.paymentCheckouts.get(sessionId);
+      if (checkout === undefined) return null;
+      const { id, status, paymentStatus, paymentIntentId, metadata } = checkout;
+      return { id, status, paymentStatus, paymentIntentId, metadata };
+    });
+  }
+
+  expireCheckoutSession(sessionId: string): Promise<string | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`expireCheckoutSession ${sessionId}`);
+      const setup = this.checkouts.get(sessionId);
+      if (setup !== undefined) {
+        if (setup.status === 'open') this.checkouts.set(sessionId, { ...setup, status: 'expired' });
+        return this.checkout(sessionId).status;
+      }
+      const paying = this.paymentCheckouts.get(sessionId);
+      if (paying === undefined) return null;
+      if (paying.status === 'open') {
+        this.paymentCheckouts.set(sessionId, { ...paying, status: 'expired' });
+      }
+      return this.paymentCheckout(sessionId).status;
+    });
+  }
+
+  refundPayment(input: NewRefund): Promise<RefundRecord> {
+    return Promise.resolve().then(() => {
+      this.#call(`refundPayment ${input.paymentIntentId}`);
+      const payment = this.#payments.get(input.paymentIntentId);
+      if (payment === undefined)
+        throw new Error(`The fake has no payment ${input.paymentIntentId}.`);
+      const charge = this.#charge(payment.chargeId);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      const refund = made === undefined ? undefined : charge.refunds.find(({ id }) => id === made);
+      if (refund !== undefined) {
+        return { id: refund.id, amountCents: refund.amountCents, status: 'succeeded' };
+      }
+      if (input.amountCents <= 0 || input.amountCents > charge.amountCents - refunded(charge)) {
+        throw new Error(`Refunding ${input.amountCents} is more than is left of ${charge.id}.`);
+      }
+      const id = this.refund(charge.id, input.amountCents);
+      this.#objectKeys.set(input.idempotencyKey, id);
+      return { id, amountCents: input.amountCents, status: 'succeeded' };
+    });
+  }
+}
+
+function outcomeOf(payment: FakeOffSessionPayment): ChargeOutcome {
+  if (payment.status === 'succeeded') return { status: 'succeeded' };
+  if (payment.status === 'processing') return { status: 'processing' };
+  return { status: 'failed', code: payment.failureCode ?? 'card_error' };
 }
 
 /** Stripe's state of a fake account, without what the fake keeps for tests. */

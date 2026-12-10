@@ -105,6 +105,7 @@ describe('createContainer', () => {
         ['brief.sweep', { cron: '*/15 * * * *', payload: {} }],
         ['release.remind', { cron: '*/15 * * * *', payload: {} }],
         ['ledger.reconcile', { cron: '23 4 * * *', payload: {} }],
+        ['campaign.sweep', { cron: '*/5 * * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});

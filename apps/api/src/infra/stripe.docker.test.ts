@@ -171,3 +171,63 @@ describe('StripePayments against stripe-mock: backers (#97)', () => {
     await expect(payments.detachPaymentMethod('pm_1Q2w3E4r5T6y7U8i')).resolves.toBeUndefined();
   });
 });
+
+describe('StripePayments against stripe-mock: charges (#98)', () => {
+  const tag = {
+    troupe_project_id: '00000000-0000-7000-8000-0000000000d1',
+    troupe_income_kind: 'pledge',
+    troupe_source_key: 'backing',
+    troupe_origin_id: '00000000-0000-7000-8000-0000000000e1',
+  };
+
+  it("makes a pledge's payment with its saved card, and confirms it off session", async () => {
+    const made = await payments.createOffSessionPayment({
+      customerId: 'cus_1Q2w3E4r5T6y7U8i',
+      paymentMethodId: 'pm_1Q2w3E4r5T6y7U8i',
+      amountCents: 3_000,
+      currency: 'usd',
+      description: 'Your pledge to Night Market',
+      metadata: tag,
+      idempotencyKey: 'pledge:payment:stripe-mock',
+    });
+    const outcome = await payments.confirmOffSessionPayment(made.id, 'pledge:confirm:stripe-mock');
+
+    expect(made.id).toMatch(/^pi_/);
+    expect(['succeeded', 'processing', 'failed']).toContain(outcome.status);
+  });
+
+  it('opens a payment-mode Checkout, reads it back, and expires it', async () => {
+    const checkout = await payments.createPaymentCheckout({
+      customerId: 'cus_1Q2w3E4r5T6y7U8i',
+      amountCents: 3_000,
+      currency: 'usd',
+      description: 'Your pledge to Night Market',
+      successUrl: 'https://app.example.com/pledges?paid=1',
+      cancelUrl: 'https://app.example.com/pledges',
+      expiresAt: new Date(Date.now() + 23 * 60 * 60_000),
+      metadata: { troupe_pledge_id: tag.troupe_origin_id },
+      paymentMetadata: tag,
+      idempotencyKey: 'pledge:pay:stripe-mock',
+    });
+    const read = await payments.retrievePaymentCheckout(checkout.id);
+    const ended = await payments.expireCheckoutSession(checkout.id);
+
+    expect(checkout.id).toMatch(/^cs_/);
+    expect(new URL(checkout.url).protocol).toBe('https:');
+    expect(read?.id).toMatch(/^cs_/);
+    expect(typeof read?.paymentStatus).toBe('string');
+    expect(typeof ended).toBe('string');
+  });
+
+  it('refunds part of a payment', async () => {
+    const refund = await payments.refundPayment({
+      paymentIntentId: 'pi_1Q2w3E4r5T6y7U8i',
+      amountCents: 2_883,
+      metadata: { troupe_pledge_id: tag.troupe_origin_id },
+      idempotencyKey: 'pledge:refund:stripe-mock',
+    });
+
+    expect(refund.id).toMatch(/^re_/);
+    expect(typeof refund.amountCents).toBe('number');
+  });
+});

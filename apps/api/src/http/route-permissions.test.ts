@@ -364,12 +364,14 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
   'PUT /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
   'POST /api/v1/projects/{projectId}/campaign/launch': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/campaign/cancel': { access: 'owner' },
   'POST /api/v1/public/pages/{token}/pledges': {
     access: 'public',
     body: () => ({ email: 'backer@example.com', amountCents: 2_500 }),
   },
   'POST /api/v1/public/pledges/preview': { access: 'public', body: () => ({ token: TOKEN }) },
   'POST /api/v1/public/pledges/cancel': { access: 'public', body: () => ({ token: TOKEN }) },
+  'POST /api/v1/public/pledges/pay': { access: 'public', body: () => ({ token: TOKEN }) },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

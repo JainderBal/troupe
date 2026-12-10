@@ -94,9 +94,14 @@ describe('campaign routes', () => {
       ],
       backers: 0,
       pledgedCents: 0,
+      collectedCents: 0,
       referrals: [],
       launchedAt: null,
       launchedBy: null,
+      collectUntil: null,
+      endedAt: null,
+      endedBy: null,
+      settledAt: null,
       createdBy: ada.userId,
       createdAt: '2026-02-01T10:00:00.000Z',
       updatedAt: '2026-02-01T10:00:00.000Z',
@@ -206,5 +211,45 @@ describe('campaign routes', () => {
       ],
     });
     expect(JSON.stringify(body)).not.toContain('@example.com');
+  });
+
+  it('cancels the live campaign for an owner, as of the version in If-Match, letting every pledge go', async () => {
+    const { call, path, project, ada, grace, projects, clock } = await setup();
+    const pageToken = await readyToBack(projects, project, ada, grace);
+    await call('POST', path, 'ada', DRAFT);
+    await call('POST', `${path}/launch`, 'ada', undefined, { 'If-Match': '"1"' });
+    const { pledgeId } = await pledgeWithCard(projects, projects.payments!, pageToken, {
+      email: 'backer1@example.com',
+      amountCents: 3_000,
+    });
+    clock.advance({ days: 1 });
+
+    expect((await call('POST', `${path}/cancel`, 'ada')).status).toBe(400);
+    const member = await call('POST', `${path}/cancel`, 'grace', undefined, { 'If-Match': '"2"' });
+    expect(member.status).toBe(403);
+    const stale = await call('POST', `${path}/cancel`, 'ada', undefined, { 'If-Match': '"1"' });
+    expect((await problemOf(stale)).code).toBe('stale_version');
+
+    const cancelled = await call('POST', `${path}/cancel`, 'ada', undefined, { 'If-Match': '"2"' });
+    expect(cancelled.status).toBe(200);
+    expect(cancelled.headers.get('etag')).toBe('"3"');
+    expect(await cancelled.json()).toMatchObject({
+      status: 'cancelled',
+      backers: 0,
+      pledgedCents: 0,
+      collectedCents: 0,
+      collectUntil: null,
+      endedAt: '2026-02-02T10:00:00.000Z',
+      endedBy: ada.userId,
+      settledAt: null,
+      version: 3,
+    });
+    expect((await projects.pledgeRepository.get(pledgeId))?.status).toBe('released');
+
+    const again = await call('POST', `${path}/cancel`, 'ada', undefined, { 'If-Match': '"3"' });
+    expect(again.status).toBe(409);
+    expect((await problemOf(again)).code).toBe('campaign_not_live');
+    // Its page shows how it ended.
+    expect((await call('GET', path, 'grace')).status).toBe(200);
   });
 });
