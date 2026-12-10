@@ -38,6 +38,12 @@ export const NOTIFICATION_TYPES = [
   'payout_account_needed',
   /** To everyone who works in the project: its campaign was funded, failed or cancelled (#98). */
   'campaign_ended',
+  /** To everyone who works in the project and hasn't approved: an owner asked to cancel it (#99). */
+  'cancel_requested',
+  /** To everyone who works in the project: it was cancelled, and its backers refunded (#99). */
+  'project_cancelled',
+  /** To everyone who works in the project: Troupe cancels it unless it ships by a date (#99). */
+  'ship_by_warning',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -118,6 +124,33 @@ export interface CampaignEndedData {
   readonly outcome: CampaignOutcome;
 }
 
+/** The request to cancel the project (#99) that waits for your decision. */
+export interface CancelRequestedData {
+  readonly requestId: string;
+}
+
+/**
+ * Who cancelled a project (#99): everyone who works in it, or Troupe, when it didn't ship within
+ * 90 days of its release date.
+ */
+export const CANCELLED_BY = ['members', 'ship_by_rule'] as const;
+export type CancelledBy = (typeof CANCELLED_BY)[number];
+
+/** The project's campaign, whose backers are refunded, and who cancelled it. */
+export interface ProjectCancelledData {
+  readonly campaignId: string;
+  readonly by: CancelledBy;
+}
+
+/**
+ * The 90-day rule's warning (#99): the date the project ships by, 90 days after its release date,
+ * and the day Troupe cancels it unless it ships (both `YYYY-MM-DD`).
+ */
+export interface ShipByWarningData {
+  readonly shipBy: string;
+  readonly cancelOn: string;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -134,6 +167,9 @@ export interface NotificationDataByType {
   readonly reconciliation_mismatch: ReconciliationNoticeData;
   readonly payout_account_needed: PayoutAccountNoticeData;
   readonly campaign_ended: CampaignEndedData;
+  readonly cancel_requested: CancelRequestedData;
+  readonly project_cancelled: ProjectCancelledData;
+  readonly ship_by_warning: ShipByWarningData;
 }
 
 /** A type with its data. */
@@ -173,6 +209,8 @@ export type Recipients =
   | { readonly kind: 'project_owners' }
   /** Everyone who works in the project, owners included, but not those still joining (#94). */
   | { readonly kind: 'project_members' }
+  /** Who works in the project and hasn't approved its request to cancel it, while it is open. */
+  | { readonly kind: 'cancel_awaiting'; readonly requestId: string }
   /**
    * Who applied, while their application stays as the event left it: declined, when they are no
    * member, or accepted, while they are in the project.
@@ -218,6 +256,9 @@ export const NOTIFYING_EVENT_TYPES = [
   'campaign.funded',
   'campaign.failed',
   'campaign.cancelled',
+  'project.cancel_requested',
+  'project.cancelled',
+  'project.ship_by_warned',
   'member.left',
   'user.deleted',
 ] as const;
@@ -286,6 +327,12 @@ function assigneeChanged(event: DomainEvent): boolean {
   const fields = event.payload.fields;
   if (!Array.isArray(fields)) throw malformed(event, 'fields');
   return fields.includes('assigneeId');
+}
+
+function dayAt(event: DomainEvent, key: string): string {
+  const value = event.payload[key];
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) throw malformed(event, key);
+  return value;
 }
 
 function projectOf(event: DomainEvent): string {
@@ -391,17 +438,12 @@ export function noticeOf(event: DomainEvent): Notice | null {
         { kind: 'applicant', applicationId: data.applicationId, status: 'accepted' },
       );
     }
-    case 'release.reminded': {
-      const releaseDate = event.payload.releaseDate;
-      if (typeof releaseDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(releaseDate)) {
-        throw malformed(event, 'releaseDate');
-      }
+    case 'release.reminded':
       return notify(
         event,
-        { type: 'release_day', data: { releaseDate } },
+        { type: 'release_day', data: { releaseDate: dayAt(event, 'releaseDate') } },
         { kind: 'users', userIds: [idAt(event, 'userId')] },
       );
-    }
     case 'submission.approved':
     case 'submission.changes_requested': {
       const data: SubmissionNoticeData = {
@@ -454,6 +496,35 @@ export function noticeOf(event: DomainEvent): Notice | null {
         { kind: 'project_members' },
       );
     }
+    case 'project.cancel_requested': {
+      const requestId = idAt(event, 'requestId');
+      return notify(
+        event,
+        { type: 'cancel_requested', data: { requestId } },
+        { kind: 'cancel_awaiting', requestId },
+      );
+    }
+    case 'project.cancelled': {
+      const by = event.payload.by;
+      if (!(CANCELLED_BY as readonly unknown[]).includes(by)) throw malformed(event, 'by');
+      return notify(
+        event,
+        {
+          type: 'project_cancelled',
+          data: { campaignId: idAt(event, 'campaignId'), by: by as CancelledBy },
+        },
+        { kind: 'project_members' },
+      );
+    }
+    case 'project.ship_by_warned':
+      return notify(
+        event,
+        {
+          type: 'ship_by_warning',
+          data: { shipBy: dayAt(event, 'shipBy'), cancelOn: dayAt(event, 'cancelOn') },
+        },
+        { kind: 'project_members' },
+      );
     case 'member.left':
       return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };
     case 'user.deleted':

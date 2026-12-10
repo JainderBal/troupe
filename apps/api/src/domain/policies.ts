@@ -18,16 +18,16 @@ export type Grant = 'yes' | 'no' | 'own';
 
 /**
  * What an action does to a project, which decides whether a done project still allows it (#17).
- * A done project is read-only: it allows `read`s, and the writes that come after the work is
- * over: money (`ledger`: sales, refunds and payouts, #39), and what only takes things out of
- * reach (`privacy`): privacy requests (#58), closing the project page or changing its link
- * (#90), and taking yourself off the page (#92).
- * Every other `write` is refused with 409 `project_done`. Webhook deliveries are nobody's action
- * in a project, so the policy never stops them.
+ * A done or cancelled (#99) project is read-only: it allows `read`s, and the writes that come
+ * after the work is over: money (`ledger`: sales, refunds and payouts, #39), and what only takes
+ * things out of reach (`privacy`): privacy requests (#58), closing the project page or changing
+ * its link (#90), and taking yourself off the page (#92).
+ * Every other `write` is refused with 409 `project_done` or `project_cancelled`. Webhook
+ * deliveries are nobody's action in a project, so the policy never stops them.
  */
 export type ActionKind = 'read' | 'write' | 'ledger' | 'privacy';
 
-/** The kinds of action a done project still allows. */
+/** The kinds of action a done or cancelled project still allows. */
 export const OPEN_WHEN_DONE: ReadonlySet<ActionKind> = new Set<ActionKind>([
   'read',
   'ledger',
@@ -139,6 +139,12 @@ export const POLICY = {
   'campaign.edit': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'campaign.launch': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'campaign.cancel': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  // Cancelling a funded project (#99): an owner asks, everyone who works in it decides, by hand
+  // in the web app, and only whoever asked withdraws the request.
+  'cancel_request.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'cancel_request.create': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'cancel_request.decide': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  'cancel_request.withdraw': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -190,8 +196,8 @@ export interface OwnedResource {
   readonly assigneeIds?: readonly string[];
 }
 
-/** Why an action was refused: the channel (an agent), the role, or a done project. */
-export type Refusal = 'agent' | 'role' | 'done';
+/** Why an action was refused: the channel (an agent), the role, or a done or cancelled project. */
+export type Refusal = 'agent' | 'role' | 'done' | 'cancelled';
 
 export type Decision =
   { readonly allowed: true } | { readonly allowed: false; readonly refusal: Refusal };
@@ -217,7 +223,7 @@ function owns(actorId: string, resource: OwnedResource | undefined): boolean {
 /**
  * Whether the subject may take the action, checked in this order: agents only within their
  * allowlist, then the role's grant (an `own` grant needs a resource the actor created or is
- * assigned to), then whether a done project still allows it.
+ * assigned to), then whether a done or cancelled project still allows it.
  */
 export function decide(
   action: Action,
@@ -232,6 +238,9 @@ export function decide(
     return refused('role');
   }
   if (subject.status === 'done' && !OPEN_WHEN_DONE.has(rule.kind)) return refused('done');
+  if (subject.status === 'cancelled' && !OPEN_WHEN_DONE.has(rule.kind)) {
+    return refused('cancelled');
+  }
   return ALLOWED;
 }
 
