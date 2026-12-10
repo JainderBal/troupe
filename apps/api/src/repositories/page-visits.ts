@@ -33,6 +33,8 @@ export interface PageVisitRepository {
    * nobody's first, then by member id.
    */
   list(projectId: string, since: string): Promise<PageVisitCount[]>;
+  /** Every visit a member's link brought to the project's page, all days together (#52). */
+  memberTotal(projectId: string, memberId: string): Promise<number>;
   /**
    * The salt that visitor keys are made with on `day` (UTC): `candidate` when the day has none
    * yet, else the one it has, so every instance of the API makes the same keys.

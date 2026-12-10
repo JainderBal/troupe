@@ -140,4 +140,13 @@ export class PostgresApplicationRepository implements ApplicationRepository {
       .limit(1);
     return row !== undefined;
   }
+
+  async countReferred(membershipId: string): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: sql<number>`count(*)::int` })
+      .from(applications)
+      .where(eq(applications.referredBy, membershipId));
+    return row?.count ?? 0;
+  }
 }

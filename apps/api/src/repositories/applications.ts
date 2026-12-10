@@ -51,4 +51,6 @@ export interface ApplicationRepository {
   appliedSince(applicantId: string, since: Date): Promise<Date[]>;
   /** Whether `ownerId` owns a project, now, that `applicantId` has an open application to. */
   reviewing(ownerId: string, applicantId: string): Promise<boolean>;
+  /** How many applications a member's link brought, whatever became of them (#52). */
+  countReferred(membershipId: string): Promise<number>;
 }
