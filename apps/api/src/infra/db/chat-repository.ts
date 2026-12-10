@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, type SQL, sql } from 'drizzle-orm';
 import type { Channel, Message } from '../../domain/chat.js';
 import {
   type ChatRepository,
@@ -131,6 +131,16 @@ export class PostgresChatRepository implements ChatRepository {
       .from(messages)
       .where(and(eq(messages.channelId, channelId), eq(messages.id, id)));
     return row === undefined ? null : toMessage(row);
+  }
+
+  async messagesBy(authorId: string): Promise<Message[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(messages)
+      .where(and(eq(messages.authorId, authorId), isNull(messages.deletedAt)))
+      .orderBy(asc(messages.createdAt), asc(messages.id));
+    return rows.map(toMessage);
   }
 
   async findMessages(projectId: string, ids: readonly string[]): Promise<Message[]> {

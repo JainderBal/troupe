@@ -35,6 +35,8 @@ export interface SubmissionRepository {
   active(projectId: string, taskId: string): Promise<Submission | null>;
   /** The submissions `userId` has under way in the project, oldest first. */
   activeBy(projectId: string, userId: string): Promise<Submission[]>;
+  /** Every submission `userId` handed in, in every project, oldest first (#58). */
+  listBy(userId: string): Promise<Submission[]>;
   /** Whether the task has a submission that wasn't withdrawn: under way, or approved. */
   hasKept(projectId: string, taskId: string): Promise<boolean>;
   /** A submission's revisions, the latest first. */

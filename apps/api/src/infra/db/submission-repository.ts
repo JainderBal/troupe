@@ -79,6 +79,15 @@ export class PostgresSubmissionRepository implements SubmissionRepository {
       .orderBy(asc(submissions.createdAt), asc(submissions.id));
   }
 
+  listBy(userId: string): Promise<Submission[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(submissions)
+      .where(eq(submissions.submittedBy, userId))
+      .orderBy(asc(submissions.createdAt), asc(submissions.id));
+  }
+
   async hasKept(projectId: string, taskId: string): Promise<boolean> {
     const [row] = await this.#uow
       .executor()

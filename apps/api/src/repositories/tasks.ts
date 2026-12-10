@@ -95,6 +95,11 @@ export interface TaskRepository {
    * `limit + 1`.
    */
   listAssigned(userId: string, query: AssignedQuery): Promise<AssignedTask[]>;
+  /**
+   * Every task assigned to `userId`, in any project and whatever its status or the project's: what
+   * their export holds (#58). By project, then number.
+   */
+  assignedTo(userId: string): Promise<Task[]>;
   /** A project's tasks linked to these deliverables, in board order. */
   listLinked(projectId: string, deliverableKeys: readonly string[]): Promise<Task[]>;
   /**

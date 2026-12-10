@@ -69,6 +69,8 @@ export interface MembershipRepository {
   list(projectId: string): Promise<MemberListing[]>;
   /** The user's current memberships, in project id order. */
   listForUser(userId: string): Promise<Membership[]>;
+  /** Every membership the user had, ended ones too, the earliest joined first (#58). */
+  historyOf(userId: string): Promise<Membership[]>;
   /** Whether both users are current members of one project (#89). */
   shareProject(userId: string, otherUserId: string): Promise<boolean>;
 }

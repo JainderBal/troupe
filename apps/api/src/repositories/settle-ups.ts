@@ -35,6 +35,8 @@ export interface SettleUpRepository {
   list(projectId: string, query: SettleUpQuery): Promise<SettleUp[]>;
   /** Every one of the project's, oldest first: for the money page. */
   ofProject(projectId: string): Promise<SettleUp[]>;
+  /** Every one the person declared, in every project, oldest first (#58). */
+  declaredBy(userId: string): Promise<SettleUp[]>;
   /** The project's declarations of one source for one month, cancelled ones included. */
   ofMonth(projectId: string, sourceKey: string, month: string): Promise<SettleUp[]>;
   /** Keeps a new declaration. Only in a unit of work. */

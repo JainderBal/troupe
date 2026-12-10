@@ -99,6 +99,15 @@ export class MemorySubmissionRepository implements SubmissionRepository {
     );
   }
 
+  listBy(userId: string): Promise<Submission[]> {
+    return Promise.resolve(
+      this.#submissions
+        .all()
+        .filter((submission) => submission.submittedBy === userId)
+        .sort((a, b) => -newestNotesFirst(a, b)),
+    );
+  }
+
   hasKept(projectId: string, taskId: string): Promise<boolean> {
     return Promise.resolve(
       this.#submissions

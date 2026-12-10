@@ -200,6 +200,15 @@ export class PostgresMembershipRepository implements MembershipRepository {
       .orderBy(asc(projectMembers.projectId));
   }
 
+  async historyOf(userId: string): Promise<Membership[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(projectMembers)
+      .where(eq(projectMembers.userId, userId))
+      .orderBy(asc(projectMembers.joinedAt), asc(projectMembers.id));
+  }
+
   async shareProject(userId: string, otherUserId: string): Promise<boolean> {
     const theirs = alias(projectMembers, 'theirs');
     const rows = await this.#uow

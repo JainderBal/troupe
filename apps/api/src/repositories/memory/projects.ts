@@ -364,6 +364,15 @@ export class MemoryMembershipRepository implements MembershipRepository {
     );
   }
 
+  historyOf(userId: string): Promise<Membership[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((membership) => membership.userId === userId)
+        .sort((a, b) => a.joinedAt.getTime() - b.joinedAt.getTime() || (a.id < b.id ? -1 : 1)),
+    );
+  }
+
   shareProject(userId: string, otherUserId: string): Promise<boolean> {
     const rows = this.#rows.all().filter(current);
     const mine = new Set(rows.filter((row) => row.userId === userId).map((row) => row.projectId));
