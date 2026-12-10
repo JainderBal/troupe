@@ -1263,8 +1263,9 @@ names them (§19).
 ## 18. Terms proposals (#16)
 
 Before work starts, the members agree on terms: dates, deliverables (who delivers what, how many,
-by when), notes, and the revenue split in basis points. They negotiate in numbered versions, one
-open at a time, until every member has accepted the same one.
+by when), notes, and how the money works: what each member is paid and where the money comes from
+(§40). They negotiate in numbered versions, one open at a time, until every member has accepted
+the same one.
 
 ```mermaid
 stateDiagram-v2
@@ -1284,16 +1285,18 @@ stateDiagram-v2
 - **Deliverables keep their keys.** Sending back a deliverable's `key` keeps it across versions,
   so a diff can say it changed rather than that one went and another came. A key that is not in
   the version built on is a 422 `deliverable_unknown`.
-- **The split** gives every member exactly one share, the shares adding up to 10,000 bps (§4); a
-  share may be 0. Problems are a 422 `terms_invalid` with field errors:
+- **The split** names every member exactly once, with their pay: a share, a fixed amount or credit
+  only (§40). The shares add up to 10,000 bps (§4), and at least one member has one; a share may
+  be 0. Problems are a 422 `terms_invalid` with field errors:
 
-  - `split`: `split_total`, `member_missing` or `split_empty`; on a line, `not_a_member`,
-    `share_repeated` or `bps_invalid`.
+  - `split`: `share_missing`, `split_total` or `member_missing`; on a line, `not_a_member`,
+    `member_repeated`, `bps_invalid` or `amount_invalid`.
   - `deliverables`: `too_many_deliverables` (over 50); on an item, `deliverable_unknown`,
     `deliverable_repeated`, `not_a_member`, `description_empty`, `description_too_long` (over
     500), `quantity_invalid` (a whole number from 1 to 1,000) or `date_invalid`.
   - Dates and notes: `date_invalid` (dates are `YYYY-MM-DD`), `end_before_start`,
-    `notes_too_long` (over 5,000 characters).
+    `release_before_start`, `notes_too_long` (over 5,000 characters).
+  - The money terms' own: on `currency`, `sources` and `conceptOwnerId` (§40).
 
 - **Agreeing.** The proposer accepts on proposing; each member accepts once, and accepting again
   changes nothing. When the last member in the split accepts, the version is `accepted` and
@@ -1316,6 +1319,7 @@ stateDiagram-v2
 
 | Endpoint                                                | Who               | Result                                       |
 | ------------------------------------------------------- | ----------------- | -------------------------------------------- |
+| `GET /api/v1/projects/{id}/terms/draft`                 | everyone          | What a new proposal starts from (§40)        |
 | `GET /api/v1/projects/{id}/terms/proposals`             | everyone          | Newest version first, paginated              |
 | `POST /api/v1/projects/{id}/terms/proposals`            | everyone          | Propose, or counter with `basedOnVersion`    |
 | `GET /api/v1/projects/{id}/terms/proposals/{v}`         | everyone          | One version, with whom it is `awaiting`      |
@@ -1324,10 +1328,12 @@ stateDiagram-v2
 | `POST .../{v}/withdraw`                                 | proposer or owner | Withdraw it                                  |
 | `GET .../{v}/diff?against=`                             | everyone          | What changed since `against` (or its parent) |
 
-**Diff.** `startDate`, `endDate` and `notes` are `{ from, to }`, or `null` when unchanged.
-`deliverables` lists the added and changed ones in the new version's order, each change naming
-its `fields`, then the removed ones. `split` lists the members whose share changed, in the new
-version's order, then any who left it (going to 0). A version that answers no other needs
+**Diff.** `startDate`, `endDate`, `releaseDate`, `notes`, `currency`, `costsRepaidFirst`,
+`conceptOwnerId` and `leaverRule` are `{ from, to }`, or `null` when unchanged. `deliverables`
+lists the added and changed ones in the new version's order, each change naming its `fields`,
+then the removed ones, and `sources` does the same. `split` lists the members whose pay changed,
+in the new version's order, then any who left it; `from` and `to` are each a pay (`kind` and its
+amount), or `null` for a member the version did not list. A version that answers no other needs
 `against`: 422 `diff_base_missing`.
 
 **Events**, all to everyone in the project (§39): `terms.proposed` (`proposalId`, `version`, `parentVersion`,
@@ -1337,8 +1343,8 @@ version's order, then any who left it (going to 0). A version that answers no ot
 freezes the terms into the project's next agreement (§19).
 
 **Storage.** `terms_proposals` holds a row per version (unique per project and version; a partial
-unique index allows one open), with `terms_deliverables` (in order), `terms_split_lines` and
-`terms_acceptances` as children. A version is written whole in one unit of work, and goes with
+unique index allows one open), with `terms_deliverables` (in order), `terms_split_lines`,
+`terms_sources` (in order) and `terms_acceptances` as children. A version is written whole in one unit of work, and goes with
 its project.
 
 ## 19. Project lifecycle and agreements (#17)
@@ -1358,14 +1364,14 @@ stateDiagram-v2
 
 - **Agreements.** When the last member accepts a proposal, the same unit of work freezes it into
   the project's next agreement: version 1, then one more per accepted amendment. It is a copy of
-  the dates, notes, deliverables, split and who accepted, in force from that moment (and never
-  before the previous version). Nothing changes it: the repository has no update, and in Postgres
-  a trigger refuses every `UPDATE` on the four agreement tables. It goes only with its project. An
+  the dates, notes, deliverables, money terms (§40) and who accepted, in force from that moment
+  (and never before the previous version). Nothing changes it: the repository has no update, and
+  in Postgres a trigger refuses every `UPDATE` on the five agreement tables. It goes only with its project. An
   outbox consumer of `terms.accepted` would leave a moment where accepted terms have no agreement
   (ADR 0012).
 - **In force.** `agreements/at?time=` returns the latest version that had taken effect by then.
   Revenue (#39) splits each sale by the agreement in force when it happened, so an amendment never
-  reaches back. Members who joined after an agreement have no share in it until an amendment names
+  reaches back. Members who joined after an agreement have no pay in it until an amendment names
   them; members who left keep theirs until an amendment drops them, since an amendment covers
   exactly the current members (§18).
 - **Activating** needs an agreement (409 `agreement_missing`) and at least two owners or members,
@@ -2881,7 +2887,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§40).
+its column (§41).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -2984,7 +2990,104 @@ promotion with the agreement, and its rollback; `src/services/memberships.test.t
 limits and the heir; `src/services/notifications.test.ts` who is told; and the route matrix, with
 its `joining` level, every route.
 
-## 40. Conventions
+## 40. Money in the terms (#95)
+
+The terms say how the money works before anyone starts: what each member is paid, in which
+currency, where the money comes from and what happens to it at the end. Nothing moves money yet.
+Payouts (#40), backing and settling up will read these terms, so what was agreed is what is paid.
+
+| Field              | Rule                                                                                   |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `split`            | Every member once, with their pay (below)                                              |
+| `currency`         | `usd`, `cad`, `eur`, `gbp` or `aud`, for every amount (ADR 0002); `usd` when left out  |
+| `releaseDate`      | The day everyone releases their part; not before `startDate`; optional                 |
+| `sources`          | Where the money comes from, up to 20 (below); one kept source when left out            |
+| `costsRepaidFirst` | Approved costs are repaid to whoever paid them before anyone's cut; true when left out |
+| `conceptOwnerId`   | Whose idea the project is, should it end without shipping (below)                      |
+| `leaverRule`       | What a member who leaves keeps: `keep_approved` (the default) or `forfeit` (below)     |
+
+### What a member is paid
+
+| Kind     | Fields  | Is paid                                                                              |
+| -------- | ------- | ------------------------------------------------------------------------------------ |
+| `share`  | `bps`   | 0 to 10,000 basis points of what is left once fees, costs and fixed amounts are paid |
+| `fixed`  | `cents` | An amount in the terms' currency: at least one unit (100 cents), up to 10 billion    |
+| `credit` | none    | A credit on the project, and no money                                                |
+
+A share may leave out `kind`, so a split written before #95 still reads. At the end, money goes
+out in this order: Stripe's fees, then approved costs repaid (when `costsRepaidFirst`), then fixed
+amounts, then shares (#40).
+
+### Where the money comes from
+
+| Kind             | Means                                                                              | `receiverId` |
+| ---------------- | ---------------------------------------------------------------------------------- | ------------ |
+| `through_troupe` | Paid into Troupe and split there: backing, pre-orders, sales, tickets              | none         |
+| `kept`           | What each member's own part earns on their own channels, such as ad revenue        | none         |
+| `settled_up`     | Lands with one member, who pays it in to be split: one shared upload, a brand deal | a member     |
+
+Each source has a label of up to 120 characters, and a `key` that keeps it across versions, as a
+deliverable's does (§18). The default source, "Each member's own channels" (kept), has the key
+`own_channels` in every version, so sending it back never makes it a new source.
+
+### Rules
+
+- **Each version is whole.** A field left out takes its default, not the value of the version it
+  builds on, so the web app sends back everything it shows.
+- **Shares add up.** The shares add up to 10,000 bps and at least one member has one:
+  `split_total` and `share_missing`. Every member has exactly one line: `member_missing`,
+  `member_repeated` and `not_a_member`.
+- **A fixed amount is a whole number of cents, from one unit:** `amount_invalid`. A role may offer
+  from 1 cent (§36), but the terms pay no one less than one unit of their currency.
+- **Settled-up money lands with a member.** A `settled_up` source names one in `receiverId`
+  (`receiver_missing`, `not_a_member`); the other kinds name none (`receiver_not_allowed`).
+- **Leaving.** Under `keep_approved`, a member who leaves keeps what their approved parts earned;
+  under `forfeit`, nothing.
+- **The concept owner** is a member (`not_a_member`). Left out, it is the project's creator, or
+  the proposer once the creator has left.
+- **Every broken rule at once,** in the 422 `terms_invalid` of §18, which also names
+  `unsupported_currency`, `release_before_start`, and on sources `too_many_sources`,
+  `label_empty`, `label_too_long`, `source_unknown` and `source_repeated`.
+- **Not yet:** refusing a new currency once the project holds money comes with backing (#97).
+  Nothing holds money before then.
+
+### Where a proposal starts
+
+`GET /api/v1/projects/{projectId}/terms/draft` gives the terms a new proposal starts from: each
+member paid what their role offers (§36), in the currency of the first fixed amount offered, and
+the defaults for the rest. Members whose role offers nothing the terms can hold (no role, or a
+fixed amount in another currency) share what is left of the 10,000 basis points evenly, the
+earliest to join first for any basis point over. It is only a start: its shares need not add up,
+and the team changes anything before proposing it. A counter-offer or an amendment starts from the
+version it builds on instead. The draft takes `project.read`, so members still joining see it
+too, and it still answers in a done project.
+
+Agents never propose or answer terms (§18). Their `get_project` tool (§29) shows what the work
+needs of the agreement (its dates, notes and deliverables) but not the money, which stays in the
+web app.
+
+**In Postgres.** `terms_proposals` and `agreements` gain `release_date`, `currency`,
+`costs_repaid_first`, `concept_owner_id` and `leaver_rule`, with checks on the currency and the
+leaver rule. A split line keeps its pay in `kind`, `bps` and `cents`, and a `*_pay_check` ties
+each kind to exactly its columns, as `roles_pay_check` does (§36). `terms_sources` and
+`agreement_sources` keep the sources in order, keyed by their version and `key`; a check gives a
+receiver to `settled_up` sources and to no others. The agreements' trigger refuses updates to
+`agreement_sources` too (§19).
+
+Migration `0036_money_terms` reads every earlier version and agreement as shares in `usd`, with
+the kept `own_channels` source, costs repaid first, `keep_approved`, and the project's creator as
+concept owner. Filling in that owner is the only update an agreement ever gets: the migration
+turns the trigger off for it and back on straight after.
+
+Tests: `src/domain/terms.test.ts` runs every field's rules, the diff of pay, sources and money
+terms, and the draft from role offers; `src/domain/agreements.test.ts` the copy;
+`src/services/terms.test.ts` the concept owner and the draft; `src/services/agreements.test.ts`
+an agreement that keeps the money terms exactly; and `src/http/routes/terms.test.ts` the new
+fields, their 400s and 422s, and the draft. The persistence contracts round-trip every pay kind
+and a settled-up source in both stores, and `test/persistence/money-terms-migration.pg.test.ts`
+migrates terms and an agreement written before 0036 and reads them back.
+
+## 41. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3000,7 +3103,7 @@ its `joining` level, every route.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 41. Decision records
+## 42. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |
