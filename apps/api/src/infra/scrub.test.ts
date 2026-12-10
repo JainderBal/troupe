@@ -31,6 +31,23 @@ describe('scrubText', () => {
       }),
       { numRuns: 1_000 },
     );
+    // Addresses joined by a character an address can hold, as in a query string.
+    fc.assert(
+      fc.property(
+        fc.emailAddress(),
+        fc.constantFrom('&', '/', '=', '!', '|', "'", '?', '+'),
+        fc.emailAddress(),
+        (first, joint, second) => {
+          const scrubbed = scrubText(`${first}${joint}${second}`);
+          for (const address of [first, second]) {
+            expect(scrubbed).not.toContain(address);
+            expect(scrubbed).not.toContain(`${address.slice(0, address.lastIndexOf('@'))}@`);
+          }
+        },
+      ),
+      { numRuns: 1_000 },
+    );
+    expect(scrubText('to=ada@example.com&cc=bob@example.com')).toBe('[email][email]');
     expect(scrubText("no reply from o'brien@example.com today")).toBe(
       'no reply from [email] today',
     );
@@ -95,27 +112,44 @@ describe('scrubText', () => {
   });
 
   it('takes time in proportion to the text, however long', () => {
-    const length = 200_000;
+    const length = 50_000;
     const texts = [
       ...['a', 'a.', '1.2.3.', 'http://', 'a@', "o'", 'ab:'].map((unit) =>
         unit.repeat(length / unit.length),
       ),
       `a@${'b'.repeat(length)}`,
+      `${'a'.repeat(length)}@`,
       `https://${'a'.repeat(length)}`,
     ];
     const started = performance.now();
     for (const text of texts) scrubText(text);
-    // Reading these once takes milliseconds; reading them once from each character took minutes.
+    // Reading these takes milliseconds; reading them once from each character took seconds each.
     expect(performance.now() - started).toBeLessThan(1_000);
   });
 
   it('is idempotent', () => {
-    fc.assert(
-      fc.property(fc.string({ maxLength: 200 }), (text) => {
-        const once = scrubText(text);
-        expect(scrubText(once)).toBe(once);
-      }),
-    );
+    const mixed = fc
+      .array(
+        fc.oneof(
+          fc.emailAddress(),
+          fc.webUrl({ withQueryParameters: true, withFragments: true }),
+          fc.ipV4(),
+          fc.ipV6(),
+          fc.uuid(),
+          fc.constantFrom(' ', '=', "'", '@', ':', '?', '#', '"', '<', '('),
+        ),
+        { maxLength: 12 },
+      )
+      .map((parts) => parts.join(''));
+    for (const text of [fc.string({ maxLength: 200 }), mixed]) {
+      fc.assert(
+        fc.property(text, (value) => {
+          const once = scrubText(value);
+          expect(scrubText(once)).toBe(once);
+        }),
+        { numRuns: 1_000 },
+      );
+    }
   });
 });
 

@@ -3,16 +3,19 @@
  * tracker. Errors should hold no personal data in the first place; this is the second line.
  */
 
-/** A word, as far as a URL can reach: up to a space, a quote or an angle bracket. */
-const WORD = /[^\s"'<>]+/g;
+/**
+ * A word, as far as a URL can reach: up to a space, a double quote or an angle bracket. A single
+ * quote can be part of an email address, so it doesn't end a word, and replacing an address never
+ * joins two words.
+ */
+const WORD = /[^\s"<>]+/g;
 const URL_START = /https?:\/\//;
 /**
- * An email address: before the `@`, the characters RFC 5322 allows there; after it, letters and
- * digits of any script. A match starts only where a run of those characters starts, so a long run
- * is read once rather than once from each of its characters.
+ * An email address: before the `@`, up to the 64 characters RFC 5321 allows there, of those RFC
+ * 5322 allows; after it, letters and digits of any script. The bound keeps a long run with no `@`
+ * quick to read: each character starts at most 64 steps.
  */
-const EMAIL =
-  /(?<![\p{L}\p{N}!#$%&'*+/=?^_`{|}~.-])[\p{L}\p{N}!#$%&'*+/=?^_`{|}~.-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+const EMAIL = /[\p{L}\p{N}!#$%&'*+/=?^_`{|}~.-]{1,64}@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 const CREDENTIALS = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 /** `password=…`, `"token": "…"` and the like; a credential with its scheme is handled above. */
 const KEYED_SECRET =
