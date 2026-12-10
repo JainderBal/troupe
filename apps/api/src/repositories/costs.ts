@@ -32,6 +32,8 @@ export interface CostRepository {
    * locks them.
    */
   unreleased(projectId: string, options?: { readonly forUpdate?: boolean }): Promise<Cost[]>;
+  /** Costs in `status` across projects, oldest first: up to `limit`. */
+  withStatus(status: CostStatus, limit: number): Promise<Cost[]>;
 }
 
 /** Newest first, then by id, as costs are listed. */

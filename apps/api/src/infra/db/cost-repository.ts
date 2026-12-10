@@ -1,5 +1,5 @@
 import { and, asc, desc, eq, inArray, type SQL, sql } from 'drizzle-orm';
-import { type Cost, UNRELEASED_COST_STATUSES } from '../../domain/costs.js';
+import { type Cost, type CostStatus, UNRELEASED_COST_STATUSES } from '../../domain/costs.js';
 import type { CostQuery, CostRepository } from '../../repositories/costs.js';
 import { costApprovals, costShares, costs } from './schema/costs.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
@@ -111,6 +111,17 @@ export class PostgresCostRepository implements CostRepository {
       )
       .orderBy(asc(costs.createdAt), asc(costs.id));
     return this.#complete(options.forUpdate === true ? await query.for('update') : await query);
+  }
+
+  async withStatus(status: CostStatus, limit: number): Promise<Cost[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(costs)
+      .where(eq(costs.status, status))
+      .orderBy(asc(costs.createdAt), asc(costs.id))
+      .limit(limit);
+    return this.#complete(rows);
   }
 
   /** The rows with their shares, in order, and their versions' approvals, in the order given. */
