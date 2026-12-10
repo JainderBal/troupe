@@ -15,6 +15,7 @@ import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from '../repositories/memory/offers.js';
 import { MemorySettleUpRepository } from '../repositories/memory/settle-ups.js';
 import { MemoryCreditRepository } from '../repositories/memory/credits.js';
+import { MemorySecurityEventRepository } from '../repositories/memory/security-events.js';
 import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
 import { CampaignService } from '../services/campaigns.js';
 import {
@@ -46,6 +47,7 @@ import { OfferService } from '../services/offers.js';
 import { SettleUpService } from '../services/settle-ups.js';
 import { CreditGranter } from '../services/credit-granter.js';
 import { CreditService } from '../services/credits.js';
+import { SecurityEventService } from '../services/security-events.js';
 import { PayoutService } from '../services/payouts.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
@@ -181,6 +183,7 @@ export function createMemoryProjects(
   const offerRepository = new MemoryOfferRepository(store, unitOfWork);
   const settleUpRepository = new MemorySettleUpRepository(store, unitOfWork);
   const creditRepository = new MemoryCreditRepository(store, unitOfWork);
+  const securityEventRepository = new MemorySecurityEventRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
@@ -871,6 +874,12 @@ export function createMemoryProjects(
     clock: deps.clock,
     logger: deps.logger,
   });
+  const securityEvents = new SecurityEventService({
+    unitOfWork,
+    securityEvents: securityEventRepository,
+    users,
+    logger: deps.logger,
+  });
 
   return {
     projects,
@@ -965,6 +974,8 @@ export function createMemoryProjects(
     credits,
     creditRepository,
     creditGranter,
+    securityEvents,
+    securityEventRepository,
     payoutRepository,
     transferRepository,
     unwindRepository,

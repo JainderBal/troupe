@@ -7,7 +7,7 @@ import type { AppEnv } from '../types.js';
  * Realtime streams (#23): `EventSource` cannot send a session token, so they carry a single-use
  * ticket in the URL, which the stream checks itself.
  */
-const REALTIME_STREAM = /^\/api\/v1\/realtime\/(?:me|projects\/[^/]+)\/stream$/;
+export const REALTIME_STREAM = /^\/api\/v1\/realtime\/(?:me|projects\/[^/]+)\/stream$/;
 
 /**
  * The local storage driver's signed URLs (#24): a browser sends a file to one, or opens one to

@@ -27,6 +27,8 @@ export interface HttpConfig {
    */
   readonly trustedProxies: number;
   readonly bodyLimitBytes: number;
+  /** How long a request may run before it is answered with a 504 (#57). */
+  readonly requestTimeoutMs: number;
   readonly rateLimitPerMinute: number;
   /** Calls one agent token may make to `/mcp` per minute (#27). */
   readonly agentRateLimitPerMinute: number;
@@ -263,6 +265,7 @@ const VARIABLES = {
   PUBLIC_API_URL: publicApiUrl.optional(),
   TRUST_PROXY: proxyCount.default(0),
   HTTP_BODY_LIMIT_BYTES: wholeNumber(1_024, 50 * 1_024 * 1_024).default(1_048_576),
+  REQUEST_TIMEOUT_MS: wholeNumber(1_000, 120_000).default(30_000),
   RATE_LIMIT_PER_MINUTE: wholeNumber(1, 100_000).default(300),
   AGENT_RATE_LIMIT_PER_MINUTE: wholeNumber(1, 10_000).default(120),
   SHUTDOWN_TIMEOUT_MS: wholeNumber(0, 120_000).default(10_000),
@@ -501,6 +504,7 @@ function toConfig(v: Variables, derived: Derived): Config {
       publicApiUrl: v.PUBLIC_API_URL ?? `http://localhost:${v.PORT}`,
       trustedProxies: v.TRUST_PROXY,
       bodyLimitBytes: v.HTTP_BODY_LIMIT_BYTES,
+      requestTimeoutMs: v.REQUEST_TIMEOUT_MS,
       rateLimitPerMinute: v.RATE_LIMIT_PER_MINUTE,
       agentRateLimitPerMinute: v.AGENT_RATE_LIMIT_PER_MINUTE,
       shutdownTimeoutMs: v.SHUTDOWN_TIMEOUT_MS,

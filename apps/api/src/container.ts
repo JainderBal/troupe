@@ -55,6 +55,7 @@ import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
 import { PostgresOfferRepository } from './infra/db/offer-repository.js';
 import { PostgresSettleUpRepository } from './infra/db/settle-up-repository.js';
 import { PostgresCreditRepository } from './infra/db/credit-repository.js';
+import { PostgresSecurityEventRepository } from './infra/db/security-event-repository.js';
 import {
   PostgresCancelRequestRepository,
   PostgresShipByWarningRepository,
@@ -149,6 +150,7 @@ import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from './repositories/memory/offers.js';
 import { MemorySettleUpRepository } from './repositories/memory/settle-ups.js';
 import { MemoryCreditRepository } from './repositories/memory/credits.js';
+import { MemorySecurityEventRepository } from './repositories/memory/security-events.js';
 import {
   MemoryCancelRequestRepository,
   MemoryShipByWarningRepository,
@@ -195,6 +197,7 @@ import type { CampaignRepository } from './repositories/campaigns.js';
 import type { OfferRepository } from './repositories/offers.js';
 import type { SettleUpRepository } from './repositories/settle-ups.js';
 import type { CreditRepository } from './repositories/credits.js';
+import type { SecurityEventRepository } from './repositories/security-events.js';
 import type {
   CancelRequestRepository,
   ShipByWarningRepository,
@@ -275,6 +278,7 @@ import { OfferService } from './services/offers.js';
 import { settleUpEventHandlers, SettleUpService } from './services/settle-ups.js';
 import { CreditGranter } from './services/credit-granter.js';
 import { CreditService } from './services/credits.js';
+import { SecurityEventService } from './services/security-events.js';
 import { PayoutService, payoutEventHandlers } from './services/payouts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
@@ -383,6 +387,7 @@ export function httpSettings(config: Config): HttpSettings {
     devAuth: config.auth.mode === 'dev',
     webOrigins: config.http.webOrigins,
     bodyLimitBytes: config.http.bodyLimitBytes,
+    requestTimeoutMs: config.http.requestTimeoutMs,
     trustedProxies: config.http.trustedProxies,
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
@@ -822,6 +827,13 @@ function createCreditRepository(persistence: Persistence): CreditRepository {
   return new MemoryCreditRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createSecurityEventRepository(persistence: Persistence): SecurityEventRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresSecurityEventRepository(persistence.unitOfWork);
+  }
+  return new MemorySecurityEventRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createCancelRequestRepository(persistence: Persistence): CancelRequestRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresCancelRequestRepository(persistence.unitOfWork);
@@ -1257,6 +1269,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     memberships: projectRepositories.memberships,
     applications: applicationRepository,
     clock,
+    logger,
+  });
+  const securityEvents = new SecurityEventService({
+    unitOfWork,
+    securityEvents: createSecurityEventRepository(persistence),
+    users,
     logger,
   });
   const opsRepository = createOpsRepository(persistence);
@@ -1997,6 +2015,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     offers,
     settleUps,
     credits,
+    securityEvents,
     ops,
     chat,
     reads,
@@ -2064,6 +2083,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           offers,
           settleUps,
           credits,
+          securityEvents,
         });
         await listener?.start();
         relayLoop.start();

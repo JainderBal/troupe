@@ -15,6 +15,7 @@ import { DEV_USER_HEADER } from '../ports/identity.js';
 import { authenticate, requireSignIn } from './middleware/authentication.js';
 import { IDEMPOTENCY_KEY_HEADER, idempotency, REPLAYED_HEADER } from './middleware/idempotency.js';
 import { callerKey, clientAddress, rateLimit } from './middleware/rate-limit.js';
+import { requestTimeout, staysOpen } from './middleware/request-timeout.js';
 import { requestContext } from './middleware/request-context.js';
 import {
   BEARER_AUTH,
@@ -25,6 +26,7 @@ import {
 } from './openapi.js';
 import { registerCreatorRoutes } from './routes/creators.js';
 import { registerCreditRoutes } from './routes/credits.js';
+import { registerSecurityEventRoutes } from './routes/security-events.js';
 import { registerDevMailboxRoutes } from './routes/dev-mailbox.js';
 import { registerHealthRoutes } from './routes/health.js';
 import { registerMeRoutes } from './routes/me.js';
@@ -71,6 +73,12 @@ import { registerWebhookRoutes } from './routes/webhooks.js';
 import { ProblemSchema } from './schemas.js';
 import type { AppEnv, HttpDeps } from './types.js';
 
+/** A year: how long browsers keep to HTTPS for the API (#57). */
+export const HSTS_MAX_AGE_SECONDS = 31_536_000;
+
+/** Nothing an answer holds may run, load anything or be framed (#57). */
+export const API_CONTENT_SECURITY_POLICY = "default-src 'none'; frame-ancestors 'none'; sandbox";
+
 /**
  * Builds the Hono application: middleware, routes, OpenAPI document and error mapping. It has no
  * side effects (no listening socket), so tests call `app.request()` directly.
@@ -93,7 +101,21 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       // API responses are read cross-origin by the web app; CORS decides who may read them.
       crossOriginResourcePolicy: 'cross-origin',
       xFrameOptions: 'DENY',
+      // A year, as ASVS asks (#57); the default is half that.
+      strictTransportSecurity: `max-age=${HSTS_MAX_AGE_SECONDS}; includeSubDomains`,
     }),
+  );
+  // Answers are JSON, and files to save: none is a page, so nothing in one may run, load or be
+  // framed (#57). The API's reference is the one page, and loads its viewer.
+  app.use(
+    '*',
+    except(
+      (c) => c.req.path === DOCS_PATH,
+      async (c, next) => {
+        await next();
+        c.res.headers.set('Content-Security-Policy', API_CONTENT_SECURITY_POLICY);
+      },
+    ),
   );
   app.use(
     '/api/*',
@@ -123,6 +145,11 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
       ],
       maxAge: 600,
     }),
+  );
+  // A request that stays open by design is never cut off; any other is answered in time (#57).
+  app.use(
+    '/api/*',
+    except((c) => staysOpen(c.req.method, c.req.path), requestTimeout(settings.requestTimeoutMs)),
   );
   // A file sent to one of the local storage driver's upload URLs is as large as the URL was
   // signed for, which the store holds it to, byte for byte.
@@ -240,6 +267,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerAssetRoutes(app, deps.assets, deps.localFiles);
   registerNotificationRoutes(app, deps.notifications);
   registerAgentTokenRoutes(app, deps.agentTokens);
+  registerSecurityEventRoutes(app, deps.securityEvents);
   registerClaudeCodeRoutes(app, deps);
   registerWebhookRoutes(app, deps.userSync, deps.stripeEvents);
   if (settings.devRoutes) registerDevMailboxRoutes(app, deps.email);
