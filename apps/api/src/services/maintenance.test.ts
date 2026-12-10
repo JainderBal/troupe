@@ -13,6 +13,7 @@ import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
 import { MemoryStreamTicketRepository } from '../repositories/memory/realtime.js';
+import { MemoryStripeEventRepository } from '../repositories/memory/stripe-events.js';
 import { MemoryProcessedWebhookRepository } from '../repositories/memory/webhooks.js';
 import { AGENT_CALL_RETENTION_MS, type AgentToolCall } from '../domain/agent-calls.js';
 import { type AgentToken, ENDED_TOKEN_RETENTION_MS } from '../domain/agent-tokens.js';
@@ -48,6 +49,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger,
     });
 
@@ -80,6 +82,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentToolCalls: 0,
       pageVisitors: 0,
       pageVisitSalts: 0,
+      stripeEvents: 0,
     };
     expect(await service.purgeExpired()).toEqual(counts);
     expect(rateLimitStore.size).toBe(1);
@@ -110,6 +113,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -155,6 +159,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     await uow.run(() => processedWebhooks.markProcessed('clerk', 'msg_1', clock.now()));
@@ -183,6 +188,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const id = new SequentialIds().next();
@@ -225,6 +231,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ticket = (hash: string, expiresAt: string) =>
@@ -260,6 +267,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -309,6 +317,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens,
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -360,6 +369,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls,
       pageVisits: new MemoryPageVisitRepository(store, uow),
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const ids = new SequentialIds();
@@ -402,6 +412,7 @@ describe('MaintenanceService.purgeExpired', () => {
       agentTokens: new MemoryAgentTokenRepository(store),
       agentToolCalls: new MemoryAgentToolCallRepository(store),
       pageVisits,
+      stripeEvents: new MemoryStripeEventRepository(store, uow),
       logger: new MemoryLogger(),
     });
     const visit = (visitorKey: string) =>

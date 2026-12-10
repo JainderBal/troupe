@@ -14,9 +14,10 @@ export default defineConfig({
         'src/testing/**',
         // Covered by the Postgres suites, which have their own thresholds.
         'src/infra/db/**',
-        // Process entry points: exercised by the smoke script, not unit tests.
+        // Process entry points: exercised by the smoke script and the Postgres suites.
         'src/main.ts',
         'src/worker.ts',
+        'src/stripe-replay.ts',
       ],
       reporter: ['text-summary', 'html'],
       thresholds: {

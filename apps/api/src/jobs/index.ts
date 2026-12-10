@@ -11,6 +11,7 @@ import { remindReleaseJob } from './kits.js';
 import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
 import { notificationsConsumer } from './notifications.js';
+import { dispatchStripeEventJob } from './stripe-events.js';
 
 /**
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
@@ -33,6 +34,7 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     sweepBriefsJob,
     writeBriefJob,
     remindReleaseJob,
+    dispatchStripeEventJob,
     ...consumers.map(consumerJob),
   ];
 }

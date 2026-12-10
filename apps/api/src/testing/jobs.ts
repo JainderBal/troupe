@@ -18,6 +18,7 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     agentTokens: unused,
     briefs: unused,
     kits: unused,
+    stripeEvents: unused,
     ...services,
   };
 }

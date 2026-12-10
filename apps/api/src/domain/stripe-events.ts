@@ -5,6 +5,12 @@
 export const STRIPE_EVENT_STATUSES = ['pending', 'processed', 'ignored', 'failed'] as const;
 export type StripeEventStatus = (typeof STRIPE_EVENT_STATUSES)[number];
 
+/** Stripe's event ids, such as `evt_1Q2w3E4r5T6y7U8i`. */
+export const STRIPE_EVENT_ID = /^evt_[A-Za-z0-9_]+$/;
+
+/** Stripe's connected account ids, such as `acct_1Q2w3E4r5T6y7U8i`. */
+export const STRIPE_ACCOUNT_ID = /^acct_[A-Za-z0-9]+$/;
+
 /** The longest error kept with an event, in code points; a longer one is cut short. */
 export const MAX_STRIPE_EVENT_ERROR_LENGTH = 1_000;
 
