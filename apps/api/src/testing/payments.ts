@@ -4,12 +4,16 @@ import type {
   AccountLink,
   ChargeRecord,
   NewConnectedAccount,
+  NewCustomer,
+  NewSetupCheckout,
   OnboardingUrls,
   PaymentEvent,
   PaymentList,
   PaymentRecord,
   Payments,
   PlatformAccount,
+  SetupCheckout,
+  SetupCheckoutState,
 } from '../ports/payments.js';
 
 /** A payment as a test makes it, with what the test leaves out filled in. */
@@ -65,6 +69,22 @@ export interface FakeConnectedAccount extends ConnectedAccountState {
   readonly crossBorder: boolean;
 }
 
+/** A customer the fake made for a backer (#97), with what it was made with. */
+export interface FakeCustomer {
+  readonly id: string;
+  readonly email: string;
+  readonly metadata: Readonly<Record<string, string>>;
+}
+
+/** A setup-mode Checkout as the fake keeps it: Stripe's state, and what it was opened with. */
+export interface FakeCheckout extends SetupCheckoutState {
+  readonly url: string;
+  readonly currency: string;
+  readonly successUrl: string;
+  readonly cancelUrl: string;
+  readonly expiresAt: Date;
+}
+
 /** What Stripe asks of a new account before it can take transfers. */
 export const NEW_ACCOUNT_REQUIREMENTS = [
   'business_type',
@@ -101,6 +121,14 @@ export class FakePayments implements Payments {
   readonly #accounts = new Map<string, FakeConnectedAccount>();
   /** The account each idempotency key made. */
   readonly #accountKeys = new Map<string, string>();
+  /** Backers' customers (#97), by id. */
+  readonly customers = new Map<string, FakeCustomer>();
+  /** Setup-mode Checkouts, by id. */
+  readonly checkouts = new Map<string, FakeCheckout>();
+  /** Saved cards, by id, with the customer each is on: null once taken off. */
+  readonly cards = new Map<string, { readonly customerId: string | null }>();
+  /** The customer, or the Checkout, each idempotency key made. */
+  readonly #objectKeys = new Map<string, string>();
   #counter = 0;
 
   #next(prefix: string): string {
@@ -398,6 +426,93 @@ export class FakePayments implements Payments {
       return { url: `https://connect.stripe.test/express/${accountId}`, expiresAt: null };
     });
   }
+
+  /** A setup-mode Checkout as the fake has it. */
+  checkout(sessionId: string): FakeCheckout {
+    const checkout = this.checkouts.get(sessionId);
+    if (checkout === undefined) throw new Error(`The fake has no Checkout ${sessionId}.`);
+    return checkout;
+  }
+
+  /** The payer saves a card on the Checkout's page, which completes it. Returns the card's id. */
+  saveCard(sessionId: string): string {
+    const checkout = this.checkout(sessionId);
+    if (checkout.status !== 'open') throw new Error(`Checkout ${sessionId} is ${checkout.status}.`);
+    const card = this.#next('pm');
+    this.cards.set(card, { customerId: checkout.customerId });
+    this.checkouts.set(sessionId, {
+      ...checkout,
+      status: 'complete',
+      setupIntentId: this.#next('seti'),
+      paymentMethodId: card,
+    });
+    return card;
+  }
+
+  /** The Checkout ends without a card. */
+  expireCheckout(sessionId: string): void {
+    const checkout = this.checkout(sessionId);
+    if (checkout.status !== 'open') throw new Error(`Checkout ${sessionId} is ${checkout.status}.`);
+    this.checkouts.set(sessionId, { ...checkout, status: 'expired' });
+  }
+
+  createCustomer(input: NewCustomer): Promise<{ readonly id: string }> {
+    return Promise.resolve().then(() => {
+      this.#call('createCustomer');
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      if (made !== undefined) return { id: made };
+      const id = this.#next('cus');
+      this.customers.set(id, { id, email: input.email, metadata: { ...input.metadata } });
+      this.#objectKeys.set(input.idempotencyKey, id);
+      return { id };
+    });
+  }
+
+  createSetupCheckout(input: NewSetupCheckout): Promise<SetupCheckout> {
+    return Promise.resolve().then(() => {
+      this.#call(`createSetupCheckout ${input.customerId}`);
+      const made = this.#objectKeys.get(input.idempotencyKey);
+      if (made === undefined) {
+        if (!this.customers.has(input.customerId)) {
+          throw new Error(`The fake has no customer ${input.customerId}.`);
+        }
+        const id = this.#next('cs');
+        this.checkouts.set(id, {
+          id,
+          status: 'open',
+          customerId: input.customerId,
+          metadata: { ...input.metadata },
+          setupIntentId: null,
+          paymentMethodId: null,
+          url: `https://checkout.stripe.test/c/setup/${id}`,
+          currency: input.currency,
+          successUrl: input.successUrl,
+          cancelUrl: input.cancelUrl,
+          expiresAt: input.expiresAt,
+        });
+        this.#objectKeys.set(input.idempotencyKey, id);
+      }
+      const checkout = this.checkout(made ?? this.#objectKeys.get(input.idempotencyKey)!);
+      return { id: checkout.id, url: checkout.url, expiresAt: checkout.expiresAt };
+    });
+  }
+
+  retrieveSetupCheckout(sessionId: string): Promise<SetupCheckoutState | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`retrieveSetupCheckout ${sessionId}`);
+      const checkout = this.checkouts.get(sessionId);
+      if (checkout === undefined) return null;
+      const { id, status, customerId, metadata, setupIntentId, paymentMethodId } = checkout;
+      return { id, status, customerId, metadata, setupIntentId, paymentMethodId };
+    });
+  }
+
+  detachPaymentMethod(paymentMethodId: string): Promise<void> {
+    return Promise.resolve().then(() => {
+      this.#call(`detachPaymentMethod ${paymentMethodId}`);
+      if (this.cards.has(paymentMethodId)) this.cards.set(paymentMethodId, { customerId: null });
+    });
+  }
 }
 
 /** Stripe's state of a fake account, without what the fake keeps for tests. */
@@ -443,6 +558,24 @@ export function paymentEvent(overrides: Partial<PaymentEvent> = {}): PaymentEven
       created: Math.floor(createdAt.getTime() / 1000),
       api_version: '2026-11-18.endive',
       data: { object: { id: 'cs_test_1', object: 'checkout.session' } },
+    },
+  };
+}
+
+/** Stripe's event about a Checkout (#97), as its webhook sends it: the session's id and mode. */
+export function checkoutEvent(
+  type: 'checkout.session.completed' | 'checkout.session.expired',
+  sessionId: string,
+  options: { readonly id?: string; readonly mode?: string } = {},
+): PaymentEvent {
+  const event = paymentEvent({ id: options.id ?? `evt_${type}_${sessionId}`, type });
+  return {
+    ...event,
+    payload: {
+      ...event.payload,
+      data: {
+        object: { id: sessionId, object: 'checkout.session', mode: options.mode ?? 'setup' },
+      },
     },
   };
 }
