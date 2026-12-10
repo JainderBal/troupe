@@ -1090,13 +1090,15 @@ are a member.
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
    `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
-   `application.note` (§41), `kit.edit` (§42), `submission.create` (§43) and
-   `submission.agent_review` (§45), and then only as the role allows, so a member's agent moves
-   only the tasks its person made or is assigned, hands in only the work of tasks assigned to them,
-   reviews only teammates' work, and only an owner's reads applications. Accepting terms,
-   approving work or asking for changes (§44), withdrawing or escalating it, asking for Claude Code
-   reviews of it (§45), deciding on applications, managing members, the kit's template, the review
-   policy and money need the creator in the web app: 403 `agent_not_allowed`.
+   `application.note` (§41), `kit.edit` (§42), `submission.create` (§43),
+   `submission.agent_review` (§45), and `cost.read`, `cost.propose` and `cost.remind` (§52), and
+   then only as the role allows, so a member's agent moves only the tasks its person made or is
+   assigned, hands in only the work of tasks assigned to them, reviews only teammates' work,
+   proposes costs only for the tasks its person made, and only an owner's reads applications.
+   Accepting terms, approving work or asking for changes (§44), withdrawing or escalating it, asking
+   for Claude Code reviews of it (§45), deciding on applications or costs, managing members, the
+   kit's template, the review policy and money need the creator in the web app: 403
+   `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -4368,14 +4370,16 @@ emails', permissions' and route matrix's own tests what cancelling adds to them.
 ## 52. Shared costs (#42)
 
 Some work costs money: a studio, gear, travel. Whoever created the task proposes what it costs and
-how everyone shares it, and the cost is approved only once every owner and member has approved the
-same version, by hand ([ADR 0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)).
+how everyone shares it, in the web app or through their Claude Code (#45), and the cost is approved
+only once every owner and member has approved the same version, by hand
+([ADR 0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)).
 Backers' money never pays a cost: members pay their shares (§53), and the terms say whether costs
 are repaid first when the project pays out (§40, #40).
 
 ```mermaid
 flowchart TD
-  creator["The task's creator, in the web app"] -->|POST …/costs| open["open: version 1, approved by its proposer"]
+  creator["The task's creator, in the web app"] -->|POST …/costs, approved by its proposer| open["open: version 1"]
+  claude["Or their Claude Code"] -->|propose_cost_split, approved by nobody yet| open
   open -->|POST …/approve, by each owner and member| open
   open -->|POST …/counter: the next version, approved only by whoever countered| open
   open -->|the last approval of a version| approved["approved"]
@@ -4393,6 +4397,7 @@ flowchart TD
   the cost open, version 1, approved by whoever proposed it. Only the task's creator proposes for
   it, owners included (403 `not_allowed`; an unknown task is 404 `task_not_found`), and only in an
   active project (409 `project_forming` or `project_done`). The currency is the agreement's (§40).
+  Their Claude Code proposes one the same way, approved by nobody yet (below).
 - **The terms.** `purpose` is one line of 1 to 200 characters. `totalCents` is from one unit of the
   currency to `COST_MAX_CENTS`, in whole cents. `deadline`, by when every share is to be paid
   (#43), is 1 to 60 days away. `buyerId`, who pays the vendor and gets the money once it is
@@ -4410,9 +4415,10 @@ flowchart TD
 
 - **Everyone approves the same version.** `POST …/costs/{costId}/approve` with `{ version }` adds
   the caller's approval; approving again changes nothing. Once everyone with a share has approved
-  the version, the cost is `approved`, `decidedBy` whoever approved last. Proposing approves, so a
-  cost an owner working alone proposes is approved at once. Two last approvals at once take turns
-  on the project's lock, then the cost's, so the cost is approved once.
+  the version, the cost is `approved`, `decidedBy` whoever approved last. Proposing by hand
+  approves, so a cost an owner working alone proposes is approved at once; one their Claude Code
+  proposed waits for their approval too. Two last approvals at once take turns on the project's
+  lock, then the cost's, so the cost is approved once.
 - **A counter-offer starts over.** `POST …/counter` with `{ basedOnVersion, … }` changes any of the
   terms, leaving out what stays as it was, and makes the next version, approved only by whoever
   countered: everyone else approves again. A counter-offer that changes nothing is 422
@@ -4427,9 +4433,45 @@ flowchart TD
   open, approved, collecting its shares (§53), or funded. Whatever members paid for it is given
   back (§54). Whoever proposed it or an owner cancels it (403 `not_allowed`). A cost released or
   ended is 409 `cost_ended`.
-- **By hand only.** No Claude Code reads, proposes or decides on a cost: no MCP tool offers one
-  yet (#45), an agent token is 401 `agent_token_not_accepted` on these routes as on every REST
-  route (§28), and the service refuses any agent with 403 `agent_not_allowed`.
+- **Decided by hand only.** A member's Claude Code reads costs, proposes one and reminds whoever
+  hasn't paid (below), but never counters, approves, declines or cancels one, pays a share or
+  shows a receipt: no MCP tool offers these, an agent token is 401 `agent_token_not_accepted` on
+  these routes as on every REST route (§28), and the service refuses any agent with 403
+  `agent_not_allowed`.
+
+### Through Claude Code (#45)
+
+A member's own Claude Code helps price the work and collect the shares, as the member and within
+their role (§28):
+
+| Tool                  | Reads only | What it does                                                                        |
+| --------------------- | ---------- | ----------------------------------------------------------------------------------- |
+| `list_costs`          | yes        | The project's costs, newest first, by status, in pages: terms, shares, who approved |
+| `get_cost_status`     | yes        | One cost: who has yet to approve, each share asked for and paid, where the money is |
+| `propose_cost_split`  | no         | Proposes a cost for a task the member created, naming people by handle or id        |
+| `remind_contributors` | no         | Reminds whoever hasn't paid their share, at most once a day each (§53)              |
+
+- **Proposed, never approved.** `propose_cost_split` takes the task by its reference (`T-12`,
+  §30) and the terms as `POST …/costs` does, in the agreement's currency. It names each share's
+  person, and the buyer, by handle (with or without `@`) or user id among the project's owners and
+  members; a name that matches nobody, or a share with both or neither, is 422 `cost_invalid`
+  (`person_unknown`, `person_unnamed`), every one at once, before the terms are checked. The cost
+  is open with no approval at all, its version by the member (`via: claude_code` on its event and
+  in its history, §54): they approve it by hand like everyone else, so no Claude Code commits
+  anyone's money, its own member's included. Only the task's creator's proposes for it (403
+  `not_allowed`).
+- **What it reads.** Purposes, reasons and receipt notes come marked untrusted (§29), and people as
+  their id and handle. It sees each share's amount, status and dates, and whether a receipt has a
+  file, never how anyone paid: no Checkout, card or Stripe id.
+- **Policy.** `AGENT_ALLOWED_ACTIONS` gains `cost.read`, `cost.propose` (for the tasks the member
+  created) and `cost.remind` (every owner and member), and never `cost.respond`, `cost.cancel` or
+  `cost.receipt`. The server's instructions (§29) say what the tools are for and that people
+  decide.
+
+Tests: `src/mcp/tools/costs.test.ts` drives the tools through the official MCP client in both
+eras: a split proposed by handle, approved by hand, read and reminded of, once a day; the tools
+there aren't; and each refusal. `src/domain/policies.test.ts` lists every cost action an agent may
+and may not take.
 
 ### When the team or the project changes
 
@@ -4462,8 +4504,8 @@ still joining who leaves changes nothing. Deleting a task keeps its costs, witho
 Each answers with the cost and `awaiting`: who has a share and hasn't approved its version yet, in
 the order they joined. The policy (§15) adds `cost.read` (owners and members, still in a done
 project), `cost.propose` (owners and members, `own`: for the tasks they created), `cost.respond`
-(owners and members: countering, approving and declining) and `cost.cancel` (owners, and members
-`own`: the costs they proposed).
+(owners and members: countering, approving and declining), `cost.cancel` (owners, and members
+`own`: the costs they proposed) and `cost.remind` (owners and members, #45).
 
 Events, to members, each with the cost and its version: `cost.proposed` (with the task, total and
 currency), `cost.countered` (with the version it answered and the total), `cost.member_approved`
@@ -4572,6 +4614,17 @@ sweep runs. Asking and reminding are notifications (§27), `contribution_request
 as the one who asked. The activity feed (§20) leaves them out, and lists the cost asking for its
 shares and each share paid.
 
+A member reminds them too (#45), through their Claude Code (`remind_contributors`, §52):
+`CostService.remind` reminds, as the member, each owner and member whose share of a cost
+collecting its shares is still asked for, but never the member themself, and the buyer owes no
+share. It keeps to the same limit, under the same locks: nobody Troupe asked today
+(`asked_today`), nobody reminded today by anyone, the sweep included (`reminded_today`), and nobody
+once the deadline has passed (`deadline_passed`). It answers whom it reminded, and whom it skipped
+and why. A cost not collecting its shares is 409 `cost_not_collecting`, with its status. Such a
+reminder names who sent it: the notification shows the member, and the email opens with "Ada's
+Claude Code sent you a reminder" (or "Ada sent you a reminder", for a person in the web app, whose
+button can come with the web app: no REST route offers it yet).
+
 ### When a cost ends
 
 Cancelling a cost, by hand or by Troupe (§52), now also ends any cost still collecting
@@ -4616,7 +4669,8 @@ Tests: `src/domain/contributions.test.ts` asking, paying, the Checkout's life an
 person and cost, in the order asked, each member's own, paged and by status, and those still asked
 for, on memory and Postgres, with Postgres's checks and cascades;
 `src/services/contributions.test.ts` asking, Checkouts reused and replaced, paying once,
-settling, refunds, a cost ending, reminders by the project's day, listing and every refusal;
+settling, refunds, a cost ending, reminders by the project's day, a member's and their Claude
+Code's sharing the sweep's limit and naming who sent them (#45), listing and every refusal;
 `test/contributions.pg.test.ts` the last two shares paid at once, and one payment told twice, in
 Postgres; `src/http/routes/contributions.test.ts` the routes; `src/jobs/contributions.test.ts` the
 jobs; and the notifications', emails', activity's, container's, worker's and route matrix's own
