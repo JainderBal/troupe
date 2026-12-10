@@ -44,6 +44,7 @@ import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
 import { PostgresApplicantNoteRepository } from './infra/db/applicant-note-repository.js';
 import { PostgresKitRepository } from './infra/db/kit-repository.js';
+import { PostgresSubmissionRepository } from './infra/db/submission-repository.js';
 import { PostgresApplicationRepository } from './infra/db/application-repository.js';
 import { PostgresPageVisitRepository } from './infra/db/page-visit-repository.js';
 import { anthropicBriefClient, ClaudeBriefWriter } from './infra/claude-brief-writer.js';
@@ -110,6 +111,7 @@ import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
 import { MemoryApplicantNoteRepository } from './repositories/memory/applicant-notes.js';
 import { MemoryKitRepository } from './repositories/memory/kits.js';
+import { MemorySubmissionRepository } from './repositories/memory/submissions.js';
 import { MemoryApplicationRepository } from './repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from './repositories/memory/page-visits.js';
 import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
@@ -138,6 +140,7 @@ import type { BriefRepository } from './repositories/briefs.js';
 import type { RoleRepository } from './repositories/roles.js';
 import type { ApplicantNoteRepository } from './repositories/applicant-notes.js';
 import type { KitRepository } from './repositories/kits.js';
+import type { SubmissionRepository } from './repositories/submissions.js';
 import type { ApplicationRepository } from './repositories/applications.js';
 import type { PageVisitRepository } from './repositories/page-visits.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
@@ -183,6 +186,7 @@ import { BriefFactsService } from './services/brief-facts.js';
 import { BriefService } from './services/briefs.js';
 import { ProjectContextService } from './services/project-context.js';
 import { TaskProposalService } from './services/task-proposals.js';
+import { TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -407,6 +411,14 @@ function createApplicantNoteRepository(persistence: Persistence): ApplicantNoteR
 function createKitRepository(persistence: Persistence): KitRepository {
   if (persistence.kind === 'postgres') return new PostgresKitRepository(persistence.unitOfWork);
   return new MemoryKitRepository(persistence.store);
+}
+
+/** Deliveries (#33) and review policies, in the unit of work's database. */
+function createSubmissionRepository(persistence: Persistence): SubmissionRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresSubmissionRepository(persistence.unitOfWork);
+  }
+  return new MemorySubmissionRepository(persistence.store);
 }
 
 /** Invitations to projects, in the unit of work's database. */
@@ -877,6 +889,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   const taskRepository = createTaskRepository(persistence);
   const opsRepository = createOpsRepository(persistence);
+  const submissionRepository = createSubmissionRepository(persistence);
+  const taskSubmissions = new TaskSubmissions({
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    events,
+    clock,
+    logger,
+  });
   const tasks = new TaskService({
     unitOfWork,
     tasks: taskRepository,
@@ -884,6 +904,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements: agreementRepository,
     authz,
     events,
+    submissions: taskSubmissions,
     ids,
     clock,
     logger,
@@ -1003,7 +1024,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     authz,
     events,
     proposals,
-    tasks: new TaskUnassigner({ tasks: taskRepository, ops: opsRepository, events, clock }),
+    tasks: new TaskUnassigner({
+      tasks: taskRepository,
+      ops: opsRepository,
+      events,
+      submissions: taskSubmissions,
+      clock,
+    }),
     clock,
     logger,
   });

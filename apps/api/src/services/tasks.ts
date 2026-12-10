@@ -46,6 +46,7 @@ import {
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertAllowed, type Authz, projectNotFound } from './authz.js';
 import type { EventRecorder } from './events.js';
+import type { TaskSubmissions } from './submissions.js';
 import { checklistPayload } from './ops.js';
 
 export interface TaskServiceDeps {
@@ -55,6 +56,8 @@ export interface TaskServiceDeps {
   readonly agreements: AgreementRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
+  /** What changing or deleting a task does to the work handed in on it (#33). */
+  readonly submissions: TaskSubmissions;
   readonly ids: IdGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -264,7 +267,8 @@ export class TaskService {
 
   /**
    * Changes a task's fields, against the version the actor last loaded. Members change the tasks
-   * they created or are assigned to; only owners lift the review a task needs.
+   * they created or are assigned to; only owners lift the review a task needs. A new assignee, or a
+   * review lifted, withdraws the work handed in (#33), and a task in review goes back to work.
    *
    * @throws PreconditionFailed `stale_version`
    * @throws Validation `task_invalid`
@@ -278,7 +282,7 @@ export class TaskService {
     input: TaskFields,
   ): Promise<Task> {
     const fields = parseTaskFields(input);
-    const { unitOfWork, authz, tasks, events, clock, logger } = this.#deps;
+    const { unitOfWork, authz, tasks, events, submissions, clock, logger } = this.#deps;
     const result = await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const task = await this.#task(projectId, taskId);
@@ -308,7 +312,8 @@ export class TaskService {
           assigneeId: change.task.assigneeId,
         },
       });
-      return change;
+      const now = await submissions.afterChange(change.task, change.fields, actor);
+      return { task: now, fields: change.fields };
     });
     if (result.fields.length > 0) {
       logger.info({ projectId, taskId, fields: result.fields }, 'task updated');
@@ -377,16 +382,19 @@ export class TaskService {
   }
 
   /**
-   * Deletes a task. Members delete the tasks they created; owners any task.
+   * Deletes a task. Members delete the tasks they created; owners any task. A task with work under
+   * review or approved stays (#33).
    *
    * @throws NotFound `task_not_found`
+   * @throws InvalidState `task_has_submission`
    */
   async delete(actor: Actor, projectId: string, taskId: string): Promise<void> {
-    const { unitOfWork, authz, tasks, events, logger } = this.#deps;
+    const { unitOfWork, authz, tasks, events, submissions, logger } = this.#deps;
     await unitOfWork.run(async () => {
       const access = await authz.access(actor, projectId, { forUpdate: true });
       const task = await this.#task(projectId, taskId);
       assertAllowed(actor, access, 'task.delete', { createdBy: task.createdBy });
+      await submissions.assertDeletable(task);
       await tasks.delete(projectId, task.id);
       await events.record({
         type: 'task.deleted',
@@ -503,13 +511,17 @@ export class TaskService {
   }
 }
 
-export interface TaskUnassignerDeps extends Pick<TaskServiceDeps, 'tasks' | 'events' | 'clock'> {
+export interface TaskUnassignerDeps extends Pick<
+  TaskServiceDeps,
+  'tasks' | 'events' | 'submissions' | 'clock'
+> {
   readonly ops: Pick<OpsRepository, 'unassignItems'>;
 }
 
 /**
  * Unassigns a member's tasks (#19) and checklist items (#20) when their membership ends, in the
- * unit of work that ends it: nothing stays with someone who can no longer see it.
+ * unit of work that ends it, and withdraws the work they have under review (#33): nothing stays
+ * with someone who can no longer see it.
  */
 export class TaskUnassigner {
   readonly #deps: TaskUnassignerDeps;
@@ -519,7 +531,8 @@ export class TaskUnassigner {
   }
 
   async unassignLeaver(projectId: string, userId: string, actor: EventActor): Promise<void> {
-    const { tasks, ops, events, clock } = this.#deps;
+    const { tasks, ops, events, submissions, clock } = this.#deps;
+    await submissions.withdrawLeaver(projectId, userId, actor);
     const now = clock.now();
     for (const task of await tasks.unassign(projectId, userId, now)) {
       await events.record({
