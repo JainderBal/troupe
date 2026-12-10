@@ -31,6 +31,7 @@ import { registerInvitationRoutes } from './routes/invitations.js';
 import { registerMemberRoutes } from './routes/members.js';
 import { registerReadRoutes } from './routes/reads.js';
 import { registerRealtimeRoutes } from './routes/realtime.js';
+import { registerSubmissionRoutes } from './routes/submissions.js';
 import { registerTermsRoutes } from './routes/terms.js';
 import { registerMetaRoutes } from './routes/meta.js';
 import { registerProjectPageRoutes } from './routes/project-pages.js';
@@ -181,6 +182,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerApplicationRoutes(app, deps.applications, pageLimit);
   registerApplicantNoteRoutes(app, deps.applicantNotes);
   registerKitRoutes(app, deps.kits);
+  registerSubmissionRoutes(app, deps.submissions);
   registerAgreementRoutes(app, deps.agreements);
   registerActivityRoutes(app, deps.activity);
   registerTaskRoutes(app, deps.tasks);

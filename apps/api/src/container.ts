@@ -186,7 +186,7 @@ import { BriefFactsService } from './services/brief-facts.js';
 import { BriefService } from './services/briefs.js';
 import { ProjectContextService } from './services/project-context.js';
 import { TaskProposalService } from './services/task-proposals.js';
-import { TaskSubmissions } from './services/submissions.js';
+import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
 import { ReadinessService } from './services/readiness.js';
@@ -934,6 +934,19 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const submissions = new SubmissionService({
+    unitOfWork,
+    authz,
+    submissions: submissionRepository,
+    tasks: taskRepository,
+    assets: assetRepository,
+    memberships: projectRepositories.memberships,
+    users,
+    events,
+    ids,
+    clock,
+    logger,
+  });
   const chatRepository = createChatRepository(persistence);
   const chat = new ChatService({
     unitOfWork,
@@ -1294,6 +1307,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     applications,
     applicantNotes,
     kits,
+    submissions,
     activity,
     tasks,
     taskProposals,

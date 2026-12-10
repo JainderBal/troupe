@@ -20,6 +20,7 @@ import type { ReadService } from '../services/reads.js';
 import type { RealtimeService } from '../services/realtime.js';
 import type { BriefService } from '../services/briefs.js';
 import type { NoteService } from '../services/notes.js';
+import type { SubmissionService } from '../services/submissions.js';
 import type { TaskProposalService } from '../services/task-proposals.js';
 import type { TaskService } from '../services/tasks.js';
 import type { EmailService } from '../services/email/email-service.js';
@@ -119,6 +120,8 @@ export interface HttpDeps {
   readonly applicantNotes: ApplicantNoteService;
   /** Each member's pitch and release kit (#52). */
   readonly kits: KitService;
+  /** Members' deliveries, and how they are approved (#33). */
+  readonly submissions: SubmissionService;
   readonly activity: ActivityService;
   readonly tasks: TaskService;
   readonly taskProposals: TaskProposalService;
