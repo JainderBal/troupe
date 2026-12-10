@@ -17,7 +17,7 @@ import { AGENT_SESSIONS } from './agent-sessions.js';
 import { MemoryAssetTables } from './assets.js';
 import { NOTES } from './notes.js';
 import type { MemoryStore } from './store.js';
-import { SUBMISSION_REVISIONS, SUBMISSIONS } from './submissions.js';
+import { SUBMISSION_REVIEWS, SUBMISSION_REVISIONS, SUBMISSIONS } from './submissions.js';
 import { MemoryTable } from './table.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 
@@ -58,6 +58,7 @@ export class MemoryTaskRepository implements TaskRepository {
   readonly #sessions: MemoryTable<AgentSession>;
   readonly #submissions: MemoryTable<{ readonly id: string; readonly taskId: string }>;
   readonly #revisions: MemoryTable<{ readonly id: string; readonly submissionId: string }>;
+  readonly #reviews: MemoryTable<{ readonly id: string; readonly submissionId: string }>;
 
   constructor(store: MemoryStore) {
     this.#rows = new MemoryTable(store, 'tasks');
@@ -75,6 +76,7 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#sessions = new MemoryTable(store, AGENT_SESSIONS);
     this.#submissions = new MemoryTable(store, SUBMISSIONS);
     this.#revisions = new MemoryTable(store, SUBMISSION_REVISIONS);
+    this.#reviews = new MemoryTable(store, SUBMISSION_REVIEWS);
   }
 
   nextNumber(projectId: string): Promise<number> {
@@ -168,6 +170,9 @@ export class MemoryTaskRepository implements TaskRepository {
       if (submission.taskId !== id) continue;
       for (const revision of this.#revisions.all()) {
         if (revision.submissionId === submission.id) this.#revisions.delete(revision.id);
+      }
+      for (const review of this.#reviews.all()) {
+        if (review.submissionId === submission.id) this.#reviews.delete(review.id);
       }
       this.#submissions.delete(submission.id);
     }

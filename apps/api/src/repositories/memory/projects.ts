@@ -27,7 +27,12 @@ import { MemoryTable } from './table.js';
 import { NOTES } from './notes.js';
 import { PAGE_VISITORS, PAGE_VISITS } from './page-visits.js';
 import { ROLES } from './roles.js';
-import { REVIEW_POLICIES, SUBMISSION_REVISIONS, SUBMISSIONS } from './submissions.js';
+import {
+  REVIEW_POLICIES,
+  SUBMISSION_REVIEWS,
+  SUBMISSION_REVISIONS,
+  SUBMISSIONS,
+} from './submissions.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 import { TASK_COUNTERS, type TaskCounter } from './tasks.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
@@ -84,6 +89,7 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #submissions: MemoryTable<ProjectRow>;
   readonly #submissionRevisions: MemoryTable<ProjectRow>;
   readonly #reviewPolicies: MemoryTable<ProjectRow>;
+  readonly #submissionReviews: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -119,6 +125,7 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#submissions = new MemoryTable(store, SUBMISSIONS);
     this.#submissionRevisions = new MemoryTable(store, SUBMISSION_REVISIONS);
     this.#reviewPolicies = new MemoryTable(store, REVIEW_POLICIES);
+    this.#submissionReviews = new MemoryTable(store, SUBMISSION_REVIEWS);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -196,6 +203,7 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#submissions,
       this.#submissionRevisions,
       this.#reviewPolicies,
+      this.#submissionReviews,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;

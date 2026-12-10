@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, inArray, ne, type SQL, sql } from 'drizzle-orm';
+import { alreadyApproved, type ApprovedDelivery, type Review } from '../../domain/reviews.js';
 import {
   ACTIVE_SUBMISSION_STATUSES,
   type ReviewPolicy,
@@ -7,7 +8,13 @@ import {
   submissionNotFound,
 } from '../../domain/submissions.js';
 import type { SubmissionQuery, SubmissionRepository } from '../../repositories/submissions.js';
-import { reviewPolicies, submissionRevisions, submissions } from './schema/submissions.js';
+import { constraintOf, SQLSTATE, sqlStateOf } from './errors.js';
+import {
+  reviewPolicies,
+  submissionReviews,
+  submissionRevisions,
+  submissions,
+} from './schema/submissions.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 const active = inArray(submissions.status, [...ACTIVE_SUBMISSION_STATUSES]);
@@ -93,6 +100,54 @@ export class PostgresSubmissionRepository implements SubmissionRepository {
       .from(submissionRevisions)
       .where(eq(submissionRevisions.submissionId, submissionId))
       .orderBy(desc(submissionRevisions.number));
+  }
+
+  open(projectId: string): Promise<Submission[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(submissions)
+      .where(and(eq(submissions.projectId, projectId), eq(submissions.status, 'open')))
+      .orderBy(asc(submissions.createdAt), asc(submissions.id));
+  }
+
+  approved(projectId: string): Promise<ApprovedDelivery[]> {
+    return this.#uow
+      .executor()
+      .select({ submission: submissions, revision: submissionRevisions })
+      .from(submissions)
+      .innerJoin(
+        submissionRevisions,
+        and(
+          eq(submissionRevisions.submissionId, submissions.id),
+          eq(submissionRevisions.number, submissions.currentRevision),
+        ),
+      )
+      .where(and(eq(submissions.projectId, projectId), eq(submissions.status, 'approved')))
+      .orderBy(asc(submissions.updatedAt), asc(submissions.id));
+  }
+
+  async insertReview(review: Review): Promise<void> {
+    try {
+      await this.#uow.executor().insert(submissionReviews).values(review);
+    } catch (error) {
+      if (
+        sqlStateOf(error) === SQLSTATE.uniqueViolation &&
+        constraintOf(error) === 'submission_reviews_approval_idx'
+      ) {
+        throw alreadyApproved();
+      }
+      throw error;
+    }
+  }
+
+  reviews(submissionId: string): Promise<Review[]> {
+    return this.#uow
+      .executor()
+      .select()
+      .from(submissionReviews)
+      .where(eq(submissionReviews.submissionId, submissionId))
+      .orderBy(desc(submissionReviews.createdAt), desc(submissionReviews.id));
   }
 
   list(projectId: string, query: SubmissionQuery): Promise<Submission[]> {
