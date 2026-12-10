@@ -47,6 +47,10 @@ import {
 } from './infra/db/ledger-repository.js';
 import { PostgresPayoutAccountRepository } from './infra/db/payout-account-repository.js';
 import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
+import {
+  PostgresCancelRequestRepository,
+  PostgresShipByWarningRepository,
+} from './infra/db/cancel-request-repository.js';
 import { PostgresPledgeRepository } from './infra/db/pledge-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
@@ -126,6 +130,10 @@ import {
 } from './repositories/memory/ledger.js';
 import { MemoryPayoutAccountRepository } from './repositories/memory/payout-accounts.js';
 import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
+import {
+  MemoryCancelRequestRepository,
+  MemoryShipByWarningRepository,
+} from './repositories/memory/cancel-requests.js';
 import { MemoryPledgeRepository } from './repositories/memory/pledges.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
@@ -157,6 +165,10 @@ import type {
 } from './repositories/ledger.js';
 import type { PayoutAccountRepository } from './repositories/payout-accounts.js';
 import type { CampaignRepository } from './repositories/campaigns.js';
+import type {
+  CancelRequestRepository,
+  ShipByWarningRepository,
+} from './repositories/cancel-requests.js';
 import type { PledgeRepository } from './repositories/pledges.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
@@ -228,6 +240,8 @@ import { PayoutAccountService, payoutAccountEventHandlers } from './services/pay
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
 import { CampaignService } from './services/campaigns.js';
+import { CancelRequestLapser } from './services/cancel-request-lapser.js';
+import { CancelRequestService } from './services/cancel-requests.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -717,6 +731,20 @@ function createCampaignRepository(persistence: Persistence): CampaignRepository 
   return new MemoryCampaignRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createCancelRequestRepository(persistence: Persistence): CancelRequestRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresCancelRequestRepository(persistence.unitOfWork);
+  }
+  return new MemoryCancelRequestRepository(persistence.store, persistence.unitOfWork);
+}
+
+function createShipByWarningRepository(persistence: Persistence): ShipByWarningRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresShipByWarningRepository(persistence.unitOfWork);
+  }
+  return new MemoryShipByWarningRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createPledgeRepository(persistence: Persistence): PledgeRepository {
   if (persistence.kind === 'postgres') return new PostgresPledgeRepository(persistence.unitOfWork);
   return new MemoryPledgeRepository(persistence.store, persistence.unitOfWork);
@@ -1008,6 +1036,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   });
   const termsRepository = createTermsRepository(persistence);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
+  const cancelRequestRepository = createCancelRequestRepository(persistence);
+  const cancelLapser = new CancelRequestLapser({
+    cancelRequests: cancelRequestRepository,
+    events,
+    clock,
+  });
   const agreementRepository = createAgreementRepository(persistence);
   const campaignRepository = createCampaignRepository(persistence);
   const pledgeRepository = createPledgeRepository(persistence);
@@ -1043,6 +1077,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       events,
       ids,
       approvals,
+      cancelRequests: cancelLapser,
     }),
     ids,
     clock,
@@ -1061,6 +1096,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements: agreementRepository,
     authz,
     proposals,
+    cancelRequests: cancelLapser,
     events,
     clock,
     logger,
@@ -1256,6 +1292,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     authz,
     events,
     proposals,
+    cancelRequests: cancelLapser,
     tasks: new TaskUnassigner({
       tasks: taskRepository,
       ops: opsRepository,
@@ -1364,6 +1401,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     invitations: invitationRepository,
     terms: termsRepository,
     applications: applicationRepository,
+    cancelRequests: cancelRequestRepository,
     events,
     email,
     ids,
@@ -1411,6 +1449,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements: agreementRepository,
     income: incomeRepository,
     ledger: ledgerRepository,
+    pledges: pledgeRepository,
     payments,
     jobs,
     events,
@@ -1484,6 +1523,22 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     collection,
     events,
     ids,
+    clock,
+    logger,
+  });
+  const cancelRequests = new CancelRequestService({
+    unitOfWork,
+    authz,
+    ...projectRepositories,
+    campaigns: campaignRepository,
+    agreements: agreementRepository,
+    ledger: ledgerRepository,
+    cancelRequests: cancelRequestRepository,
+    lapser: cancelLapser,
+    warnings: createShipByWarningRepository(persistence),
+    proposals,
+    ids,
+    events,
     clock,
     logger,
   });
@@ -1649,6 +1704,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     campaigns,
     pledges,
     collection,
+    cancelRequests,
     ops,
     chat,
     reads,
@@ -1709,6 +1765,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           payoutAccounts,
           pledges,
           collection,
+          cancelRequests,
         });
         await listener?.start();
         relayLoop.start();

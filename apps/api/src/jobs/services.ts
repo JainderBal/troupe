@@ -2,6 +2,7 @@ import type { ActivityService } from '../services/activity.js';
 import type { AgentTokenService } from '../services/agent-tokens.js';
 import type { AssetService } from '../services/assets.js';
 import type { BriefService } from '../services/briefs.js';
+import type { CancelRequestService } from '../services/cancel-requests.js';
 import type { CollectionService } from '../services/collection.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
@@ -35,4 +36,5 @@ export interface JobServices {
   readonly payoutAccounts: PayoutAccountService;
   readonly pledges: PledgeService;
   readonly collection: CollectionService;
+  readonly cancelRequests: CancelRequestService;
 }

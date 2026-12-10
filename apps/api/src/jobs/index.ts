@@ -3,6 +3,7 @@ import { activityConsumer } from './activity.js';
 import { agentTokensConsumer } from './agent-tokens.js';
 import { cleanUpAssetsJob } from './assets.js';
 import { sweepBriefsJob, writeBriefJob } from './briefs.js';
+import { sweepShipByJob } from './cancel-requests.js';
 import { chargePledgeJob, refundPledgeJob, sweepCampaignsJob } from './collection.js';
 import { consumerJob, type EventConsumer } from './consumers.js';
 import type { DefinedJob } from './definition.js';
@@ -46,6 +47,7 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     sweepCampaignsJob,
     chargePledgeJob,
     refundPledgeJob,
+    sweepShipByJob,
     ...consumers.map(consumerJob),
   ];
 }
