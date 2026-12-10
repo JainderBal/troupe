@@ -6,6 +6,11 @@ import type { ActorChannel } from './users.js';
  * call asks `decide` (through `Authz`), so the rules live here and nowhere else. Later features
  * add their actions to `POLICY`; the policy table tests and the route permission matrix must
  * then say what they expect of them.
+ *
+ * Joining members (#94) were picked for the project and are agreeing its terms. They read the
+ * project (`project.read`: its title, description, pitch video, roles, members and terms), answer
+ * and propose terms, and can leave; the work itself (`workspace.read`) and every other action
+ * wait until an agreement that names them is in force.
  */
 
 /** Always, never, or only on resources the actor created or is assigned to. */
@@ -32,67 +37,72 @@ export const OPEN_WHEN_DONE: ReadonlySet<ActionKind> = new Set<ActionKind>([
 export interface ActionRule {
   readonly owner: Grant;
   readonly member: Grant;
+  readonly joining: Grant;
   readonly kind: ActionKind;
 }
 
 export const POLICY = {
-  'project.read': { owner: 'yes', member: 'yes', kind: 'read' },
-  'project.update': { owner: 'yes', member: 'no', kind: 'write' },
-  'project.delete': { owner: 'yes', member: 'no', kind: 'write' },
-  'project.activate': { owner: 'yes', member: 'no', kind: 'write' },
-  'project.complete': { owner: 'yes', member: 'no', kind: 'write' },
-  'project.leave': { owner: 'yes', member: 'yes', kind: 'write' },
+  'project.read': { owner: 'yes', member: 'yes', joining: 'yes', kind: 'read' },
+  // The work (#94): the plan, board, tasks, chat, files, activity, notes and briefs, and who has
+  // been invited. Everyone in the project reads it but joining members.
+  'workspace.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'project.update': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'project.delete': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'project.activate': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'project.complete': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'project.leave': { owner: 'yes', member: 'yes', joining: 'yes', kind: 'write' },
   // The unlisted project page (#90): owners see its link, and open, close and rotate it. Agents
   // may not: who can find the project is the organizer's call. Closing the page, or rotating its
   // link, only takes it out of reach, so that still works once the project is done.
-  'page.read': { owner: 'yes', member: 'no', kind: 'read' },
-  'page.open': { owner: 'yes', member: 'no', kind: 'write' },
-  'page.close': { owner: 'yes', member: 'no', kind: 'privacy' },
+  'page.read': { owner: 'yes', member: 'no', joining: 'no', kind: 'read' },
+  'page.open': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'page.close': { owner: 'yes', member: 'no', joining: 'no', kind: 'privacy' },
   // Open roles (#91): owners write them; members and agents read them with the project.
-  'role.manage': { owner: 'yes', member: 'no', kind: 'write' },
+  'role.manage': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Applications (#93): owners read them and decide on them, in the web app. Applicants aren't
   // members: they reach their own applications outside the project's rules.
-  'application.read': { owner: 'yes', member: 'no', kind: 'read' },
-  'application.decide': { owner: 'yes', member: 'no', kind: 'write' },
-  'member.manage': { owner: 'yes', member: 'no', kind: 'write' },
+  'application.read': { owner: 'yes', member: 'no', joining: 'no', kind: 'read' },
+  'application.decide': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'member.manage': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Whether the project page (#92) shows someone is theirs to choose, and only for themselves.
   // Taking yourself off it only takes you out of reach, so that still works once it is done.
-  'member.show': { owner: 'yes', member: 'yes', kind: 'write' },
-  'member.hide': { owner: 'yes', member: 'yes', kind: 'privacy' },
-  'invite.create': { owner: 'yes', member: 'no', kind: 'write' },
-  'invite.suggest': { owner: 'yes', member: 'yes', kind: 'write' },
-  'terms.propose': { owner: 'yes', member: 'yes', kind: 'write' },
-  'terms.respond': { owner: 'yes', member: 'yes', kind: 'write' },
+  'member.show': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  'member.hide': { owner: 'yes', member: 'yes', joining: 'yes', kind: 'privacy' },
+  'invite.create': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  'invite.suggest': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  'terms.propose': { owner: 'yes', member: 'yes', joining: 'yes', kind: 'write' },
+  'terms.respond': { owner: 'yes', member: 'yes', joining: 'yes', kind: 'write' },
   // Members withdraw their own proposals; owners may withdraw any.
-  'terms.withdraw': { owner: 'yes', member: 'own', kind: 'write' },
-  'task.create': { owner: 'yes', member: 'yes', kind: 'write' },
+  'terms.withdraw': { owner: 'yes', member: 'own', joining: 'own', kind: 'write' },
+  'task.create': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
   // Members change and move the tasks they created or are assigned to; owners any task.
-  'task.update': { owner: 'yes', member: 'own', kind: 'write' },
+  'task.update': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
   // Members delete the tasks they created (checked without assignees); owners any task.
-  'task.delete': { owner: 'yes', member: 'own', kind: 'write' },
+  'task.delete': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
   // Lifting the review a task needs is for owners: the review guards what was agreed.
-  'task.waive_review': { owner: 'yes', member: 'no', kind: 'write' },
+  'task.waive_review': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Task proposals (#29): anyone proposes work; deciding on a proposal is making a task, so it
   // takes `task.create`, which agents never have.
-  'task.propose': { owner: 'yes', member: 'yes', kind: 'write' },
+  'task.propose': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
   // Notes on tasks (#29): any member adds them, and nobody edits them.
-  'note.add': { owner: 'yes', member: 'yes', kind: 'write' },
+  'note.add': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
   // Chat (#21): which channels someone may post in or read is the channel's rule, not the role's.
-  'message.post': { owner: 'yes', member: 'yes', kind: 'write' },
+  'message.post': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
   // Only its author rewrites a message, owners included: nobody puts words in another's mouth.
-  'message.edit': { owner: 'own', member: 'own', kind: 'write' },
+  'message.edit': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
   // Members delete their own messages; owners moderate the project's channel and task threads.
-  'message.delete': { owner: 'yes', member: 'own', kind: 'write' },
+  'message.delete': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
   // Marking chat read (#22) is reading: it moves only the reader's own place, so a done project
   // allows it. Agents may not: what is unread is for the person to see.
-  'chat.mark_read': { owner: 'yes', member: 'yes', kind: 'read' },
+  'chat.mark_read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   // Files and links (#24): any member adds them, and removes what they added; owners tidy up
   // anything. Attaching one to a task is changing the task (`task.update`); to a message, posting.
-  'asset.add': { owner: 'yes', member: 'yes', kind: 'write' },
-  'asset.delete': { owner: 'yes', member: 'own', kind: 'write' },
-  // Briefs (#31): every member reads them (`project.read`); owners ask for one beyond the daily
-  // brief, within the project's daily quota. Agents may not: a brief may cost Troupe a model call.
-  'brief.create': { owner: 'yes', member: 'no', kind: 'write' },
+  'asset.add': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
+  'asset.delete': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
+  // Briefs (#31): everyone who works in the project reads them (`workspace.read`); owners ask for
+  // one beyond the daily brief, within the project's daily quota. Agents may not: a brief may cost
+  // Troupe a model call.
+  'brief.create': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -102,14 +112,24 @@ export const ACTIONS = Object.keys(POLICY) as readonly Action[];
 export type Policy = Readonly<Record<Action, ActionRule>>;
 
 /**
+ * Whether someone in this role works in the project (#94): reads the plan and the work, and is
+ * someone to assign a task to, mention, or count towards starting the project. Owners and members
+ * do; joining members don't yet.
+ */
+export function inWorkspace(role: Role): boolean {
+  return POLICY['workspace.read'][role] === 'yes';
+}
+
+/**
  * What a creator's own Claude Code may do through an agent token (#26), still within its person's
- * role: read the project, and work on tasks (#28): change and move them, post in their threads
- * and keep output links; propose tasks and add notes (#29), but never make a task or decide on a
- * proposal. Anything else, such as accepting terms, approving work, managing members or touching
- * money, needs the creator in the web app.
+ * role: read the project and its work, and work on tasks (#28): change and move them, post in
+ * their threads and keep output links; propose tasks and add notes (#29), but never make a task or
+ * decide on a proposal. Anything else, such as accepting terms or applicants, approving work,
+ * managing members or touching money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
+  'workspace.read',
   'task.update',
   'task.propose',
   'note.add',

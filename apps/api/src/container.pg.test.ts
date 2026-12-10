@@ -17,6 +17,7 @@ import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
 import { useTestDatabase } from './testing/postgres.js';
 import { SseReader } from './testing/sse.js';
+import { AGREED_EVENTS, agreeEvenly } from './testing/terms.js';
 
 const testDatabase = useTestDatabase();
 
@@ -309,6 +310,101 @@ describe('createContainer with Postgres', () => {
             where project_id = ${projectId} and left_at is null`,
       );
       expect(members.rows).toEqual([{ count: MAX_MEMBERS }]);
+    } finally {
+      await container.close();
+    }
+  });
+
+  it("lets only one of two owners fill a role's last slot (#94)", async () => {
+    const container = createContainer(postgresConfig(), {
+      logger: new MemoryLogger(),
+    });
+    const call = (name: string, method: string, path: string, body?: unknown) =>
+      container.app.request(path, {
+        method,
+        headers: {
+          ...signedInAs(name),
+          ...(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      });
+    const signIn = async (name: string) =>
+      ((await (await call(name, 'GET', '/api/v1/me')).json()) as { id: string }).id;
+    const { db } = testDatabase.database;
+    try {
+      const [ada, grace] = [`dev-${randomUUID()}`, `dev-${randomUUID()}`];
+      const created = await call(ada, 'POST', '/api/v1/projects', {
+        title: 'Last slot',
+        description: 'A short film shot across two channels.',
+      });
+      const { id: projectId } = (await created.json()) as { id: string };
+      const project = `/api/v1/projects/${projectId}`;
+      // Grace owns it too, straight into the table.
+      await db.execute(
+        sql`insert into project_members (id, project_id, user_id, role, ref_code, joined_at)
+            values (${randomUUID()}, ${projectId}, ${await signIn(grace)}, 'owner',
+                    ${new RandomRefCodes().next()}, now())`,
+      );
+      const role = await call(ada, 'POST', `${project}/roles`, {
+        title: 'Editor',
+        pay: { kind: 'credit' },
+        videoRequired: false,
+      });
+      expect(role.status).toBe(201);
+      const { id: roleId } = (await role.json()) as { id: string };
+      const opened = await call(ada, 'POST', `${project}/page/open`);
+      expect(opened.status).toBe(200);
+      const { url } = (await opened.json()) as { url: string };
+      const page = `/api/v1/pages/${url.slice(url.lastIndexOf('/') + 1)}`;
+      // Two people apply for its one slot.
+      const applicationIds: string[] = [];
+      for (const name of [`dev-${randomUUID()}`, `dev-${randomUUID()}`]) {
+        const applied = await call(name, 'POST', `${page}/applications`, { roleId });
+        expect(applied.status).toBe(201);
+        applicationIds.push(((await applied.json()) as { id: string }).id);
+      }
+      const accept = (owner: string, index: number) =>
+        call(owner, 'POST', `${project}/applications/${applicationIds[index]!}/accept`);
+
+      // Hold the project row, so both acceptances wait at the lock that orders them: without
+      // it, both would have counted one free slot.
+      const blocker = await db.$client.connect();
+      let responses: Response[];
+      try {
+        await blocker.query('begin');
+        await blocker.query('select id from projects where id = $1 for update', [projectId]);
+        const racing = Promise.all([accept(ada, 0), accept(grace, 1)]);
+        await expect
+          .poll(async () => {
+            const waiting = await db.execute<{ count: number }>(
+              sql`select count(*)::int as count from pg_stat_activity
+                  where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return waiting.rows[0]?.count;
+          })
+          .toBe(2);
+        await blocker.query('commit');
+        responses = await racing;
+      } finally {
+        blocker.release();
+      }
+
+      expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+      const refused = responses.find((response) => response.status === 409)!;
+      expect(((await refused.json()) as { code: string }).code).toBe('role_full');
+      const picked = await db.execute<{ role: string }>(
+        sql`select role from project_members
+            where project_id = ${projectId} and role_id = ${roleId} and left_at is null`,
+      );
+      expect(picked.rows).toEqual([{ role: 'joining' }]);
+      const stored = await db.execute<{ status: string }>(
+        sql`select status from roles where id = ${roleId}`,
+      );
+      expect(stored.rows).toEqual([{ status: 'closed' }]);
+      const decided = await db.execute<{ status: string }>(
+        sql`select status from applications where role_id = ${roleId} order by status`,
+      );
+      expect(decided.rows).toEqual([{ status: 'accepted' }, { status: 'open' }]);
     } finally {
       await container.close();
     }
@@ -681,6 +777,8 @@ describe('createContainer with Postgres', () => {
       });
       const { id: invitationId } = (await invited.json()) as { id: string };
       await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      // Grace reads the feed once terms that name her are agreed (#94).
+      await agreeEvenly(call, projectId, ada, grace);
       const feed = async (name: string) => {
         const response = await call(name, 'GET', `/api/v1/projects/${projectId}/activity`);
         const { items } = (await response.json()) as { items: { type: string }[] };
@@ -689,9 +787,16 @@ describe('createContainer with Postgres', () => {
 
       await expect
         .poll(() => feed(ada), { timeout: 15_000 })
-        .toEqual(['member.joined', 'invitation.accepted', 'invitation.sent', 'project.created']);
+        .toEqual([
+          ...AGREED_EVENTS,
+          'member.joining',
+          'invitation.accepted',
+          'invitation.sent',
+          'project.created',
+        ]);
       expect(await feed(grace)).toEqual([
-        'member.joined',
+        ...AGREED_EVENTS,
+        'member.joining',
         'invitation.accepted',
         'project.created',
       ]);
@@ -749,6 +854,8 @@ describe('createContainer with Postgres', () => {
       });
 
       await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`);
+      // Grace is mentioned once she is a member (#94). She proposes, so no terms wait for her.
+      await agreeEvenly(call, projectId, grace, ada);
       const channels = await call(ada, 'GET', `${project}/channels`);
       const [general] = ((await channels.json()) as { items: { id: string }[] }).items;
       await call(ada, 'POST', `${project}/channels/${general!.id}/messages`, {
@@ -1089,6 +1196,7 @@ describe('createContainer with Postgres', () => {
       expect((await call(grace, 'POST', `/api/v1/invitations/${invitationId}/accept`)).ok).toBe(
         true,
       );
+      await agreeEvenly(call, projectId, ada, grace);
       const listed = await call(grace, 'GET', `${project}/channels`);
       const [general] = ((await listed.json()) as { items: { id: string }[] }).items;
       const messages = `${project}/channels/${general!.id}/messages`;

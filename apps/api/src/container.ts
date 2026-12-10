@@ -824,7 +824,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     memberships: projectRepositories.memberships,
     authz,
     events,
-    agreements: new AgreementRecorder({ agreements: agreementRepository, events, ids }),
+    agreements: new AgreementRecorder({
+      agreements: agreementRepository,
+      memberships: projectRepositories.memberships,
+      events,
+      ids,
+    }),
     ids,
     clock,
     logger,
@@ -1018,7 +1023,9 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     storage: files.storage,
     authz,
     events,
+    proposals,
     ids,
+    refCodes,
     clock,
     logger,
   });

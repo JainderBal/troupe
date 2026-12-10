@@ -124,7 +124,12 @@ export function createMemoryProjects(
     memberships: membershipRepository,
     authz,
     events,
-    agreements: new AgreementRecorder({ agreements: agreementRepository, events, ids: deps.ids }),
+    agreements: new AgreementRecorder({
+      agreements: agreementRepository,
+      memberships: membershipRepository,
+      events,
+      ids: deps.ids,
+    }),
     ...deps,
   });
   const agreements = new AgreementService({ agreements: agreementRepository, authz });
@@ -226,6 +231,8 @@ export function createMemoryProjects(
     storage: options.fileStorage ?? storage,
     authz,
     events,
+    proposals,
+    refCodes,
     ...deps,
   });
   const chatRepository = new MemoryChatRepository(store);
@@ -486,12 +493,14 @@ export async function addMember(
   projectId: string,
   userId: string,
   role: Role = 'member',
+  roleId: string | null = null,
 ): Promise<Membership> {
   const membership: Membership = {
     id: memory.ids.next(),
     projectId,
     userId,
     role,
+    roleId,
     refCode: memory.refCodes.next(),
     showOnPage: false,
     joinedAt: memory.clock.now(),

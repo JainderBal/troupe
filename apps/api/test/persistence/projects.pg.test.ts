@@ -6,6 +6,7 @@ import {
   PostgresMembershipRepository,
   PostgresProjectRepository,
 } from '../../src/infra/db/project-repository.js';
+import { PostgresRoleRepository } from '../../src/infra/db/role-repository.js';
 import { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../../src/infra/db/user-repository.js';
 import { silentLogger } from '../../src/testing/memory-logger.js';
@@ -23,10 +24,41 @@ projectContract('postgres', async () => {
     users: new PostgresUserRepository(uow),
     projects: new PostgresProjectRepository(uow),
     memberships: new PostgresMembershipRepository(uow),
+    roles: new PostgresRoleRepository(uow),
   };
 });
 
 describe('projects in Postgres', () => {
+  it('keeps a member an owner, a member or joining (#94)', async () => {
+    const { db } = testDatabase.database;
+    const userId = randomUUID();
+    await db.execute(
+      sql`insert into users (id, clerk_user_id, display_name, timezone, created_at, updated_at)
+          values (${userId}, ${`user_${userId}`}, 'Creator', 'UTC', now(), now())`,
+    );
+    const projectId = randomUUID();
+    await db.execute(
+      sql`insert into projects (id, title, timezone, status, created_by, created_at, updated_at)
+          values (${projectId}, 'Tiers', 'UTC', 'forming', ${userId}, now(), now())`,
+    );
+    await db.execute(
+      sql`insert into project_members (id, project_id, user_id, role, ref_code, joined_at)
+          values (${randomUUID()}, ${projectId}, ${userId}, 'owner', 'TIERS222', now())`,
+    );
+    const set = (role: string) =>
+      db
+        .execute(sql`update project_members set role = ${role} where project_id = ${projectId}`)
+        .then(
+          () => 'ok',
+          (error: unknown) => sqlStateOf(error),
+        );
+
+    // 23514: check_violation.
+    expect(await set('admin')).toBe('23514');
+    expect(await set('joining')).toBe('ok');
+    expect(await set('member')).toBe('ok');
+  });
+
   it('keeps each status with exactly the lifecycle timestamps that lead to it', async () => {
     const { db } = testDatabase.database;
     const userId = randomUUID();

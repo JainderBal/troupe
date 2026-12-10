@@ -102,6 +102,27 @@ describe('ProjectContextService', () => {
     expect(context.due.map(({ id }) => id)).toEqual([soonest.id, sooner.id, later.id]);
   });
 
+  it('shows someone still joining what they read: no plan, board or tasks (#94)', async () => {
+    await memory.tasks.create(ada, spring.id, { title: 'Cut the trailer', dueDate: '2026-03-01' });
+    await addMember(memory, spring.id, linus.userId, 'joining');
+
+    const context = await memory.projectContext.context(agent(linus), spring.id);
+    expect(context).toEqual({
+      project: { ...spring, plan: null },
+      role: 'joining',
+      members: expect.any(Array) as unknown,
+      agreement: null,
+      board: null,
+      due: [],
+    });
+    expect(context.members.map(({ user, membership }) => [user.id, membership.role])).toEqual([
+      [ada.userId, 'owner'],
+      [grace.userId, 'member'],
+      [alan.userId, 'member'],
+      [linus.userId, 'joining'],
+    ]);
+  });
+
   it(`lists at most ${String(CONTEXT_DUE_TASKS)} due tasks`, async () => {
     for (let day = 1; day <= CONTEXT_DUE_TASKS + 1; day += 1) {
       await memory.tasks.create(ada, spring.id, {

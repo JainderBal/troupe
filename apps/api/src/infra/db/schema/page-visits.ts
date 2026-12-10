@@ -11,7 +11,8 @@ import {
   unique,
   uuid,
 } from 'drizzle-orm/pg-core';
-import { projectMembers, projects } from './projects.js';
+import { projectMembers } from './members.js';
+import { projects } from './projects.js';
 
 /**
  * Visits to project pages (#92): how many on each day, in the project's time zone, through each

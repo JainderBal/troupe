@@ -253,6 +253,17 @@ export function withdrawn(application: Application, now: Date): Application | nu
 }
 
 /**
+ * The application, accepted by an owner (#94); null when it is accepted already.
+ *
+ * @throws InvalidState `application_closed` once it was declined or withdrawn
+ */
+export function accepted(application: Application, by: string, now: Date): Application | null {
+  if (application.status === 'accepted') return null;
+  if (application.status !== 'open') throw applicationClosed();
+  return closed(application, 'accepted', by, now);
+}
+
+/**
  * The application, declined by an owner, with what they wrote to the applicant; null when it is
  * declined already.
  *
@@ -307,6 +318,16 @@ export function applicationExists(): Conflict {
 /** A current member of the project applying to it. */
 export function alreadyMember(): Conflict {
   return new Conflict('already_member', 'You are in this project already.');
+}
+
+/** An owner accepting someone who is in the project already, by an invitation say (#94). */
+export function applicantInProject(): Conflict {
+  return new Conflict('already_member', 'They are in this project already.');
+}
+
+/** An owner accepting someone whose account is gone (#94): nobody is left to join. */
+export function applicantGone(): InvalidState {
+  return new InvalidState('applicant_gone', 'The applicant deleted their account.');
 }
 
 /**

@@ -59,7 +59,7 @@ const listNotes = createRoute({
       description: 'A page of notes.',
       content: { 'application/json': { schema: NotePageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 

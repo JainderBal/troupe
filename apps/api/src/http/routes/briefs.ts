@@ -134,7 +134,7 @@ const listBriefs = createRoute({
       description: 'A page of briefs.',
       content: { 'application/json': { schema: BriefPageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 

@@ -95,6 +95,7 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
         projectId,
         userId,
         role: 'member',
+        roleId: null,
         refCode: `R${id.slice(-8)}`,
         showOnPage: false,
         joinedAt: at,

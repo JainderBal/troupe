@@ -17,6 +17,7 @@ import {
 import { type Task, type TaskFields, taskRef } from '../domain/tasks.js';
 import type { Actor } from '../domain/users.js';
 import { FIRST_VERSION } from '../domain/versioning.js';
+import { inWorkspace } from '../domain/policies.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -155,7 +156,7 @@ export class TaskProposalService {
     input: ProposalsInput = {},
   ): Promise<Page<ProposalView>> {
     const { authz, proposals } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await proposals.list(projectId, {
       status: input.status ?? null,
@@ -275,7 +276,8 @@ export class TaskProposalService {
     for (const [index, { suggestedAssigneeId }] of parsed.entries()) {
       if (suggestedAssigneeId === null) continue;
       const membership = await this.#deps.memberships.get(projectId, suggestedAssigneeId);
-      if (membership === null) {
+      // Someone still joining (#94) takes work once the terms that name them are agreed.
+      if (membership === null || !inWorkspace(membership.role)) {
         errors.push({
           path: `proposals.${String(index)}.suggestedAssigneeId`,
           code: 'not_a_member',

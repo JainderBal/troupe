@@ -40,7 +40,7 @@ async function setup() {
   const { id: projectId } = (await created.json()) as { id: string };
   const project = `/api/v1/projects/${projectId}`;
   const { id: ada } = await me('ada');
-  // Grace takes a handle, is invited by it and accepts.
+  // Grace takes a handle, is invited by it and accepts: she is joining (#94).
   const { id: grace, version } = await me('grace');
   clock.advance({ minutes: 1 });
   expect(
@@ -68,27 +68,28 @@ async function problemOf(response: Response): Promise<Problem> {
 
 describe('activity routes', () => {
   it("lists the project's activity newest first, as each member may see it", async () => {
-    const { activity, projectId, ada, grace, invitationId } = await setup();
+    const { activity, call, project, projects, projectId, ada, grace, invitationId } =
+      await setup();
 
     const owners = await activity('ada');
     expect(owners.items.map(({ type }) => type)).toEqual([
-      'member.joined',
+      'member.joining',
       'invitation.accepted',
       'invitation.sent',
       'project.created',
     ]);
     expect(owners.nextCursor).toBeNull();
-    const joined = owners.items[0]!;
-    const membershipId = joined.object?.id;
-    expect(joined).toEqual({
-      id: joined.id,
+    const joining = owners.items[0]!;
+    const membershipId = joining.object?.id;
+    expect(joining).toEqual({
+      id: joining.id,
       projectId,
-      type: 'member.joined',
+      type: 'member.joining',
       actor: { userId: grace, displayName: 'grace', handle: 'grace', avatarUrl: null },
       via: 'web',
       object: { kind: 'membership', id: membershipId },
       data: { membershipId, userId: grace, invitationId },
-      audience: { kind: 'members' },
+      audience: { kind: 'everyone' },
       createdAt: '2026-02-01T10:02:00.000Z',
     });
     expect(membershipId).toMatch(/^[0-9a-f-]{36}$/);
@@ -98,9 +99,27 @@ describe('activity routes', () => {
       audience: { kind: 'owners' },
     });
 
+    // Grace reads the feed once terms that name her are agreed (#94).
+    const refused = await call('GET', `${project}/activity`, 'grace');
+    expect(refused.status).toBe(403);
+    expect((await problemOf(refused)).code).toBe('not_allowed');
+    const proposals = `${project}/terms/proposals`;
+    const split = [
+      { userId: ada, bps: 5_000 },
+      { userId: grace, bps: 5_000 },
+    ];
+    expect((await call('POST', proposals, 'ada', { deliverables: [], split })).status).toBe(201);
+    expect((await call('POST', `${proposals}/1/accept`, 'grace')).status).toBe(200);
+    await projects.relayActivity();
+
     const members = await activity('grace');
     expect(members.items.map(({ type }) => type)).toEqual([
       'member.joined',
+      'agreement.created',
+      'terms.accepted',
+      'terms.member_accepted',
+      'terms.proposed',
+      'member.joining',
       'invitation.accepted',
       'project.created',
     ]);
@@ -119,8 +138,8 @@ describe('activity routes', () => {
       (await activity('ada', query)).items.map(({ type }) => type);
     expect(await types('?type=invitation')).toEqual(['invitation.accepted', 'invitation.sent']);
     expect(await types('?type=invitation.sent')).toEqual(['invitation.sent']);
-    expect(await types(`?actorId=${grace}`)).toEqual(['member.joined', 'invitation.accepted']);
-    expect(await types(`?type=member&actorId=${grace}`)).toEqual(['member.joined']);
+    expect(await types(`?actorId=${grace}`)).toEqual(['member.joining', 'invitation.accepted']);
+    expect(await types(`?type=member&actorId=${grace}`)).toEqual(['member.joining']);
   });
 
   it('refuses filters and cursors it cannot use', async () => {

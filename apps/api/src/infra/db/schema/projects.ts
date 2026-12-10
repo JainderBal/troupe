@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
-import type { PageStatus, ProjectStatus, Role } from '../../../domain/projects.js';
+import { check, pgTable, text, timestamp, uuid } from 'drizzle-orm/pg-core';
+import type { PageStatus, ProjectStatus } from '../../../domain/projects.js';
 import { versionColumn } from '../columns.js';
 import { users } from './users.js';
 
@@ -50,34 +50,5 @@ export const projects = pgTable(
         or (${table.pageStatus} = 'open' and ${table.pageToken} is not null and ${table.pageOpenedAt} is not null and ${table.pageClosedAt} is null)
         or (${table.pageStatus} = 'closed' and ${table.pageToken} is not null and ${table.pageOpenedAt} is not null and ${table.pageClosedAt} is not null)`,
     ),
-  ],
-);
-
-/**
- * Who is in each project, and as what (#13, #14). A user has one row per project: ending a
- * membership sets `left_at` and keeps the row, with its referral code.
- */
-export const projectMembers = pgTable(
-  'project_members',
-  {
-    id: uuid().primaryKey(),
-    projectId: uuid()
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade' }),
-    userId: uuid()
-      .notNull()
-      .references(() => users.id),
-    role: text().$type<Role>().notNull(),
-    refCode: text().notNull().unique('project_members_ref_code_key'),
-    // Whether the project page shows the member (#92); off until they turn it on.
-    showOnPage: boolean().notNull().default(false),
-    joinedAt: timestamp({ withTimezone: true }).notNull(),
-    leftAt: timestamp({ withTimezone: true }),
-  },
-  (table) => [
-    unique('project_members_project_user_key').on(table.projectId, table.userId),
-    // A user's projects, newest first.
-    index('project_members_user_project_idx').on(table.userId, table.projectId),
-    check('project_members_role_check', sql`${table.role} in ('owner', 'member')`),
   ],
 );

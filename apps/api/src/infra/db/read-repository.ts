@@ -1,10 +1,12 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { inWorkspace } from '../../domain/policies.js';
+import { ROLES } from '../../domain/projects.js';
 import type { ChannelUnread, ReadMarker } from '../../domain/reads.js';
 import { channelNotFound } from '../../repositories/chat.js';
 import type { ReadRepository } from '../../repositories/reads.js';
 import { constraintOf, SQLSTATE, sqlStateOf } from './errors.js';
 import { channels, messages } from './schema/chat.js';
-import { projectMembers } from './schema/projects.js';
+import { projectMembers } from './schema/members.js';
 import { channelReads } from './schema/reads.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
@@ -135,7 +137,13 @@ export class PostgresReadRepository implements ReadRepository {
             sql`(${channelReads.channelId} is null or (${messages.createdAt}, ${messages.id}) > (${channelReads.lastReadMessageAt}, ${channelReads.lastReadMessageId}))`,
           ),
         )
-        .where(and(eq(projectMembers.userId, userId), isNull(projectMembers.leftAt)))
+        .where(
+          and(
+            eq(projectMembers.userId, userId),
+            isNull(projectMembers.leftAt),
+            inArray(projectMembers.role, ROLES.filter(inWorkspace)),
+          ),
+        )
         .groupBy(channels.id)
         // `byProjectAndKind`.
         .orderBy(

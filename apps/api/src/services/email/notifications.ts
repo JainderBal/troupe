@@ -53,6 +53,15 @@ export interface ApplicationDeclinedEmail {
   readonly settingsUrl: string;
 }
 
+/**
+ * To someone whose application was accepted (#94): who picked them, and that the plan and the
+ * work open up once the team agrees terms that include them.
+ */
+export interface ApplicationAcceptedEmail extends NotificationEmail {
+  /** The role they were picked for, by its title then. */
+  readonly roleTitle: string | null;
+}
+
 const PLACES: Readonly<Record<ChannelKind, string>> = {
   project: 'the chat',
   task: "a task's thread",
@@ -156,5 +165,18 @@ export const applicationDeclinedEmail: EmailTemplate<ApplicationDeclinedEmail> =
   body: ({ projectTitle, roleTitle, withMessage, url, settingsUrl }) =>
     markup`<p><strong>${projectTitle}</strong> didn't pick you${forRole(roleTitle)} this time.${withMessage ? ' They left you a message.' : ''}</p>
 <p><a href="${url}">See your application</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const applicationAcceptedEmail: EmailTemplate<ApplicationAcceptedEmail> = {
+  name: 'application-accepted',
+  subject: ({ projectTitle }) => `Your application to ${projectTitle} was accepted`,
+  text: ({ actorName, projectTitle, roleTitle, url, settingsUrl }) =>
+    `${actorName} picked you${forRole(roleTitle)} in "${projectTitle}" on Troupe. Once the team ` +
+    `agrees terms that include you, you'll see the plan and the work.\n\n` +
+    `See what's next here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ actorName, projectTitle, roleTitle, url, settingsUrl }) =>
+    markup`<p>${actorName} picked you${forRole(roleTitle)} in <strong>${projectTitle}</strong> on Troupe. Once the team agrees terms that include you, you'll see the plan and the work.</p>
+<p><a href="${url}">See what's next</a></p>
 ${htmlFooter(settingsUrl)}`,
 };

@@ -9,14 +9,17 @@ import { PersonSchema, toPerson } from './invitations.js';
 
 const AudienceSchema = z
   .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('everyone') }),
     z.object({ kind: z.literal('members') }),
     z.object({ kind: z.literal('owners') }),
     z.object({ kind: z.literal('users'), userIds: z.array(z.uuid()) }),
   ])
   .openapi('Audience', {
     description:
-      'Who sees it: every member, the owners only, or the people named (a member who left ' +
-      'and the members who stayed, for example).',
+      'Who sees it: everyone in the project, those still joining too (news of the project ' +
+      'itself: its roles, members, terms and agreements); the members, owners included (the ' +
+      'work); the owners only; or the people named (a member who left and the members who ' +
+      'stayed, for example).',
   });
 
 const ActivitySchema = z
@@ -26,7 +29,8 @@ const ActivitySchema = z
     type: z.string().openapi({
       description:
         'What happened, `<subject>.<verb>`: `project.created`, `invitation.sent`, ' +
-        '`member.joined`, `terms.proposed`, `agreement.created`, `project.activated` and more.',
+        '`member.joining`, `member.joined`, `terms.proposed`, `agreement.created`, ' +
+        '`project.activated` and more.',
       example: 'terms.proposed',
     }),
     actor: PersonSchema.nullable().openapi({
@@ -92,7 +96,7 @@ const listActivity = createRoute({
       description: 'A page of activity.',
       content: { 'application/json': { schema: ActivityPageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 

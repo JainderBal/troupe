@@ -23,7 +23,7 @@ export function pitchRecorded(project: Project, actor: NewEvent['actor']): NewEv
     type: 'project.pitch_recorded',
     projectId: project.id,
     actor,
-    audience: { kind: 'members' },
+    audience: { kind: 'everyone' },
     payload: { sha256: pitchFingerprint(project) },
   };
 }

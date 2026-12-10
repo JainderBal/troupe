@@ -2,7 +2,8 @@ import { sql } from 'drizzle-orm';
 import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { ApplicationStatus } from '../../../domain/applications.js';
 import { versionColumn } from '../columns.js';
-import { projectMembers, projects } from './projects.js';
+import { projectMembers } from './members.js';
+import { projects } from './projects.js';
 import { roles } from './roles.js';
 import { users } from './users.js';
 

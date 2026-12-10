@@ -999,7 +999,8 @@ projects contract runs `shareProject`. The route tests cover each status, the hi
 ## 15. Projects and permissions (#13)
 
 A project is where a collab lives. Its creator is its first owner; others join through
-invitations (#15), as members (§16).
+invitations (#15) or applications (§38), first as someone joining, then as members once terms that
+name them are agreed (§39).
 
 | Status    | Meaning                                                   | Next                               |
 | --------- | --------------------------------------------------------- | ---------------------------------- |
@@ -1016,11 +1017,12 @@ invitations (#15), as members (§16).
 | `timezone`      | An IANA name (§14); the creator's own when left out               |
 
 - `project_members` holds one row per user and project (`project_members_project_user_key`), with
-  the role: `owner` or `member`. Rows go when their project does (`on delete cascade`).
+  the role (`owner`, `member` or `joining`, §39) and `role_id`, the role they were picked for
+  (§36). Rows go when their project does (`on delete cascade`).
 - Projects are listed newest first by id (UUIDv7), optionally by status; the cursor is the last
   id. Ids from paths and cursors are checked to be UUIDs before any query.
 - Changes need `If-Match` (§8). `project.created` and `project.updated` (with the names of the
-  fields changed) go to members.
+  fields changed) go to everyone in the project, someone joining included (§39).
 - A project can be deleted only while forming and with nobody in it but its owner (409
   `project_not_forming`, 409 `project_has_members`). Anything further along is completed instead,
   so its history stays. `project.deleted` goes to the owner by user id, since the project, and so
@@ -1030,49 +1032,53 @@ invitations (#15), as members (§16).
 
 `domain/policies.ts` is the one place that says who may do what in a project. Each action has a
 grant per role (`yes`, `no`, or `own`: only on items the actor created or is assigned to) and a
-kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (§19).
+kind: `read`, `write`, `ledger` or `privacy`. A done project refuses `write`s (§19). Someone
+joining (§39) reads the project and takes part in its terms; `workspace.read`, which covers all of
+the work (the board, chat, files, notes, the feed, briefs, ops and invitations), waits until they
+are a member.
 
-| Action               | Owner | Member | Kind    |
-| -------------------- | ----- | ------ | ------- |
-| `project.read`       | yes   | yes    | read    |
-| `project.update`     | yes   | no     | write   |
-| `project.delete`     | yes   | no     | write   |
-| `project.activate`   | yes   | no     | write   |
-| `project.complete`   | yes   | no     | write   |
-| `project.leave`      | yes   | yes    | write   |
-| `page.read`          | yes   | no     | read    |
-| `page.open`          | yes   | no     | write   |
-| `page.close`         | yes   | no     | privacy |
-| `role.manage`        | yes   | no     | write   |
-| `application.read`   | yes   | no     | read    |
-| `application.decide` | yes   | no     | write   |
-| `member.manage`      | yes   | no     | write   |
-| `member.show`        | yes   | yes    | write   |
-| `member.hide`        | yes   | yes    | privacy |
-| `invite.create`      | yes   | no     | write   |
-| `invite.suggest`     | yes   | yes    | write   |
-| `terms.propose`      | yes   | yes    | write   |
-| `terms.respond`      | yes   | yes    | write   |
-| `terms.withdraw`     | yes   | own    | write   |
-| `task.create`        | yes   | yes    | write   |
-| `task.update`        | yes   | own    | write   |
-| `task.delete`        | yes   | own    | write   |
-| `task.waive_review`  | yes   | no     | write   |
-| `task.propose`       | yes   | yes    | write   |
-| `note.add`           | yes   | yes    | write   |
-| `message.post`       | yes   | yes    | write   |
-| `message.edit`       | own   | own    | write   |
-| `message.delete`     | yes   | own    | write   |
-| `chat.mark_read`     | yes   | yes    | read    |
-| `asset.add`          | yes   | yes    | write   |
-| `asset.delete`       | yes   | own    | write   |
-| `brief.create`       | yes   | no     | write   |
+| Action               | Owner | Member | Joining | Kind    |
+| -------------------- | ----- | ------ | ------- | ------- |
+| `project.read`       | yes   | yes    | yes     | read    |
+| `workspace.read`     | yes   | yes    | no      | read    |
+| `project.update`     | yes   | no     | no      | write   |
+| `project.delete`     | yes   | no     | no      | write   |
+| `project.activate`   | yes   | no     | no      | write   |
+| `project.complete`   | yes   | no     | no      | write   |
+| `project.leave`      | yes   | yes    | yes     | write   |
+| `page.read`          | yes   | no     | no      | read    |
+| `page.open`          | yes   | no     | no      | write   |
+| `page.close`         | yes   | no     | no      | privacy |
+| `role.manage`        | yes   | no     | no      | write   |
+| `application.read`   | yes   | no     | no      | read    |
+| `application.decide` | yes   | no     | no      | write   |
+| `member.manage`      | yes   | no     | no      | write   |
+| `member.show`        | yes   | yes    | no      | write   |
+| `member.hide`        | yes   | yes    | yes     | privacy |
+| `invite.create`      | yes   | no     | no      | write   |
+| `invite.suggest`     | yes   | yes    | no      | write   |
+| `terms.propose`      | yes   | yes    | yes     | write   |
+| `terms.respond`      | yes   | yes    | yes     | write   |
+| `terms.withdraw`     | yes   | own    | own     | write   |
+| `task.create`        | yes   | yes    | no      | write   |
+| `task.update`        | yes   | own    | no      | write   |
+| `task.delete`        | yes   | own    | no      | write   |
+| `task.waive_review`  | yes   | no     | no      | write   |
+| `task.propose`       | yes   | yes    | no      | write   |
+| `note.add`           | yes   | yes    | no      | write   |
+| `message.post`       | yes   | yes    | no      | write   |
+| `message.edit`       | own   | own    | no      | write   |
+| `message.delete`     | yes   | own    | no      | write   |
+| `chat.mark_read`     | yes   | yes    | no      | read    |
+| `asset.add`          | yes   | yes    | no      | write   |
+| `asset.delete`       | yes   | own    | no      | write   |
+| `brief.create`       | yes   | no     | no      | write   |
 
 `decide` checks, in order:
 
 1. **The channel.** A creator's own Claude Code (`via: claude_code`, #26) may only take the
-   actions on the agent allowlist: `project.read`, `task.update`, `task.propose`, `note.add`,
-   `message.post` and `asset.add` (§30, §31), and then only as the role allows, so a member's
+   actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
+   `task.propose`, `note.add`, `message.post` and `asset.add` (§30, §31), and then only as the role allows, so a member's
    agent moves only the tasks its person made or is assigned. Accepting terms, approving work, managing members and money need the
    creator in the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
@@ -1094,9 +1100,11 @@ The server checks every request regardless.
   channel, so changing a grant means changing the table. An `own` grant is tested through
   `terms.withdraw` (§18) and a variant policy.
 - The route permission matrix (`src/http/route-permissions.test.ts`) lists every operation with
-  who may call it: `public`, `signed-in`, `member` or `owner`. A project route must answer 404 to
-  a stranger, 403 to a member when it is owners-only, and let its role through. Only routes under
-  `/api/v1/projects/{projectId}` may need a role, and every one of them must. In a done project
+  who may call it: `public`, `signed-in`, `joining`, `member` or `owner`. A project route must
+  answer 404 to a stranger, 403 to anyone its role refuses (a member on an owners-only route,
+  someone joining on the work), and let its role through, and a route that refuses anyone by role
+  documents its 403. Only routes under `/api/v1/projects/{projectId}` may need a role, and every one
+  of them must. In a done project
   reads go on and writes get 409 `project_done`, apart from marking chat read (§24), which only
   records the caller's own reading, and closing the project page or rotating its link (§35),
   which only take it out of reach.
@@ -1105,8 +1113,9 @@ The server checks every request regardless.
 
 ## 16. Memberships and referral codes (#14)
 
-Owners run a project; members work in it and share in it. A project always keeps an owner, and
-every member carries a referral code, so what they bring in is credited to them.
+Owners run a project; members work in it and share in it; someone joining has been picked and
+works in it once terms that name them are agreed (§39). A project always keeps an owner, and
+everyone in it carries a referral code, so what they bring in is credited to them.
 
 - **Rows are kept.** Ending a membership (leaving, being removed, a deleted account) sets
   `left_at`; tasks, sales and payouts keep pointing at the member. Only current memberships are
@@ -1124,22 +1133,28 @@ every member carries a referral code, so what they bring in is credited to them.
   on Postgres holds both membership rows until both requests wait, then checks that exactly one
   owner remains; it fails without the lock.
 - **Handing over.** `transfer-ownership` makes another member an owner and the caller a member
-  in one unit.
+  in one unit. Someone joining can't be handed the project, nor made an owner or a member by a
+  role change: 409 `member_joining` (§39).
 - **Deleted accounts.** The `memberships` consumer of `user.deleted` (§13) ends the user's
-  memberships, locking their projects in id order. A project left with no owner passes to the
-  member who joined earliest; one left with nobody stays, unseen.
+  memberships, locking their projects in id order. A project left with no owner passes to whoever
+  joined earliest of those who work in it, or else of those still joining, since a project always
+  keeps an owner; one left with nobody stays, unseen.
 
-| Endpoint                                          | Who     | Result                                   |
-| ------------------------------------------------- | ------- | ---------------------------------------- |
-| `GET /api/v1/projects/{id}/members`               | members | Current members, earliest joined first   |
-| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners  | Change the role                          |
-| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners  | End the membership (`removed`)           |
-| `POST /api/v1/projects/{id}/leave`                | members | End your own (`left`)                    |
-| `POST /api/v1/projects/{id}/transfer-ownership`   | owners  | Hand the project to a member             |
-| `GET /api/v1/projects/{id}/members/me/referral`   | members | Your referral code                       |
-| `PATCH /api/v1/projects/{id}/members/me`          | members | Whether the project page shows you (§37) |
+| Endpoint                                          | Who      | Result                                                               |
+| ------------------------------------------------- | -------- | -------------------------------------------------------------------- |
+| `GET /api/v1/projects/{id}/members`               | everyone | Current members, earliest joined first, with their role and `roleId` |
+| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners   | Change the role                                                      |
+| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners   | End the membership (`removed`)                                       |
+| `POST /api/v1/projects/{id}/leave`                | everyone | End your own (`left`)                                                |
+| `POST /api/v1/projects/{id}/transfer-ownership`   | owners   | Hand the project to a member                                         |
+| `GET /api/v1/projects/{id}/members/me`            | everyone | Your own membership (§39)                                            |
+| `GET /api/v1/projects/{id}/members/me/referral`   | everyone | Your referral code                                                   |
+| `PATCH /api/v1/projects/{id}/members/me`          | everyone | Whether the project page shows you (§37)                             |
 
-Events: `member.role_changed` goes to members; `member.left` (with the reason: `left`,
+In these tables, `everyone` is everyone in the project, someone joining included, and `members`
+the owners and members who work in it (§39).
+
+Events: `member.role_changed` goes to everyone; `member.left` (with the reason: `left`,
 `removed` or `account_deleted`) goes by user id to whoever remains and to the member who left,
 who is no longer a member. Ending a membership unassigns the member's tasks (§21) and checklist
 items (§22) in the same unit. Later features react to `member.left` to clean up after the member: withdraw submissions
@@ -1178,8 +1193,9 @@ stateDiagram-v2
   Accepting counts members under that lock, so two invitees cannot both take a project's last
   place; a container test on Postgres holds the project row until both acceptances wait, and fails
   without the lock.
-- **Joining** adds the membership in the same unit as the acceptance, as a member. Someone who
-  left comes back on their old row with the same referral code (§16). A done project takes nobody
+- **Joining** adds the membership in the same unit as the acceptance, as someone joining, who
+  becomes a member once terms that name them are agreed (§39). Someone who left comes back on
+  their old row with the same referral code (§16). A done project takes nobody
   (`project_done`). Agents never answer invitations: accepting, declining and claiming are web
   only.
 
@@ -1239,8 +1255,8 @@ than shown the link again (§8). Only the invited, verified address can claim it
 Resending makes a new link, and the old one stops working.
 
 Events go to the owners: `invitation.suggested`, `.sent` (also on approval and resend),
-`.revoked`, `.declined` and `.expired`. `invitation.accepted` and `member.joined` go to all
-members. Joining cancels the project's open terms proposal in the same unit, since it no longer
+`.revoked`, `.declined` and `.expired`. `invitation.accepted` goes to all members, and
+`member.joining` to everyone (§39). Joining cancels the project's open terms proposal in the same unit, since it no longer
 covers everyone (§18); a creator who joins an active project has no share until an amendment
 names them (§19).
 
@@ -1300,13 +1316,13 @@ stateDiagram-v2
 
 | Endpoint                                                | Who               | Result                                       |
 | ------------------------------------------------------- | ----------------- | -------------------------------------------- |
-| `GET /api/v1/projects/{id}/terms/proposals`             | members           | Newest version first, paginated              |
-| `POST /api/v1/projects/{id}/terms/proposals`            | members           | Propose, or counter with `basedOnVersion`    |
-| `GET /api/v1/projects/{id}/terms/proposals/{v}`         | members           | One version, with whom it is `awaiting`      |
-| `POST /api/v1/projects/{id}/terms/proposals/{v}/accept` | members           | Accept the open version                      |
-| `POST .../{v}/decline`                                  | members           | Decline it (not its proposer)                |
+| `GET /api/v1/projects/{id}/terms/proposals`             | everyone          | Newest version first, paginated              |
+| `POST /api/v1/projects/{id}/terms/proposals`            | everyone          | Propose, or counter with `basedOnVersion`    |
+| `GET /api/v1/projects/{id}/terms/proposals/{v}`         | everyone          | One version, with whom it is `awaiting`      |
+| `POST /api/v1/projects/{id}/terms/proposals/{v}/accept` | everyone          | Accept the open version                      |
+| `POST .../{v}/decline`                                  | everyone          | Decline it (not its proposer)                |
 | `POST .../{v}/withdraw`                                 | proposer or owner | Withdraw it                                  |
-| `GET .../{v}/diff?against=`                             | members           | What changed since `against` (or its parent) |
+| `GET .../{v}/diff?against=`                             | everyone          | What changed since `against` (or its parent) |
 
 **Diff.** `startDate`, `endDate` and `notes` are `{ from, to }`, or `null` when unchanged.
 `deliverables` lists the added and changed ones in the new version's order, each change naming
@@ -1314,7 +1330,7 @@ its `fields`, then the removed ones. `split` lists the members whose share chang
 version's order, then any who left it (going to 0). A version that answers no other needs
 `against`: 422 `diff_base_missing`.
 
-**Events**, all to members: `terms.proposed` (`proposalId`, `version`, `parentVersion`,
+**Events**, all to everyone in the project (§39): `terms.proposed` (`proposalId`, `version`, `parentVersion`,
 `supersededVersion`), `terms.member_accepted` and `terms.declined` / `terms.withdrawn`
 (`proposalId`, `version`, `userId`), `terms.accepted` (`proposalId`, `version`) and
 `terms.cancelled` (`proposalId`, `version`, `reason`). The unit that records `terms.accepted` also
@@ -1352,8 +1368,8 @@ stateDiagram-v2
   reaches back. Members who joined after an agreement have no share in it until an amendment names
   them; members who left keep theirs until an amendment drops them, since an amendment covers
   exactly the current members (§18).
-- **Activating** needs an agreement (409 `agreement_missing`) and at least two current members
-  (409 `too_few_members`). It runs under the project's row lock, so a member leaving at the same
+- **Activating** needs an agreement (409 `agreement_missing`) and at least two owners or members,
+  not counting anyone still joining (409 `too_few_members`). It runs under the project's row lock, so a member leaving at the same
   moment is counted before or after it, not both. An active project answers 409 `project_active`.
 - **Completing** is for an active project (409 `project_forming` otherwise). It cancels an open
   proposal, which can no longer be agreed (`terms.cancelled`, reason `project_completed`).
@@ -1367,19 +1383,21 @@ stateDiagram-v2
   (`projects_lifecycle_check`) gives each status exactly the timestamps of the steps that led to
   it.
 
-| Endpoint                                        | Who     | Result                              |
-| ----------------------------------------------- | ------- | ----------------------------------- |
-| `POST /api/v1/projects/{id}/activate`           | owners  | Forming → active                    |
-| `POST /api/v1/projects/{id}/complete`           | owners  | Active → done                       |
-| `GET /api/v1/projects/{id}/agreements`          | members | Newest version first, paginated     |
-| `GET /api/v1/projects/{id}/agreements/current`  | members | The latest version (404 before any) |
-| `GET /api/v1/projects/{id}/agreements/{v}`      | members | One version                         |
-| `GET /api/v1/projects/{id}/agreements/at?time=` | members | The version in force at `time`      |
+| Endpoint                                        | Who      | Result                              |
+| ----------------------------------------------- | -------- | ----------------------------------- |
+| `POST /api/v1/projects/{id}/activate`           | owners   | Forming → active                    |
+| `POST /api/v1/projects/{id}/complete`           | owners   | Active → done                       |
+| `GET /api/v1/projects/{id}/agreements`          | everyone | Newest version first, paginated     |
+| `GET /api/v1/projects/{id}/agreements/current`  | everyone | The latest version (404 before any) |
+| `GET /api/v1/projects/{id}/agreements/{v}`      | everyone | One version                         |
+| `GET /api/v1/projects/{id}/agreements/at?time=` | everyone | The version in force at `time`      |
 
 Members' own Claude Code may read agreements too (`project.read`), to know what was agreed.
 
-Events, all to members: `agreement.created` (`agreementId`, `version`, `proposalVersion`,
-`effectiveFrom`), `project.activated` (`agreementVersion`) and `project.completed`.
+Events, all to everyone in the project: `agreement.created` (`agreementId`, `version`,
+`proposalVersion`, `effectiveFrom`), `project.activated` (`agreementVersion`) and
+`project.completed`. The unit that records an agreement also makes everyone joining a member, each
+with `member.joined` (§39).
 
 ## 20. Activity feed (#18)
 
@@ -1400,8 +1418,10 @@ Every project has a feed of what happened in it, built from its domain events (�
   `agreement` and `task` (`taskId`, §21), and the task for `checklist.*` (§22). It is null when
   the payload holds none.
 - **Who sees it.** An entry keeps its event's audience, and every read filters by it in SQL, as
-  `canSee` decides, by the reader's role at that moment. Members see `members` entries. Owners
-  also see `owners` entries (invitations, until one is accepted). A `users` entry (a private lane,
+  `canSee` decides, by the reader's role at that moment. Owners and members see `everyone`
+  entries (the project, its roles, members and terms) and `members` entries (the work). Owners
+  also see `owners` entries (invitations, until one is accepted, and applications). Someone
+  joining reads no feed (`workspace.read`, §39), but hears `everyone` events live (§25). A `users` entry (a private lane,
   a member leaving) shows only to the people it names. ADR 0013 explains why the audience is
   copied rather than fanned out per reader.
 - **How it was done.** `via` says `web`, `claude_code` (a member's own Claude Code, #27) or
@@ -1747,9 +1767,10 @@ sequenceDiagram
   only says when to read. Each instance wakes only the streams named, and a hint lost while a
   listener reconnects costs at most a heartbeat.
 - **Who sees what.** Each event goes through `canSee` with the viewer's membership, as in the
-  activity feed (§20): lanes to their owner, owners' events to owners. A project stream checks
-  membership again at each membership event (`member.left`, `member.role_changed`,
-  `project.deleted`) and at each heartbeat. A removed member gets their own `member.left`, then
+  activity feed (§20): lanes to their owner, owners' events to owners, and to someone joining only
+  what goes to everyone (§39). A project stream checks membership again at each membership event
+  (`member.joined`, `member.left`, `member.role_changed`, `project.deleted`) and at each
+  heartbeat, so someone an agreement makes a member sees the work from then on. A removed member gets their own `member.left`, then
   `closed` with `access_ended`. A person's own stream (`user:<id>`) holds only events addressed
   to them.
 - **Heartbeats and lifetime.** An idle stream catches up and then sends `heartbeat` with its
@@ -1932,15 +1953,16 @@ flowchart LR
   D -->|by email, to a verified address| E[email.send]
 ```
 
-| Type                   | When                                                                                                                                    | Who is told                                             |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `invitation_received`  | `invitation.sent`: an owner invites a creator, approves a suggestion or resends                                                         | The invitee with an account, while the invitation waits |
-| `invitation_suggested` | `invitation.suggested`                                                                                                                  | The owners, while the suggestion waits for them         |
-| `mentioned`            | `message.posted` (its `mentions`), `message.edited` (its `newMentions`)                                                                 | The members mentioned                                   |
-| `task_assigned`        | `task.created` and `checklist.item_added` with an assignee; `task.updated` and `checklist.item_changed` when `fields` hold `assigneeId` | The new assignee                                        |
-| `terms_waiting`        | `terms.proposed`                                                                                                                        | The members yet to accept, while the proposal is open   |
-| `application_received` | `application.submitted` (§38)                                                                                                           | The owners, while the application is open               |
-| `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                  |
+| Type                   | When                                                                                                                                    | Who is told                                                         |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `invitation_received`  | `invitation.sent`: an owner invites a creator, approves a suggestion or resends                                                         | The invitee with an account, while the invitation waits             |
+| `invitation_suggested` | `invitation.suggested`                                                                                                                  | The owners, while the suggestion waits for them                     |
+| `mentioned`            | `message.posted` (its `mentions`), `message.edited` (its `newMentions`)                                                                 | The members mentioned                                               |
+| `task_assigned`        | `task.created` and `checklist.item_added` with an assignee; `task.updated` and `checklist.item_changed` when `fields` hold `assigneeId` | The new assignee                                                    |
+| `terms_waiting`        | `terms.proposed`                                                                                                                        | The members yet to accept, while the proposal is open               |
+| `application_received` | `application.submitted` (§38)                                                                                                           | The owners, while the application is open                           |
+| `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                              |
+| `application_accepted` | `application.accepted` (§39)                                                                                                            | The applicant, while it stays accepted and they stay in the project |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
   through their own Claude Code included.
@@ -1972,8 +1994,8 @@ flowchart LR
   so it reaches no project feed or stream, and its audience is the person alone. The web app
   refreshes the inbox and its count from it.
 - **Emails.** The templates are in `src/services/email/notifications.ts`: `mention`,
-  `assignment`, `terms-waiting`, `invitation-suggested`, `application-received` and
-  `application-declined`. Each names who did what and where,
+  `assignment`, `terms-waiting`, `invitation-suggested`, `application-received`,
+  `application-declined` and `application-accepted`. Each names who did what and where,
   links to `/notifications`, and says where to choose which arrive (`/settings/notifications`).
   An invitation to a creator with an account uses the invitation email (§17), linking to
   `/invitations`. None carries a message's words or an address, nor the owners' message to an
@@ -2632,7 +2654,7 @@ each member's pay is agreed in the terms (#95).
   and records nothing. `role.updated` lists the fields that now differ, `adultsOnly` included
   when it turned on by itself.
 - **Closing.** Closing a closed role, or reopening an open one, changes nothing. A role also
-  closes by itself once its slots are filled (#94).
+  closes by itself once its slots are filled (§39).
 - **Order.** Like tasks and checklist items, `move` takes `afterId`: the role it goes after, or
   `null` for first. A role already there stays as it is.
 - **In Postgres.** `roles` keeps the pay in the columns of its kind (`pay_kind`, `pay_bps`,
@@ -2676,19 +2698,20 @@ description, the organizers, the members who chose to be on it, and the open rol
 the link can open it, signed in or not. It is unlisted: nothing in Troupe links to it, search
 engines are told to leave it out, and a page that is closed is as unknown as one that never was.
 
-| Field                                   | What it shows                                                                                                                            |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| `title`, `description`, `pitchVideoUrl` | The pitch (§35)                                                                                                                          |
-| `owners`                                | Every owner, earliest joined first: a display name and a picture                                                                         |
-| `members`                               | The members who chose to be on it, likewise                                                                                              |
-| `roles`                                 | The open roles in order, as §36 describes them, with the `id` to apply with (#93) and `slotsLeft`, which is `slots` until #94 fills them |
+| Field                                   | What it shows                                                                                                                                 |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `title`, `description`, `pitchVideoUrl` | The pitch (§35)                                                                                                                               |
+| `owners`                                | Every owner, earliest joined first: a display name and a picture                                                                              |
+| `members`                               | The members who chose to be on it, likewise                                                                                                   |
+| `roles`                                 | The open roles in order, as §36 describes them, with the `id` to apply with (#93) and `slotsLeft`, its slots nobody has been picked for (§39) |
 
 Never on it: the plan, the project's id or status, anyone's id, handle or referral code, the
 link's token, or a version. `src/domain/public-pages.test.ts` checks the view for each.
 
 - **Who is on it.** Owners always are, as the project's organizers. A member is on it only once
   they choose to be, with `PATCH /api/v1/projects/{projectId}/members/me` and
-  `{ "showOnPage": true }` (`member.show`), and the member list says what each chose. Taking
+  `{ "showOnPage": true }` (`member.show`), and the member list says what each chose. Someone
+  joining is never on it (§39). Taking
   yourself off (`member.hide`) is a `privacy` action, so it still works once the project is
   done; going on it then is 409 `project_done`. Nobody chooses for someone else, and someone who
   leaves and joins again starts off the page.
@@ -2752,9 +2775,9 @@ rules.
 
 Anyone signed in who opens a project's page can apply for one of its open roles. They send a link
 to their own video (why they're interested, and what they could do), answers to the role's
-questions, links to their work and a few files. The owners read every application and decline the
-ones they don't take; accepting one, and the team it builds, is #94. An applicant sees their own
-applications and nothing else of the project.
+questions, links to their work and a few files. The owners read every application, accept the
+people they pick (§39) and decline the ones they don't take. An applicant sees their own
+applications and nothing else of the project, until they are picked.
 
 ```mermaid
 sequenceDiagram
@@ -2858,7 +2881,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§39).
+its column (§40).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -2884,7 +2907,84 @@ referrers, the limit, who sees what and agents; `src/services/notifications.test
 every route. The persistence contract runs both stores, and Postgres refuses rows that break the
 rules.
 
-## 39. Conventions
+## 39. Joining a project (#94)
+
+Owners pick the team. Accepting an application (§38) makes the applicant someone joining, for the
+role they applied for; so does accepting an invitation (§17), for no role. Someone joining is in
+the project but not yet in the work: they read the project, its roles, members, terms and
+agreements, and take part in the terms, so the team agrees how the money works with them in it.
+The plan (§35) and the work open to them once terms that name them are agreed.
+
+```mermaid
+stateDiagram-v2
+  [*] --> joining: an owner accepts their application, or they accept an invitation
+  joining --> member: an agreement that names them takes effect
+  joining --> [*]: they leave or are removed
+  member --> [*]: they leave or are removed
+```
+
+- **The tier.** `joining` is a third value of `project_members.role`, beside `owner` and `member`.
+  `role_id` is the role they were picked for: the application's, or null for an invitation and for
+  the project's creator. It stays theirs once they are a member, and goes null if the role is
+  deleted. `GET .../members/me` returns the caller's own membership, so the web app knows whether
+  they are still joining, and for which role.
+- **What they may do.** The policy's `Joining` column (§15). `project.read` lets them read the
+  project, its members, roles, terms and agreements, and reading the project gives them its plan
+  as null. They propose, accept and decline terms, withdraw their own proposals, leave, and take
+  themselves off the project page, which never shows them (§37). Everything of the work is
+  `workspace.read`: 403 `not_allowed` until they are a member. Their own Claude Code is held to
+  the same.
+- **Accepting.** Owners only, in the web app. Under the project's lock, the accept route checks,
+  in order: the application is in the project (404 `application_not_found`) and open (409
+  `application_closed`; one accepted already answers as it is, changing nothing); the applicant
+  still has an account (409 `applicant_gone`) and isn't in the project (409 `already_member`);
+  the project has room (409 `project_full`, §17); and the role has a slot nobody has been picked
+  for (404 `role_not_found`, 409 `role_full`). In one unit it then adds the membership (on the
+  applicant's old row if they left before, §16), marks the application accepted, cancels the open
+  terms proposal, which no longer covers everyone (`member_joined`, §18), and closes the role if
+  that was its last slot.
+- **Slots.** A role's slots count everyone picked for it who is still in the project, joining or
+  not (`slotsLeft`), and the project page shows what is left (§37). An owner may still pick from a
+  role they closed, while it has a slot. Someone leaving frees their slot, but a role that closed
+  stays closed until an owner reopens it. A container test on Postgres has two owners accept the
+  last slot at the same moment: one gets it, the other 409 `role_full`, and the role closes once.
+- **Becoming a member.** Terms always cover everyone in the project (§18), so the next agreement
+  names everyone joining. The unit that records it (§19) makes each of them a member and records
+  `member.joined`: from that moment they see the plan and the work. Owners can't skip it: making
+  someone joining an owner or a member, or handing them the project, is 409 `member_joining`.
+- **Counting.** Someone joining counts toward the 20 people a project can hold (§17), but not
+  toward the two members it needs to start (§19). A project whose last owner deletes their account
+  passes to someone joining only when nobody else works in it (§16).
+- **Audiences.** Events gain a fourth audience, `everyone`: everyone in the project, someone
+  joining included. The project, its roles, members, terms and agreements use it, so someone
+  joining hears them live on the project stream (§25). The work keeps `members`, and the activity
+  feed is part of the work.
+
+| Event                  | Audience | Payload                                                                       |
+| ---------------------- | -------- | ----------------------------------------------------------------------------- |
+| `application.accepted` | owners   | `applicationId`, `applicantId`, `roleId`, `roleTitle`                         |
+| `member.joining`       | everyone | `membershipId`, `userId`, and `applicationId` and `roleId`, or `invitationId` |
+| `member.joined`        | everyone | `membershipId`, `userId`, `agreementId`                                       |
+
+The applicant gets `application_accepted` (§27), by email too, while the application stays
+accepted and they stay in the project. Unlike a decline, it names the owner who picked them.
+
+| Route                                                                   | Who      | Does                                         |
+| ----------------------------------------------------------------------- | -------- | -------------------------------------------- |
+| `POST /api/v1/projects/{projectId}/applications/{applicationId}/accept` | owners   | Accepts it: the applicant joins for its role |
+| `GET /api/v1/projects/{projectId}/members/me`                           | everyone | Your own membership: its tier and `roleId`   |
+
+Migration `0034_joining_members` adds the tier, `role_id` (set null with its role, through an
+index leading with it) and the `everyone` audience; `0035_application_accepted_notices` adds the
+notification type.
+
+Tests: `src/domain/memberships.test.ts` joining, promotion and slots; `src/domain/policies.test.ts`
+the `Joining` column; `src/services/applications.test.ts` accepting; `src/services/terms.test.ts`
+promotion with the agreement, and its rollback; `src/services/memberships.test.ts` the tier's
+limits and the heir; `src/services/notifications.test.ts` who is told; and the route matrix, with
+its `joining` level, every route.
+
+## 40. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -2900,7 +3000,7 @@ rules.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 40. Decision records
+## 41. Decision records
 
 | ADR                                                              | Decision                                         |
 | ---------------------------------------------------------------- | ------------------------------------------------ |

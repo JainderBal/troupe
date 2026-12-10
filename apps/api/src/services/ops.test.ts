@@ -283,7 +283,10 @@ describe('OpsService', () => {
     });
 
     it('refuses an item for someone outside the project, and one past the limit', async () => {
-      for (const assigneeId of [linus.userId, 'nobody']) {
+      const joining = await signIn('barbara');
+      // Someone still joining (#94) takes work once the terms that name them are agreed.
+      await addMember(memory, project.id, joining.userId, 'joining');
+      for (const assigneeId of [linus.userId, 'nobody', joining.userId]) {
         await expect(add(grace, 'Call the venue', { assigneeId })).rejects.toMatchObject({
           code: 'checklist_item_invalid',
           fieldErrors: [{ path: 'assigneeId', code: 'not_a_member' }],

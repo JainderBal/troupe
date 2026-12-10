@@ -126,7 +126,7 @@ export class TermsService {
         type: 'terms.proposed',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: {
           proposalId: created.id,
           version: created.version,
@@ -169,7 +169,7 @@ export class TermsService {
         type: 'terms.member_accepted',
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: current.id, version, userId: actor.userId },
       });
       return this.#agreeIfEveryoneAccepted(actor, await this.#get(projectId, version));
@@ -276,7 +276,7 @@ export class TermsService {
         type: `terms.${status}`,
         projectId,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: current.id, version, userId: actor.userId },
       });
       return { ...current, status, closedAt: now };
@@ -324,7 +324,7 @@ export class TermsService {
       type: 'terms.accepted',
       projectId: proposal.projectId,
       actor,
-      audience: { kind: 'members' },
+      audience: { kind: 'everyone' },
       payload: { proposalId: proposal.id, version: proposal.version },
     });
     const accepted: TermsProposal = { ...proposal, status: 'accepted', closedAt: now };
@@ -357,7 +357,7 @@ export class ProposalCanceller {
       type: 'terms.cancelled',
       projectId,
       actor,
-      audience: { kind: 'members' },
+      audience: { kind: 'everyone' },
       payload: { proposalId: open.id, version: open.version, reason },
     });
   }

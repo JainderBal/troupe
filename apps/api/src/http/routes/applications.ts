@@ -449,6 +449,28 @@ const declineApplication = createRoute({
   },
 });
 
+const acceptApplication = createRoute({
+  method: 'post',
+  path: '/api/v1/projects/{projectId}/applications/{applicationId}/accept',
+  tags: ['Applications'],
+  summary: 'Accept an application',
+  description:
+    `${OWNERS_ONLY} While it is open, its applicant joins the project as someone joining (#94), ` +
+    'picked for the role they applied for, and is told who accepted them. They read the ' +
+    'project, its roles, members and terms, and see the plan and the work once terms that ' +
+    'include them are agreed; terms open now no longer name everyone, so they are cancelled. ' +
+    "Filling the role's last slot closes it. A closed role with a slot left still takes those " +
+    'who applied before it closed; with none left it is 409 `role_full`. One accepted already ' +
+    'is returned as it is; one declined or withdrawn is 409 `application_closed`. Someone in ' +
+    'the project already is 409 `already_member`, a full project 409 `project_full`, and an ' +
+    'applicant who deleted their account 409 `applicant_gone`.',
+  request: { params: ApplicationParamsSchema },
+  responses: {
+    200: json('The application, accepted.', ApplicationReviewDetailsSchema),
+    ...problemResponses(400, 401, 403, 404, 409, 429, 502),
+  },
+});
+
 const downloadFile = createRoute({
   method: 'get',
   path: '/api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download',
@@ -609,6 +631,12 @@ export function registerApplicationRoutes(
       c.req.valid('json'),
     );
     return c.json(toReviewDetails(declined), 200);
+  });
+
+  app.openapi(acceptApplication, async (c) => {
+    const { projectId, applicationId } = c.req.valid('param');
+    const accepted = await applications.accept(actorOf(c), projectId, applicationId);
+    return c.json(toReviewDetails(accepted), 200);
   });
 
   app.openapi(downloadFile, async (c) => {

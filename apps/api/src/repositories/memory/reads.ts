@@ -1,4 +1,5 @@
 import { type Channel, canSeeChannel, type Message } from '../../domain/chat.js';
+import { inWorkspace } from '../../domain/policies.js';
 import type { Membership } from '../../domain/projects.js';
 import {
   advancedMarker,
@@ -75,7 +76,12 @@ export class MemoryReadRepository implements ReadRepository {
     const joined = new Map(
       this.#memberships
         .all()
-        .filter((membership) => membership.userId === userId && membership.leftAt === null)
+        .filter(
+          (membership) =>
+            membership.userId === userId &&
+            membership.leftAt === null &&
+            inWorkspace(membership.role),
+        )
         .map((membership) => [membership.projectId, membership.joinedAt]),
     );
     const counts = this.#channels.all().flatMap((channel) => {

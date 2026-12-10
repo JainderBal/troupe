@@ -216,7 +216,7 @@ export class BriefService {
    */
   async list(actor: Actor, projectId: string, input: BriefsInput = {}): Promise<Page<Brief>> {
     const { authz, briefs } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await briefs.list(projectId, {
       before: page.after === null ? null : timePosition(page.after),
@@ -232,7 +232,7 @@ export class BriefService {
    */
   async latest(actor: Actor, projectId: string): Promise<Brief | null> {
     const { authz, briefs } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     return briefs.latest(projectId);
   }
 

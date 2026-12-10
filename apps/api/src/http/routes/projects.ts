@@ -36,9 +36,14 @@ const ProjectSchema = z
       description: "The organizer's pitch video: an https link. Troupe never stores the video.",
       example: 'https://www.youtube.com/watch?v=abc123',
     }),
-    plan: z.string().nullable().openapi({
-      description: 'Private: the whole idea and how the team makes it, for members only.',
-    }),
+    plan: z
+      .string()
+      .nullable()
+      .openapi({
+        description:
+          'Private: the whole idea and how the team makes it, for members only. Null for someone ' +
+          'still joining (#94), who sees it once terms that include them are agreed.',
+      }),
     timezone: z.string().openapi({
       description: "IANA time zone for the project's dates.",
       example: 'Europe/London',

@@ -9,7 +9,16 @@ const MemberSchema = z
   .object({
     id: z.uuid().openapi({ description: 'The membership: use it to change or remove the member.' }),
     userId: z.uuid(),
-    role: z.enum(ROLES),
+    role: z.enum(ROLES).openapi({
+      description:
+        '`joining` from being accepted or invited until terms that name them are agreed (#94): ' +
+        'until then they read the project, its roles, members and terms, and answer the terms, ' +
+        'but not the plan or the work. Then `member`; an owner can make a member an `owner`.',
+    }),
+    roleId: z.uuid().nullable().openapi({
+      description:
+        'The role they were picked for, when an owner accepted their application; null otherwise.',
+    }),
     joinedAt: z.iso.datetime(),
     displayName: z.string().openapi({ example: 'Ada Lovelace' }),
     handle: z.string().nullable().openapi({ example: 'ada.l' }),
@@ -45,7 +54,13 @@ const MemberParamsSchema = ProjectParamsSchema.extend({
   memberId: z.uuid().openapi({ param: { name: 'memberId', in: 'path' } }),
 });
 
-const RoleChangeSchema = z.strictObject({ role: z.enum(ROLES) }).openapi('RoleChange');
+const RoleChangeSchema = z
+  .strictObject({
+    role: z.enum(['owner', 'member']).openapi({
+      description: 'Someone still joining becomes a member by agreeing the terms, never by this.',
+    }),
+  })
+  .openapi('RoleChange');
 
 const MemberChoiceSchema = z
   .strictObject({
@@ -71,6 +86,24 @@ const listMembers = createRoute({
     200: {
       description: 'The members.',
       content: { 'application/json': { schema: MemberListSchema } },
+    },
+    ...problemResponses(400, 401, 404, 429, 502),
+  },
+});
+
+const getMe = createRoute({
+  method: 'get',
+  path: '/api/v1/projects/{projectId}/members/me',
+  tags: ['Members'],
+  summary: 'You, as a member',
+  description:
+    'Your membership: whether you are still joining (`role`), and the role you were picked for ' +
+    '(`roleId`). Someone joining reads this too.',
+  request: { params: ProjectParamsSchema },
+  responses: {
+    200: {
+      description: 'You, as a member.',
+      content: { 'application/json': { schema: MemberSchema } },
     },
     ...problemResponses(400, 401, 404, 429, 502),
   },
@@ -105,7 +138,8 @@ const changeRole = createRoute({
   summary: "Change a member's role",
   description:
     'Owners only. A project always keeps an owner: the last one cannot become a member (409 ' +
-    '`last_owner`).',
+    '`last_owner`). Someone still joining becomes a member by agreeing the terms (409 ' +
+    '`member_joining`).',
   request: {
     params: MemberParamsSchema,
     body: { required: true, content: { 'application/json': { schema: RoleChangeSchema } } },
@@ -154,7 +188,9 @@ const transferOwnership = createRoute({
   path: '/api/v1/projects/{projectId}/transfer-ownership',
   tags: ['Members'],
   summary: 'Hand the project to another member',
-  description: 'Owners only: the member becomes an owner and you become a member, in one step.',
+  description:
+    'Owners only: the member becomes an owner and you become a member, in one step. Someone ' +
+    'still joining cannot take the project over (409 `member_joining`).',
   request: {
     params: ProjectParamsSchema,
     body: {
@@ -192,6 +228,7 @@ function toMember({ membership, user }: MemberView): z.infer<typeof MemberSchema
     id: membership.id,
     userId: user.id,
     role: membership.role,
+    roleId: membership.roleId,
     joinedAt: membership.joinedAt.toISOString(),
     displayName: user.displayName,
     handle: user.handle,
@@ -204,6 +241,10 @@ export function registerMemberRoutes(app: OpenAPIHono<AppEnv>, members: Membersh
   app.openapi(listMembers, async (c) => {
     const listings = await members.list(actorOf(c), c.req.valid('param').projectId);
     return c.json({ items: listings.map(toMember) }, 200);
+  });
+
+  app.openapi(getMe, async (c) => {
+    return c.json(toMember(await members.me(actorOf(c), c.req.valid('param').projectId)), 200);
   });
 
   // Before `{memberId}`, which would otherwise take `me` for an id and refuse it.

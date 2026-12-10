@@ -12,7 +12,9 @@ import {
   MAX_MEMBERS,
   MAX_OPEN_INVITATIONS,
   parseInvitee,
+  projectFull,
 } from '../domain/invitations.js';
+import { joiningMembership } from '../domain/memberships.js';
 import {
   type CursorValue,
   invalidCursor,
@@ -21,7 +23,7 @@ import {
   toPage,
 } from '../domain/pagination.js';
 import { decide } from '../domain/policies.js';
-import type { Membership, Project } from '../domain/projects.js';
+import type { Project } from '../domain/projects.js';
 import { type Actor, reaches, type User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
@@ -296,7 +298,7 @@ export class InvitationService {
     projectId: string,
     input: ProjectInvitationsInput = {},
   ): Promise<Page<InvitationView>> {
-    const { project } = await this.#deps.authz.require(actor, projectId, 'project.read');
+    const { project } = await this.#deps.authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await this.#deps.invitations.listForProject(projectId, {
       status: input.status ?? null,
@@ -325,6 +327,8 @@ export class InvitationService {
 
   /**
    * Joins the project: the invitation must be addressed to the actor (by handle, or claimed).
+   * They join as a joining member (#94), who sees the plan and the work once an agreement that
+   * names them is in force.
    *
    * @throws NotFound `invitation_not_found`
    * @throws Gone `invitation_expired`; InvalidState for one already answered or withdrawn
@@ -344,31 +348,14 @@ export class InvitationService {
       await this.#assertRoom(project.id);
 
       const previous = await memberships.getIncludingEnded(project.id, actor.userId);
-      let membership: Membership;
-      if (previous === null) {
-        membership = {
-          id: ids.next(),
-          projectId: project.id,
-          userId: actor.userId,
-          role: 'member',
-          refCode: refCodes.next(),
-          showOnPage: false,
-          joinedAt: now,
-          leftAt: null,
-        };
-        await memberships.insert(membership);
-      } else {
-        // Someone who left comes back on their old row, with the same referral code, and
-        // chooses again whether the page shows them.
-        membership = {
-          ...previous,
-          role: 'member',
-          showOnPage: false,
-          joinedAt: now,
-          leftAt: null,
-        };
-        await memberships.update(membership);
-      }
+      const fresh = () => ({
+        id: ids.next(),
+        projectId: project.id,
+        userId: actor.userId,
+        refCode: refCodes.next(),
+      });
+      const membership = joiningMembership(previous, fresh, null, now);
+      await (previous === null ? memberships.insert(membership) : memberships.update(membership));
       const accepted: Invitation = {
         ...invitation,
         status: 'accepted',
@@ -379,10 +366,10 @@ export class InvitationService {
       await this.#deps.proposals.cancelOpen(project.id, actor, 'member_joined');
       await this.#record('invitation.accepted', actor, accepted);
       await this.#deps.events.record({
-        type: 'member.joined',
+        type: 'member.joining',
         projectId: project.id,
         actor,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { membershipId: membership.id, userId: actor.userId, invitationId },
       });
       return (await this.#views([accepted], [project]))[0]!;
@@ -580,9 +567,7 @@ export class InvitationService {
   }
 
   async #assertRoom(projectId: string): Promise<void> {
-    if ((await this.#deps.memberships.count(projectId)) >= MAX_MEMBERS) {
-      throw new Conflict('project_full', `A project can have ${MAX_MEMBERS} members.`);
-    }
+    if ((await this.#deps.memberships.count(projectId)) >= MAX_MEMBERS) throw projectFull();
   }
 
   /** A new link for an email invitation; invitations by handle need none. */

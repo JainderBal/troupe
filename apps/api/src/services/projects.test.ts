@@ -94,7 +94,7 @@ describe('ProjectService', () => {
         {
           type: 'project.created',
           projectId: view.project.id,
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: { title: 'Spring launch' },
         },
       ]);
@@ -176,6 +176,24 @@ describe('ProjectService', () => {
       expect((await memory.projects.list(await signIn('linus'))).items).toEqual([]);
     });
 
+    it('leaves the plan out for someone still joining, in a read and in a list (#94)', async () => {
+      const [ada, alan] = [await signIn('ada'), await signIn('alan')];
+      const { project: created } = await memory.projects.create(ada, {
+        title: 'Spring launch',
+        description: 'Two channels, one film.',
+        plan: 'Week one: scripts.',
+      });
+      await addMember(memory, created.id, alan.userId, 'joining');
+
+      const hidden = { project: { ...created, plan: null }, role: 'joining' };
+      expect(await memory.projects.get(alan, created.id)).toEqual(hidden);
+      expect(await memory.projects.get(agent(alan), created.id)).toEqual(hidden);
+      expect(await memory.projects.list(alan)).toEqual({ items: [hidden], nextCursor: null });
+      const limited = { ...agent(alan), projectId: created.id };
+      expect(await memory.projects.list(limited)).toEqual({ items: [hidden], nextCursor: null });
+      expect((await memory.projects.get(ada, created.id)).project.plan).toBe('Week one: scripts.');
+    });
+
     it('refuses a cursor it did not hand out', async () => {
       const ada = await signIn('ada');
       const forged = Buffer.from(JSON.stringify(['not-an-id'])).toString('base64url');
@@ -211,7 +229,7 @@ describe('ProjectService', () => {
       expect(events().at(-1)).toEqual({
         type: 'project.updated',
         projectId: created.id,
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { fields: ['title', 'plan'] },
       });
       await expect(
@@ -310,6 +328,7 @@ describe('ProjectService', () => {
         role: 'member',
         actions: [
           'project.read',
+          'workspace.read',
           'project.leave',
           'member.show',
           'member.hide',
@@ -327,6 +346,7 @@ describe('ProjectService', () => {
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
+          'workspace.read',
           'task.update',
           'task.propose',
           'note.add',
@@ -334,11 +354,20 @@ describe('ProjectService', () => {
           'asset.add',
         ],
       });
+      // Someone still joining (#94): the project, its roles, members and terms, and leaving.
+      const alan = await signIn('alan');
+      await addMember(memory, created.id, alan.userId, 'joining');
+      expect(await memory.projects.permissions(alan, created.id)).toEqual({
+        role: 'joining',
+        actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
+        ownActions: ['terms.withdraw'],
+      });
       await setStatus(created.id, 'done');
       // Reading, and taking the page (#90) or yourself off it (#92) out of reach.
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
+          'workspace.read',
           'page.read',
           'page.close',
           'application.read',

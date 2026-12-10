@@ -229,7 +229,7 @@ export class AssetService {
    */
   async list(actor: Actor, projectId: string, input: AssetsInput = {}): Promise<Page<Asset>> {
     const { authz, assets } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const position = page.after === null ? null : timePosition(page.after);
     const rows = await assets.list(projectId, {
@@ -246,7 +246,7 @@ export class AssetService {
    * @throws NotFound `asset_not_found`
    */
   async get(actor: Actor, projectId: string, assetId: string): Promise<Asset> {
-    await this.#deps.authz.require(actor, projectId, 'project.read');
+    await this.#deps.authz.require(actor, projectId, 'workspace.read');
     return this.#visible(actor, projectId, assetId);
   }
 
@@ -260,7 +260,7 @@ export class AssetService {
    */
   async download(actor: Actor, projectId: string, assetId: string): Promise<Download> {
     const { authz, storage, clock, logger } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const asset = await this.#visible(actor, projectId, assetId);
     const download = await signDownload(storage, asset, clock.now());
     logger.info({ projectId, assetId, via: actor.via }, 'download signed');
@@ -303,7 +303,7 @@ export class AssetService {
    */
   async attachments(actor: Actor, projectId: string, taskId: string): Promise<Asset[]> {
     const { authz, assets } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const task = await this.#task(projectId, taskId);
     return assets.taskAttachments(task.id);
   }

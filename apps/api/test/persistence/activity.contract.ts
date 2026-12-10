@@ -155,6 +155,7 @@ export function activityContract(name: string, create: () => Promise<ActivityHar
         { kind: 'users', userIds: [grace] },
         { kind: 'users', userIds: [ada, linus] },
         { kind: 'users', userIds: [linus] },
+        { kind: 'everyone' },
       ];
       const rows = audiences.map((audience, index) =>
         entry(projectId, ada, { audience, createdAt: minutes(index) }),
@@ -166,6 +167,8 @@ export function activityContract(name: string, create: () => Promise<ActivityHar
         { userId: linus, membership: 'owner' },
         { userId: linus, membership: null },
         { userId: randomUUID(), membership: 'member' },
+        { userId: grace, membership: 'joining' },
+        { userId: linus, membership: 'joining' },
       ];
 
       for (const viewer of viewers) {
@@ -175,7 +178,11 @@ export function activityContract(name: string, create: () => Promise<ActivityHar
       // Each viewer above sees something different.
       expect(
         ids(await activities.list(projectId, query({ userId: grace, membership: 'member' }))),
-      ).toEqual([rows[2]!.id, rows[0]!.id]);
+      ).toEqual([rows[5]!.id, rows[2]!.id, rows[0]!.id]);
+      // Someone joining (#94) sees what everyone sees and what names them, never the work.
+      expect(
+        ids(await activities.list(projectId, query({ userId: grace, membership: 'joining' }))),
+      ).toEqual([rows[5]!.id, rows[2]!.id]);
     });
 
     it('narrows to a type or a subject of types, and to one person', async () => {

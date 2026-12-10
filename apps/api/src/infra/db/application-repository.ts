@@ -12,7 +12,7 @@ import type {
 } from '../../repositories/applications.js';
 import { constraintOf, SQLSTATE, sqlStateOf } from './errors.js';
 import { applications } from './schema/applications.js';
-import { projectMembers } from './schema/projects.js';
+import { projectMembers } from './schema/members.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 type ApplicationRow = typeof applications.$inferSelect;

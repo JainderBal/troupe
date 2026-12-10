@@ -10,7 +10,8 @@ import type {
   ProjectRepository,
 } from '../../repositories/projects.js';
 import { constraintOf, SQLSTATE, sqlStateOf } from './errors.js';
-import { projectMembers, projects } from './schema/projects.js';
+import { projectMembers } from './schema/members.js';
+import { projects } from './schema/projects.js';
 import { users } from './schema/users.js';
 
 /** Current memberships of the project: ended ones stay stored but are never found. */

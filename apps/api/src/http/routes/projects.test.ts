@@ -30,10 +30,10 @@ function setup() {
     expect(response.status).toBe(201);
     return (await response.json()) as ProjectBody;
   };
-  /** Puts `name` in the project as a member. */
-  const join = async (projectId: string, name: string) => {
+  /** Puts `name` in the project as a member, or as someone still joining (#94). */
+  const join = async (projectId: string, name: string, role: 'member' | 'joining' = 'member') => {
     const me = (await (await call('GET', '/api/v1/me', name)).json()) as { id: string };
-    await addMember(testApp.projects, projectId, me.id);
+    await addMember(testApp.projects, projectId, me.id, role);
   };
   return { app, call, create, join };
 }
@@ -143,6 +143,16 @@ describe('GET /api/v1/projects/{projectId}', () => {
     expect((await problemOf(asStranger)).code).toBe('project_not_found');
     expect((await call('GET', '/api/v1/projects/not-a-uuid', 'ada')).status).toBe(400);
   });
+
+  it('leaves the plan out for someone still joining (#94)', async () => {
+    const { call, create, join } = setup();
+    const created = await create('ada', { title: 'Spring launch', plan: 'Shoot in March.' });
+    await join(created.id, 'alan', 'joining');
+
+    const asJoining = await call('GET', `/api/v1/projects/${created.id}`, 'alan');
+    expect(asJoining.status).toBe(200);
+    expect(await asJoining.json()).toEqual({ ...created, plan: null, role: 'joining' });
+  });
 });
 
 describe('PATCH /api/v1/projects/{projectId}', () => {
@@ -224,6 +234,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
       role: 'member',
       actions: [
         'project.read',
+        'workspace.read',
         'project.leave',
         'member.show',
         'member.hide',
@@ -245,6 +256,20 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'message.delete',
         'asset.delete',
       ],
+    });
+  });
+
+  it('gives someone still joining the project, its terms and leaving (#94)', async () => {
+    const { call, create, join } = setup();
+    const created = await create('ada');
+    await join(created.id, 'alan', 'joining');
+
+    const response = await call('GET', `/api/v1/projects/${created.id}/permissions`, 'alan');
+
+    expect(await response.json()).toEqual({
+      role: 'joining',
+      actions: ['project.read', 'project.leave', 'member.hide', 'terms.propose', 'terms.respond'],
+      ownActions: ['terms.withdraw'],
     });
   });
 });

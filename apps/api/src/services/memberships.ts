@@ -1,6 +1,7 @@
 import { NotFound, Validation } from '../domain/errors.js';
 import { isUuid } from '../domain/ids.js';
-import { assertOwnerRemains, type LeaveReason } from '../domain/memberships.js';
+import { assertOwnerRemains, type LeaveReason, memberJoining } from '../domain/memberships.js';
+import { inWorkspace } from '../domain/policies.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { type EventActor, systemActor } from '../domain/events.js';
 import type { Actor } from '../domain/users.js';
@@ -63,20 +64,22 @@ export class MembershipService {
 
   /**
    * Makes a member an owner, or an owner a member. Owners only; the last owner cannot step down.
+   * Someone still joining (#94) becomes a member only by agreeing the terms.
    *
    * @throws NotFound `member_not_found`
-   * @throws Conflict `last_owner`
+   * @throws Conflict `last_owner` or `member_joining`
    */
   async changeRole(
     actor: Actor,
     projectId: string,
     membershipId: string,
-    role: Role,
+    role: Exclude<Role, 'joining'>,
   ): Promise<MemberListing> {
     const { unitOfWork, authz, memberships, logger } = this.#deps;
     const listing = await unitOfWork.run(async () => {
       await authz.require(actor, projectId, 'member.manage', { forUpdate: true });
       const target = await this.#member(projectId, membershipId);
+      if (target.role === 'joining') throw memberJoining();
       if (target.role !== role) {
         if (target.role === 'owner') {
           assertOwnerRemains((await memberships.countOwners(projectId)) - 1);
@@ -122,10 +125,12 @@ export class MembershipService {
   }
 
   /**
-   * Makes another member an owner and the actor a member, in one step.
+   * Makes another member an owner and the actor a member, in one step. Not someone still joining
+   * (#94): the project's owner sees its plan.
    *
    * @throws NotFound `member_not_found`
    * @throws Validation `transfer_to_self`
+   * @throws Conflict `member_joining`
    */
   async transferOwnership(
     actor: Actor,
@@ -141,6 +146,7 @@ export class MembershipService {
       if (target.id === own.id) {
         throw new Validation('transfer_to_self', 'Choose another member to hand the project to.');
       }
+      if (target.role === 'joining') throw memberJoining();
       if (target.role !== 'owner') await this.#setRole(actor, target, 'owner');
       await this.#setRole(actor, own, 'member');
       return memberships.list(projectId);
@@ -170,7 +176,7 @@ export class MembershipService {
           type: show ? 'member.page_shown' : 'member.page_hidden',
           projectId,
           actor,
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: { membershipId: membership.id, userId: membership.userId },
         });
       }
@@ -183,6 +189,15 @@ export class MembershipService {
       );
     }
     return listing;
+  }
+
+  /**
+   * The actor's own membership (#94): their tier, which says whether they are still joining, and
+   * the role they were picked for.
+   */
+  async me(actor: Actor, projectId: string): Promise<MemberListing> {
+    const { membership } = await this.#deps.authz.require(actor, projectId, 'project.read');
+    return this.#listing(projectId, membership.id);
   }
 
   /** The actor's referral code in the project. */
@@ -230,7 +245,7 @@ export class MembershipService {
       type: 'member.role_changed',
       projectId: membership.projectId,
       actor,
-      audience: { kind: 'members' },
+      audience: { kind: 'everyone' },
       payload: {
         membershipId: membership.id,
         userId: membership.userId,
@@ -243,7 +258,8 @@ export class MembershipService {
 
   /**
    * Ends a membership under the project's lock. The last owner may not go, unless `handOver`
-   * (an account deletion), which passes the project to the earliest-joined member left.
+   * (an account deletion), which passes the project to the earliest-joined member left: one who
+   * works in it, or else someone still joining (#94), as a project always has an owner.
    */
   async #end(
     actor: EventActor,
@@ -261,7 +277,10 @@ export class MembershipService {
     await tasks.unassignLeaver(projectId, membership.userId, actor);
 
     const remaining = await memberships.list(projectId);
-    const heir = ownersAfter === 0 ? remaining[0] : undefined;
+    const heir =
+      ownersAfter === 0
+        ? (remaining.find(({ membership: left }) => inWorkspace(left.role)) ?? remaining[0])
+        : undefined;
     await events.record({
       type: 'member.left',
       projectId,

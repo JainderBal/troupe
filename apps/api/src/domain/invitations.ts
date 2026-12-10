@@ -1,5 +1,5 @@
 import { normalizeEmailAddress } from './email.js';
-import { Gone, InvalidState, Validation } from './errors.js';
+import { Conflict, Gone, InvalidState, Validation } from './errors.js';
 import { checkHandle } from './profiles.js';
 
 /**
@@ -26,8 +26,13 @@ export const OPEN_INVITATION_STATUSES = [
 export const INVITATION_TTL_MS = 14 * 24 * 60 * 60_000;
 /** Open invitations a project may have at once. */
 export const MAX_OPEN_INVITATIONS = 20;
-/** Members a project may have. */
+/** Members a project may have, joining members (#94) included. */
 export const MAX_MEMBERS = 20;
+
+/** A project with `MAX_MEMBERS` in it: nobody else joins, by invitation or application. */
+export function projectFull(): Conflict {
+  return new Conflict('project_full', `A project can have ${MAX_MEMBERS} members.`);
+}
 
 export interface Invitation {
   readonly id: string;

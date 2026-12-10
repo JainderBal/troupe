@@ -93,12 +93,18 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
       return id;
     }
 
-    async function member(inProject: string, userId: string, joinedAt = at): Promise<Membership> {
+    async function member(
+      inProject: string,
+      userId: string,
+      joinedAt = at,
+      role: Membership['role'] = 'member',
+    ): Promise<Membership> {
       const membership: Membership = {
         id: nextId(),
         projectId: inProject,
         userId,
-        role: 'member',
+        role,
+        roleId: null,
         refCode: `RD${String(sequence).padStart(6, '2')}`,
         showOnPage: false,
         joinedAt,
@@ -314,6 +320,10 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
         const joinedGeneral = await channel({ projectId: joined });
         await post(joinedGeneral, 4);
         await post(joinedGeneral, 6);
+        // And one she was picked for and is still joining (#94): its chat isn't hers to read yet.
+        const picked = await project();
+        await member(picked, ada, at, 'joining');
+        await post(await channel({ projectId: picked }), 1);
 
         expect(await reads.unreadCounts(ada)).toEqual([
           {

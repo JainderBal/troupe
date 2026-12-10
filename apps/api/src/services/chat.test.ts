@@ -186,6 +186,18 @@ describe('ChatService', () => {
         code: 'project_not_found',
       });
     });
+
+    it('stays closed to someone still joining, and their Claude Code (#94)', async () => {
+      const { general } = await opened(ada);
+      await addMember(memory, project.id, linus.userId, 'joining');
+      const refused = { code: 'not_allowed', details: { action: 'workspace.read' } };
+      for (const reader of [linus, agent(linus)]) {
+        await expect(memory.chat.channels(reader, project.id)).rejects.toMatchObject(refused);
+        await expect(memory.chat.messages(reader, project.id, general.id)).rejects.toMatchObject(
+          refused,
+        );
+      }
+    });
   });
 
   describe('lanes', () => {
@@ -339,6 +351,10 @@ describe('ChatService', () => {
       // Nobody else sees a lane, so it mentions nobody else.
       await giveHandle(ada, 'ada');
       expect((await post(ada, lane, '@grace @ada note to self')).mentions).toEqual([ada.userId]);
+
+      // Someone still joining (#94) reads no chat yet, so a mention doesn't reach them.
+      await addMember(memory, project.id, linus.userId, 'joining');
+      expect((await post(ada, general, '@linus and @grace')).mentions).toEqual([grace.userId]);
     });
 
     it("posts in a task's thread for every member to see", async () => {

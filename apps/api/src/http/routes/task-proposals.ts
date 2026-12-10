@@ -134,7 +134,7 @@ const listTaskProposals = createRoute({
       description: 'A page of proposals.',
       content: { 'application/json': { schema: TaskProposalPageSchema } },
     },
-    ...problemResponses(400, 401, 404, 422, 429, 502),
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
   },
 });
 

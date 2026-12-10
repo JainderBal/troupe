@@ -7,6 +7,7 @@ import {
   UNUSED_APPLICATION_FILE_TTL_MS,
 } from '../domain/applications.js';
 import type { Asset } from '../domain/assets.js';
+import { MAX_MEMBERS } from '../domain/invitations.js';
 import { encodeCursor } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
 import type { Role } from '../domain/roles.js';
@@ -635,6 +636,195 @@ describe('ApplicationService', () => {
       await expect(
         memory.applications.decline(ada, other.id, application.id),
       ).rejects.toMatchObject({ code: 'application_not_found' });
+    });
+  });
+
+  describe('accepting (#94)', () => {
+    /** The applicant's membership of the film, if any. */
+    const membershipOf = (actor: Actor) => memory.membershipRepository.get(film.id, actor.userId);
+
+    it('makes the applicant a joining member for their role, once, and closes a full role', async () => {
+      // Terms the team had open no longer name everyone once someone joins.
+      await memory.terms.propose(ada, film.id, {
+        deliverables: [],
+        split: [
+          { userId: ada.userId, bps: 5_000 },
+          { userId: grace.userId, bps: 5_000 },
+        ],
+      });
+      const { application } = await memory.applications.apply(linus, token, {
+        roleId: runner.id,
+      });
+      clock.advance({ hours: 2 });
+
+      const review = await memory.applications.accept(ada, film.id, application.id);
+      const again = await memory.applications.accept(ada, film.id, application.id);
+
+      expect(review.application).toEqual({
+        ...application,
+        status: 'accepted',
+        decidedAt: clock.now(),
+        decidedBy: ada.userId,
+        updatedAt: clock.now(),
+        version: 2,
+      });
+      expect(again).toEqual(review);
+      const membership = await membershipOf(linus);
+      expect(membership).toMatchObject({
+        role: 'joining',
+        roleId: runner.id,
+        showOnPage: false,
+        joinedAt: clock.now(),
+        leftAt: null,
+      });
+      // Its one slot is filled, so the runner's role closes and leaves the page.
+      expect(await memory.roleRepository.get(film.id, runner.id)).toMatchObject({
+        status: 'closed',
+        version: runner.version + 1,
+      });
+      expect((await memory.terms.get(ada, film.id, 1)).status).toBe('cancelled');
+      const payload = {
+        applicationId: application.id,
+        applicantId: linus.userId,
+        roleId: runner.id,
+        roleTitle: 'Runner',
+      };
+      expect(events('application.accepted')).toEqual([
+        {
+          type: 'application.accepted',
+          actorId: ada.userId,
+          audience: { kind: 'owners' },
+          payload,
+        },
+      ]);
+      expect(events('member.')).toEqual([
+        {
+          type: 'member.joining',
+          actorId: ada.userId,
+          audience: { kind: 'everyone' },
+          payload: {
+            membershipId: membership!.id,
+            userId: linus.userId,
+            applicationId: application.id,
+            roleId: runner.id,
+          },
+        },
+      ]);
+      expect(events('role.closed')).toEqual([
+        {
+          type: 'role.closed',
+          actorId: ada.userId,
+          audience: { kind: 'everyone' },
+          payload: { roleId: runner.id, title: 'Runner' },
+        },
+      ]);
+    });
+
+    it('fills a role slot by slot, and takes nobody once every slot is filled', async () => {
+      const crew = await memory.roles.create(ada, film.id, {
+        title: 'Crew',
+        pay: { kind: 'credit' },
+        slots: 2,
+        videoRequired: false,
+      });
+      const barbara = await signIn('barbara');
+      const applied = [];
+      for (const actor of [linus, alan, barbara]) {
+        applied.push(
+          (await memory.applications.apply(actor, token, { roleId: crew.id })).application,
+        );
+      }
+
+      await memory.applications.accept(ada, film.id, applied[0]!.id);
+      expect((await memory.roleRepository.get(film.id, crew.id))?.status).toBe('open');
+      await memory.applications.accept(ada, film.id, applied[1]!.id);
+      expect((await memory.roleRepository.get(film.id, crew.id))?.status).toBe('closed');
+      await expect(memory.applications.accept(ada, film.id, applied[2]!.id)).rejects.toMatchObject({
+        code: 'role_full',
+      });
+      expect(await membershipOf(barbara)).toBeNull();
+      // A slot comes free when someone picked for it leaves: the closed role still takes them.
+      await memory.members.leave(alan, film.id);
+      const review = await memory.applications.accept(ada, film.id, applied[2]!.id);
+      expect(review.application.status).toBe('accepted');
+    });
+
+    it('takes someone who applied before the role closed, while it has a slot left', async () => {
+      const { application } = await memory.applications.apply(linus, token, forEditor());
+      await memory.roles.close(ada, film.id, editor.id);
+
+      await memory.applications.accept(ada, film.id, application.id);
+
+      expect(await membershipOf(linus)).toMatchObject({ role: 'joining', roleId: editor.id });
+      // Closed already: nothing more to close.
+      expect(events('role.closed')).toHaveLength(1);
+    });
+
+    it('brings someone who left back on their old row', async () => {
+      const left = await addMember(memory, film.id, linus.userId);
+      await memory.members.leave(linus, film.id);
+      const { application } = await memory.applications.apply(linus, token, {
+        roleId: runner.id,
+      });
+
+      await memory.applications.accept(ada, film.id, application.id);
+
+      expect(await membershipOf(linus)).toEqual({
+        ...left,
+        role: 'joining',
+        roleId: runner.id,
+        joinedAt: clock.now(),
+      });
+    });
+
+    it('is for owners in the web app, on an open application, with room in the project', async () => {
+      const { application } = await memory.applications.apply(linus, token, forEditor());
+      for (const [actor, code] of [
+        [grace, 'not_allowed'],
+        [agent(ada), 'agent_not_allowed'],
+        [alan, 'project_not_found'],
+      ] as const) {
+        await expect(
+          memory.applications.accept(actor, film.id, application.id),
+        ).rejects.toMatchObject({ code });
+      }
+
+      // In the project already, by an invitation say.
+      await addMember(memory, film.id, linus.userId, 'joining');
+      await expect(memory.applications.accept(ada, film.id, application.id)).rejects.toMatchObject({
+        code: 'already_member',
+        message: 'They are in this project already.',
+      });
+      await memory.members.leave(linus, film.id);
+
+      // A full project.
+      const others = await memory.membershipRepository.count(film.id);
+      for (let n = others; n < MAX_MEMBERS; n += 1) {
+        const extra = await signIn(`extra${String(n)}`);
+        await addMember(memory, film.id, extra.userId);
+      }
+      await expect(memory.applications.accept(ada, film.id, application.id)).rejects.toMatchObject({
+        code: 'project_full',
+      });
+      expect(await membershipOf(linus)).toBeNull();
+
+      const declined = (await memory.applications.apply(alan, token, { roleId: runner.id }))
+        .application;
+      await memory.applications.decline(ada, film.id, declined.id);
+      await expect(memory.applications.accept(ada, film.id, declined.id)).rejects.toMatchObject({
+        code: 'application_closed',
+      });
+    });
+
+    it('refuses an applicant whose account is gone', async () => {
+      const { application } = await memory.applications.apply(linus, token, forEditor());
+      const user = await identity.users.get(linus.userId);
+      identity.store.table<User>('users').set(linus.userId, { ...user!, deletedAt: clock.now() });
+
+      await expect(memory.applications.accept(ada, film.id, application.id)).rejects.toMatchObject({
+        code: 'applicant_gone',
+      });
+      expect(await membershipOf(linus)).toBeNull();
     });
   });
 

@@ -117,6 +117,20 @@ describe('LifecycleService', () => {
       });
     });
 
+    it('does not count someone still joining (#94)', async () => {
+      const { project: solo } = await memory.projects.create(ada, { title: 'Solo' });
+      await memory.terms.propose(ada, solo.id, {
+        deliverables: [],
+        split: [{ userId: ada.userId, bps: 10_000 }],
+      });
+      await addMember(memory, solo.id, linus.userId, 'joining');
+
+      await expect(memory.lifecycle.activate(ada, solo.id)).rejects.toMatchObject({
+        code: 'too_few_members',
+        details: { members: 1, minimum: 2 },
+      });
+    });
+
     it('is for owners, in the web app, once', async () => {
       await agree();
       await expect(memory.lifecycle.activate(grace, project.id)).rejects.toThrow(Forbidden);

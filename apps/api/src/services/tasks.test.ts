@@ -224,6 +224,11 @@ describe('TaskService', () => {
       await expect(create(ada, { title: 'X', assigneeId: alan.userId })).rejects.toMatchObject(
         notMember,
       );
+      // Someone still joining (#94) takes work once the terms that name them are agreed.
+      await addMember(memory, project.id, linus.userId, 'joining');
+      await expect(create(ada, { title: 'X', assigneeId: linus.userId })).rejects.toMatchObject(
+        notMember,
+      );
     });
 
     it('links a task to a deliverable of the current agreement only', async () => {
@@ -272,6 +277,18 @@ describe('TaskService', () => {
       await expect(memory.tasks.get(linus, project.id, task.id)).rejects.toMatchObject({
         code: 'project_not_found',
       });
+    });
+
+    it('keeps the board from someone still joining, and from their Claude Code (#94)', async () => {
+      const task = await create(ada, { title: 'Cut' });
+      await addMember(memory, project.id, linus.userId, 'joining');
+      const agent = { ...linus, via: 'claude_code' as const };
+      for (const reader of [linus, agent]) {
+        const refused = { code: 'not_allowed', details: { action: 'workspace.read' } };
+        await expect(memory.tasks.get(reader, project.id, task.id)).rejects.toMatchObject(refused);
+        await expect(memory.tasks.list(reader, project.id)).rejects.toMatchObject(refused);
+        await expect(memory.tasks.lane(reader, project.id)).rejects.toMatchObject(refused);
+      }
     });
 
     it('lists the board in rank order, filtered, a page at a time', async () => {

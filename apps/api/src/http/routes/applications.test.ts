@@ -235,6 +235,44 @@ describe('applications', () => {
     expect(tooLong.status).toBe(422);
   });
 
+  it('accepts an applicant, who joins and reads the project but not its work yet (#94)', async () => {
+    const { call, userId, openPage, application } = setup();
+    const { projectId, roleId, page } = await openPage();
+    const applied = await call('POST', `${page}/applications`, 'margaret', application(roleId));
+    const { id } = (await applied.json()) as { id: string };
+    const project = `/api/v1/projects/${projectId}`;
+    const accept = (name = 'ada') => call('POST', `${project}/applications/${id}/accept`, name);
+
+    const byMember = await accept('grace');
+    expect(byMember.status).toBe(403);
+    expect((await problemOf(byMember)).code).toBe('not_allowed');
+    const accepted = await accept();
+
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({
+      id,
+      status: 'accepted',
+      decidedAt: expect.any(String) as string,
+      decidedBy: await userId('ada'),
+    });
+    // Accepting it again changes nothing.
+    expect(await (await accept()).json()).toMatchObject({ id, status: 'accepted' });
+    const me = await call('GET', `${project}/members/me`, 'margaret');
+    expect(await me.json()).toMatchObject({ role: 'joining', roleId, displayName: 'margaret' });
+    expect(await (await call('GET', project, 'margaret')).json()).toMatchObject({
+      role: 'joining',
+    });
+    // The Editor role had one slot, so it closed.
+    const roles = await call('GET', `${project}/roles`, 'margaret');
+    expect(await roles.json()).toMatchObject({ items: [{ id: roleId, status: 'closed' }] });
+    // The work waits for terms that include her.
+    for (const path of ['/tasks', '/channels', '/assets', '/activity']) {
+      const response = await call('GET', `${project}${path}`, 'margaret');
+      expect(response.status).toBe(403);
+      expect((await problemOf(response)).code).toBe('not_allowed');
+    }
+  });
+
   it('withdraws an application, and its applicant may apply again', async () => {
     const { call, openPage, application } = setup();
     const { projectId, roleId, page } = await openPage();

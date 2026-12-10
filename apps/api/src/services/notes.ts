@@ -101,7 +101,7 @@ export class NoteService {
     input: NotesInput = {},
   ): Promise<Page<NoteView>> {
     const { authz, notes, users } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const task = await this.#task(projectId, taskId);
     const page = pageRequest(input);
     const rows = await notes.list(projectId, task.id, {

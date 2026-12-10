@@ -101,6 +101,7 @@ export function applicationContract(name: string, create: () => Promise<Applicat
         projectId,
         userId,
         role,
+        roleId: null,
         refCode: `V${membershipId.slice(-7).toUpperCase()}`,
         showOnPage: false,
         joinedAt: at,

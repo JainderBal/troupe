@@ -24,7 +24,8 @@ import {
   type TaskRepository,
   taskNotFound,
 } from '../../repositories/tasks.js';
-import { projectMembers, projects } from './schema/projects.js';
+import { projectMembers } from './schema/members.js';
+import { projects } from './schema/projects.js';
 import { taskCounters, tasks } from './schema/tasks.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 

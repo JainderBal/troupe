@@ -136,7 +136,7 @@ export class AgentActivityService {
     input: AgentActivityInput = {},
   ): Promise<Page<AgentSessionView>> {
     const { authz, sessions, tasks, users, clock } = this.#deps;
-    await authz.require(actor, projectId, 'project.read');
+    await authz.require(actor, projectId, 'workspace.read');
     const page = pageRequest(input);
     const rows = await sessions.list(projectId, {
       before: page.after === null ? null : timePosition(page.after),

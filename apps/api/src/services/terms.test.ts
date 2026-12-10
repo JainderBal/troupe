@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Conflict, Forbidden, InvalidState, NotFound, Validation } from '../domain/errors.js';
 import { encodeCursor } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
@@ -97,7 +97,7 @@ describe('TermsService', () => {
       expect(events()).toEqual([
         {
           type: 'terms.proposed',
-          audience: { kind: 'members' },
+          audience: { kind: 'everyone' },
           payload: {
             proposalId: proposal.id,
             version: 1,
@@ -247,12 +247,55 @@ describe('TermsService', () => {
       ]);
       expect(events().at(-1)).toEqual({
         type: 'terms.accepted',
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: agreed.id, version: 1 },
       });
       await expect(memory.terms.accept(grace, project.id, 1)).rejects.toMatchObject({
         code: 'proposal_accepted',
       });
+    });
+
+    it('makes everyone still joining a member, in the unit that agrees (#94)', async () => {
+      const joining = await addMember(memory, project.id, linus.userId, 'joining');
+      await memory.terms.propose(
+        ada,
+        project.id,
+        terms({ split: split([ada, 5_000], [grace, 3_000], [linus, 2_000]) }),
+      );
+      // Someone joining answers the terms like everyone else.
+      await memory.terms.accept(linus, project.id, 1);
+      const tier = async () =>
+        (await memory.membershipRepository.get(project.id, linus.userId))?.role;
+      expect(await tier()).toBe('joining');
+
+      // When the promotion fails, so does the agreement.
+      const update = vi
+        .spyOn(memory.membershipRepository, 'update')
+        .mockRejectedValueOnce(new Error('the change failed'));
+      await expect(memory.terms.accept(grace, project.id, 1)).rejects.toThrow('the change failed');
+      update.mockRestore();
+      expect([await statusOf(1), await tier()]).toEqual(['open', 'joining']);
+      expect(await memory.agreementRepository.current(project.id)).toBeNull();
+
+      clock.advance({ minutes: 1 });
+      await memory.terms.accept(grace, project.id, 1);
+
+      const agreement = await memory.agreementRepository.current(project.id);
+      expect(await memory.membershipRepository.get(project.id, linus.userId)).toEqual({
+        ...joining,
+        role: 'member',
+      });
+      const joined = [...identity.store.table<OutboxEvent>('outbox_events').values()]
+        .filter(({ type }) => type.startsWith('member.'))
+        .map(({ type, actorId, audience, payload }) => ({ type, actorId, audience, payload }));
+      expect(joined).toEqual([
+        {
+          type: 'member.joined',
+          actorId: grace.userId,
+          audience: { kind: 'everyone' },
+          payload: { membershipId: joining.id, userId: linus.userId, agreementId: agreement!.id },
+        },
+      ]);
     });
 
     it('answers only the open version: accepting v1 while v2 is open is a 409', async () => {
@@ -289,7 +332,7 @@ describe('TermsService', () => {
       expect(declined).toMatchObject({ status: 'declined', closedAt: clock.now() });
       expect(events().at(-1)).toEqual({
         type: 'terms.declined',
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: declined.id, version: 1, userId: ada.userId },
       });
       await expect(memory.terms.decline(ada, project.id, 1)).rejects.toMatchObject({
@@ -334,7 +377,7 @@ describe('TermsService', () => {
       expect(await statusOf(1)).toBe('cancelled');
       expect(events().at(-1)).toEqual({
         type: 'terms.cancelled',
-        audience: { kind: 'members' },
+        audience: { kind: 'everyone' },
         payload: { proposalId: expect.any(String) as string, version: 1, reason: 'member_joined' },
       });
       // A new proposal must cover the new member.

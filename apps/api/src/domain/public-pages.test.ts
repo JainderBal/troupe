@@ -33,18 +33,23 @@ const PROJECT: Project = {
   version: 1,
 };
 
+const EDITOR_ID = '00000000-0000-7000-8000-000000000301';
+const RUNNER_ID = '00000000-0000-7000-8000-000000000303';
+
 function member(
   n: number,
   name: string,
   role: MemberRole,
   showOnPage: boolean,
+  roleId: string | null = null,
 ): PageMember & { membership: { id: string; userId: string; refCode: string } } {
   return {
     membership: {
       id: `00000000-0000-7000-8000-00000000010${n}`,
       userId: `00000000-0000-7000-8000-00000000020${n}`,
       role,
-      refCode: `K7QM2XR${'ABCD'[n]}`,
+      roleId,
+      refCode: `K7QM2XR${'ABCDE'[n]}`,
       showOnPage,
     },
     user: { displayName: name, avatarUrl: `https://img.example.com/${name}.png` },
@@ -53,7 +58,7 @@ function member(
 
 function role(overrides: Partial<Role> = {}): Role {
   return {
-    id: '00000000-0000-7000-8000-000000000301',
+    id: EDITOR_ID,
     projectId: PROJECT.id,
     title: 'Editor',
     description: 'Cuts the film.',
@@ -76,9 +81,11 @@ function role(overrides: Partial<Role> = {}): Role {
 describe('publicPage', () => {
   const members = [
     member(0, 'Ada', 'owner', false),
-    member(1, 'Grace', 'member', true),
+    member(1, 'Grace', 'member', true, RUNNER_ID),
     member(2, 'Linus', 'member', false),
     member(3, 'Barbara', 'owner', true),
+    // Picked for a role (#94), and not on the team until the terms name them.
+    member(4, 'Alan', 'joining', true, EDITOR_ID),
   ];
 
   it('shows the pitch, every owner, and only the members who chose to be shown', () => {
@@ -96,11 +103,11 @@ describe('publicPage', () => {
     });
   });
 
-  it('lists the open roles in order, as applicants read them, with every slot left', () => {
+  it('lists the open roles in order, as applicants read them, with the slots nobody fills', () => {
     const editor = role();
     const closed = role({ id: '00000000-0000-7000-8000-000000000302', status: 'closed' });
     const runner = role({
-      id: '00000000-0000-7000-8000-000000000303',
+      id: RUNNER_ID,
       title: 'Runner',
       description: null,
       pay: { kind: 'credit' },
@@ -120,7 +127,7 @@ describe('publicPage', () => {
         description: 'Cuts the film.',
         pay: { kind: 'share', bps: 1_000 },
         slots: 2,
-        slotsLeft: 2,
+        slotsLeft: 1,
         adultsOnly: true,
         inPerson: false,
         location: null,
@@ -133,7 +140,7 @@ describe('publicPage', () => {
         description: null,
         pay: { kind: 'credit' },
         slots: 1,
-        slotsLeft: 1,
+        slotsLeft: 0,
         adultsOnly: false,
         inPerson: true,
         location: 'Toronto',

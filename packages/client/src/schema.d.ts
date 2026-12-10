@@ -1407,7 +1407,77 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * You, as a member
+         * @description Your membership: whether you are still joining (`role`), and the role you were picked for (`roleId`). Someone joining reads this too.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description You, as a member. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Member"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         put?: never;
         post?: never;
         delete?: never;
@@ -1610,7 +1680,7 @@ export interface paths {
         head?: never;
         /**
          * Change a member's role
-         * @description Owners only. A project always keeps an owner: the last one cannot become a member (409 `last_owner`).
+         * @description Owners only. A project always keeps an owner: the last one cannot become a member (409 `last_owner`). Someone still joining becomes a member by agreeing the terms (409 `member_joining`).
          */
         patch: {
             parameters: {
@@ -1817,7 +1887,7 @@ export interface paths {
         put?: never;
         /**
          * Hand the project to another member
-         * @description Owners only: the member becomes an owner and you become a member, in one step.
+         * @description Owners only: the member becomes an owner and you become a member, in one step. Someone still joining cannot take the project over (409 `member_joining`).
          */
         post: {
             parameters: {
@@ -2054,6 +2124,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -6264,6 +6343,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/applications/{applicationId}/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept an application
+         * @description Owners only, in the web app. While it is open, its applicant joins the project as someone joining (#94), picked for the role they applied for, and is told who accepted them. They read the project, its roles, members and terms, and see the plan and the work once terms that include them are agreed; terms open now no longer name everyone, so they are cancelled. Filling the role's last slot closes it. A closed role with a slot left still takes those who applied before it closed; with none left it is 409 `role_full`. One accepted already is returned as it is; one declined or withdrawn is 409 `application_closed`. Someone in the project already is 409 `already_member`, a full project 409 `project_full`, and an applicant who deleted their account 409 `applicant_gone`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    applicationId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The application, accepted. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApplicationReviewDetails"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download": {
         parameters: {
             query?: never;
@@ -6786,6 +6970,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -6887,6 +7080,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -7085,6 +7287,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -7594,6 +7805,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -7680,6 +7900,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8024,6 +8253,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -8226,6 +8464,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -8405,6 +8652,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -9088,6 +9344,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -9173,6 +9438,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10523,6 +10797,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -10612,6 +10895,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10793,6 +11085,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -10891,6 +11192,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -12125,6 +12435,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Not found, or not visible to the caller. */
                 404: {
                     headers: {
@@ -12329,6 +12648,15 @@ export interface paths {
                 };
                 /** @description Not signed in, or the session is not valid. */
                 401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -12770,7 +13098,7 @@ export interface components {
              * @example https://www.youtube.com/watch?v=abc123
              */
             pitchVideoUrl: string | null;
-            /** @description Private: the whole idea and how the team makes it, for members only. */
+            /** @description Private: the whole idea and how the team makes it, for members only. Null for someone still joining (#94), who sees it once terms that include them are agreed. */
             plan: string | null;
             /**
              * @description IANA time zone for the project's dates.
@@ -12807,7 +13135,7 @@ export interface components {
              * @description The signed-in user's role in the project.
              * @enum {string}
              */
-            role: "owner" | "member";
+            role: "owner" | "member" | "joining";
         };
         /** @description The time zone defaults to the creator's own. */
         NewProject: {
@@ -12871,7 +13199,7 @@ export interface components {
         };
         ProjectPermissions: {
             /** @enum {string} */
-            role: "owner" | "member";
+            role: "owner" | "member" | "joining";
             /**
              * @description Allowed on the project as a whole.
              * @example [
@@ -12879,12 +13207,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "role.manage" | "application.read" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "role.manage" | "application.read" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "role.manage" | "application.read" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "role.manage" | "application.read" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -12898,8 +13226,16 @@ export interface components {
             id: string;
             /** Format: uuid */
             userId: string;
-            /** @enum {string} */
-            role: "owner" | "member";
+            /**
+             * @description `joining` from being accepted or invited until terms that name them are agreed (#94): until then they read the project, its roles, members and terms, and answer the terms, but not the plan or the work. Then `member`; an owner can make a member an `owner`.
+             * @enum {string}
+             */
+            role: "owner" | "member" | "joining";
+            /**
+             * Format: uuid
+             * @description The role they were picked for, when an owner accepted their application; null otherwise.
+             */
+            roleId: string | null;
             /** Format: date-time */
             joinedAt: string;
             /** @example Ada Lovelace */
@@ -12915,7 +13251,10 @@ export interface components {
             showOnPage: boolean;
         };
         RoleChange: {
-            /** @enum {string} */
+            /**
+             * @description Someone still joining becomes a member by agreeing the terms, never by this.
+             * @enum {string}
+             */
             role: "owner" | "member";
         };
         OwnershipTransfer: {
@@ -13842,7 +14181,7 @@ export interface components {
             /** Format: uuid */
             projectId: string;
             /**
-             * @description What happened, `<subject>.<verb>`: `project.created`, `invitation.sent`, `member.joined`, `terms.proposed`, `agreement.created`, `project.activated` and more.
+             * @description What happened, `<subject>.<verb>`: `project.created`, `invitation.sent`, `member.joining`, `member.joined`, `terms.proposed`, `agreement.created`, `project.activated` and more.
              * @example terms.proposed
              */
             type: string;
@@ -13876,8 +14215,11 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
-        /** @description Who sees it: every member, the owners only, or the people named (a member who left and the members who stayed, for example). */
+        /** @description Who sees it: everyone in the project, those still joining too (news of the project itself: its roles, members, terms and agreements); the members, owners included (the work); the owners only; or the people named (a member who left and the members who stayed, for example). */
         Audience: {
+            /** @enum {string} */
+            kind: "everyone";
+        } | {
             /** @enum {string} */
             kind: "members";
         } | {
@@ -14698,7 +15040,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -14978,6 +15320,46 @@ export interface components {
                 roleTitle: string | null;
             };
         };
+        /** @description The project's owners accepted your application (#94): you are joining the project. The actor is the owner who accepted you. Once the team agrees terms that include you, you see the plan and the work. */
+        ApplicationAcceptedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "application_accepted";
+            data: {
+                /** Format: uuid */
+                applicationId: string;
+                /** Format: uuid */
+                roleId: string;
+                /** @description The role's title then. */
+                roleTitle: string | null;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -14995,7 +15377,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -15005,7 +15387,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

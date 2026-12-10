@@ -80,10 +80,10 @@ describe('RoleService', () => {
       .map(({ type, audience, payload }) => ({ type, audience, payload }));
   }
 
-  const MEMBERS = { kind: 'members' };
+  const EVERYONE = { kind: 'everyone' };
 
   describe('create', () => {
-    it('opens a role last in the list, and tells the members', async () => {
+    it('opens a role last in the list, and tells the project', async () => {
       const editor = await open({ title: 'Editor', pay: share(1_500), questions: ['Why us?'] });
       const runner = await open();
 
@@ -110,12 +110,12 @@ describe('RoleService', () => {
       expect(events()).toEqual([
         {
           type: 'role.opened',
-          audience: MEMBERS,
+          audience: EVERYONE,
           payload: { roleId: editor.id, title: 'Editor' },
         },
         {
           type: 'role.opened',
-          audience: MEMBERS,
+          audience: EVERYONE,
           payload: { roleId: runner.id, title: 'Runner' },
         },
       ]);
@@ -195,7 +195,7 @@ describe('RoleService', () => {
   });
 
   describe('update', () => {
-    it('changes a role as of its version, and tells the members what changed', async () => {
+    it('changes a role as of its version, and tells the project what changed', async () => {
       const runner = await open();
       const later = clock.advance({ hours: 1 });
 
@@ -218,7 +218,7 @@ describe('RoleService', () => {
       expect(await memory.roles.list(grace, spring)).toEqual([paid]);
       expect(events().at(-1)).toEqual({
         type: 'role.updated',
-        audience: MEMBERS,
+        audience: EVERYONE,
         payload: {
           roleId: runner.id,
           title: 'Runner',
@@ -284,7 +284,7 @@ describe('RoleService', () => {
   });
 
   describe('close and reopen', () => {
-    it('closes a role and opens it again, telling the members each time once', async () => {
+    it('closes a role and opens it again, telling the project each time once', async () => {
       const runner = await open();
       const later = clock.advance({ hours: 1 });
 
@@ -297,9 +297,9 @@ describe('RoleService', () => {
 
       const payload = { roleId: runner.id, title: 'Runner' };
       expect(events()).toEqual([
-        { type: 'role.opened', audience: MEMBERS, payload },
-        { type: 'role.closed', audience: MEMBERS, payload },
-        { type: 'role.opened', audience: MEMBERS, payload },
+        { type: 'role.opened', audience: EVERYONE, payload },
+        { type: 'role.closed', audience: EVERYONE, payload },
+        { type: 'role.opened', audience: EVERYONE, payload },
       ]);
     });
   });
@@ -321,9 +321,9 @@ describe('RoleService', () => {
       expect(inPlace).toMatchObject({ version: 2 });
       expect(await memory.roles.move(ada, spring, editor.id, null)).toMatchObject({ version: 1 });
       expect(events().filter(({ type }) => type === 'role.reordered')).toEqual([
-        { type: 'role.reordered', audience: MEMBERS, payload: { roleId: runner.id } },
-        { type: 'role.reordered', audience: MEMBERS, payload: { roleId: runner.id } },
-        { type: 'role.reordered', audience: MEMBERS, payload: { roleId: director.id } },
+        { type: 'role.reordered', audience: EVERYONE, payload: { roleId: runner.id } },
+        { type: 'role.reordered', audience: EVERYONE, payload: { roleId: runner.id } },
+        { type: 'role.reordered', audience: EVERYONE, payload: { roleId: director.id } },
       ]);
     });
 

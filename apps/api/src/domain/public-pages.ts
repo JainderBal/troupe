@@ -1,4 +1,5 @@
 import { NotFound } from './errors.js';
+import { slotsLeft } from './memberships.js';
 import type { Project, Role as MemberRole } from './projects.js';
 import type { Pay, Role } from './roles.js';
 import type { User } from './users.js';
@@ -36,7 +37,7 @@ export interface PageRole {
   readonly description: string | null;
   readonly pay: Pay;
   readonly slots: number;
-  /** The slots nobody has been picked for. #94 picks people for roles; until then, all of them. */
+  /** The slots nobody has been picked for (#94). */
   readonly slotsLeft: number;
   readonly adultsOnly: boolean;
   readonly inPerson: boolean;
@@ -49,6 +50,8 @@ export interface PageRole {
 export interface PageMember {
   readonly membership: {
     readonly role: MemberRole;
+    /** The open role they were picked for, which fills one of its slots. */
+    readonly roleId: string | null;
     /** Whether the member chose to be on the page; owners always are. */
     readonly showOnPage: boolean;
   };
@@ -101,6 +104,7 @@ export function publicPage(
   members: readonly PageMember[],
   roles: readonly Role[],
 ): PublicPage {
+  const memberships = members.map(({ membership }) => membership);
   return {
     title: project.title,
     description: project.description ?? '',
@@ -109,7 +113,9 @@ export function publicPage(
     members: members
       .filter(({ membership }) => membership.role === 'member' && membership.showOnPage)
       .map(pagePerson),
-    roles: roles.filter((role) => role.status === 'open').map(pageRole),
+    roles: roles
+      .filter((role) => role.status === 'open')
+      .map((role) => pageRole(role, memberships)),
   };
 }
 
@@ -117,14 +123,14 @@ function pagePerson({ user }: PageMember): PagePerson {
   return { displayName: user.displayName, avatarUrl: user.avatarUrl };
 }
 
-function pageRole(role: Role): PageRole {
+function pageRole(role: Role, memberships: readonly PageMember['membership'][]): PageRole {
   return {
     id: role.id,
     title: role.title,
     description: role.description,
     pay: role.pay,
     slots: role.slots,
-    slotsLeft: role.slots,
+    slotsLeft: slotsLeft(role, memberships),
     adultsOnly: role.adultsOnly,
     inPerson: role.inPerson,
     location: role.location,

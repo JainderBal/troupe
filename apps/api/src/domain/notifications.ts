@@ -24,6 +24,8 @@ export const NOTIFICATION_TYPES = [
   'application_received',
   /** To the applicant: the owners declined their application (#93). */
   'application_declined',
+  /** To the applicant: the owners accepted them, so they are joining the project (#94). */
+  'application_accepted',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -77,6 +79,7 @@ export interface NotificationDataByType {
   readonly terms_waiting: TermsWaitingData;
   readonly application_received: ApplicationNoticeData;
   readonly application_declined: ApplicationNoticeData;
+  readonly application_accepted: ApplicationNoticeData;
 }
 
 /** A type with its data. */
@@ -112,8 +115,15 @@ export type Recipients =
   | { readonly kind: 'awaiting_acceptance'; readonly version: number }
   /** The project's owners, while an application to it waits for them to decide. */
   | { readonly kind: 'reviewers'; readonly applicationId: string }
-  /** Who applied, while their application stays declined. They are no member. */
-  | { readonly kind: 'applicant'; readonly applicationId: string };
+  /**
+   * Who applied, while their application stays as the event left it: declined, when they are no
+   * member, or accepted, while they are in the project.
+   */
+  | {
+      readonly kind: 'applicant';
+      readonly applicationId: string;
+      readonly status: 'accepted' | 'declined';
+    };
 
 /** What an event asks of the notification center. */
 export type Notice =
@@ -141,6 +151,7 @@ export const NOTIFYING_EVENT_TYPES = [
   'terms.proposed',
   'application.submitted',
   'application.declined',
+  'application.accepted',
   'member.left',
   'user.deleted',
 ] as const;
@@ -295,7 +306,15 @@ export function noticeOf(event: DomainEvent): Notice | null {
       return notify(
         event,
         { type: 'application_declined', data },
-        { kind: 'applicant', applicationId: data.applicationId },
+        { kind: 'applicant', applicationId: data.applicationId, status: 'declined' },
+      );
+    }
+    case 'application.accepted': {
+      const data = applicationData(event);
+      return notify(
+        event,
+        { type: 'application_accepted', data },
+        { kind: 'applicant', applicationId: data.applicationId, status: 'accepted' },
       );
     }
     case 'member.left':
