@@ -107,6 +107,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     kits: memoryProjects.kits,
     submissions: memoryProjects.submissions,
     reviews: memoryProjects.reviews,
+    checks: memoryProjects.checks,
+    agentReviews: memoryProjects.agentReviews,
     activity: memoryProjects.activity,
     tasks: memoryProjects.tasks,
     taskProposals: memoryProjects.taskProposals,

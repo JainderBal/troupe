@@ -192,8 +192,10 @@ const createReview = createRoute({
     'its submitter, it is approved: its task moves to `done` and its part counts as delivered. ' +
     "A project's only owner approves their own work when the policy allows it, and the " +
     'approval is flagged (403 `self_approval_off` when it does not); any other submitter is ' +
-    'reviewed by other owners (403 `own_submission`). Send an Idempotency-Key so a retry does ' +
-    'not review it twice.',
+    'reviewed by other owners (403 `own_submission`). While the rule checks find something ' +
+    'blocking in the revision, approving it waits for its submitter to escalate it (409 ' +
+    '`blocking_findings`, with the codes in `details.codes`); asking for changes never waits. ' +
+    'Send an Idempotency-Key so a retry does not review it twice.',
   request: {
     params: SubmissionParamsSchema,
     body: { required: true, content: { 'application/json': { schema: NewReviewSchema } } },

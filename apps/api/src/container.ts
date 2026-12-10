@@ -1382,6 +1382,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     kits,
     submissions,
     reviews,
+    checks: checkService,
+    agentReviews,
     activity,
     tasks,
     taskProposals,
