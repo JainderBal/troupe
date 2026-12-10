@@ -34,6 +34,7 @@ export const NOTIFICATION_TYPES = [
   'changes_requested',
   /** To owners: comparing the ledger with Stripe found differences it couldn't fix (#39). */
   'reconciliation_mismatch',
+  'payout_account_needed',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -98,6 +99,12 @@ export interface ReconciliationNoticeData {
   readonly mismatches: number;
 }
 
+/** The terms that pay a member whose payout account isn't ready (#37). */
+export interface PayoutAccountNoticeData {
+  /** The version of the agreement that pays them. */
+  readonly agreementVersion: number;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -112,6 +119,7 @@ export interface NotificationDataByType {
   readonly submission_approved: SubmissionNoticeData;
   readonly changes_requested: SubmissionNoticeData;
   readonly reconciliation_mismatch: ReconciliationNoticeData;
+  readonly payout_account_needed: PayoutAccountNoticeData;
 }
 
 /** A type with its data. */
@@ -190,6 +198,7 @@ export const NOTIFYING_EVENT_TYPES = [
   'submission.approved',
   'submission.changes_requested',
   'reconciliation.completed',
+  'payout_account.needed',
   'member.left',
   'user.deleted',
 ] as const;
@@ -402,6 +411,15 @@ export function noticeOf(event: DomainEvent): Notice | null {
         { kind: 'project_owners' },
       );
     }
+    case 'payout_account.needed':
+      return notify(
+        event,
+        {
+          type: 'payout_account_needed',
+          data: { agreementVersion: versionAt(event, 'agreementVersion') },
+        },
+        { kind: 'users', userIds: idsAt(event, 'userIds') },
+      );
     case 'member.left':
       return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };
     case 'user.deleted':
