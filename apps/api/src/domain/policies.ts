@@ -59,9 +59,11 @@ export const POLICY = {
   'page.close': { owner: 'yes', member: 'no', joining: 'no', kind: 'privacy' },
   // Open roles (#91): owners write them; members and agents read them with the project.
   'role.manage': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
-  // Applications (#93): owners read them and decide on them, in the web app. Applicants aren't
-  // members: they reach their own applications outside the project's rules.
+  // Applications (#93): owners read them, and keep notes on them (#96), by hand or through their
+  // own Claude Code; deciding on one is for the web app. Applicants aren't members: they reach
+  // their own applications outside the project's rules.
   'application.read': { owner: 'yes', member: 'no', joining: 'no', kind: 'read' },
+  'application.note': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'application.decide': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   'member.manage': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Whether the project page (#92) shows someone is theirs to choose, and only for themselves.
@@ -124,8 +126,9 @@ export function inWorkspace(role: Role): boolean {
  * What a creator's own Claude Code may do through an agent token (#26), still within its person's
  * role: read the project and its work, and work on tasks (#28): change and move them, post in
  * their threads and keep output links; propose tasks and add notes (#29), but never make a task or
- * decide on a proposal. Anything else, such as accepting terms or applicants, approving work,
- * managing members or touching money, needs the creator in the web app.
+ * decide on a proposal. An owner's may read the project's applications and keep notes on them
+ * (#96), but never decide on one. Anything else, such as accepting terms or applicants, approving
+ * work, managing members or touching money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -135,6 +138,8 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'note.add',
   'message.post',
   'asset.add',
+  'application.read',
+  'application.note',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */

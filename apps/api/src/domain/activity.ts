@@ -46,14 +46,15 @@ export function matchesType(type: string, filter: string): boolean {
 
 /**
  * Subjects whose events are about an object of another name: `terms.proposed` is a proposal's,
- * `checklist.item_checked` is about the task whose checklist it is (#20), and `note.added` about
- * the task the note is on (#29).
+ * `checklist.item_checked` is about the task whose checklist it is (#20), `note.added` about the
+ * task the note is on (#29), and `applicant_note.added` about the application (#96).
  */
 const OBJECT_KINDS: Readonly<Record<string, string>> = {
   member: 'membership',
   terms: 'proposal',
   checklist: 'task',
   note: 'task',
+  applicant_note: 'application',
 };
 
 /** The payload key holding the id of an object of this kind: `ops_task` → `opsTaskId`. */
