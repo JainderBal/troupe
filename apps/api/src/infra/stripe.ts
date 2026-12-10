@@ -2,9 +2,13 @@ import Stripe from 'stripe';
 import { z } from 'zod';
 import { ExternalService } from '../domain/errors.js';
 import type { BalanceMove } from '../domain/ledger.js';
+import type { ConnectedAccountState } from '../domain/payout-accounts.js';
 import type { RequestHeaders } from '../ports/identity.js';
 import type {
+  AccountLink,
   ChargeRecord,
+  NewConnectedAccount,
+  OnboardingUrls,
   PaymentEndpoint,
   PaymentEvent,
   PaymentList,
@@ -12,6 +16,7 @@ import type {
   PaymentWebhookReceipt,
   PaymentWebhooks,
   Payments,
+  PlatformAccount,
 } from '../ports/payments.js';
 
 /**
@@ -139,6 +144,8 @@ export interface StripePaymentsOptions {
 export class StripePayments implements Payments {
   readonly provider = 'stripe';
   readonly #stripe: Stripe;
+  /** Troupe's own account, read once and kept, unless reading it failed. */
+  #platform: Promise<PlatformAccount> | undefined;
 
   constructor({ secretKey, address, httpClient }: StripePaymentsOptions) {
     this.#stripe = new Stripe(secretKey, {
@@ -230,6 +237,99 @@ export class StripePayments implements Payments {
       complete: intents.length <= limit,
     };
   }
+
+  platformAccount(): Promise<PlatformAccount> {
+    this.#platform ??= this.#readPlatform().catch((error: unknown) => {
+      this.#platform = undefined;
+      throw stripeFailure(error);
+    });
+    return this.#platform;
+  }
+
+  async #readPlatform(): Promise<PlatformAccount> {
+    const platform = await this.#stripe.accounts.retrieveCurrent();
+    if (platform.country === undefined) {
+      throw new Error("Stripe answered with Troupe's own account without its country.");
+    }
+    const spec = await this.#stripe.countrySpecs.retrieve(platform.country);
+    const country = platform.country.toUpperCase();
+    const transferCountries = spec.supported_transfer_countries.map((code) => code.toUpperCase());
+    return {
+      country,
+      transferCountries: transferCountries.includes(country)
+        ? transferCountries
+        : [country, ...transferCountries],
+    };
+  }
+
+  async createConnectedAccount(account: NewConnectedAccount): Promise<ConnectedAccountState> {
+    const created = await this.#stripe.accounts
+      .create(
+        {
+          country: account.country,
+          ...(account.email === null ? {} : { email: account.email }),
+          // What Stripe called an Express account: Stripe collects what it needs on its own
+          // pages, and the member gets its Express dashboard.
+          controller: {
+            stripe_dashboard: { type: 'express' },
+            requirement_collection: 'stripe',
+            fees: { payer: 'application' },
+            losses: { payments: 'application' },
+          },
+          capabilities: { transfers: { requested: true } },
+          ...(account.crossBorder ? { tos_acceptance: { service_agreement: 'recipient' } } : {}),
+          metadata: { troupe_user_id: account.userId },
+        },
+        { idempotencyKey: account.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return connectedAccountState(created);
+  }
+
+  async retrieveConnectedAccount(accountId: string): Promise<ConnectedAccountState | null> {
+    const account = await missingAsNull(() => this.#stripe.accounts.retrieve(accountId));
+    return account === null ? null : connectedAccountState(account);
+  }
+
+  async createOnboardingLink(accountId: string, urls: OnboardingUrls): Promise<AccountLink> {
+    const link = await this.#stripe.accountLinks
+      .create({
+        account: accountId,
+        type: 'account_onboarding',
+        return_url: urls.returnUrl,
+        refresh_url: urls.refreshUrl,
+      })
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return { url: link.url, expiresAt: fromSeconds(link.expires_at) };
+  }
+
+  async createDashboardLink(accountId: string): Promise<AccountLink> {
+    const link = await this.#stripe.accounts.createLoginLink(accountId).catch((error: unknown) => {
+      throw stripeFailure(error);
+    });
+    return { url: link.url, expiresAt: null };
+  }
+}
+
+/** A connected account as Troupe reads it: its status, and what Stripe still needs. */
+function connectedAccountState(account: Stripe.Account): ConnectedAccountState {
+  if (account.country === undefined) {
+    throw new Error(`Stripe answered with account ${account.id} without its country.`);
+  }
+  const requirements = account.requirements;
+  return {
+    id: account.id,
+    country: account.country,
+    transfers: account.capabilities?.transfers ?? null,
+    payoutsEnabled: account.payouts_enabled,
+    detailsSubmitted: account.details_submitted,
+    requirementsDue: [...(requirements?.currently_due ?? []), ...(requirements?.past_due ?? [])],
+    disabledReason: requirements?.disabled_reason ?? null,
+  };
 }
 
 /** The most refunds or disputes of one charge Troupe reads: far more than a charge ever has. */
