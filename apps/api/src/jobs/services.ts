@@ -6,9 +6,11 @@ import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { InvitationService } from '../services/invitations.js';
 import type { KitService } from '../services/kits.js';
+import type { LedgerService } from '../services/ledger.js';
 import type { MaintenanceService } from '../services/maintenance.js';
 import type { MembershipService } from '../services/memberships.js';
 import type { NotificationService } from '../services/notifications.js';
+import type { ReconciliationService } from '../services/reconciliations.js';
 import type { StripeEventService } from '../services/stripe-events.js';
 
 /** The services job handlers may call. The composition root builds them. */
@@ -25,4 +27,6 @@ export interface JobServices {
   readonly briefs: BriefService;
   readonly kits: KitService;
   readonly stripeEvents: StripeEventService;
+  readonly ledger: LedgerService;
+  readonly reconciliations: ReconciliationService;
 }

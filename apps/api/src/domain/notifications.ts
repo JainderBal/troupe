@@ -32,6 +32,8 @@ export const NOTIFICATION_TYPES = [
   'submission_approved',
   /** To its submitter: an owner asked for changes to the work they handed in (#34). */
   'changes_requested',
+  /** To owners: comparing the ledger with Stripe found differences it couldn't fix (#39). */
+  'reconciliation_mismatch',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -90,6 +92,12 @@ export interface SubmissionNoticeData {
   readonly revision: number;
 }
 
+/** The reconciliation that found differences, and how many. */
+export interface ReconciliationNoticeData {
+  readonly reconciliationId: string;
+  readonly mismatches: number;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -103,6 +111,7 @@ export interface NotificationDataByType {
   readonly release_day: ReleaseDayData;
   readonly submission_approved: SubmissionNoticeData;
   readonly changes_requested: SubmissionNoticeData;
+  readonly reconciliation_mismatch: ReconciliationNoticeData;
 }
 
 /** A type with its data. */
@@ -138,6 +147,8 @@ export type Recipients =
   | { readonly kind: 'awaiting_acceptance'; readonly version: number }
   /** The project's owners, while an application to it waits for them to decide. */
   | { readonly kind: 'reviewers'; readonly applicationId: string }
+  /** The project's owners. */
+  | { readonly kind: 'project_owners' }
   /**
    * Who applied, while their application stays as the event left it: declined, when they are no
    * member, or accepted, while they are in the project.
@@ -178,6 +189,7 @@ export const NOTIFYING_EVENT_TYPES = [
   'release.reminded',
   'submission.approved',
   'submission.changes_requested',
+  'reconciliation.completed',
   'member.left',
   'user.deleted',
 ] as const;
@@ -223,6 +235,14 @@ function applicationData(event: DomainEvent): ApplicationNoticeData {
     roleId: idAt(event, 'roleId'),
     roleTitle: optionalTextAt(event, 'roleTitle'),
   };
+}
+
+function countAt(event: DomainEvent, key: string): number {
+  const value = event.payload[key];
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+    throw malformed(event, key);
+  }
+  return value;
 }
 
 function versionAt(event: DomainEvent, key: string): number {
@@ -368,6 +388,18 @@ export function noticeOf(event: DomainEvent): Notice | null {
           ? { type: 'submission_approved', data }
           : { type: 'changes_requested', data },
         { kind: 'users', userIds: [idAt(event, 'submittedBy')] },
+      );
+    }
+    case 'reconciliation.completed': {
+      const mismatches = countAt(event, 'mismatches');
+      if (mismatches === 0) return null;
+      return notify(
+        event,
+        {
+          type: 'reconciliation_mismatch',
+          data: { reconciliationId: idAt(event, 'reconciliationId'), mismatches },
+        },
+        { kind: 'project_owners' },
       );
     }
     case 'member.left':

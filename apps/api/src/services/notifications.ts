@@ -50,6 +50,7 @@ import {
   assignmentEmail,
   changesRequestedEmail,
   mentionEmail,
+  reconciliationMismatchEmail,
   releaseDayEmail,
   submissionApprovedEmail,
   suggestionEmail,
@@ -333,6 +334,8 @@ export class NotificationService {
         if (application?.projectId !== projectId || application.status !== 'open') return NOBODY;
         return { ...NOBODY, userIds: ownerIds(members), application };
       }
+      case 'project_owners':
+        return { ...NOBODY, userIds: ownerIds(members) };
       case 'applicant': {
         const application = await this.#deps.applications.get(recipients.applicationId);
         if (application?.projectId !== projectId || application.status !== recipients.status) {
@@ -468,6 +471,10 @@ export class NotificationService {
         const data = { ...common, taskTitle: content.data.title };
         return (await email.queue({ to, template: changesRequestedEmail, data })).queued;
       }
+      case 'reconciliation_mismatch': {
+        const data = { ...common, mismatches: content.data.mismatches };
+        return (await email.queue({ to, template: reconciliationMismatchEmail, data })).queued;
+      }
     }
   }
 
@@ -512,6 +519,9 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
       return null;
     // Troupe reminds them (#52), on no one's behalf.
     case 'release_day':
+      return null;
+    // Troupe compared the ledger with Stripe (#39), daily or because an owner asked.
+    case 'reconciliation_mismatch':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':

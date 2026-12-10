@@ -25,6 +25,7 @@ import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { RefCodeGenerator } from '../ports/ref-codes.js';
+import type { IncomeRepository } from '../repositories/ledger.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { UserRepository } from '../repositories/users.js';
@@ -36,6 +37,8 @@ export interface ProjectServiceDeps {
   readonly unitOfWork: UnitOfWork;
   readonly projects: ProjectRepository;
   readonly memberships: MembershipRepository;
+  /** A project that has taken money keeps its records, so it can't be deleted (#39). */
+  readonly income: IncomeRepository;
   readonly users: UserRepository;
   readonly authz: Authz;
   readonly events: EventRecorder;
@@ -241,15 +244,16 @@ export class ProjectService {
   }
 
   /**
-   * Deletes a project that never got going: still forming, with nobody in it but its owner.
-   * Anything further along is completed instead (#17), so its history stays.
+   * Deletes a project that never got going: still forming, with nobody in it but its owner, and
+   * no money taken. Anything further along is completed instead (#17), so its history stays.
    *
    * @throws NotFound, Forbidden or InvalidState from `Authz`
    * @throws InvalidState `project_not_forming` once the project is active
    * @throws Conflict `project_has_members` while anyone else is in it
+   * @throws Conflict `project_has_income` once it has taken money (#39)
    */
   async delete(actor: Actor, projectId: string): Promise<void> {
-    const { unitOfWork, authz, projects, memberships, events, logger } = this.#deps;
+    const { unitOfWork, authz, projects, memberships, income, events, logger } = this.#deps;
     await unitOfWork.run(async () => {
       const { project } = await authz.require(actor, projectId, 'project.delete', {
         forUpdate: true,
@@ -267,6 +271,12 @@ export class ProjectService {
           'project_has_members',
           'Others are in this project. Remove them before deleting it.',
           { details: { members } },
+        );
+      }
+      if (await income.exists(projectId)) {
+        throw new Conflict(
+          'project_has_income',
+          "This project has taken money, which Troupe keeps a record of, so it can't be deleted.",
         );
       }
       await projects.delete(projectId);
