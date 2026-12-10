@@ -882,7 +882,10 @@
                 "asset.delete",
                 "brief.create",
                 "money.read",
-                "money.reconcile"
+                "money.reconcile",
+                "campaign.read",
+                "campaign.edit",
+                "campaign.launch"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -941,7 +944,10 @@
                 "asset.delete",
                 "brief.create",
                 "money.read",
-                "money.reconcile"
+                "money.reconcile",
+                "campaign.read",
+                "campaign.edit",
+                "campaign.launch"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -2598,6 +2604,9 @@
               "$ref": "#/components/schemas/PageRole"
             },
             "description": "The open roles, in the project's order."
+          },
+          "campaign": {
+            "$ref": "#/components/schemas/PageCampaign"
           }
         },
         "required": [
@@ -2606,7 +2615,8 @@
           "pitchVideoUrl",
           "owners",
           "members",
-          "roles"
+          "roles",
+          "campaign"
         ],
         "description": "A project page, as anyone with its link sees it. It holds what the organizer made public and the members who chose to be on it, and nothing from inside the project."
       },
@@ -2768,6 +2778,273 @@
           }
         ],
         "description": "What the role offers each person in it, paid at the end from what the project brings in: a `share` in basis points (100 is 1%), a `fixed` amount in cents, or `credit` only. An offer is not yet anyone’s pay: each member’s pay is agreed in the terms."
+      },
+      "PageCampaign": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "live"
+            ]
+          },
+          "goalCents": {
+            "type": "integer",
+            "description": "What pledges must reach by the deadline for any card to be charged.",
+            "example": 500000
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "example": "usd"
+          },
+          "pledgedCents": {
+            "type": "integer",
+            "description": "What active pledges add up to."
+          },
+          "backers": {
+            "type": "integer",
+            "description": "How many active pledges there are."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the campaign ends."
+          },
+          "pledgesCloseAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When new pledges stop: an hour before the deadline."
+          },
+          "rewards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageReward"
+            },
+            "description": "In the order the owners set."
+          }
+        },
+        "required": [
+          "status",
+          "goalCents",
+          "currency",
+          "pledgedCents",
+          "backers",
+          "deadline",
+          "pledgesCloseAt",
+          "rewards"
+        ],
+        "description": "Its live campaign, with its progress; null when it has none."
+      },
+      "PageReward": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The reward, for pledging to it."
+          },
+          "title": {
+            "type": "string",
+            "example": "Your name in the credits"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minimumCents": {
+            "type": "integer",
+            "description": "The least a pledge for it takes, in cents.",
+            "example": 2500
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many backers it takes at most; null for no limit."
+          },
+          "left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many of those are still free; null for a reward without a limit."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "minimumCents",
+          "limit",
+          "left"
+        ],
+        "description": "A reward backers can choose, as the page shows it."
+      },
+      "PledgeCheckout": {
+        "type": "object",
+        "properties": {
+          "checkoutUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Stripe's page where the backer saves a card. Send them there at once: it works for an hour, and Troupe never shows it again."
+          }
+        },
+        "required": [
+          "checkoutUrl"
+        ]
+      },
+      "PledgeInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "Where Troupe sends the backer their link to see or cancel the pledge. Stripe gets it too, for the backer's receipts.",
+            "example": "backer@example.com"
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What they pledge, in the campaign's currency: at least the reward's minimum.",
+            "example": 2500
+          },
+          "rewardId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The reward they choose, from the page; leave it out for none."
+          },
+          "ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `ref` of the link they came with (#14), which credits a member. One that isn't a current member's counts as nobody's."
+          }
+        },
+        "required": [
+          "email",
+          "amountCents"
+        ],
+        "additionalProperties": false
+      },
+      "BackerPledge": {
+        "type": "object",
+        "properties": {
+          "projectTitle": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "expired",
+              "cancelled"
+            ],
+            "description": "`active` until the backer cancels it; then `cancelled`."
+          },
+          "amountCents": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "example": "usd"
+          },
+          "reward": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "title",
+              "description"
+            ],
+            "description": "The reward they chose; null for none."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the campaign ends: the card is charged then only if it reached its goal."
+          },
+          "activatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "cancellable": {
+            "type": "boolean",
+            "description": "Whether the backer can still cancel it."
+          }
+        },
+        "required": [
+          "projectTitle",
+          "status",
+          "amountCents",
+          "currency",
+          "reward",
+          "deadline",
+          "activatedAt",
+          "cancelledAt",
+          "cancellable"
+        ],
+        "description": "A pledge, as its backer sees it through their link. Never the card: Stripe keeps it."
+      },
+      "PledgeToken": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 16,
+            "maxLength": 128,
+            "description": "The token from the pledge link (after `#token=`)."
+          }
+        },
+        "required": [
+          "token"
+        ],
+        "additionalProperties": false
       },
       "RoleList": {
         "type": "object",
@@ -4131,11 +4408,16 @@
               "applications": {
                 "type": "integer",
                 "description": "Applications made through the member’s link, whatever became of them."
+              },
+              "backers": {
+                "type": "integer",
+                "description": "Active pledges to the project’s campaign that came through the link (#97)."
               }
             },
             "required": [
               "visits",
-              "applications"
+              "applications",
+              "backers"
             ],
             "description": "What the member’s link brought in so far."
           },
@@ -7644,6 +7926,293 @@
           "url",
           "expiresAt"
         ]
+      },
+      "Campaign": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "live"
+            ],
+            "description": "`draft` while the owners write it; `live` once launched."
+          },
+          "goalCents": {
+            "type": "integer"
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud",
+              null
+            ],
+            "example": "usd",
+            "description": "What pledges are in: the campaign's once live; while a draft, the agreement's, or null without one."
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "pledgesCloseAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When new pledges stop: an hour before the deadline."
+          },
+          "sourceKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The agreement's source that backing is; set at launch when the draft has none."
+          },
+          "rewards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Reward"
+            }
+          },
+          "backers": {
+            "type": "integer",
+            "description": "Active pledges."
+          },
+          "pledgedCents": {
+            "type": "integer",
+            "description": "What they add up to."
+          },
+          "referrals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CampaignReferral"
+            },
+            "description": "Who brought the pledges, most money first. A link that brought none is not here."
+          },
+          "launchedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "launchedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "createdBy": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "description": "Also sent as the ETag: send it back in If-Match to change or launch it.",
+            "example": 1
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "status",
+          "goalCents",
+          "currency",
+          "deadline",
+          "pledgesCloseAt",
+          "sourceKey",
+          "rewards",
+          "backers",
+          "pledgedCents",
+          "referrals",
+          "launchedAt",
+          "launchedBy",
+          "createdBy",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "description": "The project's campaign (#97): all or nothing, so backers' cards are charged only if pledges reach the goal by the deadline. Never a backer's email or card."
+      },
+      "Reward": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minimumCents": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Null for no limit."
+          },
+          "backers": {
+            "type": "integer",
+            "description": "Active pledges."
+          },
+          "pledgedCents": {
+            "type": "integer",
+            "description": "What they add up to."
+          },
+          "held": {
+            "type": "integer",
+            "description": "Pledges that hold it now, against its limit: active ones, and ones whose Checkout is still open."
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "description",
+          "minimumCents",
+          "limit",
+          "backers",
+          "pledgedCents",
+          "held"
+        ]
+      },
+      "CampaignReferral": {
+        "type": "object",
+        "properties": {
+          "refCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The referral code that brought them; null for pledges no member's link did."
+          },
+          "userId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The member who holds the code now; null for none."
+          },
+          "backers": {
+            "type": "integer",
+            "description": "Active pledges."
+          },
+          "pledgedCents": {
+            "type": "integer",
+            "description": "What they add up to."
+          }
+        },
+        "required": [
+          "refCode",
+          "userId",
+          "backers",
+          "pledgedCents"
+        ],
+        "description": "The pledges one member's link brought."
+      },
+      "CampaignInput": {
+        "type": "object",
+        "properties": {
+          "goalCents": {
+            "type": "integer",
+            "description": "What pledges must reach by the deadline for any card to be charged.",
+            "example": 500000
+          },
+          "deadline": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the campaign ends: at least a day after it launches, and at most 60 days after.",
+            "example": "2027-01-15T18:00:00Z"
+          },
+          "sourceKey": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The key of the agreement's source that backing is, paid through Troupe. Leave it out when the agreement has one such source: the launch takes it."
+          },
+          "rewards": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RewardInput"
+            },
+            "description": "Every reward, in order, up to 10: one left out is gone."
+          }
+        },
+        "required": [
+          "goalCents",
+          "deadline",
+          "rewards"
+        ],
+        "additionalProperties": false
+      },
+      "RewardInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One of the draft's rewards, to keep it; leave it out for a new one."
+          },
+          "title": {
+            "type": "string",
+            "example": "Your name in the credits"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "minimumCents": {
+            "type": "integer",
+            "description": "The least a pledge for it takes, in cents: from $1 to $10,000.",
+            "example": 2500
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many backers it takes at most; leave it out for no limit."
+          }
+        },
+        "required": [
+          "title",
+          "minimumCents"
+        ],
+        "additionalProperties": false
       },
       "TaskOps": {
         "type": "object",
@@ -15276,6 +15845,244 @@
           },
           "404": {
             "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/pages/{token}/pledges": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Pledge to a project",
+        "description": "For anyone with the page's link, no sign-in needed, while its campaign is live, until an hour before the deadline (409 `campaign_not_live`, `pledges_closed`). It answers with Stripe's Checkout, where the backer saves a card and pays nothing: the card is charged only if pledges reach the goal. Once Stripe saved it, Troupe emails them their own link to see or cancel the pledge. A reward whose places are all taken is 409 `reward_gone`. Each address can pledge a few times an hour.",
+        "security": [],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "From the page's link."
+            },
+            "required": true,
+            "description": "From the page's link.",
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PledgeInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Where to send the backer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PledgeCheckout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/pledges/preview": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "What a pledge link is for",
+        "description": "For the page a pledge link opens: the pledge, and whether it can still be cancelled. The token travels in the body, never in a URL that could be logged.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PledgeToken"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pledge.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackerPledge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/public/pledges/cancel": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Cancel a pledge",
+        "description": "Through the backer's own link, until the campaign's deadline (409 `pledge_locked` after). Troupe then takes the card off in Stripe, so it is never charged. Cancelling it again changes nothing.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PledgeToken"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pledge, cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackerPledge"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -23429,6 +24236,528 @@
           },
           "409": {
             "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/campaign": {
+      "get": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "The project's campaign",
+        "description": "Its goal, deadline and rewards, and what its pledges add up to: in all, per reward, and per member's link that brought them. Everyone who works in the project reads it, through Claude Code too; those still joining it don’t. 404 `campaign_not_found` while it has none.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The campaign.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Draft the campaign",
+        "description": "Owners only, in the web app. A project has one campaign: 409 `campaign_exists` once it has it. Every rule broken is reported at once (422 `campaign_invalid`).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The draft.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Change the campaign's draft",
+        "description": "Owners only, in the web app, as of the version in If-Match, until it launches (409 `campaign_live`). A reward left out is gone. Every rule broken is reported at once (422 `campaign_invalid`). The same draft again changes nothing.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:W\\/)?\"([1-9][0-9]{0,8})\"$",
+              "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+              "example": "\"3\""
+            },
+            "required": true,
+            "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CampaignInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The draft.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match version is stale.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/campaign/launch": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Launch the campaign",
+        "description": "Owners only, in the web app, as of the version in If-Match. From then on backers can pledge, and its goal, deadline and rewards stay as they are. It takes an active project whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or `backing_source_unclear` when several sources are and the draft names none), a deadline from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms that would change the currency or that source (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:W\\/)?\"([1-9][0-9]{0,8})\"$",
+              "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+              "example": "\"3\""
+            },
+            "required": true,
+            "description": "The ETag of the version you last loaded. A stale version is refused with 412.",
+            "name": "if-match",
+            "in": "header"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The live campaign.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string",
+                  "description": "The version of the resource. Send it back in If-Match to change it.",
+                  "example": "\"3\""
+                },
+                "required": true,
+                "description": "The version of the resource. Send it back in If-Match to change it."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Campaign"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "The If-Match version is stale.",
             "content": {
               "application/problem+json": {
                 "schema": {

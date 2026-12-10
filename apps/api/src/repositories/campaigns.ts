@@ -1,0 +1,24 @@
+import type { Campaign, Reward } from '../domain/campaigns.js';
+
+/** Projects' campaigns (#97), at most one each, with their rewards. */
+export interface CampaignRepository {
+  /**
+   * The project's campaign; null when it has none. With `forUpdate`, locks it until the unit ends,
+   * so that pledges for it take turns, and none overshoots a reward's limit.
+   */
+  byProject(
+    projectId: string,
+    options?: { readonly forUpdate?: boolean },
+  ): Promise<Campaign | null>;
+  /** The campaign; null when there is none by that id. */
+  get(campaignId: string): Promise<Campaign | null>;
+  /** Keeps a new campaign and its rewards. Only in a unit of work. */
+  insert(campaign: Campaign): Promise<void>;
+  /** Saves a campaign's fields; its rewards stay as they are. Only in a unit of work. */
+  update(campaign: Campaign): Promise<void>;
+  /**
+   * Puts `rewards`, in their order, in place of a draft's rewards: they change only while no
+   * pledge can name them. Only in a unit of work.
+   */
+  replaceRewards(campaignId: string, rewards: readonly Reward[]): Promise<void>;
+}

@@ -46,6 +46,8 @@ import {
   PostgresReconciliationRepository,
 } from './infra/db/ledger-repository.js';
 import { PostgresPayoutAccountRepository } from './infra/db/payout-account-repository.js';
+import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
+import { PostgresPledgeRepository } from './infra/db/pledge-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
@@ -123,6 +125,8 @@ import {
   MemoryReconciliationRepository,
 } from './repositories/memory/ledger.js';
 import { MemoryPayoutAccountRepository } from './repositories/memory/payout-accounts.js';
+import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
+import { MemoryPledgeRepository } from './repositories/memory/pledges.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
@@ -152,6 +156,8 @@ import type {
   ReconciliationRepository,
 } from './repositories/ledger.js';
 import type { PayoutAccountRepository } from './repositories/payout-accounts.js';
+import type { CampaignRepository } from './repositories/campaigns.js';
+import type { PledgeRepository } from './repositories/pledges.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
 import type { TaskRepository } from './repositories/tasks.js';
@@ -219,6 +225,8 @@ import { type StripeEventHandler, StripeEventService } from './services/stripe-e
 import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
+import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
+import { CampaignService } from './services/campaigns.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -316,6 +324,7 @@ export function httpSettings(config: Config): HttpSettings {
     rateLimit: { limit: config.http.rateLimitPerMinute, windowMs: 60_000 },
     lookupRateLimit: { limit: LOOKUPS_PER_MINUTE, windowMs: 60_000 },
     pageRateLimit: { limit: PAGE_VIEWS_PER_MINUTE, windowMs: 60_000 },
+    pledgeRateLimit: { limit: PLEDGES_PER_HOUR, windowMs: 60 * 60_000 },
     agentRateLimit: { limit: config.http.agentRateLimitPerMinute, windowMs: 60_000 },
     idempotency: { ttlMs: IDEMPOTENCY_TTL_MS, leaseMs: IDEMPOTENCY_LEASE_MS },
   };
@@ -329,6 +338,12 @@ export const LOOKUPS_PER_MINUTE = 60;
  * address, and a ceiling on anyone trying links.
  */
 export const PAGE_VIEWS_PER_MINUTE = 60;
+
+/**
+ * How many pledges one address may open in an hour (#97): each makes a customer and a Checkout in
+ * Stripe, so a backer pledging again, or a few behind one address, but not a script.
+ */
+export const PLEDGES_PER_HOUR = 10;
 
 /** Responses to `Idempotency-Key` requests are replayed for a day. */
 export const IDEMPOTENCY_TTL_MS = 24 * 60 * 60_000;
@@ -695,6 +710,17 @@ function createPayoutAccountRepository(persistence: Persistence): PayoutAccountR
   return new MemoryPayoutAccountRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createCampaignRepository(persistence: Persistence): CampaignRepository {
+  if (persistence.kind === 'postgres')
+    return new PostgresCampaignRepository(persistence.unitOfWork);
+  return new MemoryCampaignRepository(persistence.store, persistence.unitOfWork);
+}
+
+function createPledgeRepository(persistence: Persistence): PledgeRepository {
+  if (persistence.kind === 'postgres') return new PostgresPledgeRepository(persistence.unitOfWork);
+  return new MemoryPledgeRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createReconciliationRepository(persistence: Persistence): ReconciliationRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresReconciliationRepository(persistence.unitOfWork);
@@ -721,15 +747,18 @@ export function createPayments(config: Config): Payments | null {
 
 /**
  * What each feature does with Stripe's events: features register their handlers here, the ledger
- * first (#39), then payout accounts (#37). An event no handler takes is stored and ignored.
+ * first (#39), then payout accounts (#37) and pledges (#97). An event no handler takes is stored
+ * and ignored.
  */
 export function stripeEventHandlers(services: {
   readonly ledger: LedgerService;
   readonly payoutAccounts: PayoutAccountService;
+  readonly pledges: PledgeService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
     ...payoutAccountEventHandlers(services.payoutAccounts),
+    ...pledgeEventHandlers(services.pledges),
   ];
 }
 
@@ -977,6 +1006,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const termsRepository = createTermsRepository(persistence);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock });
   const agreementRepository = createAgreementRepository(persistence);
+  const campaignRepository = createCampaignRepository(persistence);
+  const pledgeRepository = createPledgeRepository(persistence);
   const roleRepository = createRoleRepository(persistence);
   const taskRepository = createTaskRepository(persistence);
   const submissionRepository = createSubmissionRepository(persistence);
@@ -1000,6 +1031,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     terms: termsRepository,
     memberships: projectRepositories.memberships,
     roles: roleRepository,
+    campaigns: campaignRepository,
     authz,
     events,
     agreements: new AgreementRecorder({
@@ -1259,6 +1291,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ...projectRepositories,
     roles: roleRepository,
     visits: pageVisits,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
     clock,
   });
   const applications = new ApplicationService({
@@ -1296,6 +1330,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements: agreementRepository,
     pageVisits,
     applications: applicationRepository,
+    pledges: pledgeRepository,
     events,
     clock,
     logger,
@@ -1405,6 +1440,34 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const campaigns = new CampaignService({
+    unitOfWork,
+    authz,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    terms: termsRepository,
+    payments,
+    events,
+    ids,
+    clock,
+    logger,
+  });
+  const pledges = new PledgeService({
+    unitOfWork,
+    ...projectRepositories,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    payments,
+    email,
+    jobs,
+    events,
+    ids,
+    clock,
+    logger,
+    webUrl,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1412,7 +1475,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     webhooks: createPaymentWebhooks(config),
     payments,
     jobs,
-    handlers: overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger, payoutAccounts }),
+    handlers:
+      overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger, payoutAccounts, pledges }),
     clock,
     logger,
   });
@@ -1504,6 +1568,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       applications,
       assets,
       briefs,
+      campaigns,
       chat,
       checks: checkService,
       kits,
@@ -1561,6 +1626,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ledger,
     reconciliations,
     payoutAccounts,
+    campaigns,
+    pledges,
     ops,
     chat,
     reads,
@@ -1619,6 +1686,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           ledger,
           reconciliations,
           payoutAccounts,
+          pledges,
         });
         await listener?.start();
         relayLoop.start();

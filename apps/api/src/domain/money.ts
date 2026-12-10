@@ -34,6 +34,14 @@ export function parseCurrency(value: string): Currency {
   return normalized;
 }
 
+/** An amount as people read it, such as `$25.00`, `CA$1,250.00` or `€9.50`. */
+export function formatMoney(amountCents: number, currency: Currency): string {
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: currency.toUpperCase(),
+  }).format(amountCents / 100);
+}
+
 export function assertCents(amountCents: number, path = 'amountCents'): void {
   if (!Number.isInteger(amountCents) || Math.abs(amountCents) > MAX_ABS_CENTS) {
     throw new Validation(

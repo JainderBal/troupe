@@ -3,12 +3,17 @@ import type { NumberedEvent } from '../domain/events.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { MemoryJobQueue } from '../infra/memory-job-queue.js';
 import { recordFeeJob } from '../jobs/ledger.js';
+import { releasePledgeCardJob } from '../jobs/pledges.js';
 import {
   MemoryIncomeRepository,
   MemoryLedgerRepository,
   MemoryReconciliationRepository,
 } from '../repositories/memory/ledger.js';
 import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-accounts.js';
+import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
+import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
+import { CampaignService } from '../services/campaigns.js';
+import { PledgeService } from '../services/pledges.js';
 import { LedgerService } from '../services/ledger.js';
 import { ReconciliationService } from '../services/reconciliations.js';
 import { PayoutAccountService } from '../services/payout-accounts.js';
@@ -132,6 +137,8 @@ export function createMemoryProjects(
   const incomeRepository = new MemoryIncomeRepository(store, unitOfWork);
   const ledgerRepository = new MemoryLedgerRepository(store, unitOfWork);
   const payoutAccountRepository = new MemoryPayoutAccountRepository(store, unitOfWork);
+  const campaignRepository = new MemoryCampaignRepository(store, unitOfWork);
+  const pledgeRepository = new MemoryPledgeRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
@@ -167,6 +174,7 @@ export function createMemoryProjects(
     terms: termsRepository,
     memberships: membershipRepository,
     roles: roleRepository,
+    campaigns: campaignRepository,
     authz,
     events,
     agreements: new AgreementRecorder({
@@ -232,6 +240,8 @@ export function createMemoryProjects(
     ...repositories,
     roles: roleRepository,
     visits: pageVisitRepository,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
     clock: deps.clock,
   });
   const taskSubmissions = new TaskSubmissions({
@@ -351,6 +361,7 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     pageVisits: pageVisitRepository,
     applications: applicationRepository,
+    pledges: pledgeRepository,
     events,
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
@@ -578,6 +589,31 @@ export function createMemoryProjects(
     webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
+  const campaigns = new CampaignService({
+    unitOfWork,
+    authz,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    terms: termsRepository,
+    payments,
+    events,
+    ...deps,
+  });
+  const pledgeJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [releasePledgeCardJob] });
+  const pledges = new PledgeService({
+    unitOfWork,
+    ...repositories,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    payments,
+    email: mail.email,
+    jobs: pledgeJobs,
+    events,
+    webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
 
   return {
     projects,
@@ -647,6 +683,11 @@ export function createMemoryProjects(
     reconciliationRepository,
     payoutAccountRepository,
     payoutAccounts,
+    campaignRepository,
+    pledgeRepository,
+    campaigns,
+    pledges,
+    pledgeJobs,
     ledger,
     ledgerJobs,
     reconciliations,

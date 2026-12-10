@@ -13,6 +13,7 @@ import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
 import { notificationsConsumer } from './notifications.js';
 import { payoutAccountsConsumer } from './payout-accounts.js';
+import { releasePledgeCardJob } from './pledges.js';
 import { dispatchStripeEventJob } from './stripe-events.js';
 
 /**
@@ -40,6 +41,7 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     dispatchStripeEventJob,
     recordFeeJob,
     reconcileLedgerJob,
+    releasePledgeCardJob,
     ...consumers.map(consumerJob),
   ];
 }

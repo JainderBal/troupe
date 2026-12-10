@@ -2727,9 +2727,10 @@ runs both stores, and Postgres refuses rows that break the rules.
 ## 37. The project page (#92)
 
 The link in an organizer's bio, or in an AutoDM, opens the project page: the pitch video, the
-description, the organizers, the members who chose to be on it, and the open roles. Anyone with
-the link can open it, signed in or not. It is unlisted: nothing in Troupe links to it, search
-engines are told to leave it out, and a page that is closed is as unknown as one that never was.
+description, the organizers, the members who chose to be on it, the open roles, and a live
+campaign. Anyone with the link can open it, signed in or not. It is unlisted: nothing in Troupe
+links to it, search engines are told to leave it out, and a page that is closed is as unknown as
+one that never was.
 
 | Field                                   | What it shows                                                                                                                                 |
 | --------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -2737,9 +2738,10 @@ engines are told to leave it out, and a page that is closed is as unknown as one
 | `owners`                                | Every owner, earliest joined first: a display name and a picture                                                                              |
 | `members`                               | The members who chose to be on it, likewise                                                                                                   |
 | `roles`                                 | The open roles in order, as §36 describes them, with the `id` to apply with (#93) and `slotsLeft`, its slots nobody has been picked for (§39) |
+| `campaign`                              | A live campaign (§49): its goal, progress and deadline, and each reward with its places `left`; null for none, or a draft                     |
 
-Never on it: the plan, the project's id or status, anyone's id, handle or referral code, the
-link's token, or a version. `src/domain/public-pages.test.ts` checks the view for each.
+Never on it: the plan, the project's id or status, anyone's id, handle or referral code, a
+backer, the link's token, or a version. `src/domain/public-pages.test.ts` checks the view for each.
 
 - **Who is on it.** Owners always are, as the project's organizers. A member is on it only once
   they choose to be, with `PATCH /api/v1/projects/{projectId}/members/me` and
@@ -2914,7 +2916,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§49).
+its column (§50).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3075,8 +3077,9 @@ deliverable's does (§18). The default source, "Each member's own channels" (kep
 - **Every broken rule at once,** in the 422 `terms_invalid` of §18, which also names
   `unsupported_currency`, `release_before_start`, and on sources `too_many_sources`,
   `label_empty`, `label_too_long`, `source_unknown` and `source_repeated`.
-- **Not yet:** refusing a new currency once the project holds money comes with backing (#97).
-  Nothing holds money before then.
+- **Held by a campaign.** While the project's campaign is live (§49), new terms keep its
+  currency (`currency_locked`) and the source it counts pledges under, still paid through Troupe
+  (`source_locked`).
 
 ### Where a proposal starts
 
@@ -3171,7 +3174,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§49);
+application and with its project, each through an index leading with its column (§50);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3209,9 +3212,9 @@ give it: members post themselves.
   stays as written.
 - **Their link.** The page's link with their referral code (§14, §37):
   `<web>/p/<token>?ref=<code>`. Each kit holds only its member's own.
-- **Counts per link.** The visits their link brought to the page (§37), all days together, and
-  the applications made through it (§38), whatever became of them. Backers join them with
-  backing (#97).
+- **Counts per link.** The visits their link brought to the page (§37), all days together, the
+  applications made through it (§38), whatever became of them, and the backers it brought to
+  the campaign (§49), counting pledges active now.
 - **Release day.** The agreement in force names the release date (§40). Each member marks their
   part posted at the https link of their post (422 `release_post_invalid` otherwise), and
   everyone in the project sees who has posted, and where. The same link again keeps when it was
@@ -3258,9 +3261,10 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§49). `release_day` joins both notification type checks.
-`ApplicationRepository.countReferred` counts through the referrer index (§38), and
-`PageVisitRepository.memberTotal` sums a member's days.
+leading with those columns (§50). `release_day` joins both notification type checks.
+`ApplicationRepository.countReferred` counts through the referrer index (§38),
+`PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
+counts the active pledges a code brought (§49).
 
 Tests: `src/domain/kits.test.ts` the template's and texts' rules, links, filling them in and the
 reminder's window; `src/services/kits.test.ts` each member's kit and link, the counts, the
@@ -3359,7 +3363,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§49). Lists read the
+revision with its submission, through indexes leading with those columns (§50). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3458,10 +3462,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§49). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§50). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§49).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§50).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3598,7 +3602,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§49). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§50). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3668,13 +3672,15 @@ flowchart TD
   failed.
 - **What handlers promise.** A handler can run twice and in any order: it reads the current state
   of what the event is about, from the payload or from Stripe, before acting, and never calls
-  Stripe inside a unit. The ledger's are the first (§47), then payout accounts' (§48).
+  Stripe inside a unit. The ledger's are the first (§47), then payout accounts' (§48) and
+  pledges' (§49).
 - **The events to send.** In Stripe's Dashboard, Troupe's own endpoint listens to
   `payment_intent.succeeded`, `charge.refunded`, `charge.refund.updated`,
   `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`,
-  `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger. The
-  Connect endpoint listens to `account.updated`, for payout accounts (§48). An event of any
-  other type is stored and ignored.
+  `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger, and to
+  `checkout.session.completed` and `checkout.session.expired`, for pledges (§49). The Connect
+  endpoint listens to `account.updated`, for payout accounts (§48). An event of any other type
+  is stored and ignored.
 - **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
   again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
   on a host. An event Troupe doesn't have is read back from Stripe, from the platform or the
@@ -3689,10 +3695,11 @@ flowchart TD
   Stripe with the key, and is null without one. The adapter (`infra/stripe.ts`) pins API version
   `2026-11-18.endive`, retries a call twice, gives up after 20 seconds and sends Stripe no
   telemetry. It reads events back; for the ledger payments, charges with their refunds and
-  disputes, and the payments of the last few days (§47); and for payout accounts Troupe's own
-  account, members' accounts and their links (§48). Each feature adds the calls it needs,
-  with a contract test against stripe-mock. A failed call is 502 `stripe_failed`, naming only
-  Stripe's error type and code: Stripe's message can quote part of the key.
+  disputes, and the payments of the last few days (§47); for payout accounts Troupe's own
+  account, members' accounts and their links (§48); and for backers a customer, a setup-mode
+  Checkout read back with its card, and taking a card off (§49). Each feature adds the calls it
+  needs, with a contract test against stripe-mock. A failed call is 502 `stripe_failed`, naming
+  only Stripe's error type and code: Stripe's message can quote part of the key.
 
 Locally, the Stripe CLI forwards test-mode events from both kinds of endpoint to the API:
 
@@ -3904,7 +3911,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§49); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§50); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -3917,7 +3924,162 @@ member, the handler on the Connect endpoint only, reminders for those paid money
 credit or superseded terms, and member lists; `src/jobs/payout-accounts.test.ts` the consumer;
 `src/http/routes/payout-accounts.test.ts` the routes, `no-store` and no replay.
 
-## 49. Conventions
+## 49. Backing (#97)
+
+Fans back a project all or nothing. A pledge saves the backer's card with Stripe, and the card is
+charged only if pledges reach the goal by the deadline (#98): until then nobody pays, and a backer
+can take their pledge back
+([ADR 0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)).
+
+```mermaid
+flowchart TD
+  owner["An owner, in the web app"] -->|POST, then PUT as of its version| draft["The draft: goal, deadline, rewards"]
+  draft -->|launch: the project active, backing agreed in its terms| live["Live, in the agreement's currency"]
+  live --> page["On the project page: progress and places left"]
+  backer["Anyone with the page's link"] -->|POST …/pledges| checkout["A Stripe customer and a setup-mode Checkout"]
+  checkout --> pending["pending, holding its reward"]
+  checkout -->|Stripe's page| card["Stripe saves the card"]
+  card -->|checkout.session.completed| active["active, the backer's link emailed"]
+  pending -->|checkout.session.expired| expired["expired, its reward freed"]
+  active -->|the backer's link, until the deadline| cancelled["cancelled"]
+  cancelled -.->|pledge.release-card| detached["The card taken off in Stripe"]
+```
+
+### The campaign
+
+- **One per project.** Owners draft it with `POST /api/v1/projects/{projectId}/campaign`: a goal
+  from 1 to 1,000,000 units of the currency, in whole cents; a deadline at least a day away; and
+  up to 10 rewards in order, each a title (at most 80 characters), a description (at most 1,000),
+  the least a backer pledges for it, and how many backers it is for, or no limit. A second draft
+  is 409 `campaign_exists`.
+- **Changed as of its version.** `PUT` replaces the draft as of the version in `If-Match` (412
+  `stale_version`). A reward sent back with its `id` stays that reward, one without is new, and
+  one left out is gone. The same draft again changes nothing.
+- **Every broken rule at once.** 422 `campaign_invalid` names each field with its code:
+  `goal_invalid`, `deadline_too_soon`, `source_unknown`, `too_many_rewards`, `title_empty`,
+  `title_too_long`, `description_too_long`, `minimum_invalid`, `limit_invalid`, `reward_unknown`
+  and `reward_repeated`.
+- **Launched once.** `POST …/campaign/launch`, as of the version in `If-Match`, makes it live,
+  and from then on it never changes (409 `campaign_live`). It launches only:
+  - once the project is active (409 `project_not_active`), so every member agreed the terms;
+  - when the agreement in force lists a source paid through Troupe (§40) for pledges to count
+    under: the one the draft names by its `sourceKey`, or else the only one (409
+    `backing_not_agreed`; `backing_source_unclear` when there are several and it names none);
+  - with its deadline 1 to 60 days away (409 `deadline_too_soon`, `deadline_too_late`);
+  - and while no open terms proposal would change the currency or that source (409
+    `open_terms_conflict`), since accepting it would undo what the launch holds the terms to.
+
+  It takes the agreement's currency and keeps the source's key. Without a Stripe key, nothing
+  launches (409 `stripe_off`).
+
+- **The terms keep it.** While a campaign is live, new terms keep its currency
+  (`currency_locked`) and its source, still paid through Troupe (`source_locked`), in the 422
+  `terms_invalid` (§40): backers pledged in that currency, and their money is split under that
+  source.
+- **Who reads what.** Owners draft and launch it, in the web app only (403 `agent_not_allowed`).
+  Everyone in the project reads it, with `GET` or through their own Claude Code with
+  `get_campaign`, read only, the rewards' texts marked untrusted (§29): the goal and deadline, what
+  active pledges add up to, in all, per reward and per member's link, and how many pledges hold
+  each reward. Someone still joining reads none of it (§39), and nobody in the project sees a
+  backer's email or card: owners get backers' emails once a campaign is funded (#98).
+
+### Pledges
+
+- **Anyone with the link.** `POST /api/v1/public/pages/{token}/pledges` takes an email, an amount
+  from 1 to 10,000 units of the campaign's currency, in whole cents, a reward or none, and the
+  `ref` of the link the backer came with. No sign-in: backers need no account.
+- **While the campaign takes them.** The page must be open (404 `page_not_found`, as in §37), its
+  campaign live (409 `campaign_not_live`) and its project not done (409 `pledges_closed`).
+  Pledges close an hour before the deadline (`pledgesCloseAt`, 409 `pledges_closed`), the longest
+  a Checkout lasts, so no Checkout outlasts the campaign. 422 `pledge_invalid` names each rule:
+  `email_invalid`, `amount_invalid`, `reward_unknown`, and `amount_below_reward` for less than
+  the reward's minimum, which its message gives in the currency.
+- **Saved by Stripe, never seen by Troupe.** Troupe makes a Stripe customer for the backer, then
+  a Checkout in setup mode, for cards only, which lasts an hour, and answers 201 with its
+  `checkoutUrl` and `Cache-Control: no-store`, so neither a cache nor an idempotent replay keeps
+  it. On Stripe's page the backer saves a card and pays nothing; Stripe then sends them back to
+  the page, with `?pledged=1` once the card is saved. Both calls carry `troupe_project_id` and
+  `troupe_pledge_id`, and an idempotency key per pledge. Only once Stripe has answered is the
+  pledge written, `pending`, in a unit that locks the campaign and checks it again.
+- **Rewards with places.** A pledge holds its reward while it is active, and while it is pending
+  until an hour after its Checkout ends, in case Stripe's word comes late. A reward whose places
+  are all held is 409 `reward_gone`, checked before Stripe is called and again in the unit. The
+  page shows each reward's places `left`.
+- **Through whose link.** `ref` credits the member who holds that referral code (§16); any other
+  code, or none, is nobody's. The pledge keeps the code, and the campaign adds pledges up by code,
+  naming the member who holds each now.
+- **Active when Stripe says so.** Troupe's own Stripe endpoint (§46) takes
+  `checkout.session.completed` and `checkout.session.expired`. For a setup-mode Checkout, the
+  `pledges` handler reads it back from Stripe and, in a unit that locks the pledge, makes a
+  pending pledge `active` once its card is saved, or `expired` once its Checkout ended without
+  one. An event twice, late, or for a pledge no longer pending changes nothing.
+- **The backer's link.** A pledge that becomes active gets a link token of 256 bits, kept only as
+  its SHA-256 (ADR 0011), and Troupe emails the backer `pledge`: what they pledged, that the card
+  is charged only if the goal is reached by the deadline, and their link,
+  `<web>/pledges#token=<token>`, to see or cancel the pledge. It goes as a public-form email
+  (§11), so one address gets at most five an hour.
+- **Seeing and cancelling.** `POST /api/v1/public/pledges/preview` and `…/cancel` take the token
+  in the body, never in a URL that could be logged. A token that isn't 43 base64url characters
+  never reaches the database, and every unknown one is the same 404 `pledge_not_found`. The
+  backer sees the project's title, what they pledged, the reward, the deadline, and whether they
+  can still cancel: until the deadline (409 `pledge_locked` after). Cancelling again changes
+  nothing.
+- **The card taken off.** Cancelling queues `pledge.release-card` in the same unit, keyed by the
+  pledge (5 attempts, a minute apart and doubling), which detaches the card from the backer's
+  Stripe customer so nothing can charge it. A card already off is left alone.
+- **A limit per address.** Each client address opens at most 10 pledges an hour
+  (`PLEDGES_PER_HOUR`), refused ones too, since each makes a customer and a Checkout in Stripe.
+  Pledging, seeing and cancelling count toward the page's own limit as well (§37).
+- **Headers and the log.** Every answer about a pledge, a 404 or a 429 too, carries the page's
+  headers (§37). The access log writes the path as `/api/v1/public/pages/:token/pledges`, and
+  nothing logs a Checkout's page or a backer's link.
+- **Totals.** Backers and what they pledged count active pledges only. The project page (§37)
+  shows a live campaign, never a draft: its goal, what is pledged, by how many backers, the
+  deadline, when pledges close, and the rewards. Each member's kit (§42) counts the backers their
+  link brought.
+
+| Endpoint                                            | Who     | Does                                                  |
+| --------------------------------------------------- | ------- | ----------------------------------------------------- |
+| `GET /api/v1/projects/{projectId}/campaign`         | members | The campaign and its totals; 404 `campaign_not_found` |
+| `POST /api/v1/projects/{projectId}/campaign`        | owners  | Drafts it: 201                                        |
+| `PUT /api/v1/projects/{projectId}/campaign`         | owners  | Changes the draft, as of `If-Match`                   |
+| `POST /api/v1/projects/{projectId}/campaign/launch` | owners  | Launches it, as of `If-Match`                         |
+| `POST /api/v1/public/pages/{token}/pledges`         | anyone  | 201 `{ checkoutUrl }`, `no-store`                     |
+| `POST /api/v1/public/pledges/preview`               | backers | `{ token }`: their pledge                             |
+| `POST /api/v1/public/pledges/cancel`                | backers | `{ token }`: their pledge, cancelled                  |
+
+The campaign's routes answer with its version as the `ETag`. A failed call to Stripe is 502
+`stripe_failed`.
+
+Events, to members: `campaign.created` and `campaign.updated` with the version, and
+`campaign.launched` with the goal, currency and deadline too; `pledge.activated` and
+`pledge.cancelled` with the amount, the reward and the ref code, never the backer, recorded by
+Troupe on the creator's behalf (`via: system`). The feed (§20) leaves pledges out: the campaign
+shows what they add up to.
+
+Migration `0045_campaigns` adds `campaigns`, one per project, which goes with a project deleted
+while it is forming; `campaign_rewards`, which go with their campaign; and `pledges`. A pledge is
+never deleted, so its keys to the campaign and the reward don't cascade: a campaign with pledges
+is live, and a live campaign's project is never deleted. Checks tie each status to its fields
+(a live campaign has its launch, currency and source; an active or cancelled pledge its
+SetupIntent, card, link hash and activation; a cancelled one when), and Stripe's ids and ref
+codes must look like theirs.
+
+Tests: `src/domain/campaigns.test.ts` the draft's rules at their extremes, launching and the
+terms lock, pledge checks, closing, holds, places left and cancelling; `src/infra/stripe.test.ts`
+and `src/infra/stripe.docker.test.ts` the customer, the Checkout, reading it back with its card,
+and taking a card off, through a recording client and against stripe-mock;
+`test/persistence/campaigns.*` both stores, totals and holds, and Postgres's checks;
+`src/services/campaigns.test.ts` drafting as of a version, each refusal to launch, and the totals
+per reward and per link without a backer's email; `src/services/pledges.test.ts` opening a pledge
+and each refusal before Stripe hears of it, holds, refs, activation and its email, expiry,
+previews, cancelling, the card's release, and the handler for setup Checkouts at Troupe's own
+endpoint only; `src/jobs/pledges.test.ts` the job's retries; `src/http/routes/campaigns.test.ts`
+and `src/http/routes/pledges.test.ts` the routes, ETags, `no-store`, the page's headers, the limit
+and the log; `src/mcp/tools/campaigns.test.ts` `get_campaign`; and the kit's, the page's and the
+terms' own tests what backing adds to them.
+
+## 50. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3933,7 +4095,7 @@ credit or superseded terms, and member lists; `src/jobs/payout-accounts.test.ts`
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 50. Decision records
+## 51. Decision records
 
 | ADR                                                                     | Decision                                                  |
 | ----------------------------------------------------------------------- | --------------------------------------------------------- |
@@ -3966,3 +4128,4 @@ credit or superseded terms, and member lists; `src/jobs/payout-accounts.test.ts`
 | [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)          | Stripe events stored first, then handled by a job         |
 | [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)          | The ledger mirrors Stripe's balance transactions          |
 | [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md) | Payout accounts: Stripe collects, Troupe keeps the status |
+| [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)         | Pledges save a card, charged at the deadline              |

@@ -5,6 +5,7 @@ import type { Actor } from '../domain/users.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
+import { campaignInput, pledgeWithCard, readyToBack } from '../testing/campaigns.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { TEST_WEB_ORIGIN } from '../testing/web-origin.js';
@@ -118,6 +119,48 @@ describe('PublicPageService', () => {
           location: null,
           questions: ['What have you cut before?'],
           videoRequired: true,
+        },
+      ],
+      campaign: null,
+    });
+  });
+
+  it("shows a live campaign's goal, progress and rewards, and nothing of a draft (#97)", async () => {
+    const backed = await project(ada, 'UTC', grace);
+    const backedToken = await readyToBack(memory, backed, ada, grace);
+    await memory.campaigns.save(ada, backed.id, campaignInput(clock.now()), null);
+    expect((await memory.publicPages.view(backedToken, visitor())).campaign).toBeNull();
+
+    const { campaign } = await memory.campaigns.launch(ada, backed.id, 1);
+    const [credits] = campaign.rewards;
+    await pledgeWithCard(memory, memory.payments!, backedToken, {
+      email: 'one@example.com',
+      amountCents: 3_000,
+      rewardId: credits!.id,
+    });
+    // Its Checkout still open, it holds a place and counts for nothing yet.
+    await memory.pledges.open(backedToken, {
+      email: 'two@example.com',
+      amountCents: 2_500,
+      rewardId: credits!.id,
+    });
+
+    expect((await memory.publicPages.view(backedToken, visitor())).campaign).toEqual({
+      status: 'live',
+      goalCents: 100_000,
+      currency: 'usd',
+      pledgedCents: 3_000,
+      backers: 1,
+      deadline: campaign.deadline,
+      pledgesCloseAt: new Date(campaign.deadline.getTime() - 60 * 60_000),
+      rewards: [
+        {
+          id: credits!.id,
+          title: 'Your name in the credits',
+          description: null,
+          minimumCents: 2_500,
+          limit: 2,
+          left: 0,
         },
       ],
     });

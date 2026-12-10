@@ -3,6 +3,7 @@ import type { AgentTool, McpServices } from '../registry.js';
 import { accountTools } from './account.js';
 import { applicationTools } from './applications.js';
 import { briefTools } from './briefs.js';
+import { campaignTools } from './campaigns.js';
 import { chatTools } from './chat.js';
 import { kitTools } from './kits.js';
 import { noteTools } from './notes.js';
@@ -21,6 +22,7 @@ export function agentTools(services: McpServices): readonly AgentTool[] {
     ...roleTools(services),
     ...applicationTools(services),
     ...kitTools(services),
+    ...campaignTools(services),
     ...briefTools(services),
     ...taskTools(services),
     ...submissionTools(services),

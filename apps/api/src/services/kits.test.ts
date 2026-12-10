@@ -7,6 +7,12 @@ import type { Visitor } from '../services/public-pages.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
+import {
+  campaignInput,
+  launchCampaign,
+  pledgeWithCard,
+  readyToBack,
+} from '../testing/campaigns.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { TEST_WEB_ORIGIN } from '../testing/web-origin.js';
@@ -142,7 +148,7 @@ describe('KitService', () => {
           via: null,
           updatedAt: null,
         },
-        counts: { visits: 0, applications: 0 },
+        counts: { visits: 0, applications: 0, backers: 0 },
         releaseDate: null,
       });
       const forGrace = await memory.kits.get(agent(grace), film.id);
@@ -194,11 +200,34 @@ describe('KitService', () => {
       expect((await memory.kits.get(grace, film.id)).counts).toEqual({
         visits: 3,
         applications: 1,
+        backers: 0,
       });
       expect((await memory.kits.get(ada, film.id)).counts).toEqual({
         visits: 1,
         applications: 0,
+        backers: 0,
       });
+    });
+
+    it("counts the active pledges each member's own link brought to the campaign (#97)", async () => {
+      await readyToBack(memory, film, ada, grace);
+      await launchCampaign(memory, ada, film.id, campaignInput(clock.now()));
+      const backer = (email: string, ref: string | null) =>
+        pledgeWithCard(memory, memory.payments!, token, { email, amountCents: 500, ref });
+      await backer('one@example.com', graceMembership.refCode);
+      const { token: cancelled } = await backer('two@example.com', graceMembership.refCode);
+      await backer('three@example.com', adaMembership.refCode);
+      await backer('four@example.com', null);
+      await memory.pledges.cancel(cancelled);
+      // A pledge whose Checkout is still open counts for nothing yet.
+      await memory.pledges.open(token, {
+        email: 'five@example.com',
+        amountCents: 500,
+        ref: graceMembership.refCode,
+      });
+
+      expect((await memory.kits.get(grace, film.id)).counts.backers).toBe(1);
+      expect((await memory.kits.get(ada, film.id)).counts.backers).toBe(1);
     });
   });
 

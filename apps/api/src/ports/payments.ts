@@ -137,6 +137,55 @@ export interface AccountLink {
   readonly expiresAt: Date | null;
 }
 
+/** A backer's customer on Troupe's own account (#97), whom their saved card belongs to. */
+export interface NewCustomer {
+  readonly email: string;
+  /** Troupe's ids, to tell whose it is. */
+  readonly metadata: Readonly<Record<string, string>>;
+  /** The same key makes the same customer, so a retry never makes a second one. */
+  readonly idempotencyKey: string;
+}
+
+/**
+ * A Checkout in setup mode (#97): the payer saves a card on the provider's own page, so that it
+ * can be charged later without them, and pays nothing now.
+ */
+export interface NewSetupCheckout {
+  readonly customerId: string;
+  /** Lowercase: the currency the card is saved for, which it is charged in later. */
+  readonly currency: string;
+  /** Where the payer lands once their card is saved. */
+  readonly successUrl: string;
+  /** Where the payer goes back to when they leave the page. */
+  readonly cancelUrl: string;
+  /** When the page stops taking the card: from 30 minutes to 24 hours ahead. */
+  readonly expiresAt: Date;
+  /** Troupe's ids, on the Checkout and on the card's SetupIntent. */
+  readonly metadata: Readonly<Record<string, string>>;
+  readonly idempotencyKey: string;
+}
+
+/** A setup-mode Checkout, just opened. Its URL is the payer's to open: never log or keep it. */
+export interface SetupCheckout {
+  /** `cs_…` */
+  readonly id: string;
+  readonly url: string;
+  readonly expiresAt: Date;
+}
+
+/** A setup-mode Checkout as the provider has it now, with the card it saved. */
+export interface SetupCheckoutState {
+  readonly id: string;
+  /** `open`, then `complete` once it saved a card, or `expired` when it ended without one. */
+  readonly status: string;
+  readonly customerId: string | null;
+  readonly metadata: Readonly<Record<string, string>>;
+  /** Its SetupIntent (`seti_…`), once the page made one. */
+  readonly setupIntentId: string | null;
+  /** The card it saved (`pm_…`), once its SetupIntent succeeded; null before. */
+  readonly paymentMethodId: string | null;
+}
+
 /**
  * Calls to the payment provider: Stripe, in test mode only. None is made inside a unit of work,
  * so a slow or failing call holds no lock and has nothing to roll back. Features add the calls
@@ -172,4 +221,15 @@ export interface Payments {
   createOnboardingLink(accountId: string, urls: OnboardingUrls): Promise<AccountLink>;
   /** A link that signs the member in to their account's dashboard. Never log or keep it. */
   createDashboardLink(accountId: string): Promise<AccountLink>;
+  /** Makes a customer on Troupe's own account, for a backer (#97). */
+  createCustomer(customer: NewCustomer): Promise<{ readonly id: string }>;
+  /** Opens a Checkout in setup mode for a customer: it saves a card, and charges nothing. */
+  createSetupCheckout(checkout: NewSetupCheckout): Promise<SetupCheckout>;
+  /** Reads a setup-mode Checkout, with the card it saved; null when the provider has none. */
+  retrieveSetupCheckout(sessionId: string): Promise<SetupCheckoutState | null>;
+  /**
+   * Takes a saved card off its customer, so it can never be charged (#97, #98). A card already
+   * taken off, or one the provider doesn't have, is no error.
+   */
+  detachPaymentMethod(paymentMethodId: string): Promise<void>;
 }

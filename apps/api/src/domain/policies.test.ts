@@ -89,6 +89,10 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   // Money (#39): what came in is for everyone who works in the project; reconciling, for owners.
   'money.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'money.reconcile': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // Backing (#97): everyone who works in the project reads the campaign; owners draft and launch it.
+  'campaign.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'campaign.edit': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'campaign.launch': { owner: ALLOWED, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -97,9 +101,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * (#52) or its roles, decide on an application (#96), put its person on the page or take them off
  * it, manage members or invitations, negotiate terms, lift a review, withdraw a delivery or say
  * how deliveries are approved (#33), approve a delivery or ask for changes to it (#34), or ask
- * for reviews of one or escalate it (#35), or reconcile the ledger with Stripe (#39), which can
- * record income. Making agent tokens is no project action: the token service refuses agents
- * itself.
+ * for reviews of one or escalate it (#35), reconcile the ledger with Stripe (#39), which can
+ * record income, or draft or launch a campaign (#97). Making agent tokens is no project action:
+ * the token service refuses agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -130,12 +134,14 @@ const PERSON_ONLY: readonly Action[] = [
   'submission.escalate',
   'review_policy.update',
   'money.reconcile',
+  'campaign.edit',
+  'campaign.launch',
 ];
 
 /**
  * Actions that still work once a project is done: reading it, its work, its page, its
  * applications (#93) and its chat, taking the page out of reach (#90), taking yourself off it
- * (#92), and its money, which can still come in (#39).
+ * (#92), and its money, which can still come in (#39), and its campaign (#97).
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
@@ -147,6 +153,7 @@ const OPEN_WHEN_DONE: readonly Action[] = [
   'chat.mark_read',
   'money.read',
   'money.reconcile',
+  'campaign.read',
 ];
 
 describe('the permission policy', () => {
@@ -190,7 +197,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work and review teammates' work", () => {
+  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work and read the campaign", () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -204,6 +211,7 @@ describe('the permission policy', () => {
       'kit.edit',
       'submission.create',
       'submission.agent_review',
+      'campaign.read',
     ]);
   });
 
@@ -284,6 +292,7 @@ describe('permissionsOf', () => {
         'chat.mark_read',
         'asset.add',
         'money.read',
+        'campaign.read',
       ],
       ownActions: [
         'terms.withdraw',
@@ -310,7 +319,8 @@ describe('permissionsOf', () => {
       ],
       ownActions: ['terms.withdraw'],
     });
-    // An owner's agent also reviews applicants (#96), and everyone's keeps their kit (#52).
+    // An owner's agent also reviews applicants (#96), everyone's keeps their kit (#52), and reads
+    // the campaign (#97).
     expect(permissionsOf(subject({ via: 'claude_code' }))).toEqual({
       actions: [
         'project.read',
@@ -324,6 +334,7 @@ describe('permissionsOf', () => {
         'note.add',
         'message.post',
         'asset.add',
+        'campaign.read',
       ],
       // It hands in the work assigned to its person (#33), never withdraws or escalates it, and
       // reviews teammates' work as advice (#35).
@@ -340,6 +351,7 @@ describe('permissionsOf', () => {
         'note.add',
         'message.post',
         'asset.add',
+        'campaign.read',
       ],
       ownActions: ['task.update', 'submission.create'],
     });
@@ -350,7 +362,7 @@ describe('permissionsOf', () => {
     });
   });
 
-  it('leaves only reading, taking things off the page, and money in a done project', () => {
+  it('leaves only reading, taking things off the page, money and the campaign in a done project', () => {
     expect(permissionsOf(subject({ status: 'done' }))).toEqual({
       actions: [
         'project.read',
@@ -362,6 +374,7 @@ describe('permissionsOf', () => {
         'chat.mark_read',
         'money.read',
         'money.reconcile',
+        'campaign.read',
       ],
       ownActions: [],
     });

@@ -8,6 +8,8 @@ import type {
   AccountLink,
   ChargeRecord,
   NewConnectedAccount,
+  NewCustomer,
+  NewSetupCheckout,
   OnboardingUrls,
   PaymentEndpoint,
   PaymentEvent,
@@ -17,6 +19,8 @@ import type {
   PaymentWebhooks,
   Payments,
   PlatformAccount,
+  SetupCheckout,
+  SetupCheckoutState,
 } from '../ports/payments.js';
 
 /**
@@ -312,6 +316,70 @@ export class StripePayments implements Payments {
       throw stripeFailure(error);
     });
     return { url: link.url, expiresAt: null };
+  }
+
+  async createCustomer(customer: NewCustomer): Promise<{ readonly id: string }> {
+    const created = await this.#stripe.customers
+      .create(
+        { email: customer.email, metadata: { ...customer.metadata } },
+        { idempotencyKey: customer.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return { id: created.id };
+  }
+
+  async createSetupCheckout(checkout: NewSetupCheckout): Promise<SetupCheckout> {
+    const session = await this.#stripe.checkout.sessions
+      .create(
+        {
+          mode: 'setup',
+          customer: checkout.customerId,
+          currency: checkout.currency,
+          // Cards only: a card saved here can be charged later without its owner (#98).
+          allowed_payment_method_types: ['card'],
+          success_url: checkout.successUrl,
+          cancel_url: checkout.cancelUrl,
+          expires_at: Math.floor(checkout.expiresAt.getTime() / 1_000),
+          metadata: { ...checkout.metadata },
+          setup_intent_data: { metadata: { ...checkout.metadata } },
+        },
+        { idempotencyKey: checkout.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    if (session.url === null) {
+      throw new Error(`Stripe answered with Checkout ${session.id} without its page.`);
+    }
+    return { id: session.id, url: session.url, expiresAt: fromSeconds(session.expires_at) };
+  }
+
+  async retrieveSetupCheckout(sessionId: string): Promise<SetupCheckoutState | null> {
+    const session = await missingAsNull(() =>
+      this.#stripe.checkout.sessions.retrieve(sessionId, { expand: ['setup_intent'] }),
+    );
+    if (session === null) return null;
+    const intent = session.setup_intent;
+    const saved = intent !== null && typeof intent !== 'string' && intent.status === 'succeeded';
+    return {
+      id: session.id,
+      status: session.status ?? 'open',
+      customerId: idOf(session.customer),
+      metadata: session.metadata ?? {},
+      setupIntentId: idOf(intent),
+      paymentMethodId: saved ? idOf(intent.payment_method) : null,
+    };
+  }
+
+  async detachPaymentMethod(paymentMethodId: string): Promise<void> {
+    const method = await missingAsNull(() => this.#stripe.paymentMethods.retrieve(paymentMethodId));
+    // Gone, or on no customer: it can't be charged already.
+    if (method === null || method.customer === null) return;
+    await this.#stripe.paymentMethods.detach(paymentMethodId).catch((error: unknown) => {
+      throw stripeFailure(error);
+    });
   }
 }
 

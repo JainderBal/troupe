@@ -12,6 +12,7 @@ import type { MembershipService } from '../services/memberships.js';
 import type { NotificationService } from '../services/notifications.js';
 import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
+import type { PledgeService } from '../services/pledges.js';
 import type { StripeEventService } from '../services/stripe-events.js';
 
 /** The services job handlers may call. The composition root builds them. */
@@ -31,4 +32,5 @@ export interface JobServices {
   readonly ledger: LedgerService;
   readonly reconciliations: ReconciliationService;
   readonly payoutAccounts: PayoutAccountService;
+  readonly pledges: PledgeService;
 }

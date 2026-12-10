@@ -22,6 +22,8 @@ import type { BriefService } from '../services/briefs.js';
 import type { LedgerService } from '../services/ledger.js';
 import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
+import type { CampaignService } from '../services/campaigns.js';
+import type { PledgeService } from '../services/pledges.js';
 import type { NoteService } from '../services/notes.js';
 import type { ReviewService } from '../services/reviews.js';
 import type { CheckService } from '../services/checks.js';
@@ -88,6 +90,8 @@ export interface HttpSettings {
   readonly agentRateLimit: { readonly limit: number; readonly windowMs: number };
   /** Limit per client address on the public project page (#92), which anyone can open. */
   readonly pageRateLimit: { readonly limit: number; readonly windowMs: number };
+  /** Limit per client address on opening pledges (#97), each a customer and Checkout in Stripe. */
+  readonly pledgeRateLimit: { readonly limit: number; readonly windowMs: number };
   /** `Idempotency-Key`: how long responses are replayed, and how long a running request holds its key. */
   readonly idempotency: { readonly ttlMs: number; readonly leaseMs: number };
 }
@@ -142,6 +146,10 @@ export interface HttpDeps {
   readonly ledger: LedgerService;
   readonly reconciliations: ReconciliationService;
   readonly payoutAccounts: PayoutAccountService;
+  /** The project's all-or-nothing campaign (#97), for the people in it. */
+  readonly campaigns: CampaignService;
+  /** Backers' pledges, through a page's link, and their own link to them. */
+  readonly pledges: PledgeService;
   readonly ops: OpsService;
   readonly chat: ChatService;
   readonly reads: ReadService;

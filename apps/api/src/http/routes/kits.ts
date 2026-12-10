@@ -117,6 +117,9 @@ const KitSchema = z
         applications: z.number().int().openapi({
           description: 'Applications made through the member’s link, whatever became of them.',
         }),
+        backers: z.number().int().openapi({
+          description: 'Active pledges to the project’s campaign that came through the link (#97).',
+        }),
       })
       .openapi({ description: 'What the member’s link brought in so far.' }),
     releaseDate: IsoDate.nullable().openapi({

@@ -73,7 +73,7 @@ describe.each(ERAS)('the pitch and release kit, %s era', (era) => {
         pitchCaption: text(DEFAULT_KIT_TEXTS.pitchCaption),
         releaseCaption: text(DEFAULT_KIT_TEXTS.releaseCaption),
       },
-      counts: { visits: 0, applications: 0 },
+      counts: { visits: 0, applications: 0, backers: 0 },
       releaseDate: null,
       releasePostUrl: null,
       releasePostedAt: null,

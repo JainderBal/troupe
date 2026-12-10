@@ -192,6 +192,43 @@ export interface TermsRules {
   readonly newKey: () => string;
   /** Whose idea the project is when the terms name nobody: a member of it. */
   readonly defaultConceptOwnerId: string;
+  /** What a launched campaign holds the terms to (#97); none before one launches. */
+  readonly lock?: TermsLock | null;
+}
+
+/**
+ * What a launched campaign (#97) holds every later version of the terms to: backers pledged in
+ * its currency, and its pledges count under its source, which stays one paid through Troupe.
+ */
+export interface TermsLock {
+  readonly currency: Currency;
+  readonly sourceKey: string;
+}
+
+/** The ways terms break a lock, as field errors: none when they keep to it. */
+export function lockBreaks(
+  terms: Pick<Terms, 'currency' | 'sources'>,
+  lock: TermsLock,
+): FieldError[] {
+  const errors: FieldError[] = [];
+  if (terms.currency !== lock.currency) {
+    errors.push({
+      path: 'currency',
+      code: 'currency_locked',
+      message: `Backers pledged in ${lock.currency.toUpperCase()}, so the terms keep it.`,
+    });
+  }
+  const source = terms.sources.find(({ key }) => key === lock.sourceKey);
+  if (source?.kind !== 'through_troupe') {
+    errors.push({
+      path: 'sources',
+      code: 'source_locked',
+      message:
+        'The campaign counts its pledges under one of the sources paid through Troupe, so the ' +
+        'terms keep it, paid through Troupe.',
+    });
+  }
+  return errors;
 }
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -255,6 +292,13 @@ export function parseTerms(input: TermsInput, rules: TermsRules): Terms {
   const split = parseSplit(input.split, members, errors);
   const currency = parseTermsCurrency(input.currency, errors);
   const sources = parseSources(input.sources, members, rules, errors);
+  if (rules.lock !== undefined && rules.lock !== null) {
+    // A currency that isn't supported has its own error already.
+    const currencyChecked = !errors.some(({ path }) => path === 'currency');
+    for (const error of lockBreaks({ currency, sources }, rules.lock)) {
+      if (error.path !== 'currency' || currencyChecked) errors.push(error);
+    }
+  }
   const conceptOwnerId = input.conceptOwnerId ?? rules.defaultConceptOwnerId;
   if (!members.has(conceptOwnerId)) {
     errors.push({

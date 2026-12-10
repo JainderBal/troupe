@@ -8,6 +8,7 @@ import type { OutboxEvent } from '../repositories/outbox.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
+import { BACKING_SOURCE, campaignInput, launchCampaign } from '../testing/campaigns.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import type { ProposeInput } from './terms.js';
@@ -464,6 +465,42 @@ describe('TermsService', () => {
         split: draft.split,
         currency: 'cad',
       });
+    });
+
+    it("holds new terms to a launched campaign's currency and its source (#97)", async () => {
+      const first = await memory.terms.propose(ada, project.id, {
+        deliverables: [],
+        split: split([ada, 5_000], [grace, 5_000]),
+        sources: [BACKING_SOURCE],
+      });
+      await memory.terms.accept(grace, project.id, first.version);
+      await memory.lifecycle.activate(ada, project.id);
+      await launchCampaign(memory, ada, project.id, campaignInput(clock.now()));
+      const [backing] = (await memory.agreementRepository.current(project.id))!.sources;
+
+      const broken: unknown = await memory.terms
+        .propose(grace, project.id, {
+          deliverables: [],
+          split: split([ada, 5_000], [grace, 5_000]),
+          currency: 'cad',
+          sources: [{ label: 'Sales', kind: 'through_troupe' }],
+        })
+        .catch((error: unknown) => error);
+
+      expect(broken).toBeInstanceOf(Validation);
+      expect((broken as Validation).fieldErrors.map(({ path, code }) => [path, code])).toEqual([
+        ['currency', 'currency_locked'],
+        ['sources', 'source_locked'],
+      ]);
+      // Keeping both, the rest may change.
+      expect(
+        await memory.terms.propose(grace, project.id, {
+          basedOnVersion: first.version,
+          deliverables: [],
+          split: split([ada, 6_000], [grace, 4_000]),
+          sources: [{ key: backing!.key, label: 'Backers', kind: 'through_troupe' }],
+        }),
+      ).toMatchObject({ version: 2, currency: 'usd' });
     });
 
     it('keeps the draft from people outside the project', async () => {

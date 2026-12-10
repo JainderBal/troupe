@@ -130,3 +130,44 @@ describe('StripePayments against stripe-mock: connected accounts', () => {
     expect(dashboard.expiresAt).toBeNull();
   });
 });
+
+describe('StripePayments against stripe-mock: backers (#97)', () => {
+  const metadata = { troupe_project_id: '00000000-0000-7000-8000-0000000000d1' };
+
+  it("makes a backer's customer, and opens a setup-mode Checkout for it", async () => {
+    const customer = await payments.createCustomer({
+      email: 'fan@example.com',
+      metadata,
+      idempotencyKey: 'pledge:customer:stripe-mock',
+    });
+    const checkout = await payments.createSetupCheckout({
+      customerId: customer.id,
+      currency: 'usd',
+      successUrl: 'https://app.example.com/p/token?pledged=1',
+      cancelUrl: 'https://app.example.com/p/token',
+      expiresAt: new Date(Date.now() + 31 * 60_000),
+      metadata,
+      idempotencyKey: 'pledge:checkout:stripe-mock',
+    });
+
+    expect(customer.id).toMatch(/^cus_/);
+    expect(checkout.id).toMatch(/^cs_/);
+    expect(new URL(checkout.url).protocol).toBe('https:');
+    expect(checkout.expiresAt).toBeInstanceOf(Date);
+  });
+
+  it('reads a Checkout back, with its SetupIntent', async () => {
+    const checkout = await payments.retrieveSetupCheckout('cs_test_1Q2w3E4r5T6y7U8i');
+
+    expect(checkout?.id).toMatch(/^cs_/);
+    expect(typeof checkout?.status).toBe('string');
+    expect(checkout?.metadata).toBeTypeOf('object');
+    expect(checkout?.setupIntentId ?? null).toSatisfy(
+      (id: string | null) => id === null || id.startsWith('seti_'),
+    );
+  });
+
+  it('takes a saved card off its customer', async () => {
+    await expect(payments.detachPaymentMethod('pm_1Q2w3E4r5T6y7U8i')).resolves.toBeUndefined();
+  });
+});

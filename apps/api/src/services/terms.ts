@@ -18,11 +18,13 @@ import {
   type TermsInput,
   type TermsProposal,
 } from '../domain/terms.js';
+import { campaignLock } from '../domain/campaigns.js';
 import type { EventActor } from '../domain/events.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { CampaignRepository } from '../repositories/campaigns.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { RoleRepository } from '../repositories/roles.js';
 import type { TermsRepository } from '../repositories/terms.js';
@@ -41,6 +43,8 @@ export interface TermsServiceDeps {
   readonly events: EventRecorder;
   /** Freezes accepted terms into the project's next agreement (#17). */
   readonly agreements: AgreementRecorder;
+  /** A launched campaign holds new terms to its currency and its source (#97). */
+  readonly campaigns: CampaignRepository;
   readonly ids: IdGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -119,6 +123,7 @@ export class TermsService {
         knownSourceKeys: new Set(base?.sources.map(({ key }) => key) ?? []),
         newKey: () => ids.next(),
         defaultConceptOwnerId: conceptOwner(project.createdBy, memberIds, actor.userId),
+        lock: campaignLock(await this.#deps.campaigns.byProject(projectId)),
       });
 
       const now = clock.now();

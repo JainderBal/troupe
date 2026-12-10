@@ -1,3 +1,4 @@
+import { type PageCampaign, pageCampaign } from '../domain/campaigns.js';
 import { parseRefCode } from '../domain/memberships.js';
 import type { Project } from '../domain/projects.js';
 import {
@@ -9,7 +10,9 @@ import {
 } from '../domain/public-pages.js';
 import { localTime } from '../domain/timezones.js';
 import type { Clock } from '../ports/clock.js';
+import type { CampaignRepository } from '../repositories/campaigns.js';
 import type { PageVisitRepository } from '../repositories/page-visits.js';
+import type { PledgeRepository } from '../repositories/pledges.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 import type { RoleRepository } from '../repositories/roles.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
@@ -21,6 +24,9 @@ export interface PublicPageServiceDeps {
   readonly memberships: MembershipRepository;
   readonly roles: RoleRepository;
   readonly visits: PageVisitRepository;
+  /** The live campaign (#97), and what its pledges add up to. */
+  readonly campaigns: CampaignRepository;
+  readonly pledges: PledgeRepository;
   readonly clock: Clock;
 }
 
@@ -60,14 +66,27 @@ export class PublicPageService {
     const { projects, memberships, roles } = this.#deps;
     const project = isPageToken(token) ? await projects.getByPageToken(token) : null;
     if (project?.pageStatus !== 'open') throw pageNotFound();
-    const [members, projectRoles] = await Promise.all([
+    const [members, projectRoles, campaign] = await Promise.all([
       memberships.list(project.id),
       roles.list(project.id),
+      this.#campaign(project.id),
     ]);
     if (!members.some(({ user }) => user.id === visitor.userId)) {
       await this.#count(project, visitor);
     }
-    return publicPage(project, members, projectRoles);
+    return publicPage(project, members, projectRoles, campaign);
+  }
+
+  /** The project's live campaign, with its progress; null for none, or only a draft. */
+  async #campaign(projectId: string): Promise<PageCampaign | null> {
+    const { campaigns, pledges, clock } = this.#deps;
+    const campaign = await campaigns.byProject(projectId);
+    if (campaign?.status !== 'live') return null;
+    const [totals, held] = await Promise.all([
+      pledges.totals(campaign.id),
+      pledges.held(campaign.id, clock.now()),
+    ]);
+    return pageCampaign(campaign, totals, held);
   }
 
   async #count(project: Project, visitor: Visitor): Promise<void> {

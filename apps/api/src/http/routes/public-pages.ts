@@ -1,5 +1,7 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import type { MiddlewareHandler } from 'hono';
+import { CAMPAIGN_STATUSES, type PageCampaign } from '../../domain/campaigns.js';
+import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import type { PublicPage } from '../../domain/public-pages.js';
 import type { PublicPageService } from '../../services/public-pages.js';
 import { clientAddress } from '../middleware/rate-limit.js';
@@ -36,6 +38,46 @@ const PageRoleSchema = z
   })
   .openapi('PageRole', { description: 'An open role, as applicants read it.' });
 
+const PageRewardSchema = z
+  .object({
+    id: z.uuid().openapi({ description: 'The reward, for pledging to it.' }),
+    title: z.string().openapi({ example: 'Your name in the credits' }),
+    description: z.string().nullable(),
+    minimumCents: z.number().int().openapi({
+      description: 'The least a pledge for it takes, in cents.',
+      example: 2500,
+    }),
+    limit: z.number().int().nullable().openapi({
+      description: 'How many backers it takes at most; null for no limit.',
+    }),
+    left: z.number().int().nullable().openapi({
+      description: 'How many of those are still free; null for a reward without a limit.',
+    }),
+  })
+  .openapi('PageReward', { description: 'A reward backers can choose, as the page shows it.' });
+
+const PageCampaignSchema = z
+  .object({
+    status: z.enum(CAMPAIGN_STATUSES),
+    goalCents: z.number().int().openapi({
+      description: 'What pledges must reach by the deadline for any card to be charged.',
+      example: 500_000,
+    }),
+    currency: z.enum(SUPPORTED_CURRENCIES).openapi({ example: 'usd' }),
+    pledgedCents: z.number().int().openapi({ description: 'What active pledges add up to.' }),
+    backers: z.number().int().openapi({ description: 'How many active pledges there are.' }),
+    deadline: z.iso.datetime().openapi({ description: 'When the campaign ends.' }),
+    pledgesCloseAt: z.iso.datetime().openapi({
+      description: 'When new pledges stop: an hour before the deadline.',
+    }),
+    rewards: z.array(PageRewardSchema).openapi({ description: 'In the order the owners set.' }),
+  })
+  .openapi('PageCampaign', {
+    description:
+      "The project's campaign (#97), all or nothing: backers save a card, and it is charged " +
+      'only if pledges reach the goal by the deadline.',
+  });
+
 const PublicPageSchema = z
   .object({
     title: z.string().openapi({ example: 'Night Market' }),
@@ -54,6 +96,9 @@ const PublicPageSchema = z
     roles: z
       .array(PageRoleSchema)
       .openapi({ description: "The open roles, in the project's order." }),
+    campaign: PageCampaignSchema.nullable().openapi({
+      description: 'Its live campaign, with its progress; null when it has none.',
+    }),
   })
   .openapi('PublicPage', {
     description:
@@ -61,7 +106,7 @@ const PublicPageSchema = z
       'and the members who chose to be on it, and nothing from inside the project.',
   });
 
-const PageParamsSchema = z.object({
+export const PageParamsSchema = z.object({
   token: z
     .string()
     .openapi({ param: { name: 'token', in: 'path' }, description: "From the page's link." }),
@@ -104,12 +149,21 @@ const viewPage = createRoute({
  * What every answer from a public page carries, a 404 or a 429 too: search engines leave it out,
  * nothing keeps a copy, and links on it don't pass its address on.
  */
-function pageHeaders(): MiddlewareHandler<AppEnv> {
+export function pageHeaders(): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     await next();
     c.res.headers.set('X-Robots-Tag', 'noindex, nofollow');
     c.res.headers.set('Referrer-Policy', 'no-referrer');
     c.res.headers.set('Cache-Control', 'no-store');
+  };
+}
+
+function toPageCampaign(campaign: PageCampaign): z.infer<typeof PageCampaignSchema> {
+  return {
+    ...campaign,
+    deadline: campaign.deadline.toISOString(),
+    pledgesCloseAt: campaign.pledgesCloseAt.toISOString(),
+    rewards: campaign.rewards.map((reward) => ({ ...reward })),
   };
 }
 
@@ -121,6 +175,7 @@ function toPage(page: PublicPage): z.infer<typeof PublicPageSchema> {
     owners: [...page.owners],
     members: [...page.members],
     roles: page.roles.map((role) => ({ ...role, questions: [...role.questions] })),
+    campaign: page.campaign === null ? null : toPageCampaign(page.campaign),
   };
 }
 

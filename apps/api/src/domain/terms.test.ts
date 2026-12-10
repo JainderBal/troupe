@@ -10,6 +10,7 @@ import {
   defaultSource,
   diffTerms,
   isIsoDate,
+  lockBreaks,
   MAX_DELIVERABLES,
   MAX_SOURCES,
   parseTerms,
@@ -376,6 +377,36 @@ describe('parseTerms', () => {
         parseTerms(input({ startDate: '2026-05-01', endDate: '2026-04-30' }), rules()),
       ),
     ).toEqual([['endDate', 'end_before_start']]);
+  });
+});
+
+describe('the lock a launched campaign puts on the terms', () => {
+  const lock = { currency: 'usd' as const, sourceKey: 'backing' };
+  const backing = { key: 'backing', label: 'Backing', kind: 'through_troupe' as const };
+  const locked = (overrides: Partial<TermsInput>) =>
+    parseTerms(input({ currency: 'usd', sources: [backing], ...overrides }), rules({ lock }));
+
+  it('keeps terms in its currency that keep its source paid through Troupe', () => {
+    expect(locked({}).sources).toEqual([{ ...backing, receiverId: null }]);
+    expect(lockBreaks({ currency: 'usd', sources: locked({}).sources }, lock)).toEqual([]);
+  });
+
+  it('refuses another currency, and dropping the source or paying it another way', () => {
+    expect(problems(() => locked({ currency: 'eur' }))).toEqual([['currency', 'currency_locked']]);
+    expect(problems(() => locked({ sources: [] }))).toEqual([['sources', 'source_locked']]);
+    expect(problems(() => locked({ sources: [{ ...backing, kind: 'kept' }] }))).toEqual([
+      ['sources', 'source_locked'],
+    ]);
+  });
+
+  it("says nothing of the lock's currency for one Troupe doesn't take", () => {
+    expect(problems(() => locked({ currency: 'jpy' }))).toEqual([
+      ['currency', 'unsupported_currency'],
+    ]);
+  });
+
+  it('holds nothing without a lock', () => {
+    expect(parseTerms(input({ currency: 'eur' }), rules({ lock: null })).currency).toBe('eur');
   });
 });
 
