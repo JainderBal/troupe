@@ -17,6 +17,7 @@ import type { NotificationService } from '../services/notifications.js';
 import type { OfferService } from '../services/offers.js';
 import type { SettleUpService } from '../services/settle-ups.js';
 import type { CreditService } from '../services/credits.js';
+import type { SecurityEventService } from '../services/security-events.js';
 import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
 import type { PayoutService } from '../services/payouts.js';
@@ -49,4 +50,5 @@ export interface JobServices {
   readonly offers: OfferService;
   readonly settleUps: SettleUpService;
   readonly credits: CreditService;
+  readonly securityEvents: SecurityEventService;
 }
