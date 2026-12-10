@@ -127,6 +127,11 @@ export const POLICY = {
   // one beyond the daily brief, within the project's daily quota. Agents may not: a brief may cost
   // Troupe a model call.
   'brief.create': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
+  // Money (#39): everyone who works in the project reads what came in and what it holds, but only
+  // owners see who paid. Owners compare the ledger with Stripe on demand, still once the project
+  // is done, when income can still arrive. Agents may not, for now (#41).
+  'money.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
+  'money.reconcile': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
