@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import { check, index, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { ApplicationStatus } from '../../../domain/applications.js';
+import type { ActorChannel } from '../../../domain/users.js';
 import { versionColumn } from '../columns.js';
 import { projectMembers } from './members.js';
 import { projects } from './projects.js';
@@ -67,5 +68,36 @@ export const applications = pgTable(
     ),
     check('applications_answers_check', sql`cardinality(${table.answers}) <= 5`),
     check('applications_sample_links_check', sql`cardinality(${table.sampleLinks}) <= 5`),
+  ],
+);
+
+/**
+ * Notes on applicants (#96), going with their application, and so with their project. Only the
+ * project's owners read them; a note is never changed.
+ */
+export const applicantNotes = pgTable(
+  'applicant_notes',
+  {
+    id: uuid().primaryKey(),
+    projectId: uuid()
+      .notNull()
+      .references(() => projects.id, { onDelete: 'cascade' }),
+    applicationId: uuid()
+      .notNull()
+      .references(() => applications.id, { onDelete: 'cascade' }),
+    authorId: uuid()
+      .notNull()
+      .references(() => users.id),
+    body: text().notNull(),
+    via: text().$type<ActorChannel>().notNull(),
+    createdAt: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    // An application's notes, newest first (read backwards), and the cascade from it.
+    index('applicant_notes_application_idx').on(table.applicationId, table.createdAt, table.id),
+    // What a deleted project takes with it.
+    index('applicant_notes_project_idx').on(table.projectId),
+    check('applicant_notes_via_check', sql`${table.via} in ('web', 'claude_code')`),
+    check('applicant_notes_body_check', sql`${table.body} <> ''`),
   ],
 );

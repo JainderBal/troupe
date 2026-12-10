@@ -6,7 +6,8 @@ import { MemoryTable } from './table.js';
 
 export const NOTES = 'task_notes';
 
-function olderThan(note: Note, position: TimePosition): boolean {
+/** Whether a note comes after `position` newest first: older, or as old with a lower id. */
+export function olderThan(note: Pick<Note, 'createdAt' | 'id'>, position: TimePosition): boolean {
   const time = note.createdAt.getTime() - position.createdAt.getTime();
   return time < 0 || (time === 0 && note.id < position.id);
 }

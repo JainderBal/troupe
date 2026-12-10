@@ -222,6 +222,17 @@ export class MemoryAssetRepository implements AssetRepository {
     );
   }
 
+  applicationFileCounts(applicationIds: readonly string[]): Promise<ReadonlyMap<string, number>> {
+    const wanted = new Set(applicationIds);
+    const counts = new Map<string, number>();
+    for (const { applicationId } of this.#applicationFiles(
+      (asset) => asset.applicationId !== null && wanted.has(asset.applicationId),
+    )) {
+      if (applicationId !== null) counts.set(applicationId, (counts.get(applicationId) ?? 0) + 1);
+    }
+    return Promise.resolve(counts);
+  }
+
   attachToApplication(
     application: Pick<Application, 'id' | 'projectId' | 'applicantId'>,
     ids: readonly string[],
