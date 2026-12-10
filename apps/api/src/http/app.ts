@@ -71,6 +71,7 @@ import { registerTaskProposalRoutes } from './routes/task-proposals.js';
 import { registerTaskRoutes } from './routes/tasks.js';
 import { registerAgreementRoutes } from './routes/agreements.js';
 import { registerWebhookRoutes } from './routes/webhooks.js';
+import { tracing } from './middleware/tracing.js';
 import { ProblemSchema } from './schemas.js';
 import type { AppEnv, HttpDeps } from './types.js';
 
@@ -95,6 +96,8 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
     },
   });
 
+  // First, so the request's span is current in everything after it, its log line included (#59).
+  app.use('*', tracing(deps.telemetry));
   app.use('*', requestContext(deps));
   app.use(
     '*',
@@ -293,6 +296,6 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   app.get(DOCS_PATH, Scalar({ url: OPENAPI_PATH, pageTitle: 'Troupe API' }));
 
   app.notFound(notFoundHandler());
-  app.onError(errorHandler(deps.logger));
+  app.onError(errorHandler(deps.logger, deps.errors));
   return app;
 }

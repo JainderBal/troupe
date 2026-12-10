@@ -1,7 +1,10 @@
+import type { FailedJobs } from '../domain/system-status.js';
 import type { Clock } from '../ports/clock.js';
+import { NO_ERROR_REPORTER, type ErrorReporter } from '../ports/error-reporter.js';
 import type { IdGenerator } from '../ports/ids.js';
 import {
   type EnqueueOptions,
+  type JobFailures,
   type JobHandler,
   type JobPayload,
   type JobQueue,
@@ -9,8 +12,9 @@ import {
   UnrecoverableJobError,
 } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
+import { NO_TELEMETRY, type Telemetry } from '../ports/telemetry.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
-import { logJobFailure } from './job-failures.js';
+import { type JobObservers, observeAttempt } from './job-runs.js';
 
 export type MemoryJobState = 'created' | 'retry' | 'active' | 'completed' | 'failed';
 
@@ -23,6 +27,10 @@ export interface MemoryJob {
   readonly attempts: number;
   readonly runAfter: Date;
   readonly lastError: string | null;
+  /** The `traceparent` of the work that enqueued it (#59), or null. */
+  readonly traceParent: string | null;
+  /** When it failed for good, while it is failed (#59). */
+  readonly failedAt: Date | null;
 }
 
 type MutableJob = { -readonly [K in keyof MemoryJob]: MemoryJob[K] };
@@ -42,6 +50,10 @@ export interface MemoryJobQueueOptions {
   readonly pollIntervalMs?: number;
   /** Jobs enqueued inside one of its units are added when the unit commits, and dropped if not. */
   readonly unitOfWork?: UnitOfWork;
+  /** Traces each attempt and counts it (#59). None by default. */
+  readonly telemetry?: Telemetry;
+  /** Where a job that failed for good is reported (#59). Nowhere by default. */
+  readonly errors?: ErrorReporter;
 }
 
 /**
@@ -55,8 +67,9 @@ export interface MemoryJobQueueOptions {
  * used twice in one unit is only caught then: both calls return an id, and the second job is
  * dropped.
  */
-export class MemoryJobQueue implements JobQueue {
+export class MemoryJobQueue implements JobQueue, JobFailures {
   readonly #options: MemoryJobQueueOptions;
+  readonly #observers: JobObservers;
   readonly #specs: ReadonlyMap<string, QueueSpec>;
   readonly #handlers = new Map<string, JobHandler>();
   readonly #jobs: MutableJob[] = [];
@@ -66,6 +79,11 @@ export class MemoryJobQueue implements JobQueue {
 
   constructor(options: MemoryJobQueueOptions) {
     this.#options = options;
+    this.#observers = {
+      logger: options.logger,
+      telemetry: options.telemetry ?? NO_TELEMETRY,
+      errors: options.errors ?? NO_ERROR_REPORTER,
+    };
     this.#specs = new Map(options.queues.map((spec) => [spec.name, spec]));
   }
 
@@ -83,6 +101,11 @@ export class MemoryJobQueue implements JobQueue {
         attempts: 0,
         runAfter: options.startAfter ?? this.#options.clock.now(),
         lastError: null,
+        failedAt: null,
+        traceParent:
+          options.traceParent === undefined
+            ? this.#observers.telemetry.traceParent()
+            : options.traceParent,
       };
       const { unitOfWork } = this.#options;
       if (unitOfWork?.isActive()) {
@@ -170,18 +193,20 @@ export class MemoryJobQueue implements JobQueue {
     job.attempts += 1;
     const attempt = { id: job.id, name: job.name, attempt: job.attempts };
     try {
-      await handler(structuredClone(job.payload), {
-        ...attempt,
-        signal: new AbortController().signal,
-      });
+      await observeAttempt(this.#observers, spec, attempt, job.traceParent, () =>
+        handler(structuredClone(job.payload), {
+          ...attempt,
+          signal: new AbortController().signal,
+        }),
+      );
       job.state = 'completed';
       return 'completed';
     } catch (error) {
       job.lastError = error instanceof Error ? error.message : String(error);
       const final = error instanceof UnrecoverableJobError || job.attempts >= spec.attempts;
-      logJobFailure(this.#options.logger, attempt, error, final);
       if (final) {
         job.state = 'failed';
+        job.failedAt = this.#options.clock.now();
         return 'failed';
       }
       job.state = 'retry';
@@ -189,6 +214,41 @@ export class MemoryJobQueue implements JobQueue {
       job.runAfter = new Date(this.#options.clock.now().getTime() + delayMs);
       return 'retried';
     }
+  }
+
+  failures(since: Date, limit: number): Promise<FailedJobs> {
+    return now(() => {
+      const failed = this.#jobs
+        .filter((job) => job.state === 'failed' && job.failedAt !== null && job.failedAt >= since)
+        .sort((a, b) => (b.failedAt?.getTime() ?? 0) - (a.failedAt?.getTime() ?? 0));
+      const counts = new Map<string, number>();
+      for (const job of failed) counts.set(job.name, (counts.get(job.name) ?? 0) + 1);
+      return {
+        total: failed.length,
+        byQueue: [...counts]
+          .map(([queue, count]) => ({ queue, failed: count }))
+          .sort((a, b) => b.failed - a.failed || (a.queue < b.queue ? -1 : 1)),
+        latest: failed.slice(0, limit).map((job) => ({
+          id: job.id,
+          queue: job.name,
+          failedAt: job.failedAt ?? this.#options.clock.now(),
+          error: job.lastError,
+        })),
+      };
+    });
+  }
+
+  /** Like pg-boss, gives a failed job one more attempt, due now. */
+  retry(id: string): Promise<boolean> {
+    return now(() => {
+      const job = this.#jobs.find((candidate) => candidate.id === id);
+      if (job?.state !== 'failed') return false;
+      job.state = 'retry';
+      job.failedAt = null;
+      job.attempts = this.#spec(job.name).attempts - 1;
+      job.runAfter = this.#options.clock.now();
+      return true;
+    });
   }
 
   #hasKey(name: string, key: string | null): boolean {

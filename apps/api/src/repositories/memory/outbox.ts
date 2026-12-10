@@ -2,6 +2,7 @@ import { type DomainEvent, type StreamPosition, streamsOf } from '../../domain/e
 import type {
   OutboxEvent,
   OutboxRepository,
+  PendingEvents,
   ProcessedEventRepository,
   StreamEntry,
 } from '../outbox.js';
@@ -12,6 +13,7 @@ interface EventRow extends DomainEvent {
   readonly position: number;
   readonly sequencedAt: Date | null;
   readonly relayedAt: Date | null;
+  readonly traceParent: string | null;
 }
 
 interface StreamEventRow {
@@ -46,7 +48,7 @@ export class MemoryOutboxRepository implements OutboxRepository {
     this.#listeners.push(listener);
   }
 
-  append(events: readonly DomainEvent[]): Promise<void> {
+  append(events: readonly DomainEvent[], traceParent: string | null = null): Promise<void> {
     if (!this.#uow.isActive()) {
       return Promise.reject(new UnitOfWorkRequiredError('OutboxRepository.append'));
     }
@@ -56,7 +58,7 @@ export class MemoryOutboxRepository implements OutboxRepository {
       position += 1;
       rows.set(
         event.id,
-        structuredClone({ ...event, position, sequencedAt: null, relayedAt: null }),
+        structuredClone({ ...event, position, sequencedAt: null, relayedAt: null, traceParent }),
       );
     }
     for (const listener of this.#listeners) listener();
@@ -130,6 +132,15 @@ export class MemoryOutboxRepository implements OutboxRepository {
     return Promise.resolve(purged);
   }
 
+  pending(): Promise<PendingEvents> {
+    const waiting = [...this.#events().values()].filter((row) => row.relayedAt === null);
+    const oldest = Math.min(...waiting.map((row) => row.occurredAt.getTime()));
+    return Promise.resolve({
+      count: waiting.length,
+      oldestAt: waiting.length === 0 ? null : new Date(oldest),
+    });
+  }
+
   #events(): Map<string, EventRow> {
     return this.#store.table<EventRow>('outbox_events');
   }
@@ -148,7 +159,12 @@ export class MemoryOutboxRepository implements OutboxRepository {
     const positions: StreamPosition[] = [...this.#streamEvents().values()]
       .filter((entry) => entry.eventId === row.id)
       .map(({ stream, sequence }) => ({ stream, sequence }));
-    return structuredClone({ ...domainEvent(row), positions, relayedAt: row.relayedAt });
+    return structuredClone({
+      ...domainEvent(row),
+      positions,
+      relayedAt: row.relayedAt,
+      traceParent: row.traceParent,
+    });
   }
 }
 
@@ -170,6 +186,10 @@ export class MemoryProcessedEventRepository implements ProcessedEventRepository 
     if (rows.has(id)) return Promise.resolve(false);
     rows.set(id, { consumer, eventId, processedAt: new Date(at) });
     return Promise.resolve(true);
+  }
+
+  isProcessed(consumer: string, eventId: string): Promise<boolean> {
+    return Promise.resolve(this.#rows().has(JSON.stringify([consumer, eventId])));
   }
 
   purgeBefore(before: Date): Promise<number> {

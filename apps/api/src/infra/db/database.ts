@@ -2,7 +2,9 @@ import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
 import type { HealthCheck } from '../../ports/health.js';
 import type { Logger } from '../../ports/logger.js';
+import type { Telemetry } from '../../ports/telemetry.js';
 import * as schema from './schema/index.js';
+import { tracedClient } from './traced-client.js';
 
 export type Schema = typeof schema;
 /** Drizzle over the pool; `$client` is the pool itself, where units check out connections. */
@@ -14,6 +16,8 @@ export interface PostgresDatabaseOptions {
   readonly logger: Logger;
   readonly maxConnections?: number;
   readonly applicationName?: string;
+  /** Traces the queries made inside a span, a request's or a job's (#59); none by default. */
+  readonly telemetry?: Telemetry;
 }
 
 export interface PostgresDatabase {
@@ -31,6 +35,7 @@ export function createPostgresDatabase(options: PostgresDatabaseOptions): Postgr
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 5_000,
     application_name: options.applicationName ?? 'troupe-api',
+    ...(options.telemetry === undefined ? {} : { Client: tracedClient(options.telemetry) }),
   });
   // An idle client can lose its connection (database restart, network blip). Without a listener
   // the error would crash the process; the pool replaces the client on the next checkout.

@@ -2,7 +2,9 @@ import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { IdGenerator } from '../ports/ids.js';
+import type { ErrorReporter } from '../ports/error-reporter.js';
 import type { Logger } from '../ports/logger.js';
+import type { Telemetry } from '../ports/telemetry.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
 import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { ActivityService } from '../services/activity.js';
@@ -130,6 +132,10 @@ export interface HttpDeps {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly logger: Logger;
+  /** Traces every request and times it (#59). */
+  readonly telemetry: Telemetry;
+  /** Where an unexpected error is reported (#59). */
+  readonly errors: ErrorReporter;
   readonly idempotencyStore: IdempotencyStore;
   readonly rateLimitStore: RateLimitStore;
   readonly readiness: ReadinessService;

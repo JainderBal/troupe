@@ -1,0 +1,2 @@
+ALTER TABLE "outbox_events" ADD COLUMN "trace_parent" text;--> statement-breakpoint
+ALTER TABLE "outbox_events" ADD CONSTRAINT "outbox_events_trace_parent_check" CHECK ("outbox_events"."trace_parent" ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$');

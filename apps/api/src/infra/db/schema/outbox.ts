@@ -17,7 +17,9 @@ import type { Audience, EventChannel, EventPayload } from '../../../domain/event
 /**
  * The transactional outbox (#8): one row per domain event, inserted in the same transaction as
  * the change it describes. `position` orders events by insert; the relay numbers them in their
- * streams (`sequenced_at`), hands them to consumers, then sets `relayed_at`.
+ * streams (`sequenced_at`), hands them to consumers, then sets `relayed_at`. `trace_parent` is the
+ * W3C `traceparent` of the request that recorded it, when traces are on, so the jobs delivering it
+ * join that request's trace (#59).
  */
 export const outboxEvents = pgTable(
   'outbox_events',
@@ -33,6 +35,7 @@ export const outboxEvents = pgTable(
     occurredAt: timestamp({ withTimezone: true }).notNull(),
     sequencedAt: timestamp({ withTimezone: true }),
     relayedAt: timestamp({ withTimezone: true }),
+    traceParent: text(),
   },
   (table) => [
     index('outbox_events_pending_idx')
@@ -40,6 +43,10 @@ export const outboxEvents = pgTable(
       .where(sql`${table.relayedAt} is null`),
     index('outbox_events_relayed_at_idx').on(table.relayedAt),
     check('outbox_events_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
+    check(
+      'outbox_events_trace_parent_check',
+      sql`${table.traceParent} ~ '^00-[0-9a-f]{32}-[0-9a-f]{16}-[0-9a-f]{2}$'`,
+    ),
   ],
 );
 
