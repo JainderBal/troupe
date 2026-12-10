@@ -51,7 +51,7 @@ export const SplitLineSchema = z
   ])
   .openapi('SplitLine', { description: PAY_DESCRIPTION });
 
-const MemberPaySchema = z
+export const MemberPaySchema = z
   .discriminatedUnion('kind', [
     z.object({ kind: z.literal('share'), bps: z.int() }),
     z.object({ kind: z.literal('fixed'), cents: z.int() }),

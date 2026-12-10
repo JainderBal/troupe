@@ -11200,6 +11200,272 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/money": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's money page
+         * @description What came in from each source, what the project's costs took, what each member has earned, what was sent and what is still held, and what the next payout would pay, worked out from the ledger when read (#41). Everyone who works in the project sees the same numbers, and none names a backer or a buyer. `from` and `to` narrow what moved money: income, fees, refunds and disputes, shares of costs paid in and released, transfers sent and reversed, payouts approved and refunds taken back of them, and payouts listed by when they were proposed. What's held, owed and pledged, and the next payout, are as they stand now.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Money that moved at or after this time. */
+                    from?: string;
+                    /** @description Money that moved before this time. */
+                    to?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The project's money, by currency. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MoneySummary"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/money.csv": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's money page as a CSV file
+         * @description The money page, a row per figure: `currency,section,item,person,handle,metric,value`, amounts in units of their currency, such as `1030.00`. Any text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return has an apostrophe in front, so a spreadsheet never runs it as a formula. `from` and `to` narrow what moved money: income, fees, refunds and disputes, shares of costs paid in and released, transfers sent and reversed, payouts approved and refunds taken back of them, and payouts listed by when they were proposed. What's held, owed and pledged, and the next payout, are as they stand now.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Money that moved at or after this time. */
+                    from?: string;
+                    /** @description Money that moved before this time. */
+                    to?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The CSV file, as an attachment. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "text/csv": string;
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/earnings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Your earnings
+         * @description Your own money in every project whose payouts paid you, those you left included, and in all, by currency, as each project's money page has it. Never for an agent.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Your earnings. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Earnings"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/income": {
         parameters: {
             query?: never;
@@ -22223,6 +22489,255 @@ export interface components {
              */
             briefId: string;
         };
+        MoneySummary: {
+            /** Format: uuid */
+            projectId: string;
+            /** Format: date-time */
+            from: string | null;
+            /** Format: date-time */
+            to: string | null;
+            sources: components["schemas"]["MoneySource"][];
+            /** @description The terms' currency first, then any other money moved in. */
+            currencies: components["schemas"]["CurrencyMoney"][];
+            /** @description Everyone the page names. */
+            people: {
+                /** Format: uuid */
+                userId: string;
+                displayName: string;
+                handle: string | null;
+            }[];
+        };
+        /** @description A source of the terms in force, one only older versions name, or a key income counts under that no version names. */
+        MoneySource: {
+            key: string;
+            /** @description As the terms name it; the key for an unknown one. */
+            label: string;
+            /**
+             * @description Null for a key no version of the terms names. A `kept` source's money stays with each member, where Troupe never sees it: its numbers are only what was paid in through Troupe under it, usually none.
+             * @enum {string|null}
+             */
+            kind: "through_troupe" | "kept" | "settled_up" | null;
+        };
+        CurrencyMoney: {
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            income: components["schemas"]["IncomeMoney"];
+            /** @description The campaign, now; null without one in this currency. */
+            backing: {
+                backers: number;
+                /** @description What standing pledges add up to now, those collected included. */
+                pledgedCents: number;
+            } | null;
+            costs: components["schemas"]["CostMoney"];
+            held: components["schemas"]["HeldMoney"];
+            /** @description What payouts paid out of shares and fixed amounts, less refunds since: members' `earnedCents` add up to it. */
+            paidOutCents: number;
+            /** @description Newest first. */
+            payouts: components["schemas"]["MoneyPayout"][];
+            /** @description What a payout would pay now, worked out as Troupe proposes one; null with nothing to pay out, or while a payout waits for approval, which `payouts` has. Paying it still needs everyone's approval. */
+            preview: components["schemas"]["Statement"] | null;
+            /** @description Everyone who works in the project, in the order they joined, then anyone else money moved for, such as someone who left. */
+            members: components["schemas"]["MemberMoney"][];
+        };
+        IncomeMoney: {
+            total: components["schemas"]["MoneyFlow"];
+            byKind: {
+                pledge: components["schemas"]["MoneyFlow"];
+                sale: components["schemas"]["MoneyFlow"];
+                settle_up: components["schemas"]["MoneyFlow"];
+            };
+            /** @description Each source in the order of the summary's `sources`. */
+            bySource: (components["schemas"]["MoneyFlow"] & {
+                key: string;
+            })[];
+        };
+        /** @description Money paid in and what became of it, to the cent the ledger holds. */
+        MoneyFlow: {
+            /** @description How many payments: one per payer's payment. */
+            payments: number;
+            /** @description What payers paid. */
+            grossCents: number;
+            /** @description What Stripe kept: the payments' fees, and those of their refunds and disputes. */
+            feeCents: number;
+            /** @description What went back to payers, less refunds that failed. */
+            refundedCents: number;
+            /** @description What disputes took, less what they gave back. */
+            disputedCents: number;
+            /** @description What is left: the gross less all of the above. */
+            netCents: number;
+        };
+        CostMoney: {
+            /** @description Costs everyone approved that go ahead. */
+            approved: number;
+            approvedCents: number;
+            paidIn: components["schemas"]["MoneyFlow"] & unknown;
+            /** @description What went to the costs' buyers. */
+            releasedCents: number;
+            /** @description What payouts sent people to repay their shares of costs. */
+            repaidCents: number;
+            /** @description Cost money held now: paid in, not released or refunded yet. */
+            heldCents: number;
+        };
+        HeldMoney: {
+            /** @description Everything the project holds now. */
+            totalCents: number;
+            /** @description Of which, cost money. */
+            costsCents: number;
+            /** @description Of which, approved transfers not sent yet. */
+            waitingCents: number;
+            /** @description Of which, what the next payout would pay out. */
+            toPayOutCents: number;
+        };
+        /** @description A payout as the money page lists it: `GET …/payouts/{payoutId}` has the rest. */
+        MoneyPayout: {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            /** @enum {string} */
+            status: "proposed" | "approved" | "paying" | "paid" | "declined";
+            statementVersion: number;
+            /** @description What its statement pays out, held lines included. */
+            heldCents: number;
+            /** @description What its lines pay people: all but `held`. */
+            paidOutCents: number;
+            lines: components["schemas"]["StatementLine"][];
+            payees: components["schemas"]["Payee"][];
+            /**
+             * Format: uuid
+             * @description Null when Troupe proposed it.
+             */
+            proposedBy: string | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            approvedAt: string | null;
+            /** Format: date-time */
+            declinedAt: string | null;
+            /** Format: date-time */
+            paidAt: string | null;
+        };
+        /** @description Where some of the money goes, in the order the terms pay it: `cost_repaid`, what a member paid of an approved cost, when the terms repay costs first; `fixed`, a fixed amount, as far as it is earned and not paid already; `share`, a member's share of what is left, by the agreement version the income was paid under, as far as their approved work earned it; and `held`, what nobody earned yet, which stays for a later payout. Stripe's fees were taken from each payment already. */
+        StatementLine: {
+            /** @enum {string} */
+            kind: "cost_repaid";
+            /** Format: uuid */
+            userId: string;
+            /** Format: uuid */
+            costId: string;
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "fixed";
+            /** Format: uuid */
+            userId: string;
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "share";
+            /** Format: uuid */
+            userId: string;
+            agreementVersion: number;
+            cents: number;
+        } | {
+            /** @enum {string} */
+            kind: "held";
+            agreementVersion: number;
+            cents: number;
+        };
+        Payee: {
+            /** Format: uuid */
+            userId: string;
+            /** @description Everything their lines give them. */
+            grossCents: number;
+            /** @description What it keeps back of what they owe the project, after a refund took back more than Stripe could reverse of an earlier transfer. */
+            recoveredCents: number;
+            /** @description What their transfer sends. */
+            transferCents: number;
+            /** @description Of the transfer, what repays them for costs they paid. */
+            costRepaidCents: number;
+        };
+        Statement: {
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description What the project holds for paying out in this currency, after fees, refunds and what earlier payouts sent: its lines add up to it exactly. */
+            heldCents: number;
+            /** @description The income it pays out, oldest first; what `held` lines keep is not in it. */
+            income: components["schemas"]["StatementIncome"][];
+            lines: components["schemas"]["StatementLine"][];
+            /** @description What each person gets, in all. */
+            payees: components["schemas"]["Payee"][];
+        };
+        StatementIncome: {
+            /** Format: uuid */
+            incomeId: string;
+            /** @description The agreement in force when it was paid; null when none was. */
+            agreementVersion: number | null;
+            /** @description What this payout pays out of it. */
+            cents: number;
+        };
+        /** @description One person's money in the project, in one currency. */
+        MemberMoney: {
+            /** Format: uuid */
+            userId: string;
+            /** @description What the terms in force pay them; null when they are not in them. */
+            pay: {
+                /** @enum {string} */
+                kind: "share";
+                bps: number;
+            } | {
+                /** @enum {string} */
+                kind: "fixed";
+                cents: number;
+            } | {
+                /** @enum {string} */
+                kind: "credit";
+            } | null;
+            /** @description Their shares and fixed amounts in paid-out payouts, less what refunds took back since. */
+            earnedCents: number;
+            /** @description What payouts repaid them for their shares of costs, less refunds since. */
+            costsRepaidCents: number;
+            /** @description What Troupe's transfers sent them. */
+            sentCents: number;
+            /** @description What came back of those transfers after refunds. */
+            reversedCents: number;
+            /** @description Approved for them, and not sent yet. */
+            waitingCents: number;
+            /** @description What they owe the project after a refund Stripe couldn't take back from them: their next pay in it comes off it first. */
+            owedCents: number;
+            /** @description Their shares of costs whose money went to the buyer, the buyer's included. */
+            costsPaidCents: number;
+            /** @description The backers their link brought. */
+            backers: number;
+            /** @description What those backers paid. */
+            backedCents: number;
+            /** @description The buyers their link brought. */
+            buyers: number;
+            /** @description What those buyers paid. */
+            boughtCents: number;
+        };
+        Earnings: {
+            /** @description In all, by currency. */
+            totals: components["schemas"]["OwnMoney"][];
+            projects: {
+                project: {
+                    /** Format: uuid */
+                    id: string;
+                    title: string;
+                };
+                money: components["schemas"]["OwnMoney"][];
+            }[];
+        };
+        /** @description Your own money, in one currency, as `MemberMoney` has it. */
+        OwnMoney: {
+            /** @enum {string} */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            earnedCents: number;
+            costsRepaidCents: number;
+            sentCents: number;
+            reversedCents: number;
+            waitingCents: number;
+            owedCents: number;
+        };
         IncomePage: {
             items: components["schemas"]["Income"][];
             nextCursor: string | null;
@@ -23057,65 +23572,6 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
-        };
-        Statement: {
-            /** @enum {string} */
-            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
-            /** @description What the project holds for paying out in this currency, after fees, refunds and what earlier payouts sent: its lines add up to it exactly. */
-            heldCents: number;
-            /** @description The income it pays out, oldest first; what `held` lines keep is not in it. */
-            income: components["schemas"]["StatementIncome"][];
-            lines: components["schemas"]["StatementLine"][];
-            /** @description What each person gets, in all. */
-            payees: components["schemas"]["Payee"][];
-        };
-        StatementIncome: {
-            /** Format: uuid */
-            incomeId: string;
-            /** @description The agreement in force when it was paid; null when none was. */
-            agreementVersion: number | null;
-            /** @description What this payout pays out of it. */
-            cents: number;
-        };
-        /** @description Where some of the money goes, in the order the terms pay it: `cost_repaid`, what a member paid of an approved cost, when the terms repay costs first; `fixed`, a fixed amount, as far as it is earned and not paid already; `share`, a member's share of what is left, by the agreement version the income was paid under, as far as their approved work earned it; and `held`, what nobody earned yet, which stays for a later payout. Stripe's fees were taken from each payment already. */
-        StatementLine: {
-            /** @enum {string} */
-            kind: "cost_repaid";
-            /** Format: uuid */
-            userId: string;
-            /** Format: uuid */
-            costId: string;
-            cents: number;
-        } | {
-            /** @enum {string} */
-            kind: "fixed";
-            /** Format: uuid */
-            userId: string;
-            cents: number;
-        } | {
-            /** @enum {string} */
-            kind: "share";
-            /** Format: uuid */
-            userId: string;
-            agreementVersion: number;
-            cents: number;
-        } | {
-            /** @enum {string} */
-            kind: "held";
-            agreementVersion: number;
-            cents: number;
-        };
-        Payee: {
-            /** Format: uuid */
-            userId: string;
-            /** @description Everything their lines give them. */
-            grossCents: number;
-            /** @description What it keeps back of what they owe the project, after a refund took back more than Stripe could reverse of an earlier transfer. */
-            recoveredCents: number;
-            /** @description What their transfer sends. */
-            transferCents: number;
-            /** @description Of the transfer, what repays them for costs they paid. */
-            costRepaidCents: number;
         };
         PayoutApproval: {
             /** Format: uuid */
