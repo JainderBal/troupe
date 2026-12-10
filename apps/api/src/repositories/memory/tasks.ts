@@ -1,4 +1,5 @@
 import type { AgentSession } from '../../domain/agent-sessions.js';
+import type { Cost } from '../../domain/costs.js';
 import type { Membership, Project } from '../../domain/projects.js';
 import type { Note } from '../../domain/notes.js';
 import { titleKey, type TaskProposal } from '../../domain/task-proposals.js';
@@ -25,6 +26,7 @@ import {
   SUBMISSIONS,
 } from './submissions.js';
 import { MemoryTable } from './table.js';
+import { COSTS } from './costs.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 
 /** The memory table of each project's last task number (#28), keyed by project id. */
@@ -61,6 +63,7 @@ export class MemoryTaskRepository implements TaskRepository {
   /** Its notes go with it; a proposal it was made from lets go of it (#29). */
   readonly #notes: MemoryTable<Note>;
   readonly #proposals: MemoryTable<TaskProposal>;
+  readonly #costs: MemoryTable<Cost>;
   readonly #sessions: MemoryTable<AgentSession>;
   readonly #submissions: MemoryTable<{ readonly id: string; readonly taskId: string }>;
   /** What goes with a submission: its revisions, reviews (#34), escalations and checks (#35). */
@@ -82,6 +85,7 @@ export class MemoryTaskRepository implements TaskRepository {
     this.#assets = new MemoryAssetTables(store);
     this.#notes = new MemoryTable(store, NOTES);
     this.#proposals = new MemoryTable(store, TASK_PROPOSALS);
+    this.#costs = new MemoryTable(store, COSTS);
     this.#sessions = new MemoryTable(store, AGENT_SESSIONS);
     this.#submissions = new MemoryTable(store, SUBMISSIONS);
     this.#ofSubmissions = [
@@ -176,6 +180,10 @@ export class MemoryTaskRepository implements TaskRepository {
     }
     for (const proposal of this.#proposals.all()) {
       if (proposal.taskId === id) this.#proposals.update({ ...proposal, taskId: null });
+    }
+    // A shared cost (#42) outlives the task it paid for.
+    for (const cost of this.#costs.all()) {
+      if (cost.taskId === id) this.#costs.update({ ...cost, taskId: null });
     }
     for (const session of this.#sessions.all()) {
       if (session.taskId === id) this.#sessions.delete(session.id);
