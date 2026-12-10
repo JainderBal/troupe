@@ -286,6 +286,16 @@ export class PostgresTransferRepository implements TransferRepository {
       .orderBy(desc(transfers.createdAt), desc(transfers.id))
       .limit(query.limit + 1);
   }
+
+  async projectsOf(userId: string): Promise<string[]> {
+    const rows = await this.#uow
+      .executor()
+      .selectDistinct({ projectId: transfers.projectId })
+      .from(transfers)
+      .where(eq(transfers.userId, userId))
+      .orderBy(asc(transfers.projectId));
+    return rows.map(({ projectId }) => projectId);
+  }
 }
 
 /** Unwinds and reversals in Postgres. */

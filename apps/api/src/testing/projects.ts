@@ -37,6 +37,7 @@ import {
   MemoryPayoutUnwindRepository,
   MemoryTransferRepository,
 } from '../repositories/memory/payouts.js';
+import { MoneyService } from '../services/money.js';
 import { PayoutService } from '../services/payouts.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
@@ -792,6 +793,21 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const money = new MoneyService({
+    authz,
+    projects: projectRepository,
+    memberships: membershipRepository,
+    users,
+    agreements: agreementRepository,
+    ledger: ledgerRepository,
+    costs: costRepository,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    payouts: payoutRepository,
+    transfers: transferRepository,
+    unwinds: unwindRepository,
+    previews: payouts,
+  });
 
   return {
     projects,
@@ -877,6 +893,7 @@ export function createMemoryProjects(
     contributionRepository,
     costReleases,
     payouts,
+    money,
     payoutRepository,
     transferRepository,
     unwindRepository,

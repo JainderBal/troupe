@@ -261,6 +261,7 @@ import { type StripeEventHandler, StripeEventService } from './services/stripe-e
 import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
+import { MoneyService } from './services/money.js';
 import { PayoutService, payoutEventHandlers } from './services/payouts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
@@ -1705,6 +1706,19 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const money = new MoneyService({
+    authz,
+    projects: projectRepositories.projects,
+    memberships: projectRepositories.memberships,
+    users,
+    agreements: agreementRepository,
+    ledger: ledgerRepository,
+    costs: costRepository,
+    campaigns: campaignRepository,
+    pledges: pledgeRepository,
+    ...payoutRepositories,
+    previews: payouts,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1811,6 +1825,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       checks: checkService,
       costs,
       kits,
+      money,
       notes,
       profiles,
       projectContext,
@@ -1872,6 +1887,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     costs,
     contributions,
     payouts,
+    money,
     ops,
     chat,
     reads,

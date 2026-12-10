@@ -6,6 +6,7 @@ import {
   type LedgerEntryKind,
   type Reconciliation,
 } from '../../domain/ledger.js';
+import { compareTotals, type EntryTotal, type MoneyRange } from '../../domain/money-summary.js';
 import type { Currency } from '../../domain/money.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import type {
@@ -219,6 +220,36 @@ export class MemoryLedgerRepository implements LedgerRepository {
           paidAt: line.paidAt,
         })),
     );
+  }
+
+  totals(projectId: string, range: MoneyRange): Promise<EntryTotal[]> {
+    const income = new Map(
+      this.#income
+        .all()
+        .filter((line) => line.projectId === projectId)
+        .map((line) => [line.id, line]),
+    );
+    const totals = new Map<string, EntryTotal>();
+    for (const row of this.#rows.all()) {
+      if (row.projectId !== projectId || !within(row.occurredAt, range.from, range.to)) continue;
+      const line = row.incomeId === null ? undefined : income.get(row.incomeId);
+      const group = {
+        currency: row.currency,
+        kind: row.kind,
+        incomeKind: line?.kind ?? null,
+        sourceKey: line?.sourceKey ?? null,
+        refCode: line?.refCode ?? null,
+        memberId: row.memberId,
+      };
+      const key = JSON.stringify(group);
+      const total = totals.get(key);
+      totals.set(key, {
+        ...group,
+        cents: (total?.cents ?? 0) + row.cents,
+        entries: (total?.entries ?? 0) + 1,
+      });
+    }
+    return Promise.resolve([...totals.values()].sort(compareTotals));
   }
 }
 
