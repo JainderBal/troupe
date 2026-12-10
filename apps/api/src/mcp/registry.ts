@@ -11,6 +11,7 @@ import type { BriefService } from '../services/briefs.js';
 import type { CampaignService } from '../services/campaigns.js';
 import type { ChatService } from '../services/chat.js';
 import type { CheckService } from '../services/checks.js';
+import type { CostService } from '../services/costs.js';
 import type { KitService } from '../services/kits.js';
 import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
@@ -34,6 +35,8 @@ export interface McpServices {
   readonly campaigns: CampaignService;
   readonly chat: ChatService;
   readonly checks: CheckService;
+  /** Shared costs (#45): read, proposed and reminded of, never approved or paid. */
+  readonly costs: CostService;
   readonly kits: KitService;
   readonly notes: NoteService;
   readonly profiles: ProfileService;

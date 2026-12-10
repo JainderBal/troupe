@@ -373,6 +373,11 @@ export interface ContributionEmail extends NotificationEmail {
   readonly amount: string;
   /** The cost's deadline, as the project's day (`YYYY-MM-DD`). */
   readonly payBy: string;
+  /**
+   * Who reminded them, such as `Ada` or `Ada's Claude Code` (#45). Null when Troupe did, as it
+   * does once a day, and for the ask itself.
+   */
+  readonly remindedBy: string | null;
 }
 
 const CONTRIBUTION_MONEY =
@@ -399,21 +404,29 @@ ${footer(settingsUrl)}
 ${htmlFooter(settingsUrl)}`,
 };
 
-/** Reminds a member, once a day, of their unpaid share of a cost until its deadline (#43). */
+/** Who sent a reminder, when a member did (#45), to open it with. */
+function reminderFrom(remindedBy: string | null): string {
+  return remindedBy === null ? '' : `${remindedBy} sent you a reminder. `;
+}
+
+/**
+ * Reminds a member of their unpaid share of a cost until its deadline, at most once a day:
+ * Troupe does (#43), or a member, by hand or through their Claude Code (#45).
+ */
 export const contributionReminderEmail: EmailTemplate<ContributionEmail> = {
   name: 'contribution-reminder',
   subject: ({ amount, projectTitle }) => `Your ${amount} share for ${projectTitle} is unpaid`,
-  text: ({ projectTitle, purpose, amount, payBy, url, settingsUrl }) =>
-    `Your ${amount} share of a cost on "${projectTitle}" (${purpose}) is still unpaid. It is due ` +
-    `by ${payBy}. ${CONTRIBUTION_MONEY}
+  text: ({ projectTitle, purpose, amount, payBy, remindedBy, url, settingsUrl }) =>
+    `${reminderFrom(remindedBy)}Your ${amount} share of a cost on "${projectTitle}" ` +
+    `(${purpose}) is still unpaid. It is due by ${payBy}. ${CONTRIBUTION_MONEY}
 
 Pay it here:
 ${url}
 
 ${footer(settingsUrl)}
 `,
-  body: ({ projectTitle, purpose, amount, payBy, url, settingsUrl }) =>
-    markup`<p>Your <strong>${amount}</strong> share of a cost on <strong>${projectTitle}</strong> (${purpose}) is still unpaid. It is due by ${payBy}. ${CONTRIBUTION_MONEY}</p>
+  body: ({ projectTitle, purpose, amount, payBy, remindedBy, url, settingsUrl }) =>
+    markup`<p>${reminderFrom(remindedBy)}Your <strong>${amount}</strong> share of a cost on <strong>${projectTitle}</strong> (${purpose}) is still unpaid. It is due by ${payBy}. ${CONTRIBUTION_MONEY}</p>
 <p><a href="${url}">Pay your share</a></p>
 ${htmlFooter(settingsUrl)}`,
 };

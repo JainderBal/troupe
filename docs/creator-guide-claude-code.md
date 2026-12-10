@@ -179,6 +179,21 @@ Troupe reminds you.
 
 Neither Troupe nor your Claude Code posts or sends a DM for you: you post your part yourself.
 
+## Share a cost
+
+Some work costs money: a studio, gear, travel. For a task you created, your Claude Code can propose
+what it costs and how the team splits it:
+
+```bash
+claude 'Propose a $300 studio cost for T-12 in Night Market, split evenly, due in two weeks'
+```
+
+It names everyone by their handle, in the currency your terms agreed. Nobody is asked to pay until
+everyone with a share, you included, has approved the cost by hand in the web app. Once Troupe is
+collecting the shares, your Claude Code can tell you who has paid and remind whoever hasn't: each
+teammate hears at most once a day, however many people remind them, and the reminder says it came
+from your Claude Code. It never pays a share, and never sees how anyone paid.
+
 ## What your teammates see
 
 Everyone in the project sees whose Claude Code is on which task, and how it is going: working,
@@ -192,7 +207,8 @@ it does as you, marked "via Claude Code".
 
 Your Claude Code cannot accept terms, approve work or ask for changes to it, withdraw or escalate
 work, ask for reviews of it, change how work is approved, accept or decline applicants, add or
-remove members, change the kit's template, or touch money. Those stay with people, in the web app.
+remove members, change the kit's template, approve, answer or cancel a cost, show a receipt, or
+move money. Those stay with people, in the web app.
 It never posts or sends a DM for you. It can propose tasks from what the team agreed in the chat,
 and a member decides whether they go on the board. It can review a teammate's work when asked, as
 advice.

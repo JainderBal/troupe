@@ -321,6 +321,7 @@ describe('notification emails', () => {
       purpose: 'Studio <rental>',
       amount: '$100.00',
       payBy: '2027-03-15',
+      remindedBy: null,
     };
     const asked = renderEmail(contributionRequestedEmail, share);
     expect(asked.subject).toBe('Pay your $100.00 share for Spring & Summer');
@@ -344,6 +345,30 @@ describe('notification emails', () => {
     expect(reminded.html).toContain('(Studio &lt;rental&gt;) is still unpaid');
     // Troupe asks, not whoever approved last.
     for (const rendered of [asked, reminded]) expect(rendered.text).not.toContain('Lovelace');
+  });
+
+  it('says which member, or whose Claude Code, sent a reminder (#45)', () => {
+    const share = {
+      ...common,
+      url: 'https://app.troupe.test/contributions',
+      purpose: 'Studio rental',
+      amount: '$100.00',
+      payBy: '2027-03-15',
+    };
+    const byClaude = renderEmail(contributionReminderEmail, {
+      ...share,
+      remindedBy: "<Ada>'s Claude Code",
+    });
+    expect(byClaude.subject).toBe('Your $100.00 share for Spring & Summer is unpaid');
+    expect(byClaude.text).toContain(
+      `<Ada>'s Claude Code sent you a reminder. Your $100.00 share of a cost on "Spring & Summer" ` +
+        '(Studio rental) is still unpaid.',
+    );
+    expect(byClaude.html).toContain(
+      '<p>&lt;Ada&gt;&#39;s Claude Code sent you a reminder. Your <strong>$100.00</strong> share',
+    );
+    const byHand = renderEmail(contributionReminderEmail, { ...share, remindedBy: 'Ada' });
+    expect(byHand.text).toMatch(/^Ada sent you a reminder\. Your \$100\.00 share/);
   });
 
   it("tells a cost's buyer that Troupe holds the money until they can receive it (#44)", () => {

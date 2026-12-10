@@ -396,12 +396,16 @@ export function checkCostReason(reason: string): string {
   return text;
 }
 
-/** A new cost, version 1, open, approved by whoever proposed it. */
+/**
+ * A new cost, version 1, open, approved by whoever proposed it when they proposed it by hand. One
+ * their Claude Code proposed (#45) waits for their own approval too, as approvals are by hand.
+ */
 export function newCost(input: {
   readonly id: string;
   readonly projectId: string;
   readonly taskId: string;
   readonly proposedBy: string;
+  readonly byHand: boolean;
   readonly currency: Currency;
   readonly terms: CostTerms;
   readonly now: Date;
@@ -415,7 +419,7 @@ export function newCost(input: {
     currency: input.currency,
     version: 1,
     versionBy: input.proposedBy,
-    approvals: [{ userId: input.proposedBy, at: input.now }],
+    approvals: input.byHand ? [{ userId: input.proposedBy, at: input.now }] : [],
     status: 'open',
     decidedBy: null,
     decidedAt: null,

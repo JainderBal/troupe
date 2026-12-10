@@ -164,6 +164,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
         campaigns: memoryProjects.campaigns,
         chat: memoryProjects.chat,
         checks: memoryProjects.checks,
+        costs: memoryProjects.costs,
         kits: memoryProjects.kits,
         notes: memoryProjects.notes,
         profiles: memoryIdentity.profiles,

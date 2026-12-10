@@ -45,6 +45,7 @@ function approved(
     projectId: 'project-1',
     taskId: 'task-1',
     proposedBy: GRACE,
+    byHand: true,
     currency: 'usd',
     terms: {
       purpose: 'Studio rental',

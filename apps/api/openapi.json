@@ -905,7 +905,8 @@
                 "cost.propose",
                 "cost.respond",
                 "cost.cancel",
-                "cost.receipt"
+                "cost.receipt",
+                "cost.remind"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -977,7 +978,8 @@
                 "cost.propose",
                 "cost.respond",
                 "cost.cancel",
-                "cost.receipt"
+                "cost.receipt",
+                "cost.remind"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",

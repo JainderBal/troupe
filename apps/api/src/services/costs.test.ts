@@ -173,24 +173,45 @@ describe('CostService', () => {
       expect(events('cost.approved')).toEqual([]);
     });
 
+    it("waits for its proposer's own approval, by hand, when their Claude Code proposes it (#45)", async () => {
+      const { cost, awaiting } = await memory.costs.propose(agent(grace), project.id, proposal());
+      expect(cost).toMatchObject({
+        proposedBy: grace.userId,
+        versionBy: grace.userId,
+        approvals: [],
+        status: 'open',
+      });
+      expect(awaiting).toEqual([ada.userId, grace.userId, linus.userId]);
+      expect(events('cost.proposed').map(({ actorId, via }) => ({ actorId, via }))).toEqual([
+        { actorId: grace.userId, via: 'claude_code' },
+      ]);
+      expect((await memory.costs.history(ada, project.id, cost.id)).map(({ by }) => by)).toEqual([
+        { userId: grace.userId, via: 'claude_code' },
+      ]);
+      // Her Claude Code approves nothing: she does, by hand.
+      const byAgent = await failure(() =>
+        memory.costs.approve(agent(grace), project.id, cost.id, { version: 1 }),
+      );
+      expect(byAgent).toBeInstanceOf(Forbidden);
+      expect(byAgent).toMatchObject({ code: 'agent_not_allowed' });
+      clock.advance({ seconds: 1 });
+      const approved = await memory.costs.approve(grace, project.id, cost.id, { version: 1 });
+      expect(approved.cost.approvals).toEqual([{ userId: grace.userId, at: clock.now() }]);
+      expect(approved.awaiting).toEqual([ada.userId, linus.userId]);
+    });
+
     it('takes the currency of the agreement in force', async () => {
       await agree([grace, linus], 'cad');
       expect((await propose()).currency).toBe('cad');
     });
 
-    it("is for the task's creator alone, in the web app", async () => {
-      // Owners too propose only for the tasks they created.
-      expect(await failure(() => memory.costs.propose(ada, project.id, proposal()))).toEqual(
-        expect.objectContaining({ code: 'not_allowed' }),
-      );
-      expect(await failure(() => memory.costs.propose(linus, project.id, proposal()))).toEqual(
-        expect.objectContaining({ code: 'not_allowed' }),
-      );
-      const byAgent = await failure(() =>
-        memory.costs.propose(agent(grace), project.id, proposal()),
-      );
-      expect(byAgent).toBeInstanceOf(Forbidden);
-      expect(byAgent).toMatchObject({ code: 'agent_not_allowed' });
+    it("is for the task's creator alone, or their own Claude Code", async () => {
+      // Owners too propose only for the tasks they created, and so do their agents (#45).
+      for (const someone of [ada, linus, agent(ada)]) {
+        expect(await failure(() => memory.costs.propose(someone, project.id, proposal()))).toEqual(
+          expect.objectContaining({ code: 'not_allowed' }),
+        );
+      }
       await addMember(memory, project.id, alan.userId, 'joining');
       // Someone still joining learns nothing of the tasks, even whether one exists.
       expect(
@@ -593,8 +614,11 @@ describe('CostService', () => {
       expect(await failure(() => memory.costs.get(ada, project.id, UNKNOWN))).toMatchObject({
         code: 'cost_not_found',
       });
-      expect(await failure(() => memory.costs.get(agent(ada), project.id, cost.id))).toMatchObject({
-        code: 'agent_not_allowed',
+      // Their Claude Code reads it too (#45).
+      expect(await memory.costs.get(agent(ada), project.id, cost.id)).toEqual({
+        cost,
+        awaiting: [ada.userId, linus.userId],
+        contributions: [],
       });
       await addMember(memory, project.id, alan.userId, 'joining');
       expect(await failure(() => memory.costs.get(alan, project.id, cost.id))).toMatchObject({
