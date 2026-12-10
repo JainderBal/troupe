@@ -126,6 +126,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     mcp: createMcpEndpoint(
       {
         agentCalls: memoryProjects.agentCalls,
+        agentReviews: memoryProjects.agentReviews,
         agentTokens: memoryProjects.agentTokens,
         agentWork: memoryProjects.agentWork,
         applicantNotes: memoryProjects.applicantNotes,
@@ -133,6 +134,7 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
         assets: memoryProjects.assets,
         briefs: memoryProjects.briefs,
         chat: memoryProjects.chat,
+        checks: memoryProjects.checks,
         kits: memoryProjects.kits,
         notes: memoryProjects.notes,
         profiles: memoryIdentity.profiles,

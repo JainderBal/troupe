@@ -1331,6 +1331,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const mcp = createMcpEndpoint(
     {
       agentCalls,
+      agentReviews,
       agentTokens,
       agentWork,
       applicantNotes,
@@ -1338,6 +1339,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       assets,
       briefs,
       chat,
+      checks: checkService,
       kits,
       notes,
       profiles,
