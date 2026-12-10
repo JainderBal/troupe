@@ -1994,6 +1994,9 @@ flowchart LR
 | `reconciliation_mismatch` | `reconciliation.completed` (§47), when it found differences it couldn't fix                                                             | The owners, except one who asked for it                             |
 | `payout_account_needed`   | `payout_account.needed` (§48): terms in force pay them money, and their payout account isn't enabled                                    | The members it names, while they stay in the project                |
 | `campaign_ended`          | `campaign.funded`, `campaign.failed` and `campaign.cancelled` (§50)                                                                     | Everyone working in the project, except an owner who cancelled it   |
+| `cancel_requested`        | `project.cancel_requested` (§51)                                                                                                        | Everyone working in the project yet to approve, while it is open    |
+| `project_cancelled`       | `project.cancelled` (§51): by its members, or by the 90-day rule                                                                        | Everyone working in the project, except the last to approve         |
+| `ship_by_warning`         | `project.ship_by_warned` (§51): 30 and 7 days before the project has to ship                                                            | Everyone working in the project                                     |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
   through their own Claude Code included. What Troupe did on someone's behalf (`via: system`),
@@ -2917,7 +2920,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§51).
+its column (§52).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3175,7 +3178,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§51);
+application and with its project, each through an index leading with its column (§52);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3262,7 +3265,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§51). `release_day` joins both notification type checks.
+leading with those columns (§52). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3364,7 +3367,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§51). Lists read the
+revision with its submission, through indexes leading with those columns (§52). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3463,10 +3466,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§51). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§52). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§51).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§52).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3603,7 +3606,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§51). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§52). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3804,13 +3807,13 @@ flowchart TD
   `reconciliation.completed` for the owners. When one has mismatches, the owners get a
   `reconciliation_mismatch` notification (§27), except the owner who asked for it.
 
-| Endpoint                                      | Who     | What                                                                     |
-| --------------------------------------------- | ------- | ------------------------------------------------------------------------ |
-| `GET /api/v1/projects/{id}/income`            | Members | Income, newest first, by `from`, `to`, `kind`, `sourceKey` and `refCode` |
-| `GET /api/v1/projects/{id}/income/{incomeId}` | Members | One payment, and its entries in the order the money moved                |
-| `GET /api/v1/projects/{id}/ledger`            | Members | What the project holds in each currency, and its entries, newest first   |
-| `POST /api/v1/projects/{id}/reconciliations`  | Owners  | 201; 409 `stripe_off` without a key; 502 `stripe_failed`                 |
-| `GET /api/v1/projects/{id}/reconciliations`   | Members | Past reconciliations, newest first                                       |
+| Endpoint                                      | Who     | What                                                                       |
+| --------------------------------------------- | ------- | -------------------------------------------------------------------------- |
+| `GET /api/v1/projects/{id}/income`            | Members | Income, newest first, by `from`, `to`, `kind`, `sourceKey` and `refCode`   |
+| `GET /api/v1/projects/{id}/income/{incomeId}` | Members | One payment, and its entries in the order the money moved                  |
+| `GET /api/v1/projects/{id}/ledger`            | Members | What the project holds and owes backers (§51) by currency, and its entries |
+| `POST /api/v1/projects/{id}/reconciliations`  | Owners  | 201; 409 `stripe_off` without a key; 502 `stripe_failed`                   |
+| `GET /api/v1/projects/{id}/reconciliations`   | Members | Past reconciliations, newest first                                         |
 
 - **Who sees what.** `money.read` is for owners and members, not someone still joining; only
   owners see who paid. `money.reconcile` is for owners. No agent has a money tool until the money
@@ -3912,7 +3915,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§51); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§52); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4185,8 +4188,8 @@ flowchart TD
 - **Before the deadline.** `POST /api/v1/projects/{projectId}/campaign/cancel`, by an owner in the
   web app, as of the version in `If-Match`, cancels a live campaign (409 `campaign_not_live` once
   its deadline has come). Every active pledge is released as at a failed deadline, and a pending
-  pledge whose card is saved afterwards is released when Stripe says so. Cancelling a funded
-  campaign, and refunding its backers in full, is #99.
+  pledge whose card is saved afterwards is released when Stripe says so. A campaign that
+  collected is cancelled only with its project, which refunds its backers (§51).
 
 ### Who sees what
 
@@ -4219,7 +4222,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§51).
+`ended_by` doesn't cascade (§52).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4235,7 +4238,131 @@ and the jobs' retries; `src/http/routes/campaigns.test.ts` and `src/http/routes/
 cancelling as of a version, and paying through the new link only; and the emails', the
 notifications' and the page's own tests what charging adds to them.
 
-## 51. Conventions
+## 51. Cancelling a funded project (#99)
+
+A project whose campaign collected is cancelled only when everyone who works in it agrees, by
+hand, or by Troupe when it hasn't shipped 90 days after its release date. Either way every backer
+gets back what they paid, less the fee Stripe kept, and the project becomes read-only
+([ADR 0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md)).
+
+```mermaid
+flowchart TD
+  owner["An owner, in the web app"] -->|POST …/cancel-request| open["open, with the owner's approval"]
+  open -->|POST …/approve, by each owner and member| open
+  open -->|the last approval| cancelled["project cancelled: its campaign too, its page closed"]
+  open -->|POST …/decline, by any of them| declined["declined"]
+  open -->|POST …/withdraw, by the owner who asked| withdrawn["withdrawn"]
+  open -->|someone joins or leaves the work, or the project ends| lapsed["lapsed"]
+  rule["project.ship-by-sweep, hourly"] -->|30 and 7 days before it has to ship| warned["everyone warned"]
+  rule -->|the day it said| cancelled
+  cancelled --> sweep["campaign.sweep settles the campaign as cancelled"]
+  sweep --> refunds["paid pledges refunded, less Stripe's fee; the others let go"]
+```
+
+### Asking, by hand
+
+- **An owner asks, with a reason.** `POST /api/v1/projects/{projectId}/cancel-request` with
+  `{ reason }` (1 to 2,000 characters, trimmed; 422 `cancel_request_invalid`) answers 201 with a
+  request open, the owner's own approval first. Only an active project whose campaign is
+  `collecting` or `funded` takes one (409 `campaign_not_collected`: an owner cancels a live
+  campaign on its own, §50), one at a time (409 `cancel_request_open`), and none once Troupe paid
+  anyone from the project (409 `paid_out`, #40): by then backers' money is spent.
+- **Everyone who works in it decides.** A request asks the project's owners and members, not
+  those still joining (§39). `GET …/cancel-request` shows them the newest request, with `awaiting`:
+  who works in the project and hasn't approved yet. `POST …/approve` and `POST …/decline` take
+  `{ requestId }`; approving twice changes nothing. One decline ends a request, even from someone
+  who approved it. The owner who asked withdraws it instead (`POST …/withdraw`; declining it is 409
+  `own_request`), and nobody else can (403 `not_allowed`). A request that ended is 409
+  `cancel_request_closed`, and asking again starts over.
+- **The team as it is.** A request lapses, saying why (`lapseReason`), when someone joins the work
+  through new terms (`member_joined`), someone who works in it leaves (`member_left`), the project
+  is completed (`project_completed`), or the 90-day rule cancels it (`project_cancelled`). Someone
+  still joining who leaves changes nothing.
+- **By hand only.** No Claude Code reads or decides on a request: no MCP tool offers it, an agent
+  token is 401 `agent_token_not_accepted` on these routes as on every REST route (§28), and the
+  service refuses any agent with 403 `agent_not_allowed`.
+
+### Cancelled
+
+- **In one unit.** The last approval locks the project, then the request, then the campaign, and
+  checks again that the campaign collected and that nobody was paid out. Then the project is
+  `cancelled` (`cancelledAt`) and its page closed; the campaign is `cancelled`, `endedBy` the
+  member whose approval was the last, and unsettled again (`settledAt` null); an open terms
+  proposal is cancelled (`terms.cancelled`, reason `project_cancelled`); and the request is
+  `approved`, `decidedBy` that member. Two last approvals at once take turns on the project's
+  lock, so the project is cancelled once. Nothing in the unit calls Stripe.
+- **Read-only.** A cancelled project still reads, to everyone who worked in it and in its ledger,
+  and changes no more: its details, its terms, its tasks, completing it and asking again are 409
+  `project_cancelled`. Its page is 404, as a closed page is (§37).
+
+### Refunding every backer
+
+- **The sweep settles it.** `campaign.sweep` (§50) settles a cancelled campaign on its next run,
+  within five minutes, whatever it settled as before. A payment not yet confirmed is cancelled in
+  Stripe (key `pledge:<id>:cancel`) and its pledge released; one Stripe charged meanwhile is
+  refunded once paid. Active pledges are released and their cards taken off, pledges waiting to
+  be paid are dropped, and every paid pledge is queued for `pledge.refund`. A charge waiting on its
+  bank holds the settling back until Stripe says how it ended.
+- **Less Stripe's fee.** Each refund gives back what the backer paid, less the share of it Stripe
+  kept (§50): Troupe never pays Stripe's fees. Its key names its amount, so a backer is refunded
+  once, however often the job, the sweep or the refund runs. `pledge.refunded` and the
+  `pledge-refunded` email say why: `cancelled` by the team, or `not_shipped` in time.
+- **What's owed.** The ledger page (§47) adds `refundsOwed`: per currency, what the paid pledges of
+  a failed or cancelled campaign have still to get back, and how many backers, leaving out
+  disputed payments, which the backer's bank settles (§50). It is empty once every refund is made.
+- **Costs stay.** Backers' money never repays the costs members paid (#43).
+
+### The 90-day rule
+
+- **Ship by.** A funded project has to ship within 90 days of its agreed release date: by
+  `shipBy`, a date in the project's own time zone. A campaign launches only once the terms agree a
+  release date (409 `release_date_missing`), and terms can't drop it while the campaign is live,
+  collecting or funded (422, `release_date_locked`). Agreeing a later one moves `shipBy`.
+- **Warned, then cancelled.** `project.ship-by-sweep` runs every hour at 17 past, so each
+  project's day starts in its own time zone, once a run: the next replaces one that failed. It
+  warns everyone working in an active project whose campaign is funded 30 and 7 days before
+  `shipBy`, each warning once per date (`ship_by_warnings`); a sweep that starts late sends only
+  the nearest. It cancels the project on `shipBy`, or a week after the last warning if that went
+  out late, never sooner, as the last approval does but by Troupe (`endedBy` null), and an open
+  request lapses. Completing the project before then is how a team says it shipped.
+
+| Endpoint                                                    | Who                 | Does                                |
+| ----------------------------------------------------------- | ------------------- | ----------------------------------- |
+| `GET /api/v1/projects/{projectId}/cancel-request`           | owners, members     | The newest request, with `awaiting` |
+| `POST /api/v1/projects/{projectId}/cancel-request`          | owners              | `{ reason }`: 201, a request open   |
+| `POST /api/v1/projects/{projectId}/cancel-request/approve`  | owners, members     | `{ requestId }`: approves           |
+| `POST /api/v1/projects/{projectId}/cancel-request/decline`  | owners, members     | `{ requestId }`: ends it            |
+| `POST /api/v1/projects/{projectId}/cancel-request/withdraw` | the owner who asked | `{ requestId }`: ends it            |
+
+Events: `project.cancel_requested`, `project.cancel_approved`, `project.cancel_declined`,
+`project.cancel_withdrawn` and `project.cancel_lapsed` to members, each with the request, and why
+it lapsed; `project.cancelled` to everyone, with the campaign, the request (null for the rule),
+`by` (`members` or `ship_by_rule`) and `shipBy`; and `project.ship_by_warned` to members, by
+Troupe on the creator's behalf (`via: system`), with the release date, `shipBy`, `cancelOn` and how
+many days before. They become the `cancel_requested`, `project_cancelled` and `ship_by_warning`
+notifications (§27), emailed as `cancel-requested`, `project-cancelled` and `ship-by-warning`.
+
+Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), `cancel_approvals`
+(one per person and request, never taken back) and `ship_by_warnings` (one per project, date and
+warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
+to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
+approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
+keys don't cascade (§52).
+
+Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
+rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
+again and the refunds owed; `test/persistence/cancel-requests.*` and `test/persistence/campaigns.*`
+requests, approvals, warnings, the projects the rule sweeps and the refunds owed, on memory and
+Postgres, with Postgres's checks and cascades; `src/services/cancel-requests.test.ts` unanimity, a
+decline, withdrawing, lapses, refunds made once while Stripe is down, payments still charging,
+each refusal, Claude Code, the project read-only, and the rule's warnings, dates, late sweeps and
+time zones; `test/cancel-requests.pg.test.ts` two last approvals at once, in Postgres;
+`src/infra/stripe.test.ts` and `src/infra/stripe.docker.test.ts` cancelling a payment;
+`src/http/routes/cancel-requests.test.ts` the routes, their refusals, an agent token and the
+refunds owed; `src/jobs/cancel-requests.test.ts` the sweep's schedule; and the notifications',
+emails', permissions' and route matrix's own tests what cancelling adds to them.
+
+## 52. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -4251,38 +4378,39 @@ notifications' and the page's own tests what charging adds to them.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 52. Decision records
+## 53. Decision records
 
-| ADR                                                                     | Decision                                                  |
-| ----------------------------------------------------------------------- | --------------------------------------------------------- |
-| [0001](adr/0001-layered-architecture.md)                                | Layered architecture                                      |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)               | Money in cents, splits in bps                             |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)               | Unit of work and contract tests                           |
-| [0004](adr/0004-idempotency-keys.md)                                    | Idempotency keys: claim, then store after                 |
-| [0005](adr/0005-jobs-in-postgres.md)                                    | Background jobs in Postgres with pg-boss                  |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)                      | Number outbox events at relay time                        |
-| [0007](adr/0007-transactional-job-enqueue.md)                           | Enqueue jobs in the unit's transaction                    |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)                      | Bearer Clerk sessions, local user records                 |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)                | Clerk webhooks: mark once, apply if newer                 |
-| [0010](adr/0010-one-permission-policy.md)                               | One permission policy, checked in services                |
-| [0011](adr/0011-hashed-link-tokens.md)                                  | Hashed link tokens, kept out of URLs                      |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)             | Agreements frozen in the accepting unit                   |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)                   | Activity keeps its event's audience                       |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)                    | Fractional ranks for board order                          |
-| [0015](adr/0015-realtime-reads-the-outbox.md)                           | Realtime reads the outbox, woken by hints                 |
-| [0016](adr/0016-files-go-straight-to-storage.md)                        | Files go straight to storage, then checked                |
-| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)        | Notifications per person, decided at delivery             |
-| [0018](adr/0018-personal-agent-tokens.md)                               | Personal agent tokens, peppered, only at /mcp             |
-| [0019](adr/0019-stateless-mcp-tools-call-services.md)                   | Stateless MCP; tools call services, audited               |
-| [0020](adr/0020-task-numbers-from-a-counter-row.md)                     | Task numbers per project, from a counter row              |
-| [0021](adr/0021-agents-propose-people-decide.md)                        | Agents propose tasks; people decide                       |
-| [0022](adr/0022-agent-sessions-from-tool-calls.md)                      | Agent sessions come from tool calls                       |
-| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)        | Briefs: Troupe's facts, a checked writer's words          |
-| [0024](adr/0024-v0-on-free-plans.md)                                    | v0 on free plans: one process, explicit opt-outs          |
-| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)                | Page tokens in the link's path, stored as is              |
-| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md)     | Delivery checks read fresh, held until escalated          |
-| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)          | Stripe events stored first, then handled by a job         |
-| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)          | The ledger mirrors Stripe's balance transactions          |
-| [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md) | Payout accounts: Stripe collects, Troupe keeps the status |
-| [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)         | Pledges save a card, charged at the deadline              |
-| [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)  | Pledges charged by a sweep, each payment kept first       |
+| ADR                                                                          | Decision                                                  |
+| ---------------------------------------------------------------------------- | --------------------------------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                                     | Layered architecture                                      |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)                    | Money in cents, splits in bps                             |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)                    | Unit of work and contract tests                           |
+| [0004](adr/0004-idempotency-keys.md)                                         | Idempotency keys: claim, then store after                 |
+| [0005](adr/0005-jobs-in-postgres.md)                                         | Background jobs in Postgres with pg-boss                  |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)                           | Number outbox events at relay time                        |
+| [0007](adr/0007-transactional-job-enqueue.md)                                | Enqueue jobs in the unit's transaction                    |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)                           | Bearer Clerk sessions, local user records                 |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)                     | Clerk webhooks: mark once, apply if newer                 |
+| [0010](adr/0010-one-permission-policy.md)                                    | One permission policy, checked in services                |
+| [0011](adr/0011-hashed-link-tokens.md)                                       | Hashed link tokens, kept out of URLs                      |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)                  | Agreements frozen in the accepting unit                   |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)                        | Activity keeps its event's audience                       |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)                         | Fractional ranks for board order                          |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                                | Realtime reads the outbox, woken by hints                 |
+| [0016](adr/0016-files-go-straight-to-storage.md)                             | Files go straight to storage, then checked                |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)             | Notifications per person, decided at delivery             |
+| [0018](adr/0018-personal-agent-tokens.md)                                    | Personal agent tokens, peppered, only at /mcp             |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)                        | Stateless MCP; tools call services, audited               |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)                          | Task numbers per project, from a counter row              |
+| [0021](adr/0021-agents-propose-people-decide.md)                             | Agents propose tasks; people decide                       |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)                           | Agent sessions come from tool calls                       |
+| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)             | Briefs: Troupe's facts, a checked writer's words          |
+| [0024](adr/0024-v0-on-free-plans.md)                                         | v0 on free plans: one process, explicit opt-outs          |
+| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)                     | Page tokens in the link's path, stored as is              |
+| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md)          | Delivery checks read fresh, held until escalated          |
+| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)               | Stripe events stored first, then handled by a job         |
+| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)               | The ledger mirrors Stripe's balance transactions          |
+| [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md)      | Payout accounts: Stripe collects, Troupe keeps the status |
+| [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)              | Pledges save a card, charged at the deadline              |
+| [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)       | Pledges charged by a sweep, each payment kept first       |
+| [0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md) | Funded projects cancelled by everyone, or the 90-day rule |
