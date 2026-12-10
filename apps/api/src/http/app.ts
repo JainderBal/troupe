@@ -54,6 +54,7 @@ import { registerBriefRoutes } from './routes/briefs.js';
 import { registerMoneyRoutes } from './routes/money.js';
 import { registerPayoutAccountRoutes } from './routes/payout-accounts.js';
 import { registerCampaignRoutes } from './routes/campaigns.js';
+import { registerCancelRequestRoutes } from './routes/cancel-requests.js';
 import { registerNotificationRoutes } from './routes/notifications.js';
 import { registerChatRoutes } from './routes/chat.js';
 import { registerOpsRoutes } from './routes/ops.js';
@@ -212,6 +213,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerMoneyRoutes(app, deps.ledger, deps.reconciliations);
   registerPayoutAccountRoutes(app, deps.payoutAccounts);
   registerCampaignRoutes(app, deps.campaigns);
+  registerCancelRequestRoutes(app, deps.cancelRequests);
   registerOpsRoutes(app, deps.ops);
   registerChatRoutes(app, deps.chat);
   registerReadRoutes(app, deps.reads);

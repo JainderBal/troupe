@@ -3,6 +3,7 @@ import { CHANNEL_KINDS } from '../../domain/chat.js';
 import { EVENT_CHANNELS } from '../../domain/events.js';
 import {
   CAMPAIGN_OUTCOMES,
+  CANCELLED_BY,
   type NotificationContent,
   type NotificationPreference,
   NOTIFICATION_RETENTION_MS,
@@ -255,6 +256,58 @@ const CampaignEndedSchema = z
       'The actor is the owner who cancelled it; none when Troupe ended it at its deadline.',
   });
 
+const CancelRequestedSchema = z
+  .object({
+    ...common,
+    type: z.literal('cancel_requested'),
+    data: z.object({
+      requestId: z.uuid().openapi({ description: 'The request, as its project shows it.' }),
+    }),
+  })
+  .openapi('CancelRequestedNotification', {
+    description:
+      'To everyone who works in the project and has not approved, while the request is open: an ' +
+      'owner asked to cancel the project and refund its backers (#99). The actor is that owner.',
+  });
+
+const ProjectCancelledSchema = z
+  .object({
+    ...common,
+    type: z.literal('project_cancelled'),
+    data: z.object({
+      campaignId: z.uuid().openapi({ description: 'The campaign whose backers are refunded.' }),
+      by: z.enum(CANCELLED_BY).openapi({
+        description:
+          '`members` when everyone who works in it approved, or `ship_by_rule` when Troupe ' +
+          'cancelled it 90 days after its release date.',
+      }),
+    }),
+  })
+  .openapi('ProjectCancelledNotification', {
+    description:
+      'To everyone who works in the project: it was cancelled, and every backer who paid is ' +
+      'refunded, less the fee Stripe kept (#99). The actor is the last member to approve; none ' +
+      'when Troupe cancelled it.',
+  });
+
+const ShipByWarningSchema = z
+  .object({
+    ...common,
+    type: z.literal('ship_by_warning'),
+    data: z.object({
+      shipBy: IsoDate.openapi({ description: '90 days after the release date.' }),
+      cancelOn: IsoDate.openapi({
+        description: 'The day Troupe cancels the project and refunds its backers, unless it ships.',
+      }),
+    }),
+  })
+  .openapi('ShipByWarningNotification', {
+    description:
+      'To everyone who works in a funded project, 30 and 7 days before: unless it ships, Troupe ' +
+      'cancels it and refunds its backers (#99). Completing the project, or agreeing a later ' +
+      'release date, stops it. No actor: Troupe warns them.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -271,6 +324,9 @@ const NotificationSchema = z
     ReconciliationMismatchSchema,
     PayoutAccountNeededSchema,
     CampaignEndedSchema,
+    CancelRequestedSchema,
+    ProjectCancelledSchema,
+    ShipByWarningSchema,
   ])
   .openapi('Notification');
 

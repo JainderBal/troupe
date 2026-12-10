@@ -23,6 +23,7 @@ import type { LedgerService } from '../services/ledger.js';
 import type { ReconciliationService } from '../services/reconciliations.js';
 import type { PayoutAccountService } from '../services/payout-accounts.js';
 import type { CampaignService } from '../services/campaigns.js';
+import type { CancelRequestService } from '../services/cancel-requests.js';
 import type { CollectionService } from '../services/collection.js';
 import type { PledgeService } from '../services/pledges.js';
 import type { NoteService } from '../services/notes.js';
@@ -149,6 +150,7 @@ export interface HttpDeps {
   readonly payoutAccounts: PayoutAccountService;
   /** The project's all-or-nothing campaign (#97), for the people in it. */
   readonly campaigns: CampaignService;
+  readonly cancelRequests: CancelRequestService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;

@@ -111,6 +111,26 @@ const HoldingSchema = z
   .object({ currency: CurrencySchema, cents: z.number().int() })
   .openapi('Holding', { description: 'What the project holds in one currency.' });
 
+const RefundsOwedSchema = z
+  .object({
+    currency: CurrencySchema,
+    cents: z
+      .number()
+      .int()
+      .openapi({
+        description:
+          'What goes back: what each backer paid, less the fee Stripe kept, or what they paid ' +
+          "while the ledger doesn't know the fee yet.",
+      }),
+    backers: z.number().int().openapi({ description: 'How many backers it goes to.' }),
+  })
+  .openapi('RefundsOwed', {
+    description:
+      'Refunds the project owes its backers in one currency (#99), once its campaign failed ' +
+      'after collecting or the project was cancelled: owed until each goes out, a failed one ' +
+      'retried.',
+  });
+
 const MismatchSchema = z
   .object({
     code: z.enum(MISMATCH_CODES),
@@ -216,7 +236,8 @@ const listLedger = createRoute({
   summary: "A project's ledger and what it holds",
   description:
     "The ledger's entries, newest first, optionally in a time range, with what the project " +
-    'holds now: the sum of all its entries, in each currency.',
+    'holds now: the sum of all its entries, in each currency, and the refunds it still owes ' +
+    'its backers (#99).',
   request: { params: ProjectParamsSchema, query: RangeQuerySchema },
   responses: {
     200: {
@@ -226,6 +247,7 @@ const listLedger = createRoute({
           schema: z
             .object({
               holdings: z.array(HoldingSchema),
+              refundsOwed: z.array(RefundsOwedSchema),
               items: z.array(LedgerEntrySchema),
               nextCursor: z.string().nullable(),
             })
@@ -343,6 +365,7 @@ export function registerMoneyRoutes(
     return c.json(
       {
         holdings: view.holdings.map((holding) => ({ ...holding })),
+        refundsOwed: view.refundsOwed.map((owed) => ({ ...owed })),
         items: view.page.items.map(toEntry),
         nextCursor: view.page.nextCursor,
       },

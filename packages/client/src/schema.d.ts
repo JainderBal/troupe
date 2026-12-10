@@ -778,7 +778,7 @@ export interface paths {
                     /** @description The previous page's `nextCursor`, for the page after it. */
                     cursor?: string;
                     /** @description Only projects in this state. */
-                    status?: "forming" | "active" | "done";
+                    status?: "forming" | "active" | "done" | "cancelled";
                 };
                 header?: never;
                 path?: never;
@@ -11421,7 +11421,7 @@ export interface paths {
         };
         /**
          * A project's ledger and what it holds
-         * @description The ledger's entries, newest first, optionally in a time range, with what the project holds now: the sum of all its entries, in each currency.
+         * @description The ledger's entries, newest first, optionally in a time range, with what the project holds now: the sum of all its entries, in each currency, and the refunds it still owes its backers (#99).
          */
         get: {
             parameters: {
@@ -12503,7 +12503,7 @@ export interface paths {
         put?: never;
         /**
          * Launch the campaign
-         * @description Owners only, in the web app, as of the version in If-Match. From then on backers can pledge, and its goal, deadline and rewards stay as they are. It takes an active project whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or `backing_source_unclear` when several sources are and the draft names none), a deadline from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms that would change the currency or that source (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.
+         * @description Owners only, in the web app, as of the version in If-Match. From then on backers can pledge, and its goal, deadline and rewards stay as they are. It takes an active project whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or `backing_source_unclear` when several sources are and the draft names none), a release date in the agreement (`release_date_missing`: backers are refunded if the project has not shipped 90 days after it), a deadline from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms that would change the currency or that source, or drop the release date (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.
          */
         post: {
             parameters: {
@@ -12695,6 +12695,553 @@ export interface paths {
                 };
                 /** @description The If-Match version is stale. */
                 412: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/cancel-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The request to cancel the project
+         * @description The open one, or else the newest, for everyone who works in the project. 404 `cancel_request_not_found` before anyone asked. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CancelRequest"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Ask to cancel the project
+         * @description Owners only. Only once its campaign collected its pledges (409 `campaign_not_collected`), before anyone was paid out (409 `paid_out`), and one request at a time (409 `cancel_request_open`). The owner who asks approves it; the project is cancelled once everyone who works in it approves, and one decline ends the request. Then every backer who paid is refunded, less the fee Stripe kept, the project is read-only and its page closes. A reason too long or empty is 422 `cancel_request_invalid`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CancelRequestInput"];
+                };
+            };
+            responses: {
+                /** @description The request: `approved` already when the owner works in it alone. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CancelRequest"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/cancel-request/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve cancelling the project
+         * @description Everyone who works in the project, while the request is open (409 `cancel_request_closed`). The last approval cancels the project and its campaign at once: nothing more is charged, every backer who paid is refunded, less the fee Stripe kept, and the page closes. Approving again changes nothing. A project paid out meanwhile is 409 `paid_out`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CancelDecision"];
+                };
+            };
+            responses: {
+                /** @description The request: `approved` once yours was the last approval. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CancelRequest"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/cancel-request/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline cancelling the project
+         * @description Everyone who works in the project, while the request is open (409 `cancel_request_closed`), even after approving it: one decline ends the request. Whoever asked withdraws it instead (409 `own_request`). By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CancelDecision"];
+                };
+            };
+            responses: {
+                /** @description The declined request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CancelRequest"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/cancel-request/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Withdraw your request to cancel the project
+         * @description Whoever asked, while it is open (409 `cancel_request_closed`); anyone else gets 403 `not_allowed`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CancelDecision"];
+                };
+            };
+            responses: {
+                /** @description The withdrawn request. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CancelRequest"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -17355,10 +17902,10 @@ export interface components {
              */
             timezone: string;
             /**
-             * @description `forming` while the creators agree on terms, `active` once an owner starts the work under an agreement, `done` once an owner completes it (read-only from then on).
+             * @description `forming` while the creators agree on terms, `active` once an owner starts the work under an agreement, `done` once an owner completes it, and `cancelled` once a funded project that will not ship is cancelled (#99). Done and cancelled projects are read-only.
              * @enum {string}
              */
-            status: "forming" | "active" | "done";
+            status: "forming" | "active" | "done" | "cancelled";
             /**
              * Format: date-time
              * @description When it became active.
@@ -17369,6 +17916,11 @@ export interface components {
              * @description When it was completed.
              */
             completedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When it was cancelled (#99): a funded project that will not ship.
+             */
+            cancelledAt: string | null;
             /** Format: uuid */
             createdBy: string;
             /** Format: date-time */
@@ -17456,12 +18008,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -20007,6 +20559,7 @@ export interface components {
         };
         LedgerPage: {
             holdings: components["schemas"]["Holding"][];
+            refundsOwed: components["schemas"]["RefundsOwed"][];
             items: components["schemas"]["LedgerEntry"][];
             nextCursor: string | null;
         };
@@ -20018,6 +20571,18 @@ export interface components {
              */
             currency: "usd" | "cad" | "eur" | "gbp" | "aud";
             cents: number;
+        };
+        /** @description Refunds the project owes its backers in one currency (#99), once its campaign failed after collecting or the project was cancelled: owed until each goes out, a failed one retried. */
+        RefundsOwed: {
+            /**
+             * @example usd
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /** @description What goes back: what each backer paid, less the fee Stripe kept, or what they paid while the ledger doesn't know the fee yet. */
+            cents: number;
+            /** @description How many backers it goes to. */
+            backers: number;
         };
         /** @description One comparison of the project's ledger with Stripe's payments of the last three days (#39). */
         Reconciliation: {
@@ -20116,7 +20681,7 @@ export interface components {
             /** Format: uuid */
             projectId: string;
             /**
-             * @description `draft` while the owners write it; `live` once launched. At the deadline it `failed` under its goal, and is `collecting` at or over it, while each card is charged; `funded` once what it collected reaches the goal, or `failed` if that never happens within the week backers have to pay a failed charge. `cancelled` when owners cancelled it while live.
+             * @description `draft` while the owners write it; `live` once launched. At the deadline it `failed` under its goal, and is `collecting` at or over it, while each card is charged; `funded` once what it collected reaches the goal, or `failed` if that never happens within the week backers have to pay a failed charge. `cancelled` when owners cancelled it while live, or with the project after it collected (#99), when every backer who paid is refunded.
              * @enum {string}
              */
             status: "draft" | "live" | "collecting" | "funded" | "failed" | "cancelled";
@@ -20161,12 +20726,12 @@ export interface components {
             endedAt: string | null;
             /**
              * Format: uuid
-             * @description The owner who cancelled it.
+             * @description Who cancelled it: an owner while it was live, or the last member to approve cancelling the project (#99). Null when Troupe ended it, the 90-day rule included.
              */
             endedBy: string | null;
             /**
              * Format: date-time
-             * @description When the week to pay was over: unpaid pledges dropped, and the ending final.
+             * @description When it settled: once the week to pay was over, with unpaid pledges dropped and the ending final; or, after its project was cancelled (#99), with every pledge let go or its refund under way. Null again when a project is cancelled, until Troupe settles its campaign, within minutes.
              */
             settledAt: string | null;
             /** Format: uuid */
@@ -20243,6 +20808,66 @@ export interface components {
             minimumCents: number;
             /** @description How many backers it takes at most; leave it out for no limit. */
             limit?: number | null;
+        };
+        /** @description A request to cancel a funded project (#99) and refund its backers what they paid, less the fee Stripe kept on each payment. */
+        CancelRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * Format: uuid
+             * @description The owner who asked.
+             */
+            requestedBy: string;
+            /** @description Why, as they wrote it. */
+            reason: string;
+            /**
+             * @description `open` while everyone who works in the project decides; `approved` once all of them did, which cancelled the project; `declined` by one of them; `withdrawn` by whoever asked; `lapsed` when the team changed or the project ended another way.
+             * @enum {string}
+             */
+            status: "open" | "approved" | "declined" | "withdrawn" | "lapsed";
+            /** @description Who approved, in order: whoever asked first. */
+            approvals: components["schemas"]["CancelApproval"][];
+            /** @description Who works in the project and has not approved yet; empty once it ended. */
+            awaiting: string[];
+            /**
+             * Format: uuid
+             * @description Who ended it: the last to approve, whoever declined, or whoever withdrew it. Null while open, and when it lapsed.
+             */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /**
+             * @description Why it lapsed: someone joined or left the work, or the project was completed, or cancelled by the 90-day rule.
+             * @enum {string|null}
+             */
+            lapseReason: "member_joined" | "member_left" | "project_completed" | "project_cancelled" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            version: number;
+        };
+        CancelApproval: {
+            /** Format: uuid */
+            userId: string;
+            /** Format: date-time */
+            at: string;
+        };
+        CancelRequestInput: {
+            /**
+             * @description Why the project should be cancelled: 1 to 2000 characters.
+             * @example We can't finish the film: our lead has left and the location fell through.
+             */
+            reason: string;
+        };
+        CancelDecision: {
+            /**
+             * Format: uuid
+             * @description The request you decide on, as you read it: if it ended meanwhile, 409 `cancel_request_closed`.
+             */
+            requestId: string;
         };
         /** @description An ops task's details and checklist. */
         TaskOps: {
@@ -20591,7 +21216,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -21150,6 +21775,135 @@ export interface components {
                 outcome: "funded" | "failed" | "cancelled";
             };
         };
+        /** @description To everyone who works in the project and has not approved, while the request is open: an owner asked to cancel the project and refund its backers (#99). The actor is that owner. */
+        CancelRequestedNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "cancel_requested";
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The request, as its project shows it.
+                 */
+                requestId: string;
+            };
+        };
+        /** @description To everyone who works in the project: it was cancelled, and every backer who paid is refunded, less the fee Stripe kept (#99). The actor is the last member to approve; none when Troupe cancelled it. */
+        ProjectCancelledNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "project_cancelled";
+            data: {
+                /**
+                 * Format: uuid
+                 * @description The campaign whose backers are refunded.
+                 */
+                campaignId: string;
+                /**
+                 * @description `members` when everyone who works in it approved, or `ship_by_rule` when Troupe cancelled it 90 days after its release date.
+                 * @enum {string}
+                 */
+                by: "members" | "ship_by_rule";
+            };
+        };
+        /** @description To everyone who works in a funded project, 30 and 7 days before: unless it ships, Troupe cancels it and refunds its backers (#99). Completing the project, or agreeing a later release date, stops it. No actor: Troupe warns them. */
+        ShipByWarningNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "ship_by_warning";
+            data: {
+                /**
+                 * Format: date
+                 * @description 90 days after the release date.
+                 * @example 2026-04-30
+                 */
+                shipBy: string;
+                /**
+                 * Format: date
+                 * @description The day Troupe cancels the project and refunds its backers, unless it ships.
+                 * @example 2026-04-30
+                 */
+                cancelOn: string;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -21167,7 +21921,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -21177,7 +21931,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */
