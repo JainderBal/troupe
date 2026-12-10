@@ -237,6 +237,8 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/projects/{projectId}/income': { access: 'member' },
   'GET /api/v1/projects/{projectId}/income/{incomeId}': { access: 'member' },
   'GET /api/v1/projects/{projectId}/ledger': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/money': { access: 'member' },
+  'GET /api/v1/projects/{projectId}/money.csv': { access: 'member' },
   'GET /api/v1/projects/{projectId}/reconciliations': { access: 'member' },
   'POST /api/v1/projects/{projectId}/reconciliations': { access: 'owner', ledger: true },
   'GET /api/v1/projects/{projectId}/channels': { access: 'member' },
@@ -459,6 +461,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     body: () => ({ statementVersion: 1, comment: 'The poster sale is missing.' }),
   },
   'GET /api/v1/me/transfers': { access: 'signed-in' },
+  'GET /api/v1/me/earnings': { access: 'signed-in' },
   'GET /api/v1/me/contributions': { access: 'signed-in' },
   'POST /api/v1/me/contributions/{contributionId}/checkout': { access: 'signed-in' },
   'POST /api/v1/public/pages/{token}/pledges': {

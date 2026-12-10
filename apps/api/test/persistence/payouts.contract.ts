@@ -561,6 +561,28 @@ export function payoutContract(name: string, create: () => Promise<PayoutHarness
         expect(await harness.transfers.ofUser(grace, page({ before: after }))).toEqual([mine[0]]);
         expect(await harness.transfers.ofUser(nextId(), page())).toEqual([]);
       });
+
+      it('finds every project whose payouts made a member a transfer, once each, by id', async () => {
+        const payouts = [paid(1), paid(2, { minute: 10 })];
+        const other = await project();
+        const theirs = paid(1, { projectId: other.projectId });
+        await run(async () => {
+          for (const payout of [...payouts, theirs]) await harness.payouts.insert(payout);
+        });
+        const inOther = { projectId: other.projectId, membershipId: other.members[grace]! };
+        await run(() =>
+          harness.transfers.insert([
+            sent(payouts[0]!, grace, 1),
+            transfer(payouts[1]!, grace, { minute: 10 }),
+            sent(theirs, grace, 2, inOther),
+            sent(payouts[0]!, ada, 3),
+          ]),
+        );
+
+        expect(await harness.transfers.projectsOf(grace)).toEqual([projectId, other.projectId]);
+        expect(await harness.transfers.projectsOf(ada)).toEqual([projectId]);
+        expect(await harness.transfers.projectsOf(nextId())).toEqual([]);
+      });
     });
 
     describe('unwinds', () => {

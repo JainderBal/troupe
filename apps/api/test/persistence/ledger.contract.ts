@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Income, LedgerEntry, Reconciliation } from '../../src/domain/ledger.js';
+import { ALL_TIME, type EntryTotal } from '../../src/domain/money-summary.js';
 import type { Project } from '../../src/domain/projects.js';
 import type {
   IncomeQuery,
@@ -331,6 +332,93 @@ export function ledgerContract(name: string, create: () => Promise<LedgerHarness
           { currency: 'usd', cents: 2_397 },
         ]);
         expect(await harness.ledger.holdings(summer)).toEqual([{ currency: 'usd', cents: 900 }]);
+      });
+
+      it("adds up a project's entries by kind, income and member, in a range, in order", async () => {
+        const member = await person();
+        const brought = income({ refCode: 'ADA23456', sourceKey: 'backing', kind: 'pledge' });
+        const sold = income();
+        const later = income({ paidAt: minutes(30) });
+        const theirs = income({ projectId: summer });
+        for (const row of [brought, sold, later, theirs]) await record(row);
+        const of = (row: Income, overrides: Partial<LedgerEntry> = {}) =>
+          entry({
+            incomeId: row.id,
+            projectId: row.projectId,
+            occurredAt: row.paidAt,
+            balanceTransactionId: row.settlement!.balanceTransactionId,
+            ...overrides,
+          });
+        await append([
+          of(brought),
+          of(brought, { kind: 'fee', cents: -103 }),
+          of(sold),
+          of(sold, { kind: 'fee', cents: -103 }),
+          of(sold, {
+            kind: 'refund',
+            cents: -1_000,
+            balanceTransactionId: 'txn_test_refund',
+            occurredAt: minutes(10),
+          }),
+          of(later),
+          of(theirs),
+          entry({
+            kind: 'transfer',
+            cents: -1_200,
+            memberId: member,
+            balanceTransactionId: null,
+            occurredAt: minutes(20),
+          }),
+          entry({
+            kind: 'transfer',
+            cents: -800,
+            memberId: member,
+            balanceTransactionId: null,
+            occurredAt: minutes(40),
+          }),
+          entry({
+            kind: 'cost_contribution',
+            cents: 5_000,
+            currency: 'cad',
+            memberId: member,
+            balanceTransactionId: 'txn_test_share',
+          }),
+        ]);
+        const total = (overrides: Partial<EntryTotal>): EntryTotal => ({
+          currency: 'usd',
+          kind: 'income',
+          incomeKind: null,
+          sourceKey: null,
+          refCode: null,
+          memberId: null,
+          cents: 2_500,
+          entries: 1,
+          ...overrides,
+        });
+        const sales = { incomeKind: 'sale' as const, sourceKey: 'own_channels' };
+        const pledges = {
+          incomeKind: 'pledge' as const,
+          sourceKey: 'backing',
+          refCode: 'ADA23456',
+        };
+
+        expect(await harness.ledger.totals(spring, ALL_TIME)).toEqual([
+          total({ currency: 'cad', kind: 'cost_contribution', memberId: member, cents: 5_000 }),
+          total({ kind: 'fee', ...pledges, cents: -103 }),
+          total({ kind: 'fee', ...sales, cents: -103 }),
+          total({ ...pledges }),
+          total({ ...sales, cents: 5_000, entries: 2 }),
+          total({ kind: 'refund', ...sales, cents: -1_000 }),
+          total({ kind: 'transfer', memberId: member, cents: -2_000, entries: 2 }),
+        ]);
+        expect(await harness.ledger.totals(spring, { from: minutes(10), to: minutes(30) })).toEqual(
+          [
+            total({ kind: 'refund', ...sales, cents: -1_000 }),
+            total({ kind: 'transfer', memberId: member, cents: -1_200 }),
+          ],
+        );
+        expect(await harness.ledger.totals(summer, ALL_TIME)).toEqual([total({ ...sales })]);
+        expect(await harness.ledger.totals(randomUUID(), ALL_TIME)).toEqual([]);
       });
     });
 
