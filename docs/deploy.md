@@ -156,6 +156,9 @@ For Troupe this means:
   `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, listening to `account.updated`,
   and set `STRIPE_CONNECT_WEBHOOK_SECRET` to its signing secret; until then the API warns at start
   that it is missing. Stripe sends members back to `/settings/payouts` on the first `WEB_ORIGIN`.
+  Releasing a shared cost's money to its buyer
+  ([DESIGN.md §54](DESIGN.md#54-releasing-or-refunding-costs-44)) transfers it to these accounts,
+  and needs no other event.
   A sleeping service takes longer to wake than Stripe waits, so an event sent while it sleeps
   arrives on Stripe's retry.
 
