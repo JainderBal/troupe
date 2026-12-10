@@ -1,3 +1,4 @@
+import { assertUnblocked } from '../domain/checks.js';
 import { type EventActor, systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import {
@@ -29,18 +30,21 @@ import { taskNotFound, type TaskRepository } from '../repositories/tasks.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { UserRepository } from '../repositories/users.js';
 import type { Authz } from './authz.js';
+import type { Checks } from './checks.js';
 import type { EventRecorder } from './events.js';
 import { placeTask, type SubmissionSummary } from './submissions.js';
 
 export type ApprovalsDeps = Pick<
   ReviewServiceDeps,
-  'submissions' | 'tasks' | 'memberships' | 'events' | 'clock' | 'logger'
+  'submissions' | 'tasks' | 'memberships' | 'checks' | 'events' | 'clock' | 'logger'
 >;
 
 /**
  * The approval rule at work (#34). It approves a submission once enough owners approved its latest
- * revision: on the approval that meets the rule, and when the owners or the policy change so that
- * the approvals already given meet it. Nothing waits on approvals that can no longer come.
+ * revision: on the approval that meets the rule, and when the owners, the policy, the agreement or
+ * an escalation change so that the approvals already given meet it. Nothing waits on approvals
+ * that can no longer come. While the rule checks hold a revision (#35), it waits for its
+ * submitter's escalation.
  */
 export class Approvals {
   readonly #deps: ApprovalsDeps;
@@ -56,7 +60,8 @@ export class Approvals {
 
   /**
    * Approves a submission: closed, its task done, as Troupe on behalf of `actor`, and its part
-   * delivered. `submission.approved` names whose approvals approved it.
+   * delivered. `submission.approved` names whose approvals approved it, and the blocking findings
+   * it overrode once its submitter escalated it (#35).
    */
   async approve(
     current: Submission,
@@ -65,6 +70,7 @@ export class Approvals {
       readonly approvedBy: readonly string[];
       readonly selfApproval: boolean;
       readonly reviewId: string | null;
+      readonly overrode: readonly string[];
     },
     actor: EventActor,
     at: Date,
@@ -83,6 +89,7 @@ export class Approvals {
         approvedBy: [...approval.approvedBy],
         selfApproval: approval.selfApproval,
         reviewId: approval.reviewId,
+        overrode: [...approval.overrode],
       },
     });
     const placed = await placeTask(this.#deps, task, 'done', systemActor(actor.userId), at);
@@ -94,15 +101,18 @@ export class Approvals {
   }
 
   /**
-   * Approves, in the unit of work that changed the project's owners or its review policy, each
-   * submission open for review whose approvals now meet the rule, as Troupe on behalf of `actor`:
-   * an owner who left or stepped down, or fewer approvals asked for, may leave enough already.
+   * Approves, in the unit of work that changed the project's owners, its review policy or its
+   * agreement, or escalated work, each submission open for review whose approvals now meet the
+   * rule and that the checks don't hold, as Troupe on behalf of `actor`: an owner who left or
+   * stepped down, fewer approvals asked for, an agreement with the work's deliverable, or an
+   * escalation may leave enough already.
    */
   async settle(projectId: string, actor: EventActor): Promise<void> {
-    const { submissions, tasks, clock } = this.#deps;
+    const { submissions, tasks, checks, clock } = this.#deps;
     const open = await submissions.open(projectId);
     if (open.length === 0) return;
     const ruleFor = await this.#rules(projectId);
+    const checksOf = await checks.forProject(projectId);
     const at = clock.now();
     for (const submission of open) {
       const rule = ruleFor(submission.submittedBy);
@@ -111,10 +121,17 @@ export class Approvals {
       if (!isApproved(rule, approvedBy)) continue;
       // A submission goes with its task, so the task is there.
       const task = (await tasks.get(projectId, submission.taskId))!;
+      const checked = await checksOf(submission, task);
+      if (checked.held) continue;
       await this.approve(
         submission,
         task,
-        { approvedBy, selfApproval: rule.selfApproval, reviewId: null },
+        {
+          approvedBy,
+          selfApproval: rule.selfApproval,
+          reviewId: null,
+          overrode: checked.blocking,
+        },
         systemActor(actor.userId),
         at,
       );
@@ -140,6 +157,7 @@ export interface ReviewServiceDeps {
   readonly memberships: MembershipRepository;
   readonly agreements: AgreementRepository;
   readonly users: UserRepository;
+  readonly checks: Checks;
   readonly approvals: Approvals;
   readonly events: EventRecorder;
   readonly ids: IdGenerator;
@@ -221,14 +239,17 @@ export class ReviewService {
    * An owner's review of a submission's latest revision. Asking for changes sends it back: its
    * task moves to the top of `in_progress`, for its submitter to hand in a new revision. An
    * approval that meets the rule approves it: its task moves to `done` and its part counts as
-   * delivered. Both moves are Troupe's, on the reviewer's behalf.
+   * delivered. Both moves are Troupe's, on the reviewer's behalf. While the rule checks find
+   * something blocking in the revision (#35), approving it waits for its submitter to escalate
+   * it; asking for changes never waits.
    *
    * @throws Validation `review_invalid`
    * @throws NotFound `submission_not_found`
    * @throws Forbidden `not_allowed`, `agent_not_allowed` for an agent, `own_submission` or
    *   `self_approval_off`
    * @throws Conflict `stale_revision` or `already_approved`
-   * @throws InvalidState `submission_closed`, `changes_requested` or `project_done`
+   * @throws InvalidState `submission_closed`, `changes_requested`, `blocking_findings` or
+   *   `project_done`
    */
   async review(
     actor: Actor,
@@ -237,17 +258,20 @@ export class ReviewService {
     input: ReviewInput,
   ): Promise<ReviewOutcome> {
     const request = parseReview(input);
-    const { unitOfWork, authz, submissions, approvals, events, ids, clock, logger } = this.#deps;
+    const { unitOfWork, authz, submissions, checks, approvals, events, ids, clock, logger } =
+      this.#deps;
     const result = await unitOfWork.run(async () => {
       await authz.require(actor, projectId, 'submission.review', { forUpdate: true });
       const current = await this.#submission(projectId, submissionId);
       const rule = await approvals.ruleFor(current);
       const before = await submissions.reviews(current.id);
       assertReviewable(current, request, actor.userId, rule, before);
+      const task = await this.#task(projectId, current.taskId);
+      const checked = request.decision === 'approve' ? await checks.of(current, task) : null;
+      if (checked !== null) assertUnblocked(checked.blocking, checked.escalation !== null);
       const at = clock.now();
       const review = newReview(ids.next(), current, request, actor.userId, at);
       await submissions.insertReview(review);
-      const task = await this.#task(projectId, current.taskId);
 
       if (review.decision === 'request_changes') {
         const sentBack = changesRequestedSubmission(current, at);
@@ -274,7 +298,13 @@ export class ReviewService {
         const approved = await approvals.approve(
           current,
           task,
-          { approvedBy, selfApproval: review.selfApproval, reviewId: review.id },
+          {
+            approvedBy,
+            selfApproval: review.selfApproval,
+            reviewId: review.id,
+            // Only escalated work gets here with blocking findings: approving it overrides them.
+            overrode: checked?.blocking ?? [],
+          },
           actor,
           at,
         );
