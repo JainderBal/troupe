@@ -136,8 +136,22 @@ For Troupe this means:
   checked without fetching keys from Clerk.
 - **Daily briefs worded by Claude**: set `ANTHROPIC_API_KEY`. Each brief is then a paid API call.
   Without it, briefs use templates.
+- **Payments (Stripe, test mode only)**: set `STRIPE_SECRET_KEY` to the account's test-mode secret
+  key, `sk_test_…`; live and restricted keys are refused. In Stripe's Dashboard, in test mode, add
+  two webhook endpoints: one for events on your account, at
+  `https://troupe-api.onrender.com/api/webhooks/stripe`, and one for events on connected
+  accounts, at `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, each listening to
+  the event types the payment features handle
+  ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)). Set `STRIPE_WEBHOOK_SECRET` and
+  `STRIPE_CONNECT_WEBHOOK_SECRET` to their signing secrets. A sleeping service takes longer to
+  wake than Stripe waits, so an event sent while it sleeps arrives on Stripe's retry.
 
 `.env.example` documents every variable.
+
+To run a Stripe event's handlers again, for example once a failing one is fixed, set the service's
+`DATABASE_URL`, `DATABASE_URL_DIRECT` and `STRIPE_SECRET_KEY` in your shell, in a checkout of the
+deployed commit, and run `corepack pnpm stripe:replay evt_…` (with `--account acct_…` for an
+event on a connected account that Troupe never stored).
 
 ## Rolling back
 
