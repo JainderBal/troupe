@@ -228,6 +228,23 @@ export function entryDraftsFor(
   return drafts;
 }
 
+/**
+ * What Stripe holds of a charge's money for Troupe (#44), in the currency it settled the charge
+ * in: everything that moved money for it, netted, which is what its entries add up to. Less
+ * Stripe's fee, any refund and any dispute. Null until Stripe settled the charge and each of its
+ * refunds.
+ *
+ * @throws UnsupportedSettlement when Stripe settled any of it in a currency Troupe doesn't support
+ */
+export function heldOf(
+  moves: ChargeMoves,
+): { readonly cents: number; readonly currency: Currency } | null {
+  if (moves.balance === null || moves.refunds.some(({ balance }) => balance === null)) return null;
+  const currency = settledCurrency(moves.balance);
+  const cents = entryDraftsFor(moves).reduce((total, draft) => total + draft.cents, 0);
+  return { cents, currency };
+}
+
 /** The ledger's key for an entry: one of each kind per balance transaction. */
 export function entryKey(entry: Pick<EntryDraft, 'balanceTransactionId' | 'kind'>): string {
   return `${entry.balanceTransactionId}:${entry.kind}`;

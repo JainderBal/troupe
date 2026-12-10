@@ -9,7 +9,10 @@ import { cleanLine, cleanText, textLength } from './text.js';
  * proposes what it costs and how everyone who works in the project splits it, one of them
  * covering it all if they like; any of them answers with a new version; and the cost is approved
  * only once all of them approved the same version, by hand. Nobody pays before that: then Troupe
- * asks each of them for their share (`funding`) until all of it is paid (`funded`, #43).
+ * asks each of them for their share (`funding`) until all of it is paid (`funded`, #43). Rules,
+ * not people, move the money from there (#44): Troupe sends it to the buyer (`released`), who
+ * shows what they spent (`completed`); a cost that ends before its money is released gives back
+ * what members paid (`refunding`, then `refunded`), and one nobody had paid for stays `cancelled`.
  * Backers' money is never spent on costs: members pay them, and the terms say whether they are
  * repaid first when the project pays out (#95, #40).
  */
@@ -18,8 +21,12 @@ export const COST_STATUSES = [
   'approved',
   'funding',
   'funded',
+  'released',
+  'completed',
   'declined',
   'cancelled',
+  'refunding',
+  'refunded',
 ] as const;
 export type CostStatus = (typeof COST_STATUSES)[number];
 
@@ -31,17 +38,23 @@ export const UNRELEASED_COST_STATUSES: readonly CostStatus[] = [
   'funded',
 ];
 
-/** Why Troupe cancelled a cost: the team it asked changed, or the project ended. */
+/**
+ * Why Troupe cancelled a cost: the team it asked changed, the project ended, its deadline passed
+ * before every share was paid, or its buyer couldn't be paid in time (#44).
+ */
 export const COST_LAPSE_REASONS = [
   'member_joined',
   'member_left',
   'project_completed',
   'project_cancelled',
+  'deadline_passed',
+  'buyer_not_ready',
 ] as const;
 export type CostLapseReason = (typeof COST_LAPSE_REASONS)[number];
 
 export const MAX_COST_PURPOSE_LENGTH = 200;
 export const MAX_COST_REASON_LENGTH = 1_000;
+export const MAX_COST_RECEIPT_NOTE_LENGTH = 1_000;
 /** The least a cost is: a unit of its currency. */
 export const MIN_COST_CENTS = 100;
 /** The most a cost is, unless the deployment sets `COST_MAX_CENTS`: 10,000 units. */
@@ -51,6 +64,13 @@ const DAY_MS = 24 * 60 * 60_000;
 /** Members have at least a day, and at most 60, to pay their shares (#43). */
 export const MIN_COST_DEADLINE_MS = DAY_MS;
 export const MAX_COST_DEADLINE_MS = 60 * DAY_MS;
+/**
+ * How long a funded cost waits for its buyer's payout account (#44): a week from funding, or until
+ * the deadline if that is later. Then Troupe cancels it and gives everyone back what they paid.
+ */
+export const RELEASE_HOLD_MS = 7 * DAY_MS;
+/** How long after the release the buyer has to show what they spent before members hear (#44). */
+export const RECEIPT_DUE_MS = 14 * DAY_MS;
 
 /** What one member pays of a cost: zero for a member who pays none of it. */
 export interface CostShare {
@@ -107,8 +127,38 @@ export interface Cost extends CostTerms {
   readonly lapseReason: CostLapseReason | null;
   /** When the last share was paid, or the cost was approved with nobody else owing (#43). */
   readonly fundedAt: Date | null;
+  /**
+   * When Troupe first found the buyer's payout account not ready to receive the money (#44), and
+   * told them; null while it hasn't. The money waits until it is.
+   */
+  readonly releaseHeldAt: Date | null;
+  /** When Troupe sent the money members paid to the buyer (#44). */
+  readonly releasedAt: Date | null;
+  /** What the buyer showed they spent, once they did (#44). */
+  readonly receipt: CostReceipt | null;
+  /** When Troupe told members the buyer hadn't shown what they spent (#44). */
+  readonly receiptRemindedAt: Date | null;
+  /** When Troupe finished giving back everything members paid for it (#44). */
+  readonly refundedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
+}
+
+/** What the buyer spent of a released cost, and the receipt that shows it (#44). */
+export interface CostReceipt {
+  /** A file in the project: the receipt. Null when the cost needs none, or the file was deleted. */
+  readonly assetId: string | null;
+  /** What the buyer spent, in the cost's currency: more or less than the cost, if it was. */
+  readonly spentCents: number;
+  readonly note: string | null;
+  readonly at: Date;
+}
+
+/** A receipt as the buyer gives it. */
+export interface CostReceiptInput {
+  readonly assetId?: string | null;
+  readonly spentCents: number;
+  readonly note?: string | null;
 }
 
 /** One member's share as given: an amount, or basis points of the total. */
@@ -372,6 +422,11 @@ export function newCost(input: {
     reason: null,
     lapseReason: null,
     fundedAt: null,
+    releaseHeldAt: null,
+    releasedAt: null,
+    receipt: null,
+    receiptRemindedAt: null,
+    refundedAt: null,
     createdAt: input.now,
     updatedAt: input.now,
   };
@@ -578,10 +633,23 @@ export function cancelledCost(cost: Cost, by: string, reason: string, at: Date):
  * Whether a change cancels the cost. Costs ask the team as it is, so someone joining or leaving
  * the work cancels every cost not yet released (#44 refunds what was paid), and so does the
  * project being cancelled, as nothing more is made. Completing the project cancels only the open
- * ones, which no one can approve any more: approved costs are still paid for and released.
+ * ones, which no one can approve any more: approved costs are still paid for and released. A
+ * deadline that passes cancels a cost not yet funded, and a buyer who can't be paid in time, a
+ * funded one (#44).
  */
 export function costLapses(cost: Pick<Cost, 'status'>, reason: CostLapseReason): boolean {
-  return reason === 'project_completed' ? cost.status === 'open' : costUnreleased(cost);
+  switch (reason) {
+    case 'project_completed':
+      return cost.status === 'open';
+    case 'deadline_passed':
+      return cost.status === 'open' || cost.status === 'approved' || cost.status === 'funding';
+    case 'buyer_not_ready':
+      return cost.status === 'funded';
+    case 'member_joined':
+    case 'member_left':
+    case 'project_cancelled':
+      return costUnreleased(cost);
+  }
 }
 
 /**
@@ -601,4 +669,157 @@ export function lapsedCost(cost: Cost, lapseReason: CostLapseReason, at: Date): 
     lapseReason,
     updatedAt: at,
   };
+}
+
+/** Whether the cost's deadline passed before every share was paid, which cancels it (#44). */
+export function costPastDeadline(cost: Pick<Cost, 'status' | 'deadline'>, now: Date): boolean {
+  return costLapses(cost, 'deadline_passed') && now.getTime() >= cost.deadline.getTime();
+}
+
+/**
+ * Until when a funded cost waits for its buyer's payout account (#44): a week after it was
+ * funded, or its deadline if that is later.
+ */
+export function releaseHeldUntil(cost: Pick<Cost, 'fundedAt' | 'deadline'>): Date {
+  if (cost.fundedAt === null) throw new Error('Only a funded cost has its release held.');
+  return new Date(Math.max(cost.fundedAt.getTime() + RELEASE_HOLD_MS, cost.deadline.getTime()));
+}
+
+/** The funded cost, its release first held at `at` because its buyer can't be paid yet (#44). */
+export function releaseHeldCost(cost: Cost, at: Date): Cost {
+  if (cost.status !== 'funded') {
+    throw new Error(`Cost ${cost.id} is ${cost.status}: only a funded cost's release is held.`);
+  }
+  if (cost.releaseHeldAt !== null) return cost;
+  return { ...cost, releaseHeldAt: at, updatedAt: at };
+}
+
+/** The funded cost once Troupe sent the money members paid to its buyer (#44). */
+export function releasedCost(cost: Cost, at: Date): Cost {
+  if (cost.status !== 'funded') {
+    throw new Error(`Cost ${cost.id} is ${cost.status}: only a funded cost is released.`);
+  }
+  return { ...cost, status: 'released', releasedAt: at, updatedAt: at };
+}
+
+/** When members hear that the buyer hasn't shown what they spent (#44). */
+export function receiptDueAt(cost: Pick<Cost, 'releasedAt'>): Date {
+  if (cost.releasedAt === null) throw new Error('Only a released cost has a receipt due.');
+  return new Date(cost.releasedAt.getTime() + RECEIPT_DUE_MS);
+}
+
+/** Whether members are due to hear that the buyer hasn't shown what they spent, once (#44). */
+export function receiptOverdue(
+  cost: Pick<Cost, 'status' | 'releasedAt' | 'receiptRemindedAt'>,
+  now: Date,
+): boolean {
+  return (
+    cost.status === 'released' &&
+    cost.receiptRemindedAt === null &&
+    now.getTime() >= receiptDueAt(cost).getTime()
+  );
+}
+
+/** The released cost once members heard its receipt is overdue (#44). */
+export function receiptRemindedCost(cost: Cost, at: Date): Cost {
+  return { ...cost, receiptRemindedAt: at, updatedAt: at };
+}
+
+/**
+ * Checks that the cost's buyer can show what they spent (#44): its money is released to them, and
+ * they haven't shown it yet.
+ *
+ * @throws InvalidState `cost_not_released`
+ */
+export function assertReceiptDue(cost: Pick<Cost, 'status'>): void {
+  if (cost.status === 'released') return;
+  throw new InvalidState(
+    'cost_not_released',
+    cost.status === 'completed'
+      ? 'This cost has its receipt already.'
+      : "This cost's money isn't released yet: there is nothing to show a receipt for.",
+    { details: { status: cost.status } },
+  );
+}
+
+/**
+ * The receipt as the buyer gave it, checked: what they spent, in whole cents from zero up to
+ * `maxCents`, the receipt's file unless the cost needs none, and a note of 1 to 1,000 characters,
+ * trimmed, if any. Every rule broken is reported at once.
+ *
+ * @throws Validation `cost_receipt_invalid`
+ */
+export function parseCostReceipt(
+  cost: Pick<Cost, 'receiptRequired'>,
+  input: CostReceiptInput,
+  maxCents: number,
+): Omit<CostReceipt, 'at'> {
+  const errors: FieldError[] = [];
+  const assetId = input.assetId ?? null;
+  if (assetId === null && cost.receiptRequired) {
+    errors.push({
+      path: 'assetId',
+      code: 'receipt_missing',
+      message: 'This cost needs a receipt: attach its file.',
+    });
+  }
+  if (!Number.isInteger(input.spentCents) || input.spentCents < 0) {
+    errors.push({
+      path: 'spentCents',
+      code: 'spent_invalid',
+      message: 'Say what you spent in whole cents, 0 or more.',
+    });
+  } else if (input.spentCents > maxCents) {
+    errors.push({
+      path: 'spentCents',
+      code: 'spent_too_high',
+      message: `A receipt shows at most ${units(maxCents)} units of the currency, as a cost does.`,
+    });
+  }
+  let note: string | null = null;
+  if (input.note !== undefined && input.note !== null) {
+    note = cleanText(input.note);
+    const length = textLength(note);
+    if (length < 1 || length > MAX_COST_RECEIPT_NOTE_LENGTH) {
+      errors.push({
+        path: 'note',
+        code: 'note_invalid',
+        message: `A note is 1 to ${String(MAX_COST_RECEIPT_NOTE_LENGTH)} characters.`,
+      });
+    }
+  }
+  if (errors.length > 0) {
+    const message = errors.length === 1 ? errors[0]!.message : 'Some receipt fields are not valid.';
+    throw new Validation('cost_receipt_invalid', message, errors);
+  }
+  return { assetId, spentCents: input.spentCents, note };
+}
+
+/**
+ * The released cost once its buyer showed what they spent (#44): it is done.
+ *
+ * @throws InvalidState `cost_not_released`
+ */
+export function completedCost(cost: Cost, receipt: Omit<CostReceipt, 'at'>, at: Date): Cost {
+  assertReceiptDue(cost);
+  return { ...cost, status: 'completed', receipt: { ...receipt, at }, updatedAt: at };
+}
+
+/**
+ * The cancelled cost while Troupe gives back what members paid for it (#44). It keeps who ended
+ * it and why.
+ */
+export function refundingCost(cost: Cost, at: Date): Cost {
+  if (cost.status !== 'cancelled') {
+    throw new Error(`Cost ${cost.id} is ${cost.status}: only a cancelled cost is refunded.`);
+  }
+  return { ...cost, status: 'refunding', updatedAt: at };
+}
+
+/** The cost once everything members paid for it was given back (#44). */
+export function refundedCost(cost: Cost, at: Date): Cost {
+  if (cost.status !== 'refunding') {
+    throw new Error(`Cost ${cost.id} is ${cost.status}, not refunding: it can't be refunded.`);
+  }
+  return { ...cost, status: 'refunded', refundedAt: at, updatedAt: at };
 }

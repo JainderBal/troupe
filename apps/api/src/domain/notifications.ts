@@ -49,6 +49,10 @@ export const NOTIFICATION_TYPES = [
   'contribution_requested',
   /** To a member whose share of a cost is unpaid: once a day, until its deadline (#43). */
   'contribution_reminder',
+  /** To a cost's buyer: the money is ready, but their payout account can't receive it yet (#44). */
+  'cost_release_held',
+  /** To everyone who works in the project: a buyer hasn't shown what they spent (#44). */
+  'cost_receipt_overdue',
 ] as const;
 export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
 
@@ -168,6 +172,26 @@ export interface ContributionNoticeData {
   readonly payBy: string;
 }
 
+/**
+ * A funded cost whose money waits for its buyer's payout account (#44): how much, and the
+ * project's day Troupe cancels it and gives the money back unless the account is ready by then.
+ */
+export interface CostReleaseHeldData {
+  readonly costId: string;
+  readonly purpose: string;
+  readonly amountCents: number;
+  readonly currency: Currency;
+  /** `YYYY-MM-DD`. */
+  readonly holdUntil: string;
+}
+
+/** A released cost whose buyer hasn't shown what they spent (#44). */
+export interface CostReceiptOverdueData {
+  readonly costId: string;
+  readonly purpose: string;
+  readonly buyerId: string;
+}
+
 /** The ids and small facts each type keeps: never a message's words, or anything secret. */
 export interface NotificationDataByType {
   readonly invitation_received: InvitationNoticeData;
@@ -189,6 +213,8 @@ export interface NotificationDataByType {
   readonly ship_by_warning: ShipByWarningData;
   readonly contribution_requested: ContributionNoticeData;
   readonly contribution_reminder: ContributionNoticeData;
+  readonly cost_release_held: CostReleaseHeldData;
+  readonly cost_receipt_overdue: CostReceiptOverdueData;
 }
 
 /** A type with its data. */
@@ -280,6 +306,8 @@ export const NOTIFYING_EVENT_TYPES = [
   'project.ship_by_warned',
   'contribution.requested',
   'contribution.reminded',
+  'cost.release_held',
+  'cost.receipt_overdue',
   'member.left',
   'user.deleted',
 ] as const;
@@ -575,6 +603,34 @@ export function noticeOf(event: DomainEvent): Notice | null {
           data: contributionData(event),
         },
         { kind: 'users', userIds: [idAt(event, 'userId')] },
+      );
+    case 'cost.release_held':
+      return notify(
+        event,
+        {
+          type: 'cost_release_held',
+          data: {
+            costId: idAt(event, 'costId'),
+            purpose: textAt(event, 'purpose'),
+            amountCents: countAt(event, 'amountCents'),
+            currency: currencyAt(event, 'currency'),
+            holdUntil: dayAt(event, 'holdUntil'),
+          },
+        },
+        { kind: 'users', userIds: [idAt(event, 'buyerId')] },
+      );
+    case 'cost.receipt_overdue':
+      return notify(
+        event,
+        {
+          type: 'cost_receipt_overdue',
+          data: {
+            costId: idAt(event, 'costId'),
+            purpose: textAt(event, 'purpose'),
+            buyerId: idAt(event, 'buyerId'),
+          },
+        },
+        { kind: 'project_members' },
       );
     case 'member.left':
       return { kind: 'forget_member', projectId: projectOf(event), userId: idAt(event, 'userId') };
