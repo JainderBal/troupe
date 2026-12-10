@@ -47,7 +47,8 @@ export function matchesType(type: string, filter: string): boolean {
 /**
  * Subjects whose events are about an object of another name: `terms.proposed` is a proposal's,
  * `checklist.item_checked` is about the task whose checklist it is (#20), `note.added` about the
- * task the note is on (#29), and `applicant_note.added` about the application (#96).
+ * task the note is on (#29), `applicant_note.added` about the application (#96), and
+ * `release.posted` about the member whose part it is (#52).
  */
 const OBJECT_KINDS: Readonly<Record<string, string>> = {
   member: 'membership',
@@ -55,6 +56,7 @@ const OBJECT_KINDS: Readonly<Record<string, string>> = {
   checklist: 'task',
   note: 'task',
   applicant_note: 'application',
+  release: 'membership',
 };
 
 /** The payload key holding the id of an object of this kind: `ops_task` → `opsTaskId`. */
@@ -82,8 +84,9 @@ export function objectOf(
  * Events the feed leaves out. Some change nothing worth reading about later: a task put elsewhere
  * in its own column (#19), a checklist item elsewhere in its checklist (#20), a role elsewhere in
  * the project's list (#91). Chat messages (#21)
- * are read in their channel, so the feed does not repeat them. They all still reach the outbox,
- * for anything that keeps a board or a conversation current.
+ * are read in their channel, so the feed does not repeat them. Release day's reminder (#52) is for
+ * its person's notifications. They all still reach the outbox, for anything that keeps a board or
+ * a conversation current, or tells someone.
  */
 export const UNLISTED_TYPES: ReadonlySet<string> = new Set([
   'task.reordered',
@@ -92,6 +95,7 @@ export const UNLISTED_TYPES: ReadonlySet<string> = new Set([
   'message.posted',
   'message.edited',
   'message.deleted',
+  'release.reminded',
 ]);
 
 /**
