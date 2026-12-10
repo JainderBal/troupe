@@ -29,6 +29,8 @@ the typed client in `packages/client`.
   own account, connect it to Troupe once, then start it on a task with one command.
 - [Deploy v0](docs/deploy.md): put the API online for friends on free plans (Render, Neon and
   Clerk), then smoke test it with `corepack pnpm smoke --url <api>`.
+- [Runbooks](docs/runbooks/README.md): what to do when an alert fires, or when an agent token, a
+  page link or an account is compromised, with `corepack pnpm ops:status` and the other commands.
 
 ## Setup
 
