@@ -149,6 +149,25 @@ export class PostgresIncomeRepository implements IncomeRepository {
       .limit(1);
     return row !== undefined;
   }
+
+  async paidBy(email: string): Promise<Income[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(income)
+      .where(sql`lower(${income.payerEmail}) = ${email}`)
+      .orderBy(asc(income.paidAt), asc(income.id));
+    return rows.map(toIncome);
+  }
+
+  async forgetPayer(email: string): Promise<number> {
+    const forgotten = await this.#uow
+      .executor()
+      .update(income)
+      .set({ payerEmail: null })
+      .where(sql`lower(${income.payerEmail}) = ${email}`);
+    return forgotten.rowCount ?? 0;
+  }
 }
 
 /** The ledger in Postgres, where a trigger keeps it append-only. */

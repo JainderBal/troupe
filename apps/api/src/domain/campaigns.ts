@@ -431,6 +431,19 @@ export const PLEDGE_STATUSES = [
 export type PledgeStatus = (typeof PLEDGE_STATUSES)[number];
 
 /**
+ * Pledges that were never charged, whose email Troupe forgets once their campaign is over (#58).
+ */
+export const UNCHARGED_PLEDGE_STATUSES = [
+  'expired',
+  'cancelled',
+  'released',
+  'dropped',
+] as const satisfies readonly PledgeStatus[];
+
+/** How long after its campaign ended a pledge never charged keeps its email (#58). */
+export const UNCHARGED_PLEDGE_EMAIL_RETENTION_MS = 30 * 24 * 60 * 60_000;
+
+/**
  * A backer's pledge. It is `pending` while its Checkout is open, `active` once Stripe saved the
  * card, `expired` when the Checkout ended without one, and `cancelled` when the backer took it
  * back. When its campaign fails at the deadline or is cancelled, it is `released`: never charged,
@@ -443,8 +456,11 @@ export interface Pledge {
   readonly campaignId: string;
   readonly rewardId: string | null;
   readonly amountCents: number;
-  /** Trimmed and in lowercase. Only owners see it, on the money page (#41). */
-  readonly email: string;
+  /**
+   * Trimmed and in lowercase. Only owners see it, on the money page (#41). Null once forgotten:
+   * 30 days after its campaign ended if it was never charged, or when the backer asked (#58).
+   */
+  readonly email: string | null;
   /** The ref code (#52) of the member whose link brought the backer; null for none. */
   readonly refCode: string | null;
   readonly status: PledgeStatus;

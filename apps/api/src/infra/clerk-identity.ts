@@ -144,6 +144,23 @@ export class ClerkIdentityProvider implements IdentityProvider {
     }
     return profileOf(parsed.data);
   }
+
+  async deleteUser(externalUserId: string): Promise<void> {
+    let response: Response;
+    try {
+      response = await fetch(`${this.#apiUrl}/v1/users/${encodeURIComponent(externalUserId)}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${this.#secretKey}`, Accept: 'application/json' },
+        signal: AbortSignal.timeout(this.#timeoutMs),
+      });
+    } catch (error) {
+      throw unavailable(`Clerk could not be reached: ${describe(error)}`, error);
+    }
+    await response.body?.cancel();
+    // Gone already: deleted in Clerk itself, or by an earlier try.
+    if (response.ok || response.status === 404) return;
+    throw unavailable(`Clerk answered ${response.status} when asked to delete a user.`);
+  }
 }
 
 function failure(error: unknown): Verification {

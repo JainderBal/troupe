@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 'drizzle-orm';
 import {
   type Pledge,
   PLEDGE_HOLD_GRACE_MS,
@@ -6,6 +6,7 @@ import {
   type PledgeTotals,
   STANDING_STATUSES,
   totalsOf,
+  UNCHARGED_PLEDGE_STATUSES,
 } from '../../domain/campaigns.js';
 import type { OwedRefund } from '../../domain/collection.js';
 import type { PledgeRepository, UnfinishedPledge } from '../../repositories/pledges.js';
@@ -239,5 +240,34 @@ export class PostgresPledgeRepository implements PledgeRepository {
         ),
       );
     return row?.count ?? 0;
+  }
+
+  async forgetUnchargedEmails(endedBefore: Date): Promise<number> {
+    const db = this.#uow.executor();
+    const ended = db
+      .select({ id: campaigns.id })
+      .from(campaigns)
+      .where(lt(campaigns.endedAt, endedBefore));
+    const forgotten = await db
+      .update(pledges)
+      .set({ email: null })
+      .where(
+        and(
+          isNotNull(pledges.email),
+          inArray(pledges.status, [...UNCHARGED_PLEDGE_STATUSES]),
+          inArray(pledges.campaignId, ended),
+        ),
+      );
+    return forgotten.rowCount ?? 0;
+  }
+
+  async listByEmail(email: string): Promise<Pledge[]> {
+    const rows = await this.#uow
+      .executor()
+      .select()
+      .from(pledges)
+      .where(eq(pledges.email, email))
+      .orderBy(asc(pledges.createdAt), asc(pledges.id));
+    return rows.map(toPledge);
   }
 }

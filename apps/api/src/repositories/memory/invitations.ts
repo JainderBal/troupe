@@ -87,6 +87,21 @@ export class MemoryInvitationRepository implements InvitationRepository {
     );
   }
 
+  listForEmail(email: string): Promise<Invitation[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.inviteeEmail?.toLowerCase() === email)
+        .sort(newestFirst),
+    );
+  }
+
+  deleteForEmail(email: string): Promise<number> {
+    const theirs = this.#rows.all().filter((row) => row.inviteeEmail?.toLowerCase() === email);
+    for (const { id } of theirs) this.#rows.delete(id);
+    return Promise.resolve(theirs.length);
+  }
+
   expireDue(now: Date, limit: number): Promise<Invitation[]> {
     if (!this.#uow.isActive()) return Promise.reject(new UnitOfWorkRequiredError('expireDue'));
     const due = this.#rows
@@ -100,6 +115,14 @@ export class MemoryInvitationRepository implements InvitationRepository {
       .map((row): Invitation => ({ ...row, status: 'expired', updatedAt: now }));
     for (const row of due) this.#rows.update(row);
     return Promise.resolve(due);
+  }
+
+  purgeClosedBefore(before: Date): Promise<number> {
+    const closed = this.#rows
+      .all()
+      .filter((row) => !isOpen(row.status) && row.updatedAt.getTime() < before.getTime());
+    for (const row of closed) this.#rows.delete(row.id);
+    return Promise.resolve(closed.length);
   }
 
   /** Another open invitation of the same project for the same invitee: the unique indexes. */

@@ -265,21 +265,24 @@ export class PledgeService {
       updatedAt: at,
     };
     await pledges.update(active);
-    const reward = campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null;
-    await email.queue({
-      to: pledge.email,
-      template: pledgeEmail,
-      // Anyone can pledge in anyone's name, so it is throttled like any public form's email.
-      source: 'public_form',
-      data: {
-        projectTitle: project.title,
-        amount: formatMoney(pledge.amountCents, campaign.currency!),
-        rewardTitle: reward?.title ?? null,
-        deadline: deadlineText(campaign.deadline),
-        // In the fragment, which browsers never send to a server or a referrer.
-        url: `${webUrl}/pledges#token=${token}`,
-      },
-    });
+    // Only a backer who asked to be forgotten has no address left to write to (#58).
+    if (pledge.email !== null) {
+      const reward = campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null;
+      await email.queue({
+        to: pledge.email,
+        template: pledgeEmail,
+        // Anyone can pledge in anyone's name, so it is throttled like any public form's email.
+        source: 'public_form',
+        data: {
+          projectTitle: project.title,
+          amount: formatMoney(pledge.amountCents, campaign.currency!),
+          rewardTitle: reward?.title ?? null,
+          deadline: deadlineText(campaign.deadline),
+          // In the fragment, which browsers never send to a server or a referrer.
+          url: `${webUrl}/pledges#token=${token}`,
+        },
+      });
+    }
     await this.#record('pledge.activated', active, campaign, project);
     logger.info({ pledgeId: pledge.id, campaignId: campaign.id }, 'pledge active');
   }
@@ -304,18 +307,20 @@ export class PledgeService {
       { pledgeId: pledge.id },
       { key: `pledge-card:${pledge.id}` },
     );
-    const reward = campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null;
-    await email.queue({
-      to: pledge.email,
-      template: pledgeEndedEmail,
-      source: 'public_form',
-      data: {
-        projectTitle: project.title,
-        amount: formatMoney(pledge.amountCents, campaign.currency!),
-        rewardTitle: reward?.title ?? null,
-        reason: campaign.status === 'failed' ? 'goal_not_reached' : 'cancelled',
-      },
-    });
+    if (pledge.email !== null) {
+      const reward = campaign.rewards.find(({ id }) => id === pledge.rewardId) ?? null;
+      await email.queue({
+        to: pledge.email,
+        template: pledgeEndedEmail,
+        source: 'public_form',
+        data: {
+          projectTitle: project.title,
+          amount: formatMoney(pledge.amountCents, campaign.currency!),
+          rewardTitle: reward?.title ?? null,
+          reason: campaign.status === 'failed' ? 'goal_not_reached' : 'cancelled',
+        },
+      });
+    }
     await this.#record('pledge.released', released, campaign, project);
     logger.info({ pledgeId: pledge.id, campaignId: campaign.id }, 'late pledge released');
   }
@@ -368,6 +373,32 @@ export class PledgeService {
     });
     if (changed) logger.info({ pledgeId: pledge.id }, 'pledge cancelled');
     return this.#view(pledge);
+  }
+
+  /**
+   * Erases a backer who asked (#58): each of their pledges that their own link could still cancel
+   * is cancelled, its card released, and every one of them forgets the address. What the books
+   * need stays: amounts, rewards, Stripe's ids and dates. In the caller's unit. Returns how many
+   * pledges forgot it.
+   */
+  async forgetBacker(email: string): Promise<number> {
+    const { pledges, jobs, clock } = this.#deps;
+    const at = clock.now();
+    let forgotten = 0;
+    for (const { id } of await pledges.listByEmail(email)) {
+      const current = await pledges.get(id, { forUpdate: true });
+      if (current?.email !== email) continue;
+      let kept = current;
+      const { campaign, project } = await this.#campaignOf(current);
+      if (cancellable(current, campaign, at)) {
+        kept = { ...current, status: 'cancelled', cancelledAt: at, updatedAt: at };
+        await jobs.enqueue(PLEDGE_CARD_QUEUE, { pledgeId: id }, { key: `pledge-card:${id}` });
+        await this.#record('pledge.cancelled', kept, campaign, project);
+      }
+      await pledges.update({ ...kept, email: null });
+      forgotten += 1;
+    }
+    return forgotten;
   }
 
   /**
