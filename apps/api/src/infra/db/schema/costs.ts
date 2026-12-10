@@ -5,6 +5,7 @@ import {
   date,
   index,
   integer,
+  jsonb,
   pgTable,
   primaryKey,
   text,
@@ -13,8 +14,11 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 import type { ContributionStatus } from '../../../domain/contributions.js';
+import type { CostChangeDetails, CostRule } from '../../../domain/cost-changes.js';
 import type { CostLapseReason, CostStatus } from '../../../domain/costs.js';
 import type { Currency } from '../../../domain/money.js';
+import type { ActorChannel } from '../../../domain/users.js';
+import { assets } from './assets.js';
 import { projects } from './projects.js';
 import { tasks } from './tasks.js';
 import { users } from './users.js';
@@ -54,6 +58,16 @@ export const costs = pgTable(
     reason: text(),
     lapseReason: text().$type<CostLapseReason>(),
     fundedAt: timestamp({ withTimezone: true }),
+    // Its money (#44): held for the buyer, released to them, and what they showed they spent;
+    // or given back.
+    releaseHeldAt: timestamp({ withTimezone: true }),
+    releasedAt: timestamp({ withTimezone: true }),
+    receiptAssetId: uuid().references(() => assets.id, { onDelete: 'set null' }),
+    spentCents: integer(),
+    receiptNote: text(),
+    completedAt: timestamp({ withTimezone: true }),
+    receiptRemindedAt: timestamp({ withTimezone: true }),
+    refundedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull(),
     updatedAt: timestamp({ withTimezone: true }).notNull(),
   },
@@ -62,9 +76,14 @@ export const costs = pgTable(
     index('costs_project_idx').on(table.projectId, table.createdAt, table.id),
     // What deleting a task leaves without one.
     index('costs_task_idx').on(table.taskId),
+    // What the sweeps read across projects, by status, oldest first (#43, #44).
+    index('costs_status_idx').on(table.status, table.createdAt, table.id),
+    // What deleting a receipt's file leaves without one (#44).
+    index('costs_receipt_asset_idx').on(table.receiptAssetId),
     check(
       'costs_status_check',
-      sql`${table.status} in ('open', 'approved', 'funding', 'funded', 'declined', 'cancelled')`,
+      sql`${table.status} in ('open', 'approved', 'funding', 'funded', 'released', 'completed',
+        'declined', 'cancelled', 'refunding', 'refunded')`,
     ),
     check('costs_purpose_check', sql`char_length(${table.purpose}) between 1 and 200`),
     // Whatever `COST_MAX_CENTS` allows, a cost is at least a unit of its currency.
@@ -77,25 +96,47 @@ export const costs = pgTable(
       sql`(${table.status} = 'open') = (${table.decidedAt} is null)
         and (${table.status} = 'open' or ${table.lapseReason} is not null) = (${table.decidedBy} is null)`,
     ),
-    // Whoever declines or cancels a cost says why; Troupe gives its reason instead.
+    // Whoever declines or cancels a cost says why; Troupe gives its reason instead. A cancelled
+    // cost that gives money back (#44) keeps both.
     check(
       'costs_reason_check',
-      sql`(${table.status} in ('declined', 'cancelled') and ${table.lapseReason} is null)
-          = (${table.reason} is not null)
+      sql`(${table.status} in ('declined', 'cancelled', 'refunding', 'refunded')
+          and ${table.lapseReason} is null) = (${table.reason} is not null)
         and (${table.reason} is null or char_length(${table.reason}) between 1 and 1000)`,
     ),
     check(
       'costs_lapse_check',
-      sql`${table.lapseReason} is null or (${table.status} = 'cancelled'
+      sql`${table.lapseReason} is null or (${table.status} in ('cancelled', 'refunding', 'refunded')
         and ${table.lapseReason} in ('member_joined', 'member_left', 'project_completed',
-          'project_cancelled'))`,
+          'project_cancelled', 'deadline_passed', 'buyer_not_ready'))`,
     ),
     // Funded once every share is paid (#43); one cancelled after that keeps when.
     check(
       'costs_funded_check',
-      sql`(${table.status} <> 'funded' or ${table.fundedAt} is not null)
+      sql`(${table.status} not in ('funded', 'released', 'completed') or ${table.fundedAt} is not null)
         and (${table.status} not in ('open', 'approved', 'funding', 'declined')
           or ${table.fundedAt} is null)`,
+    ),
+    // Released once, to the buyer, after it was funded, and perhaps held for them first (#44).
+    check(
+      'costs_release_check',
+      sql`(${table.status} in ('released', 'completed')) = (${table.releasedAt} is not null)
+        and (${table.releaseHeldAt} is null or ${table.fundedAt} is not null)
+        and (${table.receiptRemindedAt} is null or ${table.releasedAt} is not null)`,
+    ),
+    // Completed with what the buyer spent, the receipt's file unless deleted since, and a note.
+    check(
+      'costs_receipt_check',
+      sql`(${table.status} = 'completed') = (${table.completedAt} is not null)
+        and (${table.completedAt} is null) = (${table.spentCents} is null)
+        and (${table.spentCents} is null or ${table.spentCents} >= 0)
+        and (${table.receiptAssetId} is null or ${table.completedAt} is not null)
+        and (${table.receiptNote} is null or (${table.completedAt} is not null
+          and char_length(${table.receiptNote}) between 1 and 1000))`,
+    ),
+    check(
+      'costs_refunded_check',
+      sql`(${table.status} = 'refunded') = (${table.refundedAt} is not null)`,
     ),
     check('costs_updated_at_check', sql`${table.updatedAt} >= ${table.createdAt}`),
   ],
@@ -171,6 +212,11 @@ export const costContributions = pgTable(
     paidAt: timestamp({ withTimezone: true }),
     remindedOn: date({ mode: 'string' }),
     cancelledAt: timestamp({ withTimezone: true }),
+    // Where its money went (#44): to the buyer, or back to the member.
+    transferId: text(),
+    releasedAt: timestamp({ withTimezone: true }),
+    refundId: text(),
+    refundedAt: timestamp({ withTimezone: true }),
     createdAt: timestamp({ withTimezone: true }).notNull(),
     updatedAt: timestamp({ withTimezone: true }).notNull(),
   },
@@ -185,8 +231,14 @@ export const costContributions = pgTable(
     index('cost_contributions_requested_idx')
       .on(table.createdAt)
       .where(sql`${table.status} = 'requested'`),
+    // What the cost sweep sends again (#44): paid, and not yet gone to the buyer.
+    index('cost_contributions_unreleased_idx')
+      .on(table.createdAt)
+      .where(sql`${table.status} = 'paid' and ${table.releasedAt} is null`),
     uniqueIndex('cost_contributions_checkout_key').on(table.checkoutSessionId),
     uniqueIndex('cost_contributions_payment_key').on(table.paymentIntentId),
+    uniqueIndex('cost_contributions_transfer_key').on(table.transferId),
+    uniqueIndex('cost_contributions_refund_key').on(table.refundId),
     check(
       'cost_contributions_status_check',
       sql`${table.status} in ('requested', 'paid', 'refunded', 'cancelled')`,
@@ -218,6 +270,66 @@ export const costContributions = pgTable(
         and (${table.chargeId} is null or ${table.paymentIntentId} is not null)
         and (${table.feeCents} is null or ${table.feeCents} >= 0)`,
     ),
+    // Released only once paid and settled; refunded once, with the refund unless none was due.
+    check(
+      'cost_contributions_release_check',
+      sql`(${table.releasedAt} is null
+          or (${table.status} = 'paid' and ${table.chargeId} is not null))
+        and (${table.transferId} is null or ${table.releasedAt} is not null)`,
+    ),
+    check(
+      'cost_contributions_refund_check',
+      sql`(${table.status} = 'refunded') = (${table.refundedAt} is not null)
+        and (${table.refundId} is null or ${table.refundedAt} is not null)`,
+    ),
     check('cost_contributions_updated_at_check', sql`${table.updatedAt} >= ${table.createdAt}`),
+  ],
+);
+
+/**
+ * Each cost's history (#44): every change, by a person or by one of Troupe's rules, kept as long
+ * as the cost.
+ */
+export const costChanges = pgTable(
+  'cost_changes',
+  {
+    id: uuid().primaryKey(),
+    costId: uuid()
+      .notNull()
+      .references(() => costs.id, { onDelete: 'cascade' }),
+    fromStatus: text().$type<CostStatus>(),
+    toStatus: text().$type<CostStatus>().notNull(),
+    version: integer().notNull(),
+    actorId: uuid().references(() => users.id),
+    via: text().$type<ActorChannel>(),
+    rule: text().$type<CostRule>(),
+    details: jsonb().$type<CostChangeDetails>().notNull(),
+    at: timestamp({ withTimezone: true }).notNull(),
+  },
+  (table) => [
+    // A cost's history in order, and the cascade from it.
+    index('cost_changes_cost_idx').on(table.costId, table.at, table.id),
+    check(
+      'cost_changes_status_check',
+      sql`${table.toStatus} in ('open', 'approved', 'funding', 'funded', 'released', 'completed',
+          'declined', 'cancelled', 'refunding', 'refunded')
+        and (${table.fromStatus} is null or ${table.fromStatus} in ('open', 'approved', 'funding',
+          'funded', 'released', 'completed', 'declined', 'cancelled', 'refunding', 'refunded'))`,
+    ),
+    check('cost_changes_version_check', sql`${table.version} >= 1`),
+    // A person, by hand, or a rule: never both.
+    check(
+      'cost_changes_by_check',
+      sql`(${table.actorId} is null) = (${table.via} is null)
+        and (${table.actorId} is null) = (${table.rule} is not null)
+        and (${table.via} is null or ${table.via} in ('web', 'claude_code'))`,
+    ),
+    check(
+      'cost_changes_rule_check',
+      sql`${table.rule} is null or ${table.rule} in ('shares_asked', 'nothing_owed', 'all_paid',
+        'release_held', 'released', 'receipt_overdue', 'refunds_started', 'all_refunded',
+        'member_joined', 'member_left', 'project_completed', 'project_cancelled',
+        'deadline_passed', 'buyer_not_ready')`,
+    ),
   ],
 );

@@ -34,6 +34,18 @@ export interface CostRepository {
   unreleased(projectId: string, options?: { readonly forUpdate?: boolean }): Promise<Cost[]>;
   /** Costs in `status` across projects, oldest first: up to `limit`. */
   withStatus(status: CostStatus, limit: number): Promise<Cost[]>;
+  /**
+   * Costs not yet funded whose deadline is `now` or earlier, across projects (#44): open, approved
+   * or collecting their shares. Soonest deadline first, up to `limit`.
+   */
+  pastDeadline(now: Date, limit: number): Promise<Cost[]>;
+  /** The costs `userId` buys that are in `status`, across projects, oldest first (#44). */
+  boughtBy(userId: string, status: CostStatus): Promise<Cost[]>;
+  /**
+   * Released costs whose buyer hasn't shown what they spent, released at `releasedBefore` or
+   * earlier, and whose members haven't heard yet (#44). Oldest release first, up to `limit`.
+   */
+  receiptsOverdue(releasedBefore: Date, limit: number): Promise<Cost[]>;
 }
 
 /** Newest first, then by id, as costs are listed. */

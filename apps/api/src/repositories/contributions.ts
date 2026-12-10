@@ -25,6 +25,11 @@ export interface ContributionRepository {
   ofUser(userId: string, query: ContributionQuery): Promise<Contribution[]>;
   /** Those still asked for, across projects, oldest first: what the reminder sweep reads. */
   requested(limit: number): Promise<Contribution[]>;
+  /**
+   * Paid shares of released costs whose money hasn't gone to the buyer yet, across projects,
+   * oldest first (#44): what the cost sweep sends again.
+   */
+  awaitingRelease(limit: number): Promise<Contribution[]>;
 }
 
 /** Oldest first, then by id: the order Troupe asked. */

@@ -351,6 +351,13 @@
       "when": 1796895977966,
       "tag": "0049_cost_contributions",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1796900521034,
+      "tag": "0050_cost_releases",
+      "breakpoints": true
     }
   ]
 }

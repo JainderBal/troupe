@@ -1,11 +1,13 @@
 import type { Application } from '../../domain/applications.js';
 import type { Asset } from '../../domain/assets.js';
+import type { Cost } from '../../domain/costs.js';
 import {
   type AssetQuery,
   type AssetRepository,
   assetNotFound,
   type TaskAttachment,
 } from '../assets.js';
+import { COSTS } from './costs.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
 
@@ -36,20 +38,27 @@ export class MemoryAssetTables {
   readonly assets: MemoryTable<Asset>;
   readonly attachments: MemoryTable<AttachmentRow>;
   readonly discarded: MemoryTable<DiscardedRow>;
+  readonly costs: MemoryTable<Cost>;
 
   constructor(store: MemoryStore) {
     this.assets = new MemoryTable(store, 'assets');
     this.attachments = new MemoryTable(store, 'task_attachments');
     this.discarded = new MemoryTable(store, 'discarded_objects');
+    this.costs = new MemoryTable(store, COSTS);
   }
 
   /**
-   * What Postgres does as an asset's row goes: its attachments go with it, and a file's key
-   * waits for the cleanup job (the trigger `assets_discard_object`).
+   * What Postgres does as an asset's row goes: its attachments go with it, a cost's receipt that
+   * showed it keeps the rest (#44), and a file's key waits for the cleanup job (the trigger
+   * `assets_discard_object`).
    */
   remove(asset: Asset): void {
     for (const attachment of this.attachments.all()) {
       if (attachment.assetId === asset.id) this.attachments.delete(attachment.id);
+    }
+    for (const cost of this.costs.all()) {
+      if (cost.receipt?.assetId !== asset.id) continue;
+      this.costs.update({ ...cost, receipt: { ...cost.receipt, assetId: null } });
     }
     const key = asset.file?.key;
     if (key !== undefined && this.discarded.get(key) === null) this.discarded.insert({ id: key });
