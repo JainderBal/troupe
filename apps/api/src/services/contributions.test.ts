@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Contribution } from '../domain/contributions.js';
 import type { Cost, CostShareInput } from '../domain/costs.js';
+import { InvalidState } from '../domain/errors.js';
 import type { Project } from '../domain/projects.js';
 import type { Task } from '../domain/tasks.js';
 import type { Actor } from '../domain/users.js';
@@ -774,6 +775,111 @@ describe('ContributionService', () => {
       );
       expect(mails.map(({ to }) => to).sort()).toEqual([devEmail('ada'), devEmail('linus')]);
       expect(mails[0]?.subject).toBe('Your $100.00 share for Night Market is unpaid');
+    });
+
+    it("lets a member or their Claude Code remind whoever hasn't paid, once a day whoever reminds them (#45)", async () => {
+      const cost = await collecting();
+      // Not on the day Troupe asked them, and never the caller themself. Grace buys it: Troupe
+      // collects no share from her.
+      expect(await memory.costs.remind(ada, project.id, cost.id)).toEqual({
+        reminded: [],
+        skipped: [{ userId: linus.userId, reason: 'asked_today' }],
+      });
+
+      clock.set('2026-12-11T05:00:00.000Z');
+      await pay(ada, cost);
+      expect(await memory.costs.remind(agent(grace), project.id, cost.id)).toEqual({
+        reminded: [linus.userId],
+        skipped: [],
+      });
+      expect(events('contribution.reminded')).toEqual([
+        {
+          actorId: grace.userId,
+          via: 'claude_code',
+          audience: { kind: 'users', userIds: [linus.userId] },
+          payload: {
+            costId: cost.id,
+            contributionId: (await shareOf(linus, cost)).id,
+            userId: linus.userId,
+            purpose: 'Studio rental',
+            amountCents: 10_000,
+            currency: 'usd',
+            deadline: cost.deadline.toISOString(),
+            payBy: '2026-12-24',
+          },
+        },
+      ]);
+      expect((await shareOf(linus, cost)).remindedOn).toBe('2026-12-11');
+      // Once a day, whoever reminds him: Grace by hand, then Troupe's own reminders.
+      expect(await memory.costs.remind(grace, project.id, cost.id)).toEqual({
+        reminded: [],
+        skipped: [{ userId: linus.userId, reason: 'reminded_today' }],
+      });
+      expect(await reminded()).toEqual([{ kind: 'users', userIds: [linus.userId] }]);
+
+      clock.set(cost.deadline);
+      expect(await memory.costs.remind(grace, project.id, cost.id)).toEqual({
+        reminded: [],
+        skipped: [{ userId: linus.userId, reason: 'deadline_passed' }],
+      });
+    });
+
+    it('says who reminded them, and how, in the app and by email (#45)', async () => {
+      const cost = await collecting();
+      clock.set('2026-12-11T15:00:00.000Z');
+      await memory.costs.remind(agent(grace), project.id, cost.id);
+      clock.set('2026-12-12T15:00:00.000Z');
+      await memory.contributions.sweep();
+      await memory.relayEvents();
+
+      const page = await memory.notifications.list(linus, { limit: 100 });
+      expect(
+        page.items
+          .filter(({ notification }) => notification.type === 'contribution_reminder')
+          .map(({ notification, actor }) => [notification.via, actor?.id ?? null]),
+      ).toEqual([
+        ['system', null],
+        ['claude_code', grace.userId],
+      ]);
+      // Newest first: Troupe's own, which names nobody, then Grace's Claude Code's.
+      const mails = (await memory.mail.email.mailbox()).filter(
+        ({ template, to }) => template === 'contribution-reminder' && to === devEmail('linus'),
+      );
+      expect(mails.map(({ text }) => /^(.*)Your \$100\.00 share/.exec(text ?? '')?.[1])).toEqual([
+        '',
+        "grace's Claude Code sent you a reminder. ",
+      ]);
+      expect(mails[1]?.html).toContain('grace&#39;s Claude Code sent you a reminder.');
+    });
+
+    it('reminds only while a cost collects its shares, for those who work in the project (#45)', async () => {
+      const { cost: open } = await memory.costs.propose(grace, project.id, {
+        taskId: task.id,
+        purpose: 'Lights',
+        totalCents: 30_000,
+        deadline: new Date(clock.now().getTime() + 14 * DAY),
+        shares: thirds(),
+      });
+      const refused = await failure(() => memory.costs.remind(ada, project.id, open.id));
+      expect(refused).toBeInstanceOf(InvalidState);
+      expect(refused).toMatchObject({ code: 'cost_not_collecting', details: { status: 'open' } });
+      expect(await failure(() => memory.costs.remind(ada, project.id, UNKNOWN))).toMatchObject({
+        code: 'cost_not_found',
+      });
+
+      const cost = await collecting();
+      const alan = await signIn('alan');
+      await addMember(memory, project.id, alan.userId, 'joining');
+      for (const someone of [alan, agent(alan)]) {
+        expect(
+          await failure(() => memory.costs.remind(someone, project.id, cost.id)),
+        ).toMatchObject({ code: 'not_allowed' });
+      }
+      const margaret = await signIn('margaret');
+      expect(await failure(() => memory.costs.remind(margaret, project.id, cost.id))).toMatchObject(
+        { code: 'project_not_found' },
+      );
+      expect(events('contribution.reminded')).toEqual([]);
     });
   });
 

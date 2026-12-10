@@ -83,6 +83,7 @@ function proposed(overrides: Partial<CostInput> = {}): Cost {
     projectId: 'project-1',
     taskId: 'task-1',
     proposedBy: ADA,
+    byHand: true,
     currency: 'usd',
     terms: parseCost(input(overrides), rules()),
     now: NOW,

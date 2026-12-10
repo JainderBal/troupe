@@ -383,10 +383,12 @@ describe('ProjectService', () => {
           'cancel_request.decide',
           'cost.read',
           'cost.respond',
+          'cost.remind',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
-      // person's kit (#52), reviews teammates' work as advice (#35), and reads the campaign (#97).
+      // person's kit (#52), reviews teammates' work as advice (#35), reads the campaign (#97), and
+      // reads costs and reminds whoever hasn't paid (#45).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -401,6 +403,8 @@ describe('ProjectService', () => {
           'message.post',
           'asset.add',
           'campaign.read',
+          'cost.read',
+          'cost.remind',
         ],
       });
       // Someone still joining (#94): the project, its roles, members and terms, their kit (#52),

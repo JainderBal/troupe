@@ -104,12 +104,13 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'cancel_request.withdraw': { owner: ROLE, member: ROLE, joining: ROLE },
   // Shared costs (#42): everyone who works in the project reads and answers them; only a task's
   // creator proposes what its work costs, and only they, or an owner, cancel a cost. Only its
-  // buyer shows a receipt (#44).
+  // buyer shows a receipt (#44). Everyone reminds whoever hasn't paid (#45).
   'cost.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'cost.propose': { owner: ROLE, member: ROLE, joining: ROLE },
   'cost.respond': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'cost.cancel': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'cost.receipt': { owner: ROLE, member: ROLE, joining: ROLE },
+  'cost.remind': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
 };
 
 /**
@@ -120,8 +121,8 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * how deliveries are approved (#33), approve a delivery or ask for changes to it (#34), or ask
  * for reviews of one or escalate it (#35), reconcile the ledger with Stripe (#39), which can
  * record income, draft or launch a campaign (#97), or ask for, decide on or even read a request
- * to cancel the project (#99), or propose, answer or cancel a shared cost (#42), or show its
- * receipt (#44). Making agent tokens is no project action: the token service refuses agents
+ * to cancel the project (#99), or answer, approve or cancel a shared cost (#42), or show its
+ * receipt (#44): it may propose one, which waits for its person's approval by hand (#45). Making agent tokens is no project action: the token service refuses agents
  * itself.
  */
 const PERSON_ONLY: readonly Action[] = [
@@ -160,7 +161,6 @@ const PERSON_ONLY: readonly Action[] = [
   'cancel_request.create',
   'cancel_request.decide',
   'cancel_request.withdraw',
-  'cost.propose',
   'cost.respond',
   'cost.cancel',
   'cost.receipt',
@@ -226,6 +226,21 @@ describe('the permission policy', () => {
     }
   });
 
+  it('lets agents read, propose and remind of costs, and decide on or pay none (#45)', () => {
+    const costs = ACTIONS.filter((action) => action.startsWith('cost.'));
+    expect(costs.filter((action) => AGENT_ALLOWED_ACTIONS.has(action))).toEqual([
+      'cost.read',
+      'cost.propose',
+      'cost.remind',
+    ]);
+    // Approving, countering and declining are `cost.respond`.
+    expect(costs.filter((action) => !AGENT_ALLOWED_ACTIONS.has(action))).toEqual([
+      'cost.respond',
+      'cost.cancel',
+      'cost.receipt',
+    ]);
+  });
+
   it.each(PERSON_ONLY)('never lets an agent %s, in any role or project', (action) => {
     expect(AGENT_ALLOWED_ACTIONS.has(action)).toBe(false);
     for (const role of ROLES) {
@@ -235,7 +250,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work and read the campaign", () => {
+  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work, read the campaign, and read, propose and remind of costs", () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -250,6 +265,9 @@ describe('the permission policy', () => {
       'submission.create',
       'submission.agent_review',
       'campaign.read',
+      'cost.read',
+      'cost.propose',
+      'cost.remind',
     ]);
   });
 
@@ -348,6 +366,7 @@ describe('permissionsOf', () => {
         'cancel_request.decide',
         'cost.read',
         'cost.respond',
+        'cost.remind',
       ],
       ownActions: [
         'terms.withdraw',
@@ -394,10 +413,13 @@ describe('permissionsOf', () => {
         'message.post',
         'asset.add',
         'campaign.read',
+        'cost.read',
+        'cost.remind',
       ],
       // It hands in the work assigned to its person (#33), never withdraws or escalates it, and
-      // reviews teammates' work as advice (#35).
-      ownActions: ['submission.create'],
+      // reviews teammates' work as advice (#35). It proposes costs for its person's own tasks
+      // (#45).
+      ownActions: ['submission.create', 'cost.propose'],
     });
     // Within the person's role: a member's agent moves only their own tasks.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'member' }))).toEqual({
@@ -411,8 +433,10 @@ describe('permissionsOf', () => {
         'message.post',
         'asset.add',
         'campaign.read',
+        'cost.read',
+        'cost.remind',
       ],
-      ownActions: ['task.update', 'submission.create'],
+      ownActions: ['task.update', 'submission.create', 'cost.propose'],
     });
     // A joining member's agent reads what they read, and keeps their kit.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'joining' }))).toEqual({

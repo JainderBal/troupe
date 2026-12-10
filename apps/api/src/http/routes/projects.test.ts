@@ -256,6 +256,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'cancel_request.decide',
         'cost.read',
         'cost.respond',
+        'cost.remind',
       ],
       ownActions: [
         'terms.withdraw',
