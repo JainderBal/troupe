@@ -8,7 +8,9 @@ import {
   RateLimited,
   Unauthenticated,
 } from '../domain/errors.js';
+import { NO_ERROR_REPORTER, type ErrorReporter } from '../ports/error-reporter.js';
 import type { Logger } from '../ports/logger.js';
+import { routeOf } from './middleware/tracing.js';
 import { problemFromDomainError, problemResponse, problemType } from './problem.js';
 import type { AppEnv } from './types.js';
 
@@ -109,7 +111,14 @@ const HTTP_EXCEPTION_CODES: Readonly<Record<number, { code: string; title: strin
   504: { code: 'request_timeout', title: 'Request timed out' },
 };
 
-export function errorHandler(baseLogger: Logger): ErrorHandler<AppEnv> {
+/**
+ * Answers every error as a problem document. A domain error is an answer; anything else is a bug,
+ * logged with its stack and reported to the error tracker (#59) under the request's route.
+ */
+export function errorHandler(
+  baseLogger: Logger,
+  errors: ErrorReporter = NO_ERROR_REPORTER,
+): ErrorHandler<AppEnv> {
   return (error, c) => {
     const requestId = requestIdOf(c);
     const logger = loggerOf(c, baseLogger);
@@ -149,6 +158,11 @@ export function errorHandler(baseLogger: Logger): ErrorHandler<AppEnv> {
       },
       'unhandled error',
     );
+    errors.report(error, {
+      source: 'http',
+      where: `${c.req.method} ${routeOf(c)}`,
+      ...(requestId === undefined ? {} : { id: requestId }),
+    });
     return problemResponse(c, {
       type: problemType('internal_error'),
       title: 'Internal server error',

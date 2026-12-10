@@ -1,6 +1,7 @@
 import { createContainer, loadConfigOrExit, runsJobs } from './container.js';
 import { startHttpServer } from './http/server.js';
 import { runMigrations } from './infra/db/migrate.js';
+import { reportCrashes } from './infra/process-errors.js';
 import { JOBS } from './jobs/index.js';
 
 /**
@@ -13,6 +14,8 @@ import { JOBS } from './jobs/index.js';
 const config = loadConfigOrExit();
 const container = createContainer(config);
 const { logger } = container;
+// An error nothing caught is logged and reported before the process exits (#59).
+reportCrashes(container);
 
 // Pending migrations run before the server accepts traffic. An advisory lock makes concurrent
 // starts safe; a failure stops the process rather than serving an old schema.

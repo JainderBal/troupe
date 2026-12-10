@@ -1,5 +1,6 @@
 import { createContainer, loadConfigOrExit } from './container.js';
 import { runMigrations } from './infra/db/migrate.js';
+import { reportCrashes } from './infra/process-errors.js';
 import { JOBS } from './jobs/index.js';
 
 /**
@@ -11,6 +12,8 @@ import { JOBS } from './jobs/index.js';
 const config = loadConfigOrExit();
 const container = createContainer(config, { role: 'worker' });
 const { logger } = container;
+// An error nothing caught is logged and reported before the process exits (#59).
+reportCrashes(container);
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
