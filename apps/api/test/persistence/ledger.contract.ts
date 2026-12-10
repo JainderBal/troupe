@@ -420,6 +420,62 @@ export function ledgerContract(name: string, create: () => Promise<LedgerHarness
         expect(await harness.ledger.totals(summer, ALL_TIME)).toEqual([total({ ...sales })]);
         expect(await harness.ledger.totals(randomUUID(), ALL_TIME)).toEqual([]);
       });
+
+      it("counts the payments each member's link brought, by kind, never what they paid", async () => {
+        const backed = income({ kind: 'pledge', sourceKey: 'backing', refCode: 'ADA23456' });
+        const backedAgain = income({ kind: 'pledge', sourceKey: 'backing', refCode: 'ADA23456' });
+        const bought = income({ refCode: 'ADA23456', amountCents: 9_900 });
+        const graces = income({ refCode: 'GRC23456' });
+        const nobodys = income();
+        const elsewhere = income({ projectId: summer, refCode: 'ADA23456' });
+        // Waiting on its money: recorded, but no ledger entry yet.
+        const pending = income({ refCode: 'ADA23456', settlement: null, status: 'pending_fee' });
+        for (const row of [backed, backedAgain, bought, graces, nobodys, elsewhere, pending]) {
+          await record(row);
+        }
+        const of = (row: Income, overrides: Partial<LedgerEntry> = {}) =>
+          entry({
+            incomeId: row.id,
+            projectId: row.projectId,
+            occurredAt: row.paidAt,
+            balanceTransactionId: row.settlement!.balanceTransactionId,
+            ...overrides,
+          });
+        await append([
+          of(backed),
+          of(backed, { kind: 'fee', cents: -103 }),
+          of(backedAgain),
+          of(bought),
+          // A refund takes money back, not the buyer.
+          of(bought, { kind: 'refund', cents: -9_900, balanceTransactionId: 'txn_test_refund' }),
+          of(graces),
+          of(nobodys),
+          of(elsewhere),
+        ]);
+
+        expect(
+          await harness.ledger.referrals([
+            { projectId: spring, refCode: 'ADA23456' },
+            { projectId: spring, refCode: 'GRC23456' },
+            { projectId: spring, refCode: 'ZZZ23456' },
+          ]),
+        ).toEqual([
+          { projectId: spring, refCode: 'ADA23456', incomeKind: 'pledge', payments: 2 },
+          { projectId: spring, refCode: 'ADA23456', incomeKind: 'sale', payments: 1 },
+          { projectId: spring, refCode: 'GRC23456', incomeKind: 'sale', payments: 1 },
+        ]);
+        expect(
+          await harness.ledger.referrals([
+            { projectId: summer, refCode: 'ADA23456' },
+            { projectId: spring, refCode: 'GRC23456' },
+          ]),
+        ).toEqual([
+          // In order of project, then ref code, then kind.
+          { projectId: spring, refCode: 'GRC23456', incomeKind: 'sale', payments: 1 },
+          { projectId: summer, refCode: 'ADA23456', incomeKind: 'sale', payments: 1 },
+        ]);
+        expect(await harness.ledger.referrals([])).toEqual([]);
+      });
     });
 
     describe('reconciliations', () => {
