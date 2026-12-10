@@ -899,7 +899,8 @@ sequenceDiagram
   user Troupe never saw stores an anonymized placeholder, so a late `user.created` cannot create
   them.
 - Anonymizing a user records a `user.deleted` event addressed to that user (§10), for the features
-  that keep per-user data to act on as they arrive.
+  that keep per-user data to act on as they arrive: their memberships end (§16), and their
+  notifications, agent tokens and credits are deleted (§27, §28, §59).
 - Marks are kept for 30 days, long after Svix stops retrying, then purged by
   `maintenance.purge-expired` (§9).
 
@@ -967,7 +968,8 @@ to their project, until it closes (§38): `ApplicationRepository.reviewing` answ
 
 - `GET /api/v1/creators/{handle}` returns a `CreatorProfile` (id, handle, name, picture, bio,
   niches, links and time zone) to those people only. Anyone else gets `creator_not_found`, the
-  same 404 as a handle nobody holds, so a hidden profile never shows that it exists.
+  same 404 as a handle nobody holds, so a hidden profile never shows that it exists. The projects
+  a creator shipped go with their profile: `GET /api/v1/creators/{handle}/credits` (§59).
 - `GET /api/v1/creators?query=` finds only the searcher and the people who share a current project
   with them, as `CreatorSummary` items: id, handle, name, picture and niches. It matches 2 to 50
   characters anywhere in a handle or a name: the exact handle first, then handles that start with
@@ -985,8 +987,8 @@ to their project, until it closes (§38): `ApplicationRepository.reviewing` answ
   holds the email or anything else about the account.
 - Only creators with a handle who are not deleted can be found. Anonymizing (§13) clears the handle
   and deletes the links.
-- Profiles, search, handle checks and handle lookups count against a per-user limit (`lookup`, 60
-  a minute), so nobody can walk every handle.
+- Profiles, their credits, search, handle checks and handle lookups count against a per-user limit
+  (`lookup`, 60 a minute), so nobody can walk every handle.
 - Each of these takes the signed-in person as its viewer, so nothing acting for them, their own
   Claude Code included, sees more than they do.
 
@@ -1396,7 +1398,8 @@ stateDiagram-v2
   not counting anyone still joining (409 `too_few_members`). It runs under the project's row lock, so a member leaving at the same
   moment is counted before or after it, not both. An active project answers 409 `project_active`.
 - **Completing** is for an active project (409 `project_forming` otherwise). It cancels an open
-  proposal, which can no longer be agreed (`terms.cancelled`, reason `project_completed`).
+  proposal, which can no longer be agreed (`terms.cancelled`, reason `project_completed`), and
+  in the same unit gives everyone who made the project a credit on their profile (§59).
 - **Done is read-only.** A done project refuses the policy's `write` actions with 409
   `project_done` (§15). It still allows reads, and `ledger` and `privacy` actions: sales, refunds
   and payouts arrive after the work is over (#39–#41), and so do data requests (#58). Webhook
@@ -2922,7 +2925,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§59).
+its column (§60).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3180,7 +3183,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§59);
+application and with its project, each through an index leading with its column (§60);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3267,7 +3270,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§59). `release_day` joins both notification type checks.
+leading with those columns (§60). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3369,7 +3372,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§59). Lists read the
+revision with its submission, through indexes leading with those columns (§60). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3468,10 +3471,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§59). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§60). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§59).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§60).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3608,7 +3611,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§59). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§60). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3920,7 +3923,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§59); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§60); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4227,7 +4230,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§59).
+`ended_by` doesn't cascade (§60).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4353,7 +4356,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§59).
+keys don't cascade (§60).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4520,7 +4523,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§59).
+buys, approves or decides is a person, so those keys don't cascade (§60).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4658,7 +4661,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§59). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§60). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4807,7 +4810,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§59). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§60). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5225,7 +5228,7 @@ written. Checks keep its status, title, description, price, https link, source k
 range; a currency and a source exactly when it went on sale; an archived offer's time; and Stripe's
 product and price made together, the product under Troupe's id, the price an id of Stripe's and
 charging a price in range, for a version the offer has had. Its project's key cascades, through
-the index; its writer's doesn't (§59).
+the index; its writer's doesn't (§60).
 
 Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
 that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
@@ -5360,7 +5363,7 @@ and month where it waits to be paid in; and `settle_up_reminders`, keyed by proj
 month. Checks keep its status, source key, month, amount, currency, evidence, note, Checkout and
 payment ids in range, paid exactly when it has a time paid and a payment unless nothing was
 declared, cancelled exactly when it has a time cancelled, and nothing declared paid at once without
-a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§59).
+a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§60).
 `settle_up_due` joins both notification type checks.
 
 Tests: `src/domain/settle-ups.test.ts` the rules, every error at once, the state of a settle-up,
@@ -5375,7 +5378,99 @@ membership; `src/http/routes/settle-ups.test.ts` the routes and the money page;
 `src/services/money.test.ts` the months on the money page to the cent; and the policy's, the
 notifications', the MCP server's and the route matrix's own tests.
 
-## 59. Conventions
+## 59. Credits (#101)
+
+When a project ships, everyone who made it gets a credit on their profile: the project, the role
+they had, the day it was released, and how many backers and buyers their link brought. A credit is
+made once, in the unit that completes the project, and keeps what it says from then on; the counts
+are read from the ledger each time, so later sales count
+([ADR 0039](adr/0039-credits-made-when-a-project-ships-counted-from-the-ledger.md)).
+
+```mermaid
+sequenceDiagram
+  autonumber
+  actor Ada as Ada, owner
+  participant API as Troupe API
+  actor Grace as Grace, co-member
+  Ada->>API: POST /api/v1/projects/{projectId}/complete
+  Note over API: one unit: the project is done, and everyone who made it has a credit
+  API-->>Ada: credit.created, to each member alone
+  Grace->>API: GET /api/v1/creators/ada/credits
+  Note over API: the credits Ada shows, with her link's backers and buyers, counted now
+  API-->>Grace: a page of credits
+```
+
+### Who gets one
+
+- **Everyone who made it.** Completing a project (§19) credits, under its row lock, every owner
+  and member still in it, and everyone who left after one of their parts was approved (§44).
+  Someone still joining never agreed the terms (§39), someone who left with nothing approved did
+  none of the work, and a deleted account (§13) is gone: none of them gets one.
+- **Once.** A person has one credit per project (`credits_project_user_key`), and making one they
+  already have does nothing, so asking again never makes a second or announces it twice.
+- **What it says.** The project's title when it was completed. The open role they were picked for
+  (§36), as it was called then; otherwise `Organizer` for an owner and `Member` for anyone else.
+  The release date the terms in force agreed (§40), or else the day the project was completed, in
+  its time zone. None of it changes afterwards: a credit records what shipped.
+
+### Counts, never money
+
+Each credit keeps its member's ref code (§16). Whenever credits are read, the ledger (§47) counts
+the payments that code brought into the project, as the money page counts each member's (§56):
+entries of kind `income`, pledges as `backers` and sales as `buyers`. Every currency counts, a
+refund or a dispute takes no one away, and a sale after the release counts once the ledger has its
+money. A credit never shows what anyone paid or earned. `income_project_ref_code_idx` answers the
+count, and the income list's filter by ref code too.
+
+### Who sees them
+
+- **Where the profile goes.** `GET /api/v1/creators/{handle}/credits` lists a creator's credits to
+  whoever may see their profile (§14): the person, those who share a current project with them,
+  and an owner reviewing their open application (§38). Anyone else gets `creator_not_found`, the
+  same 404 as a handle nobody holds. It counts against the per-user lookup limit, as the profile
+  does.
+- **Hidden.** A member hides a credit, or shows it again, with
+  `PATCH /api/v1/me/credits/{creditId}` and `{ hidden }`, in the web app only (403
+  `agent_not_allowed`). Profiles leave hidden credits out, even for the member themself; only
+  `GET /api/v1/me/credits` lists them, with `hidden`. Anyone else's credit is a 404
+  `credit_not_found`, like one that doesn't exist.
+- **Order.** Latest release first, then newest; the cursor holds the last credit's release day and
+  id, read backwards on `credits_user_released_on_idx` (§23).
+
+| Endpoint                                | Who                         | Does                                     |
+| --------------------------------------- | --------------------------- | ---------------------------------------- |
+| `GET /api/v1/creators/{handle}/credits` | whoever may see the profile | a page of the credits shown, counted now |
+| `GET /api/v1/me/credits`                | anyone signed in            | a page of their own, hidden ones too     |
+| `PATCH /api/v1/me/credits/{creditId}`   | its member, in the web app  | `{ hidden }`: hides or shows it          |
+
+A `Credit` shows its id, the project's title, the role's, the release day, `backers` and `buyers`;
+a `MyCredit` adds the project's id, `hidden` and when it was made. The event `credit.created`,
+from whoever completed the project and to its member alone, carries the credit, the person, the
+role, the release day and whether they had left after an approved part (`approvedPart`): it shows
+in their activity feed (§20) and nobody else's.
+
+### Deleting an account
+
+People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§60).
+The `credits` consumer of `user.deleted` deletes all of the person's credits (`credits deleted`,
+with how many). Only a forming project can be deleted, so a project with credits never is; the key
+to it cascades all the same, through the unique index, which leads with the project.
+
+Migration `0054_credits` adds `credits`, with its unique index on project and person and
+`credits_user_released_on_idx` for a person's list. Checks keep the titles' lengths, the ref
+code's alphabet and `updated_at` no earlier than `created_at`. It also adds
+`income_project_ref_code_idx` on `income`.
+
+Tests: `src/domain/credits.test.ts` who earns a credit, its role title, its release day in time
+zones, and hiding; `test/persistence/credits.*` the store on memory and Postgres, its checks, its
+unique index and its cascade, and the ledger contract the counts by ref code;
+`src/services/credits.test.ts` completing with owners, members, someone joining, leavers with and
+without an approved part and a deleted account, role titles, release days, once, the events,
+counts that match the money page and grow with later sales, who sees which credits, hiding, paging
+and deleting an account's; `src/http/routes/credits.test.ts` the routes, their 404s and 400s, and
+the lookup limit; `src/jobs/credits.test.ts` the consumer; and the route matrix's own tests.
+
+## 60. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5391,45 +5486,46 @@ notifications', the MCP server's and the route matrix's own tests.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 60. Decision records
+## 61. Decision records
 
-| ADR                                                                          | Decision                                                  |
-| ---------------------------------------------------------------------------- | --------------------------------------------------------- |
-| [0001](adr/0001-layered-architecture.md)                                     | Layered architecture                                      |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)                    | Money in cents, splits in bps                             |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)                    | Unit of work and contract tests                           |
-| [0004](adr/0004-idempotency-keys.md)                                         | Idempotency keys: claim, then store after                 |
-| [0005](adr/0005-jobs-in-postgres.md)                                         | Background jobs in Postgres with pg-boss                  |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)                           | Number outbox events at relay time                        |
-| [0007](adr/0007-transactional-job-enqueue.md)                                | Enqueue jobs in the unit's transaction                    |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)                           | Bearer Clerk sessions, local user records                 |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)                     | Clerk webhooks: mark once, apply if newer                 |
-| [0010](adr/0010-one-permission-policy.md)                                    | One permission policy, checked in services                |
-| [0011](adr/0011-hashed-link-tokens.md)                                       | Hashed link tokens, kept out of URLs                      |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)                  | Agreements frozen in the accepting unit                   |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)                        | Activity keeps its event's audience                       |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)                         | Fractional ranks for board order                          |
-| [0015](adr/0015-realtime-reads-the-outbox.md)                                | Realtime reads the outbox, woken by hints                 |
-| [0016](adr/0016-files-go-straight-to-storage.md)                             | Files go straight to storage, then checked                |
-| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)             | Notifications per person, decided at delivery             |
-| [0018](adr/0018-personal-agent-tokens.md)                                    | Personal agent tokens, peppered, only at /mcp             |
-| [0019](adr/0019-stateless-mcp-tools-call-services.md)                        | Stateless MCP; tools call services, audited               |
-| [0020](adr/0020-task-numbers-from-a-counter-row.md)                          | Task numbers per project, from a counter row              |
-| [0021](adr/0021-agents-propose-people-decide.md)                             | Agents propose tasks; people decide                       |
-| [0022](adr/0022-agent-sessions-from-tool-calls.md)                           | Agent sessions come from tool calls                       |
-| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)             | Briefs: Troupe's facts, a checked writer's words          |
-| [0024](adr/0024-v0-on-free-plans.md)                                         | v0 on free plans: one process, explicit opt-outs          |
-| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)                     | Page tokens in the link's path, stored as is              |
-| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md)          | Delivery checks read fresh, held until escalated          |
-| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)               | Stripe events stored first, then handled by a job         |
-| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)               | The ledger mirrors Stripe's balance transactions          |
-| [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md)      | Payout accounts: Stripe collects, Troupe keeps the status |
-| [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)              | Pledges save a card, charged at the deadline              |
-| [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)       | Pledges charged by a sweep, each payment kept first       |
-| [0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md) | Funded projects cancelled by everyone, or the 90-day rule |
-| [0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)            | Shared costs approved by everyone, per version            |
-| [0034](adr/0034-shares-paid-through-checkout-held-until-released.md)         | Shares paid through Checkout, held until released         |
-| [0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)      | Cost money released per share, or refunded less fees      |
-| [0036](adr/0036-payouts-approved-by-everyone-sent-by-jobs.md)                | Payouts approved by everyone, sent by jobs                |
-| [0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)          | Sales only once done, through Troupe's own prices         |
-| [0038](adr/0038-settle-ups-declared-monthly-paid-in-through-checkout.md)     | Settle-ups declared monthly, paid in through Checkout     |
+| ADR                                                                           | Decision                                                   |
+| ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                                      | Layered architecture                                       |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)                     | Money in cents, splits in bps                              |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)                     | Unit of work and contract tests                            |
+| [0004](adr/0004-idempotency-keys.md)                                          | Idempotency keys: claim, then store after                  |
+| [0005](adr/0005-jobs-in-postgres.md)                                          | Background jobs in Postgres with pg-boss                   |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)                            | Number outbox events at relay time                         |
+| [0007](adr/0007-transactional-job-enqueue.md)                                 | Enqueue jobs in the unit's transaction                     |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)                            | Bearer Clerk sessions, local user records                  |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)                      | Clerk webhooks: mark once, apply if newer                  |
+| [0010](adr/0010-one-permission-policy.md)                                     | One permission policy, checked in services                 |
+| [0011](adr/0011-hashed-link-tokens.md)                                        | Hashed link tokens, kept out of URLs                       |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)                   | Agreements frozen in the accepting unit                    |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)                         | Activity keeps its event's audience                        |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)                          | Fractional ranks for board order                           |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                                 | Realtime reads the outbox, woken by hints                  |
+| [0016](adr/0016-files-go-straight-to-storage.md)                              | Files go straight to storage, then checked                 |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)              | Notifications per person, decided at delivery              |
+| [0018](adr/0018-personal-agent-tokens.md)                                     | Personal agent tokens, peppered, only at /mcp              |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)                         | Stateless MCP; tools call services, audited                |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)                           | Task numbers per project, from a counter row               |
+| [0021](adr/0021-agents-propose-people-decide.md)                              | Agents propose tasks; people decide                        |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)                            | Agent sessions come from tool calls                        |
+| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)              | Briefs: Troupe's facts, a checked writer's words           |
+| [0024](adr/0024-v0-on-free-plans.md)                                          | v0 on free plans: one process, explicit opt-outs           |
+| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)                      | Page tokens in the link's path, stored as is               |
+| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md)           | Delivery checks read fresh, held until escalated           |
+| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)                | Stripe events stored first, then handled by a job          |
+| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)                | The ledger mirrors Stripe's balance transactions           |
+| [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md)       | Payout accounts: Stripe collects, Troupe keeps the status  |
+| [0030](adr/0030-pledges-save-a-card-charged-at-the-deadline.md)               | Pledges save a card, charged at the deadline               |
+| [0031](adr/0031-pledges-charged-by-a-sweep-each-payment-kept-first.md)        | Pledges charged by a sweep, each payment kept first        |
+| [0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md)  | Funded projects cancelled by everyone, or the 90-day rule  |
+| [0033](adr/0033-shared-costs-approved-by-everyone-per-version.md)             | Shared costs approved by everyone, per version             |
+| [0034](adr/0034-shares-paid-through-checkout-held-until-released.md)          | Shares paid through Checkout, held until released          |
+| [0035](adr/0035-cost-money-released-per-share-or-refunded-less-fees.md)       | Cost money released per share, or refunded less fees       |
+| [0036](adr/0036-payouts-approved-by-everyone-sent-by-jobs.md)                 | Payouts approved by everyone, sent by jobs                 |
+| [0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)           | Sales only once done, through Troupe's own prices          |
+| [0038](adr/0038-settle-ups-declared-monthly-paid-in-through-checkout.md)      | Settle-ups declared monthly, paid in through Checkout      |
+| [0039](adr/0039-credits-made-when-a-project-ships-counted-from-the-ledger.md) | Credits made when a project ships, counted from the ledger |

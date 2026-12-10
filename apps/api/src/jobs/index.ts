@@ -1,6 +1,7 @@
 import type { QueueSpec } from '../ports/jobs.js';
 import { activityConsumer } from './activity.js';
 import { agentTokensConsumer } from './agent-tokens.js';
+import { creditsConsumer } from './credits.js';
 import { cleanUpAssetsJob } from './assets.js';
 import { sweepBriefsJob, writeBriefJob } from './briefs.js';
 import { sweepShipByJob } from './cancel-requests.js';
@@ -35,14 +36,15 @@ import { dispatchStripeEventJob } from './stripe-events.js';
 
 /**
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
- * notifications (#25), agent tokens (#26), payout accounts (#37), cost releases (#44), payouts
- * (#40). Realtime (#23) reads the outbox itself.
+ * notifications (#25), agent tokens (#26), credits (#101), payout accounts (#37), cost releases
+ * (#44), payouts (#40). Realtime (#23) reads the outbox itself.
  */
 export const EVENT_CONSUMERS: readonly EventConsumer[] = [
   membershipsConsumer,
   activityConsumer,
   notificationsConsumer,
   agentTokensConsumer,
+  creditsConsumer,
   payoutAccountsConsumer,
   costReleasesConsumer,
   payoutsConsumer,

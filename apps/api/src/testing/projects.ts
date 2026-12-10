@@ -14,6 +14,7 @@ import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-acc
 import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from '../repositories/memory/offers.js';
 import { MemorySettleUpRepository } from '../repositories/memory/settle-ups.js';
+import { MemoryCreditRepository } from '../repositories/memory/credits.js';
 import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
 import { CampaignService } from '../services/campaigns.js';
 import {
@@ -43,6 +44,8 @@ import {
 import { MoneyService } from '../services/money.js';
 import { OfferService } from '../services/offers.js';
 import { SettleUpService } from '../services/settle-ups.js';
+import { CreditGranter } from '../services/credit-granter.js';
+import { CreditService } from '../services/credits.js';
 import { PayoutService } from '../services/payouts.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
@@ -177,6 +180,7 @@ export function createMemoryProjects(
   const pledgeRepository = new MemoryPledgeRepository(store, unitOfWork);
   const offerRepository = new MemoryOfferRepository(store, unitOfWork);
   const settleUpRepository = new MemorySettleUpRepository(store, unitOfWork);
+  const creditRepository = new MemoryCreditRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
@@ -284,6 +288,17 @@ export function createMemoryProjects(
     );
     return pending;
   }
+  const creditGranter = new CreditGranter({
+    credits: creditRepository,
+    memberships: membershipRepository,
+    users,
+    roles: roleRepository,
+    submissions: submissionRepository,
+    agreements: agreementRepository,
+    events,
+    ids: deps.ids,
+    clock: deps.clock,
+  });
   const lifecycle = new LifecycleService({
     unitOfWork,
     ...repositories,
@@ -292,6 +307,7 @@ export function createMemoryProjects(
     proposals,
     cancelRequests: cancelLapser,
     costs: costLapser,
+    credits: creditGranter,
     events,
     ...deps,
   });
@@ -845,6 +861,16 @@ export function createMemoryProjects(
     ...deps,
     webUrl: TEST_WEB_ORIGIN,
   });
+  const credits = new CreditService({
+    unitOfWork,
+    credits: creditRepository,
+    ledger: ledgerRepository,
+    users,
+    memberships: membershipRepository,
+    applications: applicationRepository,
+    clock: deps.clock,
+    logger: deps.logger,
+  });
 
   return {
     projects,
@@ -936,6 +962,9 @@ export function createMemoryProjects(
     offerJobs,
     settleUps,
     settleUpRepository,
+    credits,
+    creditRepository,
+    creditGranter,
     payoutRepository,
     transferRepository,
     unwindRepository,

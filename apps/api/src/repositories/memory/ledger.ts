@@ -17,6 +17,8 @@ import type {
   LedgerRepository,
   ReconciliationQuery,
   ReconciliationRepository,
+  ReferralCount,
+  ReferralRef,
 } from '../ledger.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
@@ -251,6 +253,43 @@ export class MemoryLedgerRepository implements LedgerRepository {
     }
     return Promise.resolve([...totals.values()].sort(compareTotals));
   }
+
+  referrals(refs: readonly ReferralRef[]): Promise<ReferralCount[]> {
+    const keyOf = (projectId: string, refCode: string | null) =>
+      JSON.stringify([projectId, refCode]);
+    const wanted = new Set(refs.map(({ projectId, refCode }) => keyOf(projectId, refCode)));
+    const income = new Map(
+      this.#income
+        .all()
+        .filter((line) => line.refCode !== null && wanted.has(keyOf(line.projectId, line.refCode)))
+        .map((line) => [line.id, line]),
+    );
+    const counts = new Map<string, ReferralCount>();
+    for (const row of this.#rows.all()) {
+      const line =
+        row.kind === 'income' && row.incomeId !== null ? income.get(row.incomeId) : undefined;
+      if (line === undefined || line.refCode === null) continue;
+      const key = JSON.stringify([line.projectId, line.refCode, line.kind]);
+      counts.set(key, {
+        projectId: line.projectId,
+        refCode: line.refCode,
+        incomeKind: line.kind,
+        payments: (counts.get(key)?.payments ?? 0) + 1,
+      });
+    }
+    return Promise.resolve(
+      [...counts.values()].sort(
+        (a, b) =>
+          compareText(a.projectId, b.projectId) ||
+          compareText(a.refCode, b.refCode) ||
+          compareText(a.incomeKind, b.incomeKind),
+      ),
+    );
+  }
+}
+
+function compareText(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /** Reconciliations in the memory store. */

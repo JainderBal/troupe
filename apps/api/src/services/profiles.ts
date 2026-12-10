@@ -7,7 +7,6 @@ import {
   toPage,
 } from '../domain/pagination.js';
 import {
-  canSeeProfile,
   checkHandle,
   type CreatorProfile,
   creatorProfileOf,
@@ -32,6 +31,7 @@ import type { ApplicationRepository } from '../repositories/applications.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { handleTaken, type SearchPosition, type UserRepository } from '../repositories/users.js';
+import { creatorNotFound, visibleCreator } from './profile-viewing.js';
 
 export interface ProfileServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -74,10 +74,6 @@ export interface SearchInput {
 
 export function accountGone(): NotFound {
   return new NotFound('user_not_found', 'This account no longer exists.');
-}
-
-function creatorNotFound(): NotFound {
-  return new NotFound('creator_not_found', 'No creator has that handle.');
 }
 
 /** The user with the changes applied. Setting a display name here stops Clerk replacing it. */
@@ -213,18 +209,8 @@ export class ProfileService {
    *   a deleted creator's), so a hidden profile never shows that it exists
    */
   async creator(actor: Actor, handleInput: string): Promise<CreatorProfile> {
-    const { users, memberships, applications } = this.#deps;
-    const handle = normalizeHandle(handleInput);
-    const person = handle === '' ? null : await users.getByHandle(handle);
-    if (person === null || !isDiscoverable(person)) throw creatorNotFound();
-    const someoneElse = person.id !== actor.userId;
-    const shareProject = someoneElse && (await memberships.shareProject(actor.userId, person.id));
-    const reviewsApplication =
-      someoneElse && !shareProject && (await applications.reviewing(actor.userId, person.id));
-    if (!canSeeProfile({ viewerId: actor.userId, person, shareProject, reviewsApplication })) {
-      throw creatorNotFound();
-    }
-    return creatorProfileOf(person, await users.socialLinks(person.id));
+    const person = await visibleCreator(this.#deps, actor, handleInput);
+    return creatorProfileOf(person, await this.#deps.users.socialLinks(person.id));
   }
 
   /**

@@ -17,6 +17,8 @@ import type {
   LedgerRepository,
   ReconciliationQuery,
   ReconciliationRepository,
+  ReferralCount,
+  ReferralRef,
 } from '../../repositories/ledger.js';
 import { income, ledgerEntries, reconciliations } from './schema/ledger.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
@@ -292,6 +294,33 @@ export class PostgresLedgerRepository implements LedgerRepository {
         ledgerEntries.memberId,
       );
     return rows.map((row) => ({ ...row, cents: Number(row.cents) })).sort(compareTotals);
+  }
+
+  async referrals(refs: readonly ReferralRef[]): Promise<ReferralCount[]> {
+    if (refs.length === 0) return [];
+    const rows = await this.#uow
+      .executor()
+      .select({
+        projectId: income.projectId,
+        refCode: income.refCode,
+        incomeKind: income.kind,
+        payments: sql<number>`count(*)::int`,
+      })
+      .from(income)
+      .innerJoin(ledgerEntries, eq(ledgerEntries.incomeId, income.id))
+      .where(
+        and(
+          eq(ledgerEntries.kind, 'income'),
+          or(
+            ...refs.map(({ projectId, refCode }) =>
+              and(eq(income.projectId, projectId), eq(income.refCode, refCode)),
+            ),
+          ),
+        ),
+      )
+      .groupBy(income.projectId, income.refCode, income.kind)
+      .orderBy(asc(income.projectId), asc(income.refCode), asc(income.kind));
+    return rows.flatMap(({ refCode, ...row }) => (refCode === null ? [] : [{ ...row, refCode }]));
   }
 }
 

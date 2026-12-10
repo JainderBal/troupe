@@ -28,6 +28,7 @@ import type { ContributionService } from '../services/contributions.js';
 import type { MoneyService } from '../services/money.js';
 import type { OfferService } from '../services/offers.js';
 import type { SettleUpService } from '../services/settle-ups.js';
+import type { CreditService } from '../services/credits.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
@@ -171,6 +172,7 @@ export interface HttpDeps {
   readonly offers: OfferService;
   /** What receivers of settled-up sources declare and pay in (#100). */
   readonly settleUps: SettleUpService;
+  readonly credits: CreditService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;
