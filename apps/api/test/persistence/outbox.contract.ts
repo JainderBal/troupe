@@ -80,7 +80,12 @@ export function outboxContract(name: string, create: () => Promise<OutboxHarness
         [c.id, [{ stream: `project:${P1}`, sequence: 2 }]],
         [d.id, [{ stream: `project:${P1}`, sequence: 3 }]],
       ]);
-      expect(numbered[0]).toEqual({ ...a, positions: numbered[0]?.positions, relayedAt: null });
+      expect(numbered[0]).toEqual({
+        ...a,
+        positions: numbered[0]?.positions,
+        relayedAt: null,
+        traceParent: null,
+      });
     });
 
     it('numbers an event for named users in each of their streams too', async () => {
@@ -132,13 +137,47 @@ export function outboxContract(name: string, create: () => Promise<OutboxHarness
       const a = event({ via: 'claude_code' });
       const b = event({ via: 'system' });
       await append(a, b);
-      expect(await outbox.get(a.id)).toEqual({ ...a, positions: [], relayedAt: null });
+      expect(await outbox.get(a.id)).toEqual({
+        ...a,
+        positions: [],
+        relayedAt: null,
+        traceParent: null,
+      });
       expect(await outbox.get(b.id)).toMatchObject({ via: 'system' });
       await sequence();
       expect((await outbox.get(a.id))?.positions).toEqual([
         { stream: `project:${P1}`, sequence: 1 },
       ]);
       expect(await outbox.get(ids.next())).toBeNull();
+    });
+
+    it('keeps the trace each event was recorded in, for the jobs that deliver it (#59)', async () => {
+      const traced = event();
+      const traceParent = `00-${'a'.repeat(32)}-${'b'.repeat(16)}-01`;
+      await uow.run(() => outbox.append([traced], traceParent));
+      await append(event());
+      expect((await outbox.get(traced.id))?.traceParent).toBe(traceParent);
+      expect((await sequence()).map((e) => e.traceParent)).toEqual([traceParent, null]);
+    });
+
+    it('counts the events waiting for the relay, and since when (#59)', async () => {
+      expect(await outbox.pending()).toEqual({ count: 0, oldestAt: null });
+      const early = event({ occurredAt: at });
+      const late = event({ occurredAt: later });
+      await append(late, early);
+      expect(await outbox.pending()).toEqual({ count: 2, oldestAt: at });
+      await sequence();
+      await outbox.markRelayed([early.id], later);
+      expect(await outbox.pending()).toEqual({ count: 1, oldestAt: later });
+    });
+
+    it('knows which consumer processed which event (#59)', async () => {
+      const a = event();
+      await append(a);
+      expect(await processed.isProcessed('activity', a.id)).toBe(false);
+      await uow.run(() => processed.markProcessed('activity', a.id, later));
+      expect(await processed.isProcessed('activity', a.id)).toBe(true);
+      expect(await processed.isProcessed('notifications', a.id)).toBe(false);
     });
 
     it('reads a stream after a number, in order, with a limit', async () => {

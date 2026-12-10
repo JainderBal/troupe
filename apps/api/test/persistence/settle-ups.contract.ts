@@ -354,6 +354,25 @@ export function settleUpContract(name: string, create: () => Promise<SettleUpHar
       expect(ids(await harness.settleUps.ofMonth(projectId, 'adsense', '2027-02'))).toHaveLength(3);
     });
 
+    it('counts the settle-ups declared before a time and still not paid in (#59)', async () => {
+      expect(await harness.settleUps.countDeclaredBefore(minutes(60))).toBe(0);
+      await run(async () => {
+        for (const settleUp of [
+          declared({ month: '2027-01', declaredAt: minutes(-10) }),
+          declared({ month: '2027-02', declaredAt: minutes(30) }),
+          declared({ month: '2027-03', declaredAt: minutes(60) }),
+          paid({ month: '2027-04', declaredAt: minutes(-20) }),
+          cancelled({ month: '2027-05', declaredAt: minutes(-20) }),
+        ]) {
+          await harness.settleUps.insert(settleUp);
+        }
+      });
+
+      expect(await harness.settleUps.countDeclaredBefore(minutes(60))).toBe(2);
+      expect(await harness.settleUps.countDeclaredBefore(minutes(61))).toBe(3);
+      expect(await harness.settleUps.countDeclaredBefore(minutes(-10))).toBe(0);
+    });
+
     it('finds the projects not cancelled whose agreement in force settles up a source', async () => {
       await agree(projectId, 1, [throughTroupe, settledUp()]);
       const tokyo = await project('active', 'Asia/Tokyo');

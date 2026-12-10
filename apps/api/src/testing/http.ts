@@ -4,9 +4,11 @@ import type { AppEnv, HttpDeps, HttpSettings } from '../http/types.js';
 import { MemoryIdempotencyStore } from '../infra/memory-idempotency-store.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import { createMcpEndpoint } from '../mcp/server.js';
+import { NO_ERROR_REPORTER, type ErrorReporter } from '../ports/error-reporter.js';
 import type { IdempotencyStore } from '../ports/idempotency.js';
 import type { LocalObjectEndpoints } from '../ports/storage.js';
 import type { RateLimitStore } from '../ports/rate-limit.js';
+import { NO_TELEMETRY, type Telemetry } from '../ports/telemetry.js';
 import type { EmailService } from '../services/email/email-service.js';
 import { ReadinessService } from '../services/readiness.js';
 import { FixedClock } from './fixed-clock.js';
@@ -45,6 +47,10 @@ export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSet
 }
 
 export interface TestAppOptions {
+  /** Traces requests (#59); none by default. */
+  readonly telemetry?: Telemetry;
+  /** Where unexpected errors go (#59); nowhere by default. */
+  readonly errors?: ErrorReporter;
   readonly idempotencyStore?: IdempotencyStore;
   readonly rateLimitStore?: RateLimitStore;
   readonly readiness?: ReadinessService;
@@ -108,6 +114,8 @@ export function createTestApp(options: TestAppOptions = {}): TestApp {
     clock,
     ids,
     logger,
+    telemetry: options.telemetry ?? NO_TELEMETRY,
+    errors: options.errors ?? NO_ERROR_REPORTER,
     idempotencyStore: options.idempotencyStore ?? new MemoryIdempotencyStore(),
     rateLimitStore: options.rateLimitStore ?? new MemoryRateLimitStore(),
     readiness: options.readiness ?? new ReadinessService([], logger),

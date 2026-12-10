@@ -156,5 +156,33 @@ export function stripeEventContract(name: string, create: () => Promise<StripeEv
         expect(await stripeEvents.get(id)).not.toBeNull();
       }
     });
+
+    it('counts the events still waiting, since the oldest arrived, and those that failed (#59)', async () => {
+      expect(await stripeEvents.backlog()).toEqual({
+        pending: { count: 0, oldestAt: null },
+        failed: 0,
+      });
+      await insert(event({ id: 'evt_late', receivedAt: minutes(10) }));
+      await insert(event({ id: 'evt_early', receivedAt: minutes(-30) }));
+      await insert(event({ id: 'evt_retrying', receivedAt: minutes(5) }));
+      await insert(event({ id: 'evt_done', receivedAt: minutes(-60) }));
+      await insert(event({ id: 'evt_failed', receivedAt: minutes(-90) }));
+      await stripeEvents.recordAttempt('evt_retrying', {
+        status: 'failed',
+        error: 'The ledger was locked.',
+        final: false,
+      });
+      await stripeEvents.recordAttempt('evt_done', { status: 'processed', at: minutes(1) });
+      await stripeEvents.recordAttempt('evt_failed', {
+        status: 'failed',
+        error: 'Stripe was down.',
+        final: true,
+      });
+
+      expect(await stripeEvents.backlog()).toEqual({
+        pending: { count: 3, oldestAt: minutes(-30) },
+        failed: 1,
+      });
+    });
   });
 }

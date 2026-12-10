@@ -691,6 +691,22 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
       expect(await harness.pledges.listByStatus(campaign.id, ['paid'])).toEqual([]);
     });
 
+    it('counts the pledges in a status across campaigns, for the ops status (#59)', async () => {
+      expect(await harness.pledges.countWithStatus('payment_failed')).toBe(0);
+      const [one, other] = [await ended('collecting'), await ended('collecting')];
+      await keep(
+        failed(saved(pledge(one))),
+        failed(saved(pledge(one))),
+        failed(saved(pledge(other))),
+        paid(saved(pledge(other))),
+        dropped(saved(pledge(other))),
+      );
+
+      expect(await harness.pledges.countWithStatus('payment_failed')).toBe(3);
+      expect(await harness.pledges.countWithStatus('paid')).toBe(1);
+      expect(await harness.pledges.countWithStatus('refunded')).toBe(0);
+    });
+
     it('finds the pledges still to charge or refund, the longest waiting first', async () => {
       const collecting = await ended('collecting');
       const funded = await ended('funded');

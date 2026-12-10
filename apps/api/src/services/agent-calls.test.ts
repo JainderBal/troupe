@@ -5,9 +5,11 @@ import type { AgentToolCallRepository } from '../repositories/agent-tool-calls.j
 import { MemoryAgentToolCallRepository } from '../repositories/memory/agent-tool-calls.js';
 import { MemoryStore } from '../repositories/memory/store.js';
 import { MemoryUnitOfWork } from '../repositories/memory/unit-of-work.js';
+import { RecordingErrorReporter } from '../testing/error-reporter.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
+import { createRecordingTelemetry } from '../testing/telemetry.js';
 import type { AgentCallSeen } from './agent-activity.js';
 import { type AgentCaller, AgentCallService } from './agent-calls.js';
 
@@ -124,6 +126,7 @@ describe('AgentCallService', () => {
       insert: () => Promise.reject(new Error('audit table locked')),
       listForToken: () => Promise.resolve([]),
       purgeBefore: () => Promise.resolve(0),
+      statsSince: () => Promise.resolve([]),
     };
 
     expect(await service(failing).track(caller, call, () => Promise.resolve('done'))).toBe('done');
@@ -191,6 +194,48 @@ describe('AgentCallService', () => {
         taskId: null,
         effect: null,
       },
+    ]);
+  });
+
+  it('traces each call, counts it by tool and outcome, and reports only a crash (#59)', async () => {
+    const recording = createRecordingTelemetry();
+    const errors = new RecordingErrorReporter();
+    const traced = new AgentCallService({
+      unitOfWork: new MemoryUnitOfWork(new MemoryStore(), logger),
+      agentToolCalls: calls,
+      activity: { seen: () => Promise.resolve() },
+      ids: new SequentialIds(),
+      clock,
+      logger,
+      telemetry: recording.telemetry,
+      errors,
+    });
+    const crash = new Error('database went away');
+
+    await traced.track(caller, call, () => Promise.resolve('done'));
+    await expect(
+      traced.track(caller, call, () => Promise.reject(new NotFound('project_not_found', 'No.'))),
+    ).rejects.toThrow();
+    await expect(traced.track(caller, call, () => Promise.reject(crash))).rejects.toBe(crash);
+
+    const tool = { 'troupe.mcp.tool': 'list_projects' };
+    expect(recording.spans().map((span) => [span.name, span.attributes])).toEqual([
+      ['mcp.tool list_projects', tool],
+      ['mcp.tool list_projects', { ...tool, 'error.type': 'project_not_found' }],
+      ['mcp.tool list_projects', { ...tool, 'error.type': 'Error' }],
+    ]);
+    const counted = (await recording.metrics()).filter(
+      (metric) => metric.name === 'troupe.mcp.tool.calls',
+    );
+    expect(counted.map(({ attributes, value }) => [attributes['outcome'], value])).toEqual(
+      expect.arrayContaining([
+        ['ok', 1],
+        ['refused', 1],
+        ['failed', 1],
+      ]),
+    );
+    expect(errors.reports).toEqual([
+      { error: crash, context: { source: 'mcp', where: 'list_projects' } },
     ]);
   });
 
