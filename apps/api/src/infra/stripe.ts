@@ -6,11 +6,17 @@ import type { ConnectedAccountState } from '../domain/payout-accounts.js';
 import type { RequestHeaders } from '../ports/identity.js';
 import type {
   AccountLink,
+  ChargeOutcome,
   ChargeRecord,
   NewConnectedAccount,
   NewCustomer,
+  NewOffSessionPayment,
+  NewPaymentCheckout,
+  NewRefund,
   NewSetupCheckout,
   OnboardingUrls,
+  PaymentCheckout,
+  PaymentCheckoutState,
   PaymentEndpoint,
   PaymentEvent,
   PaymentList,
@@ -19,6 +25,7 @@ import type {
   PaymentWebhooks,
   Payments,
   PlatformAccount,
+  RefundRecord,
   SetupCheckout,
   SetupCheckoutState,
 } from '../ports/payments.js';
@@ -381,6 +388,162 @@ export class StripePayments implements Payments {
       throw stripeFailure(error);
     });
   }
+
+  async createOffSessionPayment(payment: NewOffSessionPayment): Promise<{ readonly id: string }> {
+    const intent = await this.#stripe.paymentIntents
+      .create(
+        {
+          amount: payment.amountCents,
+          currency: payment.currency,
+          customer: payment.customerId,
+          payment_method: payment.paymentMethodId,
+          allowed_payment_method_types: ['card'],
+          description: payment.description,
+          metadata: { ...payment.metadata },
+        },
+        { idempotencyKey: payment.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return { id: intent.id };
+  }
+
+  async confirmOffSessionPayment(
+    paymentIntentId: string,
+    idempotencyKey: string,
+  ): Promise<ChargeOutcome> {
+    try {
+      const intent = await this.#stripe.paymentIntents.confirm(
+        paymentIntentId,
+        { off_session: true },
+        { idempotencyKey },
+      );
+      return chargeOutcome(intent);
+    } catch (error) {
+      // Declined, or the bank wants the card's owner: Stripe's code says which, never the card.
+      if (error instanceof Stripe.errors.StripeCardError) {
+        return { status: 'failed', code: error.code ?? 'card_error' };
+      }
+      // Confirmed before, by an attempt whose answer was lost: read how it ended.
+      if (
+        error instanceof Stripe.errors.StripeInvalidRequestError &&
+        error.code === 'payment_intent_unexpected_state'
+      ) {
+        const intent = await this.#stripe.paymentIntents
+          .retrieve(paymentIntentId)
+          .catch((again: unknown) => {
+            throw stripeFailure(again);
+          });
+        return chargeOutcome(intent);
+      }
+      throw stripeFailure(error);
+    }
+  }
+
+  async createPaymentCheckout(checkout: NewPaymentCheckout): Promise<PaymentCheckout> {
+    const session = await this.#stripe.checkout.sessions
+      .create(
+        {
+          mode: 'payment',
+          customer: checkout.customerId,
+          allowed_payment_method_types: ['card'],
+          line_items: [
+            {
+              quantity: 1,
+              price_data: {
+                currency: checkout.currency,
+                unit_amount: checkout.amountCents,
+                product_data: { name: checkout.description },
+              },
+            },
+          ],
+          success_url: checkout.successUrl,
+          cancel_url: checkout.cancelUrl,
+          expires_at: Math.floor(checkout.expiresAt.getTime() / 1_000),
+          metadata: { ...checkout.metadata },
+          payment_intent_data: {
+            description: checkout.description,
+            metadata: { ...checkout.paymentMetadata },
+          },
+        },
+        { idempotencyKey: checkout.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    if (session.url === null) {
+      throw new Error(`Stripe answered with Checkout ${session.id} without its page.`);
+    }
+    return { id: session.id, url: session.url, expiresAt: fromSeconds(session.expires_at) };
+  }
+
+  async retrievePaymentCheckout(sessionId: string): Promise<PaymentCheckoutState | null> {
+    const session = await missingAsNull(() => this.#stripe.checkout.sessions.retrieve(sessionId));
+    if (session === null) return null;
+    return {
+      id: session.id,
+      status: session.status ?? 'open',
+      paymentStatus: session.payment_status,
+      paymentIntentId: idOf(session.payment_intent),
+      metadata: session.metadata ?? {},
+    };
+  }
+
+  async expireCheckoutSession(sessionId: string): Promise<string | null> {
+    const sessions = this.#stripe.checkout.sessions;
+    const session = await missingAsNull(() => sessions.retrieve(sessionId));
+    if (session === null) return null;
+    if (session.status !== 'open') return session.status ?? 'open';
+    try {
+      return (await sessions.expire(sessionId)).status ?? 'expired';
+    } catch (error) {
+      // Only an open Checkout expires: the payer finished it meanwhile.
+      if (!(error instanceof Stripe.errors.StripeInvalidRequestError)) throw stripeFailure(error);
+      const now = await missingAsNull(() => sessions.retrieve(sessionId));
+      return now?.status ?? null;
+    }
+  }
+
+  async refundPayment(refund: NewRefund): Promise<RefundRecord> {
+    const made = await this.#stripe.refunds
+      .create(
+        {
+          payment_intent: refund.paymentIntentId,
+          amount: refund.amountCents,
+          metadata: { ...refund.metadata },
+        },
+        { idempotencyKey: refund.idempotencyKey },
+      )
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return { id: made.id, amountCents: made.amount, status: made.status ?? 'pending' };
+  }
+}
+
+/** How a confirmed payment stands, as Troupe reads it. */
+function chargeOutcome(intent: Stripe.PaymentIntent): ChargeOutcome {
+  switch (intent.status) {
+    case 'succeeded':
+      return { status: 'succeeded' };
+    case 'processing':
+    case 'requires_confirmation':
+    case 'requires_capture':
+      return { status: 'processing' };
+    // Off its session, the bank wants the payer to confirm: they pay through Checkout instead.
+    case 'requires_action':
+      return {
+        status: 'failed',
+        code: intent.last_payment_error?.code ?? 'authentication_required',
+      };
+    case 'requires_payment_method':
+    case 'canceled':
+      return { status: 'failed', code: intent.last_payment_error?.code ?? 'card_error' };
+    // A status Stripe added since: its webhook says how the payment ends.
+    default:
+      return { status: 'processing' };
+  }
 }
 
 /** A connected account as Troupe reads it: its status, and what Stripe still needs. */
@@ -469,6 +632,7 @@ function paymentRecord(intent: Stripe.PaymentIntent): PaymentRecord {
     currency: intent.currency,
     metadata: intent.metadata,
     createdAt: fromSeconds(intent.created),
+    failureCode: intent.last_payment_error?.code ?? null,
     charge:
       charge === null
         ? null
