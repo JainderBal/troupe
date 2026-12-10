@@ -39,6 +39,7 @@ async function setup(options: TestAppOptions = {}) {
       ...input,
     });
   return {
+    app,
     call,
     clock,
     projects,
@@ -205,5 +206,151 @@ describe('money routes', () => {
     expect(
       await problemOf(await failing.call('POST', `${failing.path}/reconciliations`, 'ada'), 502),
     ).toMatchObject({ code: 'stripe_failed' });
+  });
+
+  it('show the money page to everyone working in the project, as JSON and as a CSV file', async () => {
+    const { call, projects, projectId, ada, grace, pay, path } = await setup();
+    const link = (await projects.membershipRepository.get(projectId, grace))!.refCode;
+    await projects.ledger.recordPayment(pay({}, { refCode: link }).id);
+    const person = async (name: string) => {
+      const me = (await (await call('GET', '/api/v1/me', name)).json()) as {
+        id: string;
+        displayName: string;
+        handle: string | null;
+      };
+      return { userId: me.id, displayName: me.displayName, handle: me.handle };
+    };
+    const nothing = {
+      payments: 0,
+      grossCents: 0,
+      feeCents: 0,
+      refundedCents: 0,
+      disputedCents: 0,
+      netCents: 0,
+    };
+    const sold = { ...nothing, payments: 1, grossCents: 2_500, feeCents: 103, netCents: 2_397 };
+    const member = (userId: string) => ({
+      userId,
+      pay: null,
+      earnedCents: 0,
+      costsRepaidCents: 0,
+      sentCents: 0,
+      reversedCents: 0,
+      waitingCents: 0,
+      owedCents: 0,
+      costsPaidCents: 0,
+      backers: 0,
+      backedCents: 0,
+      buyers: 0,
+      boughtCents: 0,
+    });
+
+    const read = await call('GET', `${path}/money`, 'grace');
+    expect(read.status).toBe(200);
+    const page = (await read.json()) as { people: { userId: string }[] };
+    expect(page).toEqual({
+      projectId,
+      from: null,
+      to: null,
+      sources: [{ key: 'own_channels', label: "Each member's own channels", kind: null }],
+      currencies: [
+        {
+          currency: 'usd',
+          income: {
+            total: sold,
+            byKind: { pledge: nothing, sale: sold, settle_up: nothing },
+            bySource: [{ key: 'own_channels', ...sold }],
+          },
+          backing: null,
+          costs: {
+            approved: 0,
+            approvedCents: 0,
+            paidIn: nothing,
+            releasedCents: 0,
+            repaidCents: 0,
+            heldCents: 0,
+          },
+          held: { totalCents: 2_397, costsCents: 0, waitingCents: 0, toPayOutCents: 2_397 },
+          paidOutCents: 0,
+          payouts: [],
+          // No terms are agreed yet: nothing can be paid out.
+          preview: null,
+          members: [member(ada), { ...member(grace), buyers: 1, boughtCents: 2_500 }],
+        },
+      ],
+      people: expect.arrayContaining([await person('ada'), await person('grace')]) as unknown,
+    });
+    expect(page.people).toHaveLength(2);
+
+    const file = await call('GET', `${path}/money.csv`, 'grace');
+    expect(file.status).toBe(200);
+    expect(file.headers.get('content-type')).toBe('text/csv; charset=utf-8');
+    expect(file.headers.get('content-disposition')).toBe(
+      `attachment; filename="troupe-money-${projectId}.csv"`,
+    );
+    expect(file.headers.get('cache-control')).toBe('private, no-store');
+    const lines = (await file.text()).split('\r\n');
+    expect(lines[0]).toBe('currency,section,item,person,handle,metric,value');
+    expect(lines).toContain('usd,income,All income,,,net,23.97');
+
+    const earnings = await call('GET', '/api/v1/me/earnings', 'grace');
+    expect(earnings.status).toBe(200);
+    expect(await earnings.json()).toEqual({ totals: [], projects: [] });
+  });
+
+  it('narrow the money page to a time range, and refuse one that ends before it starts', async () => {
+    const { call, clock, projects, pay, path } = await setup();
+    await projects.ledger.recordPayment(pay().id);
+    const later = clock.advance({ hours: 1 });
+    await projects.ledger.recordPayment(pay({ createdAt: later }).id);
+    const from = encodeURIComponent(later.toISOString());
+
+    const read = await call('GET', `${path}/money?from=${from}`, 'ada');
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({
+      from: later.toISOString(),
+      to: null,
+      currencies: [{ income: { total: { payments: 1 } }, held: { totalCents: 4_794 } }],
+    });
+    const csv = await call('GET', `${path}/money.csv?from=${from}`, 'ada');
+    expect((await csv.text()).split('\r\n')).toContain('usd,income,All income,,,payments,1');
+
+    for (const route of ['money', 'money.csv']) {
+      expect(
+        await problemOf(await call('GET', `${path}/${route}?from=${from}&to=${from}`, 'ada'), 422),
+      ).toMatchObject({ code: 'invalid_filter' });
+      expect(
+        await problemOf(await call('GET', `${path}/${route}?from=yesterday`, 'ada'), 400),
+      ).toMatchObject({ code: 'invalid_request' });
+    }
+  });
+
+  it('keep the money page from those still joining and from strangers', async () => {
+    const { call, projects, projectId, path } = await setup();
+    const kay = ((await (await call('GET', '/api/v1/me', 'kay')).json()) as { id: string }).id;
+    await addMember(projects, projectId, kay, 'joining');
+
+    for (const route of ['money', 'money.csv']) {
+      expect(await problemOf(await call('GET', `${path}/${route}`, 'kay'), 403)).toMatchObject({
+        code: 'not_allowed',
+      });
+      await problemOf(await call('GET', `${path}/${route}`, 'stranger'), 404);
+    }
+  });
+
+  it('refuse Claude Code: its token works only at /mcp', async () => {
+    const { app, path } = await setup();
+    const issued = await app.request('/api/v1/me/tokens', {
+      method: 'POST',
+      headers: { ...signedInAs('grace'), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ name: 'Studio MacBook' }),
+    });
+    expect(issued.status).toBe(201);
+    const { secret } = (await issued.json()) as { secret: string };
+
+    for (const route of [`${path}/money`, `${path}/money.csv`, '/api/v1/me/earnings']) {
+      const response = await app.request(route, { headers: { Authorization: `Bearer ${secret}` } });
+      expect((await problemOf(response, 401)).code, route).toBe('agent_token_not_accepted');
+    }
   });
 });

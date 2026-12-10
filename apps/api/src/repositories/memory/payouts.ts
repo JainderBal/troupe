@@ -230,6 +230,14 @@ export class MemoryTransferRepository implements TransferRepository {
       ),
     );
   }
+
+  projectsOf(userId: string): Promise<string[]> {
+    const projects = this.#rows
+      .all()
+      .filter((row) => row.userId === userId)
+      .map((row) => row.projectId);
+    return Promise.resolve([...new Set(projects)].sort());
+  }
 }
 
 /** Unwinds and reversals (#40) in the memory store. */

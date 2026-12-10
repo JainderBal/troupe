@@ -329,6 +329,28 @@ describe('buildStatement (#40)', () => {
     ]);
   });
 
+  it("holds an older version's part nobody earned after a newer version's shares", () => {
+    const first: PayTerms = {
+      version: 1,
+      split: [share(ADA, 5_000), share(GRACE, 5_000)],
+      deliverables: [deliverable('film', ADA), deliverable('edit', GRACE)],
+    };
+    const statement = buildStatement(
+      input({
+        rules: rules({ version: 2, split: [share(ADA, 10_000)] }),
+        versions: new Map([[1, first]]),
+        uncovered: [
+          { incomeId: 'i1', agreementVersion: 1, cents: 60_000 },
+          { incomeId: 'i2', agreementVersion: 2, cents: 40_000 },
+        ],
+      }),
+    );
+    expect(statement.lines).toEqual([
+      { kind: 'share', userId: ADA, agreementVersion: 2, cents: 40_000 },
+      { kind: 'held', agreementVersion: 1, cents: 60_000 },
+    ]);
+  });
+
   it('takes what a member owes the project from their part before their transfer', () => {
     const statement = buildStatement(
       input({

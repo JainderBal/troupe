@@ -387,6 +387,17 @@ export class PayoutService {
     return this.#view(declined);
   }
 
+  /**
+   * What a payout in `currency` would pay now (#41): the statement Troupe would propose, worked
+   * out the same way, without proposing anything. Null when the project has no agreement yet, or
+   * nothing to pay out in that currency. Whoever asks has been allowed to see the project's money.
+   */
+  async preview(projectId: string, currency: Currency): Promise<Statement | null> {
+    if ((await this.#deps.agreements.current(projectId)) === null) return null;
+    const statement = await this.#statement(projectId, currency);
+    return statement.heldCents > 0 ? statement : null;
+  }
+
   /** The person's own transfers, across projects, newest first. Never for an agent. */
   async myTransfers(actor: Actor, input: PayoutsInput = {}): Promise<Page<MyTransferView>> {
     assertWebActor(actor);

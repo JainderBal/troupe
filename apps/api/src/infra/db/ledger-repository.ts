@@ -7,6 +7,7 @@ import type {
   Reconciliation,
   Settlement,
 } from '../../domain/ledger.js';
+import { compareTotals, type EntryTotal, type MoneyRange } from '../../domain/money-summary.js';
 import type { TimePosition } from '../../domain/pagination.js';
 import type {
   IncomeHeld,
@@ -261,6 +262,36 @@ export class PostgresLedgerRepository implements LedgerRepository {
       .groupBy(income.id, ledgerEntries.currency)
       .orderBy(asc(income.paidAt), asc(income.id));
     return rows.map((row) => ({ ...row, cents: Number(row.cents) }));
+  }
+
+  async totals(projectId: string, range: MoneyRange): Promise<EntryTotal[]> {
+    const conditions: SQL[] = [eq(ledgerEntries.projectId, projectId)];
+    if (range.from !== null) conditions.push(gte(ledgerEntries.occurredAt, range.from));
+    if (range.to !== null) conditions.push(lt(ledgerEntries.occurredAt, range.to));
+    const rows = await this.#uow
+      .executor()
+      .select({
+        currency: ledgerEntries.currency,
+        kind: ledgerEntries.kind,
+        incomeKind: income.kind,
+        sourceKey: income.sourceKey,
+        refCode: income.refCode,
+        memberId: ledgerEntries.memberId,
+        cents: sql<string>`sum(${ledgerEntries.cents})`,
+        entries: sql<number>`count(*)::int`,
+      })
+      .from(ledgerEntries)
+      .leftJoin(income, eq(income.id, ledgerEntries.incomeId))
+      .where(and(...conditions))
+      .groupBy(
+        ledgerEntries.currency,
+        ledgerEntries.kind,
+        income.kind,
+        income.sourceKey,
+        income.refCode,
+        ledgerEntries.memberId,
+      );
+    return rows.map((row) => ({ ...row, cents: Number(row.cents) })).sort(compareTotals);
   }
 }
 

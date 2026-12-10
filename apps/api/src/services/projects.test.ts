@@ -389,8 +389,8 @@ describe('ProjectService', () => {
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
-      // person's kit (#52), reviews teammates' work as advice (#35), reads the campaign (#97), and
-      // reads costs and reminds whoever hasn't paid (#45).
+      // person's kit (#52), reviews teammates' work as advice (#35), reads the campaign (#97), the
+      // money page (#41) and costs, and reminds whoever hasn't paid (#45).
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -404,6 +404,7 @@ describe('ProjectService', () => {
           'note.add',
           'message.post',
           'asset.add',
+          'money.read',
           'campaign.read',
           'cost.read',
           'cost.remind',

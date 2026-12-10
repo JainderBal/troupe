@@ -25,6 +25,7 @@ import type { PayoutAccountService } from '../services/payout-accounts.js';
 import type { CampaignService } from '../services/campaigns.js';
 import type { CancelRequestService } from '../services/cancel-requests.js';
 import type { ContributionService } from '../services/contributions.js';
+import type { MoneyService } from '../services/money.js';
 import type { PayoutService } from '../services/payouts.js';
 import type { CostService } from '../services/costs.js';
 import type { CollectionService } from '../services/collection.js';
@@ -160,6 +161,8 @@ export interface HttpDeps {
   readonly contributions: ContributionService;
   /** Payouts of what a done project holds (#40), approved by everyone by hand. */
   readonly payouts: PayoutService;
+  /** The money page (#41): worked out from the ledger, payouts and costs, never stored. */
+  readonly money: MoneyService;
   /** Backers' pledges, through a page's link, and their own link to them. */
   readonly pledges: PledgeService;
   readonly collection: CollectionService;

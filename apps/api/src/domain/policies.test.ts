@@ -262,7 +262,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work, read the campaign, and read, propose and remind of costs", () => {
+  it("lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit, hand in work, review teammates' work, read the campaign, read, propose and remind of costs, and read the money page", () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -280,6 +280,7 @@ describe('the permission policy', () => {
       'cost.read',
       'cost.propose',
       'cost.remind',
+      'money.read',
     ]);
   });
 
@@ -426,6 +427,7 @@ describe('permissionsOf', () => {
         'note.add',
         'message.post',
         'asset.add',
+        'money.read',
         'campaign.read',
         'cost.read',
         'cost.remind',
@@ -446,6 +448,7 @@ describe('permissionsOf', () => {
         'note.add',
         'message.post',
         'asset.add',
+        'money.read',
         'campaign.read',
         'cost.read',
         'cost.remind',

@@ -1,4 +1,5 @@
 import type { Holding, Income, IncomeKind, LedgerEntry, Reconciliation } from '../domain/ledger.js';
+import type { EntryTotal, MoneyRange } from '../domain/money-summary.js';
 import type { Currency } from '../domain/money.js';
 import type { TimePosition } from '../domain/pagination.js';
 
@@ -86,6 +87,12 @@ export interface LedgerRepository {
   payable(projectId: string): Promise<Holding[]>;
   /** What each of the project's settled income lines holds now, oldest payment first. */
   incomeHeld(projectId: string): Promise<IncomeHeld[]>;
+  /**
+   * The project's entries whose money moved in the range, added up by currency, kind and what
+   * they are about (#41): a payment's by its income's kind, source and ref code, and Troupe's own
+   * by member. In `compareTotals` order.
+   */
+  totals(projectId: string, range: MoneyRange): Promise<EntryTotal[]>;
 }
 
 /** Reconciliations, kept as the record of each comparison with Stripe (#39). */

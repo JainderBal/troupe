@@ -7459,6 +7459,876 @@
           "briefId"
         ]
       },
+      "MoneySummary": {
+        "type": "object",
+        "properties": {
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneySource"
+            }
+          },
+          "currencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyMoney"
+            },
+            "description": "The terms' currency first, then any other money moved in."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "displayName": {
+                  "type": "string"
+                },
+                "handle": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "userId",
+                "displayName",
+                "handle"
+              ]
+            },
+            "description": "Everyone the page names."
+          }
+        },
+        "required": [
+          "projectId",
+          "from",
+          "to",
+          "sources",
+          "currencies",
+          "people"
+        ]
+      },
+      "MoneySource": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string",
+            "description": "As the terms name it; the key for an unknown one."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "through_troupe",
+              "kept",
+              "settled_up",
+              null
+            ],
+            "description": "Null for a key no version of the terms names. A `kept` source's money stays with each member, where Troupe never sees it: its numbers are only what was paid in through Troupe under it, usually none."
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "kind"
+        ],
+        "description": "A source of the terms in force, one only older versions name, or a key income counts under that no version names."
+      },
+      "CurrencyMoney": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "income": {
+            "$ref": "#/components/schemas/IncomeMoney"
+          },
+          "backing": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "backers": {
+                "type": "integer"
+              },
+              "pledgedCents": {
+                "type": "integer",
+                "description": "What standing pledges add up to now, those collected included."
+              }
+            },
+            "required": [
+              "backers",
+              "pledgedCents"
+            ],
+            "description": "The campaign, now; null without one in this currency."
+          },
+          "costs": {
+            "$ref": "#/components/schemas/CostMoney"
+          },
+          "held": {
+            "$ref": "#/components/schemas/HeldMoney"
+          },
+          "paidOutCents": {
+            "type": "integer",
+            "description": "What payouts paid out of shares and fixed amounts, less refunds since: members' `earnedCents` add up to it."
+          },
+          "payouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MoneyPayout"
+            },
+            "description": "Newest first."
+          },
+          "preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Statement"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a payout would pay now, worked out as Troupe proposes one; null with nothing to pay out, or while a payout waits for approval, which `payouts` has. Paying it still needs everyone's approval."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberMoney"
+            },
+            "description": "Everyone who works in the project, in the order they joined, then anyone else money moved for, such as someone who left."
+          }
+        },
+        "required": [
+          "currency",
+          "income",
+          "backing",
+          "costs",
+          "held",
+          "paidOutCents",
+          "payouts",
+          "preview",
+          "members"
+        ]
+      },
+      "IncomeMoney": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "$ref": "#/components/schemas/MoneyFlow"
+          },
+          "byKind": {
+            "type": "object",
+            "properties": {
+              "pledge": {
+                "$ref": "#/components/schemas/MoneyFlow"
+              },
+              "sale": {
+                "$ref": "#/components/schemas/MoneyFlow"
+              },
+              "settle_up": {
+                "$ref": "#/components/schemas/MoneyFlow"
+              }
+            },
+            "required": [
+              "pledge",
+              "sale",
+              "settle_up"
+            ]
+          },
+          "bySource": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/MoneyFlow"
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "key"
+                  ]
+                }
+              ],
+              "description": "Money paid in and what became of it, to the cent the ledger holds."
+            },
+            "description": "Each source in the order of the summary's `sources`."
+          }
+        },
+        "required": [
+          "total",
+          "byKind",
+          "bySource"
+        ]
+      },
+      "MoneyFlow": {
+        "type": "object",
+        "properties": {
+          "payments": {
+            "type": "integer",
+            "description": "How many payments: one per payer's payment."
+          },
+          "grossCents": {
+            "type": "integer",
+            "description": "What payers paid."
+          },
+          "feeCents": {
+            "type": "integer",
+            "description": "What Stripe kept: the payments' fees, and those of their refunds and disputes."
+          },
+          "refundedCents": {
+            "type": "integer",
+            "description": "What went back to payers, less refunds that failed."
+          },
+          "disputedCents": {
+            "type": "integer",
+            "description": "What disputes took, less what they gave back."
+          },
+          "netCents": {
+            "type": "integer",
+            "description": "What is left: the gross less all of the above."
+          }
+        },
+        "required": [
+          "payments",
+          "grossCents",
+          "feeCents",
+          "refundedCents",
+          "disputedCents",
+          "netCents"
+        ],
+        "description": "Money paid in and what became of it, to the cent the ledger holds."
+      },
+      "CostMoney": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "integer",
+            "description": "Costs everyone approved that go ahead."
+          },
+          "approvedCents": {
+            "type": "integer"
+          },
+          "paidIn": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MoneyFlow"
+              },
+              {
+                "description": "Members' shares paid in through Troupe."
+              }
+            ]
+          },
+          "releasedCents": {
+            "type": "integer",
+            "description": "What went to the costs' buyers."
+          },
+          "repaidCents": {
+            "type": "integer",
+            "description": "What payouts sent people to repay their shares of costs."
+          },
+          "heldCents": {
+            "type": "integer",
+            "description": "Cost money held now: paid in, not released or refunded yet."
+          }
+        },
+        "required": [
+          "approved",
+          "approvedCents",
+          "paidIn",
+          "releasedCents",
+          "repaidCents",
+          "heldCents"
+        ]
+      },
+      "HeldMoney": {
+        "type": "object",
+        "properties": {
+          "totalCents": {
+            "type": "integer",
+            "description": "Everything the project holds now."
+          },
+          "costsCents": {
+            "type": "integer",
+            "description": "Of which, cost money."
+          },
+          "waitingCents": {
+            "type": "integer",
+            "description": "Of which, approved transfers not sent yet."
+          },
+          "toPayOutCents": {
+            "type": "integer",
+            "description": "Of which, what the next payout would pay out."
+          }
+        },
+        "required": [
+          "totalCents",
+          "costsCents",
+          "waitingCents",
+          "toPayOutCents"
+        ]
+      },
+      "MoneyPayout": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "proposed",
+              "approved",
+              "paying",
+              "paid",
+              "declined"
+            ]
+          },
+          "statementVersion": {
+            "type": "integer"
+          },
+          "heldCents": {
+            "type": "integer",
+            "description": "What its statement pays out, held lines included."
+          },
+          "paidOutCents": {
+            "type": "integer",
+            "description": "What its lines pay people: all but `held`."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLine"
+            }
+          },
+          "payees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Payee"
+            }
+          },
+          "proposedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Null when Troupe proposed it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "approvedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "declinedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "status",
+          "statementVersion",
+          "heldCents",
+          "paidOutCents",
+          "lines",
+          "payees",
+          "proposedBy",
+          "createdAt",
+          "approvedAt",
+          "declinedAt",
+          "paidAt"
+        ],
+        "description": "A payout as the money page lists it: `GET …/payouts/{payoutId}` has the rest."
+      },
+      "StatementLine": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "cost_repaid"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "costId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "userId",
+              "costId",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "fixed"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "userId",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "share"
+                ]
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "agreementVersion": {
+                "type": "integer"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "userId",
+              "agreementVersion",
+              "cents"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "held"
+                ]
+              },
+              "agreementVersion": {
+                "type": "integer"
+              },
+              "cents": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "agreementVersion",
+              "cents"
+            ]
+          }
+        ],
+        "description": "Where some of the money goes, in the order the terms pay it: `cost_repaid`, what a member paid of an approved cost, when the terms repay costs first; `fixed`, a fixed amount, as far as it is earned and not paid already; `share`, a member's share of what is left, by the agreement version the income was paid under, as far as their approved work earned it; and `held`, what nobody earned yet, which stays for a later payout. Stripe's fees were taken from each payment already."
+      },
+      "Payee": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "grossCents": {
+            "type": "integer",
+            "description": "Everything their lines give them."
+          },
+          "recoveredCents": {
+            "type": "integer",
+            "description": "What it keeps back of what they owe the project, after a refund took back more than Stripe could reverse of an earlier transfer."
+          },
+          "transferCents": {
+            "type": "integer",
+            "description": "What their transfer sends."
+          },
+          "costRepaidCents": {
+            "type": "integer",
+            "description": "Of the transfer, what repays them for costs they paid."
+          }
+        },
+        "required": [
+          "userId",
+          "grossCents",
+          "recoveredCents",
+          "transferCents",
+          "costRepaidCents"
+        ]
+      },
+      "Statement": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "heldCents": {
+            "type": "integer",
+            "description": "What the project holds for paying out in this currency, after fees, refunds and what earlier payouts sent: its lines add up to it exactly."
+          },
+          "income": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementIncome"
+            },
+            "description": "The income it pays out, oldest first; what `held` lines keep is not in it."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatementLine"
+            }
+          },
+          "payees": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Payee"
+            },
+            "description": "What each person gets, in all."
+          }
+        },
+        "required": [
+          "currency",
+          "heldCents",
+          "income",
+          "lines",
+          "payees"
+        ]
+      },
+      "StatementIncome": {
+        "type": "object",
+        "properties": {
+          "incomeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "agreementVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The agreement in force when it was paid; null when none was."
+          },
+          "cents": {
+            "type": "integer",
+            "description": "What this payout pays out of it."
+          }
+        },
+        "required": [
+          "incomeId",
+          "agreementVersion",
+          "cents"
+        ]
+      },
+      "MemberMoney": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "pay": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "share"
+                    ]
+                  },
+                  "bps": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "bps"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "fixed"
+                    ]
+                  },
+                  "cents": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "cents"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "credit"
+                    ]
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What the terms in force pay them; null when they are not in them."
+          },
+          "earnedCents": {
+            "type": "integer",
+            "description": "Their shares and fixed amounts in paid-out payouts, less what refunds took back since."
+          },
+          "costsRepaidCents": {
+            "type": "integer",
+            "description": "What payouts repaid them for their shares of costs, less refunds since."
+          },
+          "sentCents": {
+            "type": "integer",
+            "description": "What Troupe's transfers sent them."
+          },
+          "reversedCents": {
+            "type": "integer",
+            "description": "What came back of those transfers after refunds."
+          },
+          "waitingCents": {
+            "type": "integer",
+            "description": "Approved for them, and not sent yet."
+          },
+          "owedCents": {
+            "type": "integer",
+            "description": "What they owe the project after a refund Stripe couldn't take back from them: their next pay in it comes off it first."
+          },
+          "costsPaidCents": {
+            "type": "integer",
+            "description": "Their shares of costs whose money went to the buyer, the buyer's included."
+          },
+          "backers": {
+            "type": "integer",
+            "description": "The backers their link brought."
+          },
+          "backedCents": {
+            "type": "integer",
+            "description": "What those backers paid."
+          },
+          "buyers": {
+            "type": "integer",
+            "description": "The buyers their link brought."
+          },
+          "boughtCents": {
+            "type": "integer",
+            "description": "What those buyers paid."
+          }
+        },
+        "required": [
+          "userId",
+          "pay",
+          "earnedCents",
+          "costsRepaidCents",
+          "sentCents",
+          "reversedCents",
+          "waitingCents",
+          "owedCents",
+          "costsPaidCents",
+          "backers",
+          "backedCents",
+          "buyers",
+          "boughtCents"
+        ],
+        "description": "One person's money in the project, in one currency."
+      },
+      "Earnings": {
+        "type": "object",
+        "properties": {
+          "totals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OwnMoney"
+            },
+            "description": "In all, by currency."
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "project": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "title": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "title"
+                  ]
+                },
+                "money": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OwnMoney"
+                  }
+                }
+              },
+              "required": [
+                "project",
+                "money"
+              ]
+            }
+          }
+        },
+        "required": [
+          "totals",
+          "projects"
+        ]
+      },
+      "OwnMoney": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ]
+          },
+          "earnedCents": {
+            "type": "integer"
+          },
+          "costsRepaidCents": {
+            "type": "integer"
+          },
+          "sentCents": {
+            "type": "integer"
+          },
+          "reversedCents": {
+            "type": "integer"
+          },
+          "waitingCents": {
+            "type": "integer"
+          },
+          "owedCents": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "currency",
+          "earnedCents",
+          "costsRepaidCents",
+          "sentCents",
+          "reversedCents",
+          "waitingCents",
+          "owedCents"
+        ],
+        "description": "Your own money, in one currency, as `MemberMoney` has it."
+      },
       "IncomePage": {
         "type": "object",
         "properties": {
@@ -9614,214 +10484,6 @@
           "updatedAt"
         ],
         "description": "Paying everyone's cut (#40): what the project holds, and where each cent goes by the terms everyone agreed. No money moves until everyone who works in the project approved the same statement version, by hand."
-      },
-      "Statement": {
-        "type": "object",
-        "properties": {
-          "currency": {
-            "type": "string",
-            "enum": [
-              "usd",
-              "cad",
-              "eur",
-              "gbp",
-              "aud"
-            ]
-          },
-          "heldCents": {
-            "type": "integer",
-            "description": "What the project holds for paying out in this currency, after fees, refunds and what earlier payouts sent: its lines add up to it exactly."
-          },
-          "income": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StatementIncome"
-            },
-            "description": "The income it pays out, oldest first; what `held` lines keep is not in it."
-          },
-          "lines": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StatementLine"
-            }
-          },
-          "payees": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/Payee"
-            },
-            "description": "What each person gets, in all."
-          }
-        },
-        "required": [
-          "currency",
-          "heldCents",
-          "income",
-          "lines",
-          "payees"
-        ]
-      },
-      "StatementIncome": {
-        "type": "object",
-        "properties": {
-          "incomeId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "agreementVersion": {
-            "type": [
-              "integer",
-              "null"
-            ],
-            "description": "The agreement in force when it was paid; null when none was."
-          },
-          "cents": {
-            "type": "integer",
-            "description": "What this payout pays out of it."
-          }
-        },
-        "required": [
-          "incomeId",
-          "agreementVersion",
-          "cents"
-        ]
-      },
-      "StatementLine": {
-        "oneOf": [
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "cost_repaid"
-                ]
-              },
-              "userId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "costId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "cents": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind",
-              "userId",
-              "costId",
-              "cents"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "fixed"
-                ]
-              },
-              "userId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "cents": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind",
-              "userId",
-              "cents"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "share"
-                ]
-              },
-              "userId": {
-                "type": "string",
-                "format": "uuid"
-              },
-              "agreementVersion": {
-                "type": "integer"
-              },
-              "cents": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind",
-              "userId",
-              "agreementVersion",
-              "cents"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "kind": {
-                "type": "string",
-                "enum": [
-                  "held"
-                ]
-              },
-              "agreementVersion": {
-                "type": "integer"
-              },
-              "cents": {
-                "type": "integer"
-              }
-            },
-            "required": [
-              "kind",
-              "agreementVersion",
-              "cents"
-            ]
-          }
-        ],
-        "description": "Where some of the money goes, in the order the terms pay it: `cost_repaid`, what a member paid of an approved cost, when the terms repay costs first; `fixed`, a fixed amount, as far as it is earned and not paid already; `share`, a member's share of what is left, by the agreement version the income was paid under, as far as their approved work earned it; and `held`, what nobody earned yet, which stays for a later payout. Stripe's fees were taken from each payment already."
-      },
-      "Payee": {
-        "type": "object",
-        "properties": {
-          "userId": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "grossCents": {
-            "type": "integer",
-            "description": "Everything their lines give them."
-          },
-          "recoveredCents": {
-            "type": "integer",
-            "description": "What it keeps back of what they owe the project, after a refund took back more than Stripe could reverse of an earlier transfer."
-          },
-          "transferCents": {
-            "type": "integer",
-            "description": "What their transfer sends."
-          },
-          "costRepaidCents": {
-            "type": "integer",
-            "description": "Of the transfer, what repays them for costs they paid."
-          }
-        },
-        "required": [
-          "userId",
-          "grossCents",
-          "recoveredCents",
-          "transferCents",
-          "costRepaidCents"
-        ]
       },
       "PayoutApproval": {
         "type": "object",
@@ -26208,6 +26870,285 @@
           },
           "502": {
             "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/money": {
+      "get": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "A project's money page",
+        "description": "What came in from each source, what the project's costs took, what each member has earned, what was sent and what is still held, and what the next payout would pay, worked out from the ledger when read (#41). Everyone who works in the project sees the same numbers, and none names a backer or a buyer. `from` and `to` narrow what moved money: income, fees, refunds and disputes, shares of costs paid in and released, transfers sent and reversed, payouts approved and refunds taken back of them, and payouts listed by when they were proposed. What's held, owed and pledged, and the next payout, are as they stand now.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Money that moved at or after this time."
+            },
+            "required": false,
+            "description": "Money that moved at or after this time.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Money that moved before this time."
+            },
+            "required": false,
+            "description": "Money that moved before this time.",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The project's money, by currency.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoneySummary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/money.csv": {
+      "get": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "A project's money page as a CSV file",
+        "description": "The money page, a row per figure: `currency,section,item,person,handle,metric,value`, amounts in units of their currency, such as `1030.00`. Any text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return has an apostrophe in front, so a spreadsheet never runs it as a formula. `from` and `to` narrow what moved money: income, fees, refunds and disputes, shares of costs paid in and released, transfers sent and reversed, payouts approved and refunds taken back of them, and payouts listed by when they were proposed. What's held, owed and pledged, and the next payout, are as they stand now.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Money that moved at or after this time."
+            },
+            "required": false,
+            "description": "Money that moved at or after this time.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Money that moved before this time."
+            },
+            "required": false,
+            "description": "Money that moved before this time.",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The CSV file, as an attachment.",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/earnings": {
+      "get": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "Your earnings",
+        "description": "Your own money in every project whose payouts paid you, those you left included, and in all, by currency, as each project's money page has it. Never for an agent.",
+        "responses": {
+          "200": {
+            "description": "Your earnings.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Earnings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
             "content": {
               "application/problem+json": {
                 "schema": {

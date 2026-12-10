@@ -67,6 +67,8 @@ export interface TransferRepository {
   heldSince(createdBefore: Date, limit: number): Promise<Transfer[]>;
   /** The person's transfers, across projects, newest first, up to `limit + 1`. */
   ofUser(userId: string, query: PayoutPageQuery): Promise<Transfer[]>;
+  /** The projects whose payouts made the person a transfer, whatever became of it (#41). */
+  projectsOf(userId: string): Promise<string[]>;
 }
 
 /** What refunds after a payout took back of it (#40): unwinds, and each member's reversal. */

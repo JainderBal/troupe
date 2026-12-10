@@ -3,6 +3,8 @@ import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import {
   MAX_PAYOUT_COMMENT_LENGTH,
   PAYOUT_STATUSES,
+  type Payee,
+  type Statement,
   type StatementLine,
   TRANSFER_STATUSES,
 } from '../../domain/payouts.js';
@@ -15,7 +17,7 @@ const BY_HAND =
   'By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every ' +
   'answer to a payout.';
 
-const StatementLineSchema = z
+export const StatementLineSchema = z
   .discriminatedUnion('kind', [
     z.object({
       kind: z.literal('cost_repaid'),
@@ -53,7 +55,7 @@ const IncomePartSchema = z
   })
   .openapi('StatementIncome');
 
-const PayeeSchema = z
+export const PayeeSchema = z
   .object({
     userId: z.uuid(),
     grossCents: z.int().openapi({ description: 'Everything their lines give them.' }),
@@ -69,7 +71,7 @@ const PayeeSchema = z
   })
   .openapi('Payee');
 
-const StatementSchema = z
+export const StatementSchema = z
   .object({
     currency: z.enum(SUPPORTED_CURRENCIES),
     heldCents: z.int().openapi({
@@ -334,7 +336,7 @@ function iso(at: Date | null): string | null {
   return at?.toISOString() ?? null;
 }
 
-function toLine(line: StatementLine): z.infer<typeof StatementLineSchema> {
+export function toLine(line: StatementLine): z.infer<typeof StatementLineSchema> {
   switch (line.kind) {
     case 'cost_repaid':
       return { kind: line.kind, userId: line.userId, costId: line.costId, cents: line.cents };
@@ -352,6 +354,30 @@ function toLine(line: StatementLine): z.infer<typeof StatementLineSchema> {
   }
 }
 
+export function toPayee(payee: Payee): z.infer<typeof PayeeSchema> {
+  return {
+    userId: payee.userId,
+    grossCents: payee.grossCents,
+    recoveredCents: payee.recoveredCents,
+    transferCents: payee.transferCents,
+    costRepaidCents: payee.costRepaidCents,
+  };
+}
+
+export function toStatement(statement: Statement): z.infer<typeof StatementSchema> {
+  return {
+    currency: statement.currency,
+    heldCents: statement.heldCents,
+    income: statement.income.map(({ incomeId, agreementVersion, cents }) => ({
+      incomeId,
+      agreementVersion,
+      cents,
+    })),
+    lines: statement.lines.map(toLine),
+    payees: statement.payees.map(toPayee),
+  };
+}
+
 function toPayout({ payout, awaiting, transfers }: PayoutView): z.infer<typeof PayoutSchema> {
   const { statement } = payout;
   return {
@@ -361,23 +387,7 @@ function toPayout({ payout, awaiting, transfers }: PayoutView): z.infer<typeof P
     currency: payout.currency,
     status: payout.status,
     statementVersion: payout.statementVersion,
-    statement: {
-      currency: statement.currency,
-      heldCents: statement.heldCents,
-      income: statement.income.map(({ incomeId, agreementVersion, cents }) => ({
-        incomeId,
-        agreementVersion,
-        cents,
-      })),
-      lines: statement.lines.map(toLine),
-      payees: statement.payees.map((payee) => ({
-        userId: payee.userId,
-        grossCents: payee.grossCents,
-        recoveredCents: payee.recoveredCents,
-        transferCents: payee.transferCents,
-        costRepaidCents: payee.costRepaidCents,
-      })),
-    },
+    statement: toStatement(statement),
     proposedBy: payout.proposedBy,
     approvals: payout.approvals.map(({ userId, at }) => ({ userId, at: at.toISOString() })),
     awaiting: [...awaiting],

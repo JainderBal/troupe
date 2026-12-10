@@ -1091,14 +1091,14 @@ are a member.
    actions on the agent allowlist: `project.read`, `workspace.read`, `task.update`,
    `task.propose`, `note.add`, `message.post`, `asset.add` (§30, §31), `application.read`,
    `application.note` (§41), `kit.edit` (§42), `submission.create` (§43),
-   `submission.agent_review` (§45), and `cost.read`, `cost.propose` and `cost.remind` (§52), and
-   then only as the role allows, so a member's agent moves only the tasks its person made or is
-   assigned, hands in only the work of tasks assigned to them, reviews only teammates' work,
-   proposes costs only for the tasks its person made, and only an owner's reads applications.
-   Accepting terms, approving work or asking for changes (§44), withdrawing or escalating it, asking
-   for Claude Code reviews of it (§45), deciding on applications or costs, managing members, the
-   kit's template, the review policy and money need the creator in the web app: 403
-   `agent_not_allowed`.
+   `submission.agent_review` (§45), `cost.read`, `cost.propose` and `cost.remind` (§52), and
+   `money.read` (§56), and then only as the role allows, so a member's agent moves only the tasks
+   its person made or is assigned, hands in only the work of tasks assigned to them, reviews only
+   teammates' work, proposes costs only for the tasks its person made, and only an owner's reads
+   applications. Accepting terms, approving work or asking for changes (§44), withdrawing or
+   escalating it, asking for Claude Code reviews of it (§45), deciding on applications or costs,
+   managing members, the kit's template, the review policy and moving money need the creator in
+   the web app: 403 `agent_not_allowed`.
 2. **The role.** 403 `not_allowed`, with the action in `details`.
 3. **A done project.** It allows only `read`, `ledger` and `privacy` actions: 409 `project_done`.
 
@@ -2922,7 +2922,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§56).
+its column (§57).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3180,7 +3180,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§56);
+application and with its project, each through an index leading with its column (§57);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3267,7 +3267,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§56). `release_day` joins both notification type checks.
+leading with those columns (§57). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3369,7 +3369,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§56). Lists read the
+revision with its submission, through indexes leading with those columns (§57). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3468,10 +3468,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§56). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§57). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§56).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§57).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3608,7 +3608,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§56). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§57). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3821,9 +3821,9 @@ flowchart TD
 | `GET /api/v1/projects/{id}/reconciliations`   | Members | Past reconciliations, newest first                                         |
 
 - **Who sees what.** `money.read` is for owners and members, not someone still joining; only
-  owners see who paid. `money.reconcile` is for owners. No agent has a money tool until the money
-  page (#41), and then only to read. Both are of the `ledger` kind, so they still work in a done
-  project: money comes and goes after the work is over.
+  owners see who paid. `money.reconcile` is for owners. An agent's only money tool reads the
+  money page (§56), which names no payer. Both are of the `ledger` kind, so they still work in a
+  done project: money comes and goes after the work is over.
 
 Tests: `src/domain/ledger.test.ts` the tag, the entries and the statuses, with property tests
 that a balance transaction's entries add up to its net and that the ledger holds what Stripe
@@ -3920,7 +3920,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§56); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§57); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4227,7 +4227,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§56).
+`ended_by` doesn't cascade (§57).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4353,7 +4353,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§56).
+keys don't cascade (§57).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4520,7 +4520,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§56).
+buys, approves or decides is a person, so those keys don't cascade (§57).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4658,7 +4658,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§56). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§57). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4807,7 +4807,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§56). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§57). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5027,7 +5027,98 @@ consumer; `src/infra/stripe.test.ts` and `src/infra/stripe.docker.test.ts` readi
 transfers; and the ledger's, notifications', emails', permissions' and route matrix's own tests
 what payouts add to them.
 
-## 56. Conventions
+## 56. The money page (#41)
+
+Everyone who works in a project sees the same page of its money: what came in from each source,
+what Stripe and the project's costs took, what each person earned and was sent, what is held and
+what for, and what the next payout would pay. It is worked out from the ledger (§47), the payouts
+(§55) and the costs (§52–§54) on every read, and stored nowhere, so it can't drift from them. It
+moves no money.
+
+### What it shows, in each currency
+
+- **Income**, in all, by kind (pledges, §49; sales, #38; settle-ups, #100), and by each source of
+  the terms (§40), each as a flow: payments, gross, fees (the payments' own, and their refunds' and
+  disputes'), refunded (less refunds that failed), disputed (less what disputes gave back), and
+  net. The sources are those of the terms in force, then those only older versions name, then any
+  key income counts under that no version names, by its key.
+- **Backing**: the campaign's standing pledges now (§49), backers and what they pledged, in the
+  campaign's currency.
+- **Costs**: those approved and going ahead, members' shares paid in through Troupe (a flow), what
+  went to the costs' buyers, what payouts repaid, and the cost money held now.
+- **Held now**: everything the ledger holds, and of it, cost money, transfers approved and not sent
+  yet (`waitingCents`), and what the next payout would pay out (`toPayOutCents`).
+- **Paid out**: what payouts paid out of shares and fixed amounts, less what refunds took back
+  since. Members' `earnedCents` add up to it. The payouts follow, newest first, each with its lines
+  and payees.
+- **The next payout** (`preview`): the statement Troupe would propose now (§55), in the agreed
+  order, what each person owes coming off theirs. It is null with nothing to pay out, or while a
+  payout waits for approval, which the list has. Before the project is done, it shows what a
+  payout would pay if it were. Paying one still takes everyone's approval.
+- **Each person**: everyone who works in the project, in the order they joined, then anyone else
+  money moved for, such as someone who left. Each row has what the terms pay them; what they
+  earned; their shares of costs repaid; what was sent them, what came back and what waits; what
+  they owe after refunds (§55's carried balance); their shares of costs released, the buyer's
+  included; and the backers and buyers their link brought (§16) and what those paid. Over all
+  time, `earnedCents + costsRepaidCents = sentCents − reversedCents + waitingCents − owedCents` for
+  everyone, unless someone reversed a transfer by hand in Stripe's Dashboard.
+
+The terms' currency comes first, then any other that money moved in, alphabetically. The page
+never names a backer or a buyer: links count them, and `people` names only those who work in the
+project or were paid (id, display name and handle).
+
+### A range
+
+`from` and `to` (`[from, to)`) narrow what moved: the ledger's entries by when they happened,
+costs by when they were approved and released, payouts listed by when they were proposed, and
+earnings by when payouts were approved, less what refunds in the range took back of any payout,
+so a range's earnings can be less than nothing. What is held, waiting, owed and pledged, and the
+next payout, are as they stand now. A `to` not after `from` is 422 `invalid_filter`.
+
+### The CSV file
+
+`GET …/money.csv` has the same figures, a row per figure:
+`currency,section,item,person,handle,metric,value`. Amounts are in units of their currency with
+two places, such as `1030.00`, worked out in whole cents; counts are whole numbers. Text anyone
+wrote, a source's label or a person's name or handle, that starts with `=`, `+`, `-`, `@`, a tab
+or a carriage return gets an apostrophe in front, so a spreadsheet never runs it as a formula, and
+is quoted as RFC 4180 says. It comes as an attachment, with `Cache-Control: private, no-store`.
+
+### Your earnings and Claude Code
+
+`GET /api/v1/me/earnings` adds up your own money in every project whose payouts paid you, those
+you left included: in each project, and in all, by currency. It never takes an agent.
+
+`money.read` joins the agents' allowlist (§15): a member's Claude Code reads the page with the
+read-only tool `get_money_summary`. It returns the project's figures by currency, how many
+payouts there were, what the next would pay in all, and its person's own row and part of it:
+never another member's row, a payer, or anything that moves money. Source labels come wrapped as
+untrusted text (§29). REST routes still refuse agent tokens (401 `agent_token_not_accepted`).
+
+| Endpoint                                     | Who             | Does                                    |
+| -------------------------------------------- | --------------- | --------------------------------------- |
+| `GET /api/v1/projects/{projectId}/money`     | owners, members | the page, `?from&to`                    |
+| `GET /api/v1/projects/{projectId}/money.csv` | owners, members | the page as a CSV file, `?from&to`      |
+| `GET /api/v1/me/earnings`                    | anyone          | your own money, in each project and all |
+
+What each receiver declared and paid of a settled-up source, month by month, comes with
+settle-ups (#100).
+
+There is no migration. The ledger adds up its entries by currency, kind, income kind, source, ref
+code and member in one grouped query (`LedgerRepository.totals`); transfers find the projects
+whose payouts paid someone (`TransferRepository.projectsOf`); and `PayoutService.preview` works
+the next statement out as proposing one would.
+
+Tests: `src/domain/money-summary.test.ts` flows, costs, payouts' parts, members, amounts and the
+CSV, its safety with properties; `test/persistence/ledger.*` and `test/persistence/payouts.*` the
+new reads on memory and Postgres; `src/services/money.test.ts` a whole project's money worked out
+by hand (a cost released, backers and a buyer by link, a settle-up, a payout repaying costs
+first, a refund Stripe can't take back from one member, a lost dispute), the next payout against
+the one proposed next, a range, access and earnings; `src/http/routes/money.test.ts` the routes,
+the file's headers, ranges, access and agent tokens; `src/mcp/tools/money.test.ts` the tool; and
+the policy's, the MCP server's and the route matrix's own tests.
+
+## 57. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5043,7 +5134,7 @@ what payouts add to them.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 57. Decision records
+## 58. Decision records
 
 | ADR                                                                          | Decision                                                  |
 | ---------------------------------------------------------------------------- | --------------------------------------------------------- |

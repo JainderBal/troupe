@@ -13,6 +13,7 @@ import type { ChatService } from '../services/chat.js';
 import type { CheckService } from '../services/checks.js';
 import type { CostService } from '../services/costs.js';
 import type { KitService } from '../services/kits.js';
+import type { MoneyService } from '../services/money.js';
 import type { NoteService } from '../services/notes.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectContextService } from '../services/project-context.js';
@@ -38,6 +39,8 @@ export interface McpServices {
   /** Shared costs (#45): read, proposed and reminded of, never approved or paid. */
   readonly costs: CostService;
   readonly kits: KitService;
+  /** The money page (#41): read only. */
+  readonly money: MoneyService;
   readonly notes: NoteService;
   readonly profiles: ProfileService;
   readonly projectContext: ProjectContextService;

@@ -213,7 +213,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerTaskProposalRoutes(app, deps.taskProposals);
   registerNoteRoutes(app, deps.notes);
   registerBriefRoutes(app, deps.briefs);
-  registerMoneyRoutes(app, deps.ledger, deps.reconciliations);
+  registerMoneyRoutes(app, deps.ledger, deps.reconciliations, deps.money);
   registerPayoutAccountRoutes(app, deps.payoutAccounts);
   registerCampaignRoutes(app, deps.campaigns);
   registerCancelRequestRoutes(app, deps.cancelRequests);
