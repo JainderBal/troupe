@@ -18,6 +18,7 @@ import { MemoryAssetRepository } from '../repositories/memory/assets.js';
 import { MemoryBriefRepository } from '../repositories/memory/briefs.js';
 import { MemoryRoleRepository } from '../repositories/memory/roles.js';
 import { MemoryApplicantNoteRepository } from '../repositories/memory/applicant-notes.js';
+import { MemoryKitRepository } from '../repositories/memory/kits.js';
 import { MemoryApplicationRepository } from '../repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from '../repositories/memory/page-visits.js';
 import { MemoryChatRepository } from '../repositories/memory/chat.js';
@@ -52,6 +53,7 @@ import { ProjectPageService } from '../services/project-pages.js';
 import { PublicPageService } from '../services/public-pages.js';
 import { RoleService } from '../services/roles.js';
 import { ApplicantNoteService } from '../services/applicant-notes.js';
+import { KitService } from '../services/kits.js';
 import { ApplicationService } from '../services/applications.js';
 import { MembershipService } from '../services/memberships.js';
 import { NotificationService } from '../services/notifications.js';
@@ -78,8 +80,8 @@ import { TEST_WEB_ORIGIN } from './web-origin.js';
 export const TEST_API_URL = 'http://localhost:4000';
 
 /**
- * Projects, members, invitations, terms, agreements, the lifecycle, the project page, roles and
- * applications, the activity feed, the board, chat, read state, realtime streams, files,
+ * Projects, members, invitations, terms, agreements, the lifecycle, the project page, roles,
+ * applications and members' kits, the activity feed, the board, chat, read state, realtime streams, files,
  * notifications, agent tokens and activity, the Claude Code commands, task proposals, notes and
  * briefs over the same memory store and unit of work as `identity`, as the container wires them. Briefs are worded by `briefWriter`, and their jobs
  * wait in `briefJobs` until drained. `mail` keeps the email they queue; `storage` the files
@@ -246,6 +248,19 @@ export function createMemoryProjects(
     applications: applicationRepository,
     users,
     events,
+    ...deps,
+  });
+  const kitRepository = new MemoryKitRepository(store);
+  const kits = new KitService({
+    unitOfWork,
+    authz,
+    kits: kitRepository,
+    memberships: membershipRepository,
+    agreements: agreementRepository,
+    pageVisits: pageVisitRepository,
+    applications: applicationRepository,
+    events,
+    webUrl: TEST_WEB_ORIGIN,
     ...deps,
   });
   const chatRepository = new MemoryChatRepository(store);
@@ -442,6 +457,7 @@ export function createMemoryProjects(
     roles,
     applications,
     applicantNotes,
+    kits,
     activity,
     tasks,
     ops,
@@ -485,6 +501,7 @@ export function createMemoryProjects(
     roleRepository,
     applicationRepository,
     applicantNoteRepository,
+    kitRepository,
     pageVisitRepository,
     storage,
     streamTickets,

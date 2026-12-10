@@ -62,6 +62,18 @@ export interface ApplicationAcceptedEmail extends NotificationEmail {
   readonly roleTitle: string | null;
 }
 
+/**
+ * To a member on release day (#52) who hasn't marked their part as posted: Troupe reminds them,
+ * so no one is named.
+ */
+export interface ReleaseDayEmail {
+  readonly projectTitle: string;
+  /** `YYYY-MM-DD`, in the project's time zone. */
+  readonly releaseDate: string;
+  readonly url: string;
+  readonly settingsUrl: string;
+}
+
 const PLACES: Readonly<Record<ChannelKind, string>> = {
   project: 'the chat',
   task: "a task's thread",
@@ -178,5 +190,18 @@ export const applicationAcceptedEmail: EmailTemplate<ApplicationAcceptedEmail> =
   body: ({ actorName, projectTitle, roleTitle, url, settingsUrl }) =>
     markup`<p>${actorName} picked you${forRole(roleTitle)} in <strong>${projectTitle}</strong> on Troupe. Once the team agrees terms that include you, you'll see the plan and the work.</p>
 <p><a href="${url}">See what's next</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
+export const releaseDayEmail: EmailTemplate<ReleaseDayEmail> = {
+  name: 'release-day',
+  subject: ({ projectTitle }) => `It's release day for ${projectTitle}`,
+  text: ({ projectTitle, releaseDate, url, settingsUrl }) =>
+    `Today, ${releaseDate}, everyone in "${projectTitle}" posts their own part. Once yours is ` +
+    `up, mark it as posted on Troupe, with its link, so the team sees it.\n\n` +
+    `Your captions and your link are here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, releaseDate, url, settingsUrl }) =>
+    markup`<p>Today, ${releaseDate}, everyone in <strong>${projectTitle}</strong> posts their own part. Once yours is up, mark it as posted on Troupe, with its link, so the team sees it.</p>
+<p><a href="${url}">See your captions and your link</a></p>
 ${htmlFooter(settingsUrl)}`,
 };
