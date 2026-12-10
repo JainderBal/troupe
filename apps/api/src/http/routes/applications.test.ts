@@ -166,12 +166,13 @@ describe('applications', () => {
           status: 'open',
           ...sent,
           decidedBy: null,
+          fileCount: 1,
         },
       ],
       nextCursor: null,
     });
     const read = await call('GET', `/api/v1/projects/${projectId}/applications/${own.id}`, 'ada');
-    expect(await read.json()).toMatchObject({ id: own.id, files: [{ id: fileId }] });
+    expect(await read.json()).toMatchObject({ id: own.id, fileCount: 1, files: [{ id: fileId }] });
 
     for (const [name, path] of [
       ['ada', `/api/v1/projects/${projectId}/applications/${own.id}/files/${fileId}/download`],

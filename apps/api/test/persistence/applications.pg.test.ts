@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { PostgresApplicantNoteRepository } from '../../src/infra/db/applicant-note-repository.js';
 import { PostgresApplicationRepository } from '../../src/infra/db/application-repository.js';
 import { PostgresAssetRepository } from '../../src/infra/db/asset-repository.js';
 import { sqlStateOf } from '../../src/infra/db/errors.js';
@@ -24,6 +25,7 @@ async function harness() {
   const unitOfWork = new PostgresUnitOfWork(db, silentLogger);
   return {
     applications: new PostgresApplicationRepository(unitOfWork),
+    applicantNotes: new PostgresApplicantNoteRepository(unitOfWork),
     assets: new PostgresAssetRepository(unitOfWork),
     projects: new PostgresProjectRepository(unitOfWork),
     memberships: new PostgresMembershipRepository(unitOfWork),
@@ -157,9 +159,111 @@ describe('applications in Postgres', () => {
     expect(await insert({ referredBy: randomUUID() })).toBe('23503');
   });
 
-  it('go with their project, role or referrer through indexes, their files likewise', async () => {
-    expect(await cascadesWithoutIndex(testDatabase.database, ['applications', 'assets'])).toEqual(
-      [],
-    );
+  it('keep notes on applicants (#96) that say how they were written, never empty', async () => {
+    const { users, projects, roles, applications } = await harness();
+    const { db } = testDatabase.database;
+    const at = new Date('2026-12-01T18:00:00.000Z');
+    const [owner, applicant] = [randomUUID(), randomUUID()];
+    for (const userId of [owner, applicant]) {
+      await users.provision({
+        id: userId,
+        clerkUserId: `user_${userId}`,
+        email: null,
+        emailVerified: false,
+        displayName: 'Creator',
+        avatarUrl: null,
+        timezone: 'UTC',
+        clerkUpdatedAt: null,
+        createdAt: at,
+      });
+    }
+    const projectId = randomUUID();
+    await projects.insert({
+      id: projectId,
+      title: 'Notes',
+      description: null,
+      pitchVideoUrl: null,
+      plan: null,
+      pageStatus: 'open',
+      pageToken: 'n'.repeat(22),
+      pageOpenedAt: at,
+      pageClosedAt: null,
+      timezone: 'UTC',
+      status: 'forming',
+      activatedAt: null,
+      completedAt: null,
+      createdBy: owner,
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    });
+    const roleId = randomUUID();
+    await roles.insert({
+      id: roleId,
+      projectId,
+      title: 'Editor',
+      description: null,
+      pay: { kind: 'credit' },
+      slots: 1,
+      adultsOnly: false,
+      inPerson: false,
+      location: null,
+      questions: [],
+      videoRequired: false,
+      status: 'open',
+      position: 'i',
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    });
+    const applicationId = randomUUID();
+    await applications.insert({
+      id: applicationId,
+      projectId,
+      roleId,
+      applicantId: applicant,
+      videoUrl: null,
+      answers: [],
+      sampleLinks: [],
+      adultConfirmedAt: null,
+      referredBy: null,
+      status: 'open',
+      declineMessage: null,
+      decidedAt: null,
+      decidedBy: null,
+      createdAt: at,
+      updatedAt: at,
+      version: 1,
+    });
+    const insert = async (body: string, via: string, onApplication = applicationId) =>
+      db
+        .execute(
+          sql`insert into applicant_notes (id, project_id, application_id, author_id, body, via,
+                created_at)
+              values (${randomUUID()}, ${projectId}, ${onApplication}, ${owner}, ${body}, ${via},
+                ${at.toISOString()}::timestamptz)`,
+        )
+        .then(
+          () => 'ok',
+          (error: unknown) => sqlStateOf(error),
+        );
+
+    expect(await insert('Strong reel.', 'web')).toBe('ok');
+    expect(await insert('Strong reel.', 'claude_code')).toBe('ok');
+    // 23514: check_violation, for an empty note or a channel that isn't one.
+    expect(await insert('', 'web')).toBe('23514');
+    expect(await insert('Strong reel.', 'email')).toBe('23514');
+    // 23503: foreign_key_violation, for an application that does not exist.
+    expect(await insert('Strong reel.', 'web', randomUUID())).toBe('23503');
+  });
+
+  it('go with their project, role or referrer through indexes, their files and notes likewise', async () => {
+    expect(
+      await cascadesWithoutIndex(testDatabase.database, [
+        'applications',
+        'assets',
+        'applicant_notes',
+      ]),
+    ).toEqual([]);
   });
 });

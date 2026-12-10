@@ -271,6 +271,11 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/projects/{projectId}/applications/{applicationId}/files/{fileId}/download': {
     access: 'owner',
   },
+  'GET /api/v1/projects/{projectId}/applications/{applicationId}/notes': { access: 'owner' },
+  'POST /api/v1/projects/{projectId}/applications/{applicationId}/notes': {
+    access: 'owner',
+    body: () => ({ body: 'Strong reel.' }),
+  },
   'GET /api/v1/me/notifications': { access: 'signed-in' },
   'GET /api/v1/me/notifications/unread-count': { access: 'signed-in' },
   'POST /api/v1/me/notifications/{notificationId}/read': { access: 'signed-in' },

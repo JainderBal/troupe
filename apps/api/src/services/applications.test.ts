@@ -483,7 +483,13 @@ describe('ApplicationService', () => {
 
   describe('the owners', () => {
     it('list the project’s applications by role and status, with who applied and who referred them', async () => {
-      const linuses = await memory.applications.apply(linus, token, forEditor({ ref: graceRef }));
+      const reel = await uploadFor(linus);
+      const deck = await uploadFor(linus);
+      const linuses = await memory.applications.apply(
+        linus,
+        token,
+        forEditor({ ref: graceRef, assetIds: [reel.id, deck.id] }),
+      );
       clock.advance({ minutes: 1 });
       const alans = await memory.applications.apply(alan, token, { roleId: runner.id });
       await memory.applications.decline(ada, film.id, alans.application.id);
@@ -497,6 +503,7 @@ describe('ApplicationService', () => {
           roleTitle: 'Runner',
           applicant: { id: alan.userId, displayName: 'alan', handle: null, avatarUrl: null },
           referrer: null,
+          fileCount: 0,
         },
         {
           application: linuses.application,
@@ -507,6 +514,7 @@ describe('ApplicationService', () => {
             userId: grace.userId,
             displayName: 'grace',
           },
+          fileCount: 2,
         },
       ]);
       expect(
@@ -597,7 +605,7 @@ describe('ApplicationService', () => {
       });
     });
 
-    it('are the only ones in the project who read applications', async () => {
+    it('are the only ones in the project who read applications, with their own Claude Code', async () => {
       const reel = await uploadFor(linus);
       const { application } = await memory.applications.apply(linus, token, {
         roleId: runner.id,
@@ -606,7 +614,7 @@ describe('ApplicationService', () => {
 
       for (const [actor, code] of [
         [grace, 'not_allowed'],
-        [agent(ada), 'agent_not_allowed'],
+        [agent(grace), 'not_allowed'],
         [linus, 'project_not_found'],
       ] as const) {
         await expect(memory.applications.list(actor, film.id)).rejects.toMatchObject({ code });
@@ -617,11 +625,15 @@ describe('ApplicationService', () => {
           memory.applications.download(actor, film.id, application.id, reel.id),
         ).rejects.toMatchObject({ code });
       }
-      const details = await memory.applications.get(ada, film.id, application.id);
-      expect(details.files).toEqual([{ ...reel, applicationId: application.id }]);
-      await expect(
-        memory.applications.download(ada, film.id, application.id, reel.id),
-      ).resolves.toMatchObject({ url: expect.any(String) as unknown });
+      // An owner's Claude Code reads them too (#96), and never decides on one.
+      for (const actor of [ada, agent(ada)]) {
+        expect((await memory.applications.list(actor, film.id)).items).toHaveLength(1);
+        const details = await memory.applications.get(actor, film.id, application.id);
+        expect(details.files).toEqual([{ ...reel, applicationId: application.id }]);
+        await expect(
+          memory.applications.download(actor, film.id, application.id, reel.id),
+        ).resolves.toMatchObject({ url: expect.any(String) as unknown });
+      }
     });
 
     it('find applications in their own project only', async () => {

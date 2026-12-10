@@ -343,10 +343,13 @@ describe('ProjectService', () => {
           'asset.add',
         ],
       });
+      // An owner's agent also reviews applicants (#96), and never decides on one.
       expect(await memory.projects.permissions(agent(ada), created.id)).toMatchObject({
         actions: [
           'project.read',
           'workspace.read',
+          'application.read',
+          'application.note',
           'task.update',
           'task.propose',
           'note.add',
