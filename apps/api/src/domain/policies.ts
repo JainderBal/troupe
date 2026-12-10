@@ -94,6 +94,9 @@ export const POLICY = {
   // submitter withdraws it, or an owner does.
   'submission.create': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
   'submission.withdraw': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
+  // Owners review deliveries (#34), by hand: approving one earns its share (#40). Whose approval
+  // counts, and whether a submitter may approve their own, is the review policy's rule.
+  'submission.review': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // How deliveries are approved (#34) is for owners, who approve them.
   'review_policy.update': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Task proposals (#29): anyone proposes work; deciding on a proposal is making a task, so it
