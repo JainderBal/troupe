@@ -149,12 +149,14 @@ export const POLICY = {
   // the web app: counters, approves or declines. Only whoever created a task proposes what its
   // work costs, and only they, or an owner, cancel it before its money is released. Only its
   // buyer shows what they spent of the money released to them (#44), still once the project is
-  // done, as a receipt can come after.
+  // done, as a receipt can come after. Anyone who works in it reminds whoever hasn't paid their
+  // share (#45).
   'cost.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'cost.propose': { owner: 'own', member: 'own', joining: 'no', kind: 'write' },
   'cost.respond': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
   'cost.cancel': { owner: 'yes', member: 'own', joining: 'no', kind: 'write' },
   'cost.receipt': { owner: 'own', member: 'own', joining: 'no', kind: 'ledger' },
+  'cost.remind': { owner: 'yes', member: 'yes', joining: 'no', kind: 'write' },
 } as const satisfies Record<string, ActionRule>;
 
 export type Action = keyof typeof POLICY;
@@ -181,8 +183,11 @@ export function inWorkspace(role: Role): boolean {
  * posted (#52), but not the template. An assignee's may hand in a task's work (#33), but never
  * withdraw or approve it, and anyone's may post a review of a teammate's delivery when one is
  * asked for (#35), which is advice. Anyone's may read the campaign's totals (#97), but never
- * change or launch it. Anything else, such as accepting terms or applicants, approving work,
- * managing members or touching money, needs the creator in the web app.
+ * change or launch it. Anyone's may read the project's shared costs, propose one for a task its
+ * person created, and remind whoever hasn't paid their share (#45), but never approve, answer or
+ * cancel one, pay a share or show a receipt: a cost an agent proposes waits for its own person's
+ * approval too. Anything else, such as accepting terms or applicants, approving work, managing
+ * members or moving money, needs the creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -198,6 +203,9 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'submission.create',
   'submission.agent_review',
   'campaign.read',
+  'cost.read',
+  'cost.propose',
+  'cost.remind',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */

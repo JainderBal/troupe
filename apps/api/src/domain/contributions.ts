@@ -1,6 +1,7 @@
 import type { Cost } from './costs.js';
 import { InvalidState, NotFound } from './errors.js';
 import type { Currency } from './money.js';
+import { localTime } from './timezones.js';
 
 /**
  * Collecting a cost's shares (#43). Once everyone approved a cost, Troupe asks each member with a
@@ -200,6 +201,27 @@ export function cancelledContribution(contribution: Contribution, at: Date): Con
   return { ...contribution, status: 'cancelled', cancelledAt: at, updatedAt: at };
 }
 
+/** Why a member isn't reminded of their share just now (#45). */
+export type ReminderSkip = 'deadline_passed' | 'asked_today' | 'reminded_today';
+
+/**
+ * Why a member whose share is asked for isn't due a reminder on `day`, the project's day: its
+ * deadline passed, Troupe asked them that day, or someone reminded them that day already, whoever
+ * reminds them, Troupe included. Null when one is due.
+ */
+export function reminderSkip(
+  contribution: Pick<Contribution, 'remindedOn'>,
+  cost: Pick<Cost, 'deadline'>,
+  day: string,
+  askedOn: string,
+  now: Date,
+): ReminderSkip | null {
+  if (now.getTime() >= cost.deadline.getTime()) return 'deadline_passed';
+  if (day <= askedOn) return 'asked_today';
+  if (contribution.remindedOn === day) return 'reminded_today';
+  return null;
+}
+
 /**
  * Whether Troupe reminds the member of their share on `day`, the project's day: once a day, while
  * it is asked for and its cost collecting, from the day after Troupe asked, until its deadline.
@@ -214,10 +236,29 @@ export function reminderDue(
   return (
     contribution.status === 'requested' &&
     cost.status === 'funding' &&
-    now.getTime() < cost.deadline.getTime() &&
-    day > askedOn &&
-    contribution.remindedOn !== day
+    reminderSkip(contribution, cost, day, askedOn, now) === null
   );
+}
+
+/**
+ * What asking a member for their share, or reminding them of it, says: the cost and the share,
+ * and the day to pay by, in the project's time zone.
+ */
+export function askedPayload(
+  contribution: Contribution,
+  cost: Pick<Cost, 'id' | 'purpose' | 'deadline'>,
+  timezone: string,
+): Record<string, string | number> {
+  return {
+    costId: cost.id,
+    contributionId: contribution.id,
+    userId: contribution.userId,
+    purpose: cost.purpose,
+    amountCents: contribution.amountCents,
+    currency: contribution.currency,
+    deadline: cost.deadline.toISOString(),
+    payBy: localTime(cost.deadline, timezone).day,
+  };
 }
 
 /** The share once Troupe reminded its member on `day`. */
