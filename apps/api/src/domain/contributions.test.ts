@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   allPaid,
+  allRefunded,
   assertPayable,
   cancelledContribution,
   CHECKOUT_LIFETIME_MS,
@@ -12,9 +13,12 @@ import {
   contributionsOf,
   openedContribution,
   paidContribution,
+  refundedContribution,
+  releasedContribution,
   reminderDue,
   remindedContribution,
   reservedContribution,
+  settled,
   settledContribution,
 } from './contributions.js';
 import { approvedCost, cancelledCost, type Cost, fundingCost, newCost } from './costs.js';
@@ -81,6 +85,10 @@ describe('contributionsOf', () => {
       paidAt: null,
       remindedOn: null,
       cancelledAt: null,
+      transferId: null,
+      releasedAt: null,
+      refundId: null,
+      refundedAt: null,
       createdAt: NOW,
       updatedAt: NOW,
     });
@@ -211,5 +219,55 @@ describe('reminders', () => {
       false,
     );
     expect(due(share!, approved(), '2026-12-11', after(DAY))).toBe(false);
+  });
+});
+
+describe('releasing or refunding a paid share (#44)', () => {
+  const [share, other] = asked();
+  const paid = paidContribution(share!, 'pi_1', after(MINUTE));
+  const settledShare = settledContribution(paid, 'ch_1', 320, after(2 * MINUTE));
+
+  it('is ready to release once Troupe read what Stripe kept of its payment', () => {
+    expect(settled(share!)).toBe(false);
+    expect(settled(paid)).toBe(false);
+    expect(settled(settledShare)).toBe(true);
+  });
+
+  it('goes to the buyer once, by its transfer, or by none when nothing was left to send', () => {
+    const released = releasedContribution(settledShare, 'tr_1', after(DAY));
+    expect(released).toEqual({
+      ...settledShare,
+      transferId: 'tr_1',
+      releasedAt: after(DAY),
+      updatedAt: after(DAY),
+    });
+    expect(releasedContribution(settledShare, null, after(DAY)).transferId).toBeNull();
+    expect(() => releasedContribution(released, 'tr_2', after(DAY))).toThrow(/can't be released/);
+    expect(() => releasedContribution(share!, 'tr_1', after(DAY))).toThrow(/can't be released/);
+  });
+
+  it('is given back once, unless it went to the buyer already', () => {
+    const refunded = refundedContribution(settledShare, 're_1', after(DAY));
+    expect(refunded).toEqual({
+      ...settledShare,
+      status: 'refunded',
+      refundId: 're_1',
+      refundedAt: after(DAY),
+      updatedAt: after(DAY),
+    });
+    // A disputed payment is left to the member's bank: nothing is refunded by Troupe.
+    expect(refundedContribution(settledShare, null, after(DAY)).refundId).toBeNull();
+    expect(() => refundedContribution(refunded, 're_2', after(DAY))).toThrow(/can't be refunded/);
+    const released = releasedContribution(settledShare, 'tr_1', after(DAY));
+    expect(() => refundedContribution(released, 're_1', after(DAY))).toThrow(/can't be refunded/);
+    expect(() => refundedContribution(other!, 're_1', after(DAY))).toThrow(/can't be refunded/);
+  });
+
+  it('leaves nothing to give back once no share is still paid', () => {
+    const refunded = refundedContribution(settledShare, 're_1', after(DAY));
+    const cancelled = cancelledContribution(other!, NOW);
+    expect(allRefunded([])).toBe(true);
+    expect(allRefunded([refunded, cancelled])).toBe(true);
+    expect(allRefunded([settledShare, cancelled])).toBe(false);
   });
 });

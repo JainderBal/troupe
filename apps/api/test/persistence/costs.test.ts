@@ -1,3 +1,4 @@
+import { MemoryCostChangeRepository } from '../../src/repositories/memory/cost-changes.js';
 import { MemoryCostRepository } from '../../src/repositories/memory/costs.js';
 import { MemoryProjectRepository } from '../../src/repositories/memory/projects.js';
 import { MemoryStore } from '../../src/repositories/memory/store.js';
@@ -12,6 +13,7 @@ costContract('memory', () => {
   const unitOfWork = new MemoryUnitOfWork(store, new MemoryLogger());
   return Promise.resolve({
     costs: new MemoryCostRepository(store, unitOfWork),
+    changes: new MemoryCostChangeRepository(store, unitOfWork),
     unitOfWork,
     projects: new MemoryProjectRepository(store, unitOfWork),
     tasks: new MemoryTaskRepository(store),

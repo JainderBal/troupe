@@ -24,9 +24,13 @@ import {
   fundCostJob,
   settleContributionJob,
 } from '../jobs/contributions.js';
+import { refundContributionJob, releaseCostJob } from '../jobs/costs.js';
 import { MemoryContributionRepository } from '../repositories/memory/contributions.js';
+import { MemoryCostChangeRepository } from '../repositories/memory/cost-changes.js';
 import { ContributionCanceller, ContributionService } from '../services/contributions.js';
+import { CostHistory } from '../services/cost-history.js';
 import { CostLapser } from '../services/cost-lapser.js';
+import { CostReleaseService } from '../services/cost-releases.js';
 import { CostService } from '../services/costs.js';
 import { DEFAULT_COST_MAX_CENTS } from '../domain/costs.js';
 import { MemoryCostRepository } from '../repositories/memory/costs.js';
@@ -179,15 +183,25 @@ export function createMemoryProjects(
   });
   const costRepository = new MemoryCostRepository(store, unitOfWork);
   const contributionRepository = new MemoryContributionRepository(store, unitOfWork);
-  // Shared costs' jobs (#43): a test registers their handlers to run them.
+  // Shared costs' jobs (#43, #44): a test registers their handlers to run them.
   const costJobs = new MemoryJobQueue({
     ...deps,
     unitOfWork,
-    queues: [fundCostJob, settleContributionJob, expireContributionCheckoutJob],
+    queues: [
+      fundCostJob,
+      settleContributionJob,
+      expireContributionCheckoutJob,
+      releaseCostJob,
+      refundContributionJob,
+    ],
   });
+  const costChangeRepository = new MemoryCostChangeRepository(store, unitOfWork);
+  const costHistory = new CostHistory({ changes: costChangeRepository, ids: deps.ids });
   const contributionCanceller = new ContributionCanceller({
+    costs: costRepository,
     contributions: contributionRepository,
     jobs: costJobs,
+    history: costHistory,
   });
   const costLapser = new CostLapser({
     costs: costRepository,
@@ -712,6 +726,8 @@ export function createMemoryProjects(
     contributions: contributionRepository,
     canceller: contributionCanceller,
     jobs: costJobs,
+    history: costHistory,
+    assets: assetRepository,
     events,
     ...deps,
   });
@@ -723,8 +739,23 @@ export function createMemoryProjects(
     ledger: ledgerRepository,
     payments,
     jobs: costJobs,
+    history: costHistory,
     events,
     webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
+  const costReleases = new CostReleaseService({
+    unitOfWork,
+    costs: costRepository,
+    contributions: contributionRepository,
+    projects: repositories.projects,
+    payoutAccounts: payoutAccountRepository,
+    ledger: ledgerRepository,
+    lapser: costLapser,
+    history: costHistory,
+    payments,
+    jobs: costJobs,
+    events,
     ...deps,
   });
 
@@ -810,6 +841,9 @@ export function createMemoryProjects(
     costRepository,
     contributions,
     contributionRepository,
+    costReleases,
+    costChangeRepository,
+    costHistory,
     costJobs,
     pledgeJobs,
     ledger,

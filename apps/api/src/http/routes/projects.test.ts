@@ -271,6 +271,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'cancel_request.withdraw',
         'cost.propose',
         'cost.cancel',
+        'cost.receipt',
       ],
     });
   });

@@ -247,3 +247,27 @@ describe('StripePayments against stripe-mock: charges (#98)', () => {
     expect(typeof refund.amountCents).toBe('number');
   });
 });
+
+describe('StripePayments against stripe-mock: transfers (#44)', () => {
+  const group = 'cost_00000000-0000-7000-8000-000000000003';
+
+  it("sends a share's money from its charge to a connected account, and lists a cost's transfers", async () => {
+    const made = await payments.createTransfer({
+      destination: 'acct_1Grace',
+      amountCents: 9_680,
+      currency: 'usd',
+      sourceChargeId: 'ch_1Q2w3E4r5T6y7U8i',
+      group,
+      metadata: { troupe_contribution_id: '00000000-0000-7000-8000-000000000004' },
+      idempotencyKey: 'contribution:stripe-mock:release',
+    });
+
+    expect(made.id).toMatch(/^tr_/);
+    expect(made.balanceTransactionId).toMatch(/^txn_/);
+    expect(Number.isSafeInteger(made.amountCents)).toBe(true);
+    expect(made.createdAt).toBeInstanceOf(Date);
+    const listed = await payments.listTransfers(group);
+    expect(listed.length).toBeGreaterThan(0);
+    for (const transfer of listed) expect(transfer.balanceTransactionId).toMatch(/^txn_/);
+  });
+});

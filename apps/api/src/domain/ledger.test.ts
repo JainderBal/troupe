@@ -6,6 +6,7 @@ import {
   disputeStatusOf,
   entryDraftsFor,
   entryKey,
+  heldOf,
   holdingsOf,
   INCOME_KINDS,
   incomeStatus,
@@ -341,5 +342,39 @@ describe('holdingsOf', () => {
       { currency: 'cad', cents: 3_400 },
       { currency: 'usd', cents: 2_397 },
     ]);
+  });
+});
+
+describe('heldOf (#44)', () => {
+  it('is what Stripe holds of a payment: what was paid, less its fee, refunds and disputes', () => {
+    expect(heldOf({ ...NOTHING, balance: move('txn_1', 10_000, 320) })).toEqual({
+      cents: 9_680,
+      currency: 'usd',
+    });
+    expect(
+      heldOf({
+        balance: move('txn_1', 10_000, 320),
+        refunds: [{ id: 're_1', balance: move('txn_2', -2_000), failureBalance: null }],
+        disputes: [{ id: 'du_1', status: 'lost', balances: [move('txn_3', -8_000, 1_500)] }],
+      }),
+    ).toEqual({ cents: -1_820, currency: 'usd' });
+  });
+
+  it('is in the currency Stripe settled the payment in', () => {
+    expect(heldOf({ ...NOTHING, balance: move('txn_1', 13_600, 420, 'cad') })).toEqual({
+      cents: 13_180,
+      currency: 'cad',
+    });
+  });
+
+  it('is unknown until Stripe has settled the payment and each of its refunds', () => {
+    expect(heldOf(NOTHING)).toBeNull();
+    expect(
+      heldOf({
+        balance: move('txn_1', 10_000, 320),
+        refunds: [{ id: 're_1', balance: null, failureBalance: null }],
+        disputes: [],
+      }),
+    ).toBeNull();
   });
 });

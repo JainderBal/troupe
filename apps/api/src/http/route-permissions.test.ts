@@ -77,6 +77,11 @@ interface Expectation {
    * goes on in a done project, as reads do.
    */
   readonly ledger?: boolean;
+  /**
+   * With `ledger`: a write that still goes on in a done project, but can be refused there for a
+   * reason of its own, as a cost's receipt is until its money is released (#44).
+   */
+  readonly refusable?: boolean;
 }
 
 const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
@@ -420,6 +425,14 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
     access: 'owner',
     body: () => ({ reason: 'Not needed.' }),
   },
+  // Only its buyer shows a receipt (#44): Ada buys it here. It isn't released, so she is told so.
+  'POST /api/v1/projects/{projectId}/costs/{costId}/receipt': {
+    access: 'owner',
+    ledger: true,
+    refusable: true,
+    body: (ids) => ({ assetId: ids.assetId, spentCents: 5_000, note: 'Paid at the door.' }),
+  },
+  'GET /api/v1/projects/{projectId}/costs/{costId}/history': { access: 'member' },
   'GET /api/v1/me/contributions': { access: 'signed-in' },
   'POST /api/v1/me/contributions/{contributionId}/checkout': { access: 'signed-in' },
   'POST /api/v1/public/pages/{token}/pledges': {
@@ -621,10 +634,14 @@ describe('route permissions', () => {
 
       // The owner may do everything in a project that is not done.
       const response = await send('ada');
-      const { readsWhenDone, ledger } = expectationOf(operation);
-      if (operation.method === 'get' || readsWhenDone === true || ledger === true) {
+      const { readsWhenDone, ledger, refusable } = expectationOf(operation);
+      if (
+        operation.method === 'get' ||
+        readsWhenDone === true ||
+        (ledger === true && refusable !== true)
+      ) {
         expect([400, 401, 403, 404, 409]).not.toContain(response.status);
-      } else if (expectationOf(operation).privacy === true) {
+      } else if (expectationOf(operation).privacy === true || refusable === true) {
         expect([400, 401, 403, 404]).not.toContain(response.status);
         expect(((await response.json()) as Partial<Problem>).code).not.toBe('project_done');
       } else {

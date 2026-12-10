@@ -533,11 +533,11 @@ describe('CostService', () => {
       ).toEqual([
         {
           actorId: grace.userId,
-          payload: { costId: first.id, version: 1, lapseReason: null },
+          payload: { costId: first.id, version: 1, lapseReason: null, status: 'cancelled' },
         },
         {
           actorId: ada.userId,
-          payload: { costId: approved.id, version: 1, lapseReason: null },
+          payload: { costId: approved.id, version: 1, lapseReason: null, status: 'cancelled' },
         },
       ]);
     });
@@ -628,8 +628,8 @@ describe('CostService', () => {
       }
       expect((await costNow(declined.id)).status).toBe('declined');
       expect(events('cost.cancelled').map(({ payload }) => payload)).toEqual([
-        { costId: approved.id, version: 1, lapseReason: 'member_joined' },
-        { costId: open.id, version: 1, lapseReason: 'member_joined' },
+        { costId: approved.id, version: 1, lapseReason: 'member_joined', status: 'cancelled' },
+        { costId: open.id, version: 1, lapseReason: 'member_joined', status: 'cancelled' },
       ]);
     });
 

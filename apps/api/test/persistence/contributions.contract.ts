@@ -109,6 +109,11 @@ export function contributionContract(
         reason: null,
         lapseReason: null,
         fundedAt: null,
+        releaseHeldAt: null,
+        releasedAt: null,
+        receipt: null,
+        receiptRemindedAt: null,
+        refundedAt: null,
         createdAt: minutes(minute),
         updatedAt: minutes(minute),
       };
@@ -139,6 +144,10 @@ export function contributionContract(
         paidAt: null,
         remindedOn: null,
         cancelledAt: null,
+        transferId: null,
+        releasedAt: null,
+        refundId: null,
+        refundedAt: null,
         createdAt: minutes(minute),
         updatedAt: minutes(minute),
         ...rest,
@@ -268,6 +277,93 @@ export function contributionContract(
       });
       expect(await harness.contributions.requested(10)).toEqual([oldest, newer]);
       expect(await harness.contributions.requested(1)).toEqual([oldest]);
+    });
+
+    /** A share of `of` paid `minute` minutes in, with its charge settled. */
+    function settled(
+      of: Pick<Cost, 'id'>,
+      userId: string,
+      n: number,
+      overrides: Partial<Contribution> & { minute?: number } = {},
+    ): Contribution {
+      return asked(of, userId, {
+        status: 'paid',
+        paymentIntentId: `pi_test_${String(n)}`,
+        paidAt: minutes(overrides.minute ?? 0),
+        chargeId: `ch_test_${String(n)}`,
+        feeCents: 320,
+        ...overrides,
+      });
+    }
+
+    /** The cost funded, then released to its buyer; or completed, with its receipt. */
+    async function release(of: Cost, completed = false): Promise<void> {
+      const released: Cost = {
+        ...of,
+        status: 'released',
+        fundedAt: minutes(40),
+        releasedAt: minutes(41),
+        updatedAt: minutes(41),
+      };
+      const receipt = { assetId: null, spentCents: 0, note: null, at: minutes(42) };
+      await run(() =>
+        harness.costs.update(
+          completed
+            ? { ...released, status: 'completed', receipt, updatedAt: minutes(42) }
+            : released,
+        ),
+      );
+    }
+
+    it("keeps where a share's money went: to the buyer, or back to its member (#44)", async () => {
+      const studio = await cost();
+      const [toBuyer, back] = [settled(studio, ada, 1), settled(studio, linus, 2)];
+      await run(async () => {
+        await harness.contributions.insert(toBuyer);
+        await harness.contributions.insert(back);
+      });
+      const released: Contribution = {
+        ...toBuyer,
+        transferId: 'tr_test_1',
+        releasedAt: minutes(5),
+        updatedAt: minutes(5),
+      };
+      const refunded: Contribution = {
+        ...back,
+        status: 'refunded',
+        refundId: 're_test_2',
+        refundedAt: minutes(6),
+        updatedAt: minutes(6),
+      };
+      await run(async () => {
+        await harness.contributions.update(released);
+        await harness.contributions.update(refunded);
+      });
+      expect(await harness.contributions.get(toBuyer.id)).toEqual(released);
+      expect(await harness.contributions.get(back.id)).toEqual(refunded);
+    });
+
+    it('lists the paid shares of released costs not yet sent to the buyer, oldest first (#44)', async () => {
+      const studio = await cost();
+      const lights = await cost(1);
+      const camera = await cost(2);
+      await release(studio);
+      await release(lights, true);
+      const waiting = settled(studio, ada, 1, { minute: 3 });
+      const first = settled(lights, linus, 2, { minute: 1 });
+      await run(async () => {
+        for (const share of [
+          waiting,
+          first,
+          settled(studio, grace, 3, { transferId: 'tr_test_3', releasedAt: minutes(50) }),
+          settled(camera, ada, 4),
+          asked(studio, linus),
+        ]) {
+          await harness.contributions.insert(share);
+        }
+      });
+      expect(await harness.contributions.awaitingRelease(10)).toEqual([first, waiting]);
+      expect(await harness.contributions.awaitingRelease(1)).toEqual([first]);
     });
   });
 }

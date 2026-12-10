@@ -33,11 +33,15 @@ describe('worker with Postgres', () => {
         'contribution.settle',
         'contribution.expire-checkout',
         'contribution.sweep',
+        'cost.release',
+        'contribution.refund',
+        'cost.sweep',
         'events.memberships',
         'events.activity',
         'events.notifications',
         'events.agent-tokens',
         'events.payout-accounts',
+        'events.cost-releases',
       ]);
       const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
       expect(messages().some((message) => /migrations/.test(String(message)))).toBe(true);
@@ -56,6 +60,9 @@ describe('worker with Postgres', () => {
         // Asks for the shares of costs approved without asking, and reminds whoever hasn't paid
         // theirs once a project day.
         { name: 'contribution.sweep', cron: '41 * * * *', timezone: 'UTC' },
+        // Starts again releases and refunds that gave up, cancels costs past their deadline, and
+        // tells members of an overdue receipt.
+        { name: 'cost.sweep', cron: '53 * * * *', timezone: 'UTC' },
         { name: 'invitations.expire', cron: '*/15 * * * *', timezone: 'UTC' },
         // Compares the ledger with Stripe once a day, at a quiet minute.
         { name: 'ledger.reconcile', cron: '23 4 * * *', timezone: 'UTC' },
