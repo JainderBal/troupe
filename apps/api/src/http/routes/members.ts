@@ -28,6 +28,15 @@ const MemberSchema = z
         'Whether the project page shows the member, as they chose. Owners are on it whatever ' +
         'this says.',
     }),
+    payoutReady: z
+      .boolean()
+      .nullable()
+      .openapi({
+        description:
+          'Whether a payout can pay them now: true once their payout account is enabled (#37). ' +
+          'Null when the agreement in force pays them no money, or none is in force yet. No ' +
+          'detail of the account is ever shown.',
+      }),
   })
   .openapi('Member');
 
@@ -223,7 +232,7 @@ const getReferral = createRoute({
   },
 });
 
-function toMember({ membership, user }: MemberView): z.infer<typeof MemberSchema> {
+function toMember({ membership, user, payoutReady }: MemberView): z.infer<typeof MemberSchema> {
   return {
     id: membership.id,
     userId: user.id,
@@ -234,6 +243,7 @@ function toMember({ membership, user }: MemberView): z.infer<typeof MemberSchema
     handle: user.handle,
     avatarUrl: user.avatarUrl,
     showOnPage: membership.showOnPage,
+    payoutReady,
   };
 }
 
