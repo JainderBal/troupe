@@ -8,7 +8,7 @@ import {
 } from '../domain/briefs.js';
 import { Quota } from '../domain/errors.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
-import type { Project } from '../domain/projects.js';
+import { type Project, projectEnded } from '../domain/projects.js';
 import { type LocalTime, localTime } from '../domain/timezones.js';
 import type { Actor } from '../domain/users.js';
 import { type BriefDraft, type BriefWriter, BriefWriterFailed } from '../ports/brief-writer.js';
@@ -151,7 +151,7 @@ export class BriefService {
     const { unitOfWork, briefs, projects, facts, chat, ids, clock, logger } = this.#deps;
     const { projectId } = job;
     const project = await projects.get(projectId);
-    if (project === null || project.status === 'done') return null;
+    if (project === null || projectEnded(project.status)) return null;
     const written =
       job.kind === 'daily'
         ? await briefs.findDaily(projectId, job.day)

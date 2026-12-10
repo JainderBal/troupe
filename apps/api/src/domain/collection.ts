@@ -1,5 +1,6 @@
 import { type Campaign, type Pledge, type PledgeChange, pledgeTransition } from './campaigns.js';
 import { InvalidState } from './errors.js';
+import type { Currency } from './money.js';
 
 /**
  * Collecting a campaign's pledges (#98). At its deadline a live campaign closes: under its goal it
@@ -27,17 +28,27 @@ export function closeDue(campaign: Pick<Campaign, 'status' | 'deadline'>, at: Da
   return campaign.status === 'live' && at.getTime() >= campaign.deadline.getTime();
 }
 
-/** Whether the week to pay is over for a campaign that collected, so it is due to settle. */
+/**
+ * Whether a campaign that collected is due to settle: once the week to pay is over, or at once
+ * when its project was cancelled (#99).
+ */
 export function settleDue(
   campaign: Pick<Campaign, 'status' | 'collectUntil' | 'settledAt'>,
   at: Date,
 ): boolean {
+  if (campaign.settledAt !== null || campaign.collectUntil === null) return false;
+  if (campaign.status === 'cancelled') return true;
   return (
     (campaign.status === 'collecting' || campaign.status === 'funded') &&
-    campaign.settledAt === null &&
-    campaign.collectUntil !== null &&
     at.getTime() >= campaign.collectUntil.getTime()
   );
+}
+
+/** Whether the campaign was cancelled with its project after collecting (#99): it gives back. */
+export function cancelledAfterCollecting(
+  campaign: Pick<Campaign, 'status' | 'collectUntil'>,
+): boolean {
+  return campaign.status === 'cancelled' && campaign.collectUntil !== null;
 }
 
 function changed(campaign: Campaign, at: Date): Campaign {
@@ -91,7 +102,7 @@ export function settledCampaign(campaign: Campaign, collectedCents: number, at: 
     throw new InvalidState('campaign_not_settling', 'The campaign has nothing to settle now.');
   }
   const settled = { ...changed(campaign, at), settledAt: at };
-  if (campaign.status === 'funded') return settled;
+  if (campaign.status === 'funded' || campaign.status === 'cancelled') return settled;
   return collectedCents >= campaign.goalCents
     ? { ...settled, status: 'funded', endedAt: at }
     : { ...settled, status: 'failed', endedAt: at };
@@ -114,6 +125,34 @@ export function cancelledCampaign(campaign: Campaign, actorId: string, at: Date)
 }
 
 /**
+ * The campaign of a project cancelled after it collected (#99): by the member whose approval was
+ * the last, or by Troupe (`by` null) when the project didn't ship in time. Its paid pledges are
+ * refunded, less Stripe's fee, and the rest let go: it is unsettled again, whatever it settled as
+ * before, so that the next sweep settles it as cancelled.
+ *
+ * @throws InvalidState `campaign_not_collected` unless it is collecting or funded
+ */
+export function projectCancelledCampaign(
+  campaign: Campaign,
+  by: string | null,
+  at: Date,
+): Campaign {
+  if (campaign.status !== 'collecting' && campaign.status !== 'funded') {
+    throw new InvalidState(
+      'campaign_not_collected',
+      'Only a project whose campaign collected its pledges is cancelled this way.',
+    );
+  }
+  return {
+    ...changed(campaign, at),
+    status: 'cancelled',
+    endedAt: at,
+    endedBy: by,
+    settledAt: null,
+  };
+}
+
+/**
  * Until when a backer can pay a failed charge: the end of the week, while the campaign is still
  * collecting or funded and not settled; null when they can't, or the pledge isn't waiting.
  */
@@ -133,7 +172,8 @@ export function payableUntil(
  * week if that comes first.
  *
  * @throws InvalidState `pledge_paid`, `pledge_not_payable` for any other pledge that doesn't wait
- *   to be paid, and `payment_window_closed` with less than an hour of the week left
+ *   to be paid, or whose project was cancelled (#99), and `payment_window_closed` with less than
+ *   an hour of the week left
  */
 export function payCheckoutExpiresAt(
   pledge: Pick<Pledge, 'status'>,
@@ -145,6 +185,12 @@ export function payCheckoutExpiresAt(
   }
   if (pledge.status !== 'payment_failed') {
     throw new InvalidState('pledge_not_payable', 'This pledge has nothing to pay.');
+  }
+  if (campaign.status === 'cancelled') {
+    throw new InvalidState(
+      'pledge_not_payable',
+      'The project was cancelled, so this pledge has nothing to pay.',
+    );
   }
   const until = payableUntil(pledge, campaign, at);
   if (until === null || until.getTime() - at.getTime() < PAY_CHECKOUT_MIN_MS) {
@@ -178,17 +224,66 @@ export function refundableCents(payment: SettledPayment): number {
   return Math.max(0, payment.amountCents - feeShare - payment.refundedCents);
 }
 
+/** A paid pledge due its refund (#99), with what the ledger knows of its payment. */
+export interface OwedRefund {
+  readonly currency: Currency;
+  /** What the backer pledged, and paid. */
+  readonly amountCents: number;
+  /** The payment as the ledger recorded it, once it knows what Stripe kept; null before. */
+  readonly payment: SettledPayment | null;
+}
+
+/** Refunds a project owes its backers in one currency, until they go out (#99). */
+export interface RefundsOwed {
+  readonly currency: Currency;
+  readonly cents: number;
+  /** How many backers they go to. */
+  readonly backers: number;
+}
+
+/**
+ * What a project owes its backers in refunds still to go out (#99), in each currency, in
+ * alphabetical order: what refunding each pledge gives back, or what was paid while the ledger
+ * doesn't know Stripe's fee yet. A payment that has nothing left to give back owes nothing.
+ */
+export function refundsOwedOf(owed: readonly OwedRefund[]): RefundsOwed[] {
+  const totals = new Map<Currency, RefundsOwed>();
+  for (const { currency, amountCents, payment } of owed) {
+    const cents = payment === null ? amountCents : refundableCents(payment);
+    if (cents === 0) continue;
+    const total = totals.get(currency) ?? { currency, cents: 0, backers: 0 };
+    totals.set(currency, { currency, cents: total.cents + cents, backers: total.backers + 1 });
+  }
+  return [...totals.values()].sort((a, b) => (a.currency < b.currency ? -1 : 1));
+}
+
 /** Stripe's code for a failed charge, as Troupe keeps it: a short code, or `card_error`. */
 export function chargeFailureOf(code: string | null | undefined): string {
   return code !== null && code !== undefined && /^[a-z_]{1,64}$/.test(code) ? code : 'card_error';
 }
 
-/** Whether a paid pledge is due its refund: its campaign failed after collecting (#99 adds more). */
+/**
+ * Whether a paid pledge is due its refund: its campaign failed after collecting, or was cancelled
+ * with its project (#99).
+ */
 export function refundDue(
   pledge: Pick<Pledge, 'status'>,
   campaign: Pick<Campaign, 'status' | 'collectUntil'>,
 ): boolean {
-  return pledge.status === 'paid' && campaign.status === 'failed' && campaign.collectUntil !== null;
+  if (pledge.status !== 'paid' || campaign.collectUntil === null) return false;
+  return campaign.status === 'failed' || campaign.status === 'cancelled';
+}
+
+/** Why a paid pledge was refunded, for its backer's email. */
+export type RefundReason = 'not_collected' | 'cancelled' | 'not_shipped';
+
+/**
+ * Why a campaign gives back what was paid: it fell short, the team cancelled the project, or
+ * Troupe did (no one ended it) when the project didn't ship in time.
+ */
+export function refundReason(campaign: Pick<Campaign, 'status' | 'endedBy'>): RefundReason {
+  if (campaign.status !== 'cancelled') return 'not_collected';
+  return campaign.endedBy === null ? 'not_shipped' : 'cancelled';
 }
 
 /**
@@ -211,7 +306,7 @@ function moved(pledge: Pledge, change: PledgeChange, at: Date): Pledge {
 
 /**
  * A pledge its campaign lets go: never charged. A pending one keeps what its Checkout saved, so
- * that the card can be taken off.
+ * that the card can be taken off; a charging one (#99) keeps the payment Stripe cancelled.
  */
 export function releasedPledge(
   pledge: Pledge,

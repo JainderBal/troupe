@@ -68,6 +68,7 @@ export function termsContract(name: string, create: () => Promise<TermsHarness>)
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

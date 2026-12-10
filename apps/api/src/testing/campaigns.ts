@@ -11,6 +11,12 @@ const DAY = 24 * 60 * 60_000;
 /** A source of income paid through Troupe (#95), which backing can be. */
 export const BACKING_SOURCE = { label: 'Backing', kind: 'through_troupe' } as const;
 
+/**
+ * The release date the terms `readyToBack` agrees give: a campaign launches only with one (#99),
+ * and the project ships 90 days after it, by 2027-08-30, or Troupe cancels it.
+ */
+export const RELEASE_DATE = '2027-06-01';
+
 /** A campaign that ends 30 days after `now`, with one reward: $25 or more, for two backers. */
 export function campaignInput(now: Date, changes: Partial<CampaignInput> = {}): CampaignInput {
   return {
@@ -30,8 +36,8 @@ export function pageTokenOf(url: string | null): string {
 
 /**
  * Makes `project` ready for backing (#97): its owner and `member` agree even terms that take
- * backing through Troupe, the project goes active, and its page opens, which takes a description.
- * Gives the page's token.
+ * backing through Troupe, with a release date, the project goes active, and its page opens, which
+ * takes a description. Gives the page's token.
  */
 export async function readyToBack(
   memory: MemoryProjects,
@@ -46,6 +52,7 @@ export async function readyToBack(
       { userId: member.userId, bps: 5_000 },
     ],
     sources: [BACKING_SOURCE],
+    releaseDate: RELEASE_DATE,
   });
   await memory.terms.accept(member, project.id, proposal.version);
   await memory.lifecycle.activate(owner, project.id);

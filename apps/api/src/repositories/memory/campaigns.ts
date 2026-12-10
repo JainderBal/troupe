@@ -1,4 +1,6 @@
 import type { Campaign, Reward } from '../../domain/campaigns.js';
+import { settleDue as dueToSettle } from '../../domain/collection.js';
+import type { Project } from '../../domain/projects.js';
 import type { CampaignRepository } from '../campaigns.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
@@ -7,10 +9,12 @@ import { MemoryTable } from './table.js';
 /** Campaigns in the memory store, each with its rewards. */
 export class MemoryCampaignRepository implements CampaignRepository {
   readonly #rows: MemoryTable<Campaign>;
+  readonly #projects: MemoryTable<Project>;
   readonly #uow: UnitOfWork;
 
   constructor(store: MemoryStore, uow: UnitOfWork) {
     this.#rows = new MemoryTable(store, 'campaigns');
+    this.#projects = new MemoryTable(store, 'projects');
     this.#uow = uow;
   }
 
@@ -37,18 +41,35 @@ export class MemoryCampaignRepository implements CampaignRepository {
     const due = this.#rows
       .all()
       .flatMap((row) =>
-        (row.status === 'collecting' || row.status === 'funded') &&
-        row.settledAt === null &&
-        row.collectUntil !== null &&
-        row.collectUntil.getTime() <= at.getTime()
-          ? [{ id: row.id, until: row.collectUntil.getTime() }]
-          : [],
+        dueToSettle(row, at) ? [{ id: row.id, until: row.collectUntil!.getTime() }] : [],
       );
     return Promise.resolve(
       due
         .sort((a, b) => a.until - b.until || compare(a.id, b.id))
         .slice(0, limit)
         .map(({ id }) => id),
+    );
+  }
+
+  fundedActiveProjects(after: string | null, limit: number): Promise<string[]> {
+    const active = new Set(
+      this.#projects
+        .all()
+        .filter((project) => project.status === 'active')
+        .map(({ id }) => id),
+    );
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter(
+          (row) =>
+            row.status === 'funded' &&
+            active.has(row.projectId) &&
+            (after === null || row.projectId > after),
+        )
+        .map(({ projectId }) => projectId)
+        .sort(compare)
+        .slice(0, limit),
     );
   }
 

@@ -28,6 +28,7 @@ function project(status: ProjectStatus): Project {
     status,
     activatedAt: status === 'forming' ? null : created,
     completedAt: status === 'done' ? created : null,
+    cancelledAt: status === 'cancelled' ? created : null,
     createdBy: 'ada',
     createdAt: created,
     updatedAt: created,
@@ -43,6 +44,13 @@ const TABLE: readonly [ProjectStatus, LifecycleAction, ProjectStatus | `project_
   ['active', 'complete', 'done'],
   ['done', 'activate', 'project_done'],
   ['done', 'complete', 'project_done'],
+  // Cancelling a funded project (#99): only an active one, and nothing after.
+  ['forming', 'cancel', 'project_forming'],
+  ['active', 'cancel', 'cancelled'],
+  ['done', 'cancel', 'project_done'],
+  ['cancelled', 'activate', 'project_cancelled'],
+  ['cancelled', 'complete', 'project_cancelled'],
+  ['cancelled', 'cancel', 'project_cancelled'],
 ];
 
 describe('the project lifecycle', () => {
@@ -77,6 +85,17 @@ describe('the project lifecycle', () => {
       status: 'done',
       activatedAt: at,
       completedAt: later,
+      cancelledAt: null,
+    });
+  });
+
+  it('records when the project was cancelled, and keeps when it became active (#99)', () => {
+    const later = new Date('2026-04-30T18:00:00.000Z');
+    expect(transition(project('active'), 'cancel', later)).toMatchObject({
+      status: 'cancelled',
+      activatedAt: project('active').activatedAt,
+      completedAt: null,
+      cancelledAt: later,
     });
   });
 });

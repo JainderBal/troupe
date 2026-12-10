@@ -59,6 +59,7 @@ async function setting() {
       status: 'forming',
       activatedAt: null,
       completedAt: null,
+      cancelledAt: null,
       createdBy: userId,
       createdAt: at,
       updatedAt: at,

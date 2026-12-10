@@ -81,6 +81,7 @@ export function agentReviewContract(name: string, create: () => Promise<AgentRev
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

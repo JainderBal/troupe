@@ -54,7 +54,7 @@ export const notifications = pgTable(
     index('notifications_created_idx').on(table.createdAt),
     check(
       'notifications_type_check',
-      sql`${table.type} in ('invitation_received', 'invitation_suggested', 'mentioned', 'task_assigned', 'terms_waiting', 'application_received', 'application_declined', 'application_accepted', 'release_day', 'submission_approved', 'changes_requested', 'reconciliation_mismatch', 'payout_account_needed', 'campaign_ended')`,
+      sql`${table.type} in ('invitation_received', 'invitation_suggested', 'mentioned', 'task_assigned', 'terms_waiting', 'application_received', 'application_declined', 'application_accepted', 'release_day', 'submission_approved', 'changes_requested', 'reconciliation_mismatch', 'payout_account_needed', 'campaign_ended', 'cancel_requested', 'project_cancelled', 'ship_by_warning')`,
     ),
     check('notifications_via_check', sql`${table.via} in ('web', 'claude_code', 'system')`),
     check('notifications_data_check', sql`jsonb_typeof(${table.data}) = 'object'`),
@@ -80,7 +80,7 @@ export const notificationPreferences = pgTable(
     primaryKey({ columns: [table.userId, table.type] }),
     check(
       'notification_prefs_type_check',
-      sql`${table.type} in ('invitation_received', 'invitation_suggested', 'mentioned', 'task_assigned', 'terms_waiting', 'application_received', 'application_declined', 'application_accepted', 'release_day', 'submission_approved', 'changes_requested', 'reconciliation_mismatch', 'payout_account_needed', 'campaign_ended')`,
+      sql`${table.type} in ('invitation_received', 'invitation_suggested', 'mentioned', 'task_assigned', 'terms_waiting', 'application_received', 'application_declined', 'application_accepted', 'release_day', 'submission_approved', 'changes_requested', 'reconciliation_mismatch', 'payout_account_needed', 'campaign_ended', 'cancel_requested', 'project_cancelled', 'ship_by_warning')`,
     ),
   ],
 );

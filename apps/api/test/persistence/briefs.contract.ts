@@ -70,6 +70,7 @@ export function briefContract(name: string, create: () => Promise<BriefHarness>)
         status,
         activatedAt: status === 'forming' ? null : at,
         completedAt: status === 'done' ? at : null,
+        cancelledAt: status === 'cancelled' ? at : null,
         createdBy: ada,
         createdAt: at,
         updatedAt: at,

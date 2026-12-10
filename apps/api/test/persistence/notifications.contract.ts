@@ -72,6 +72,7 @@ export function notificationContract(
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,
@@ -316,6 +317,9 @@ export function notificationContract(
         reconciliation_mismatch: { reconciliationId: randomUUID(), mismatches: 2 },
         payout_account_needed: { agreementVersion: 1 },
         campaign_ended: { campaignId: randomUUID(), outcome: 'funded' },
+        cancel_requested: { requestId: randomUUID() },
+        project_cancelled: { campaignId: randomUUID(), by: 'ship_by_rule' },
+        ship_by_warning: { shipBy: '2027-06-09', cancelOn: '2027-06-16' },
       };
       for (const type of NOTIFICATION_TYPES) {
         const row = { ...notification(grace, ada, projectId), type, data: samples[type] };

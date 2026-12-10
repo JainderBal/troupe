@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import {
   type Pledge,
   PLEDGE_HOLD_GRACE_MS,
@@ -7,8 +7,10 @@ import {
   STANDING_STATUSES,
   totalsOf,
 } from '../../domain/campaigns.js';
+import type { OwedRefund } from '../../domain/collection.js';
 import type { PledgeRepository, UnfinishedPledge } from '../../repositories/pledges.js';
 import { campaigns, pledges } from './schema/campaigns.js';
+import { income } from './schema/ledger.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
 type PledgeRow = typeof pledges.$inferSelect;
@@ -73,6 +75,50 @@ export class PostgresPledgeRepository implements PledgeRepository {
     return rows.map(toPledge);
   }
 
+  async owedRefunds(projectId: string): Promise<OwedRefund[]> {
+    const rows = await this.#uow
+      .executor()
+      .select({
+        currency: campaigns.currency,
+        amountCents: pledges.amountCents,
+        paidCents: income.amountCents,
+        refundedCents: income.refundedCents,
+        grossCents: income.grossCents,
+        feeCents: income.feeCents,
+      })
+      .from(pledges)
+      .innerJoin(campaigns, eq(campaigns.id, pledges.campaignId))
+      .leftJoin(income, eq(income.paymentIntentId, pledges.paymentIntentId))
+      .where(
+        and(
+          eq(campaigns.projectId, projectId),
+          eq(pledges.status, 'paid'),
+          inArray(campaigns.status, ['failed', 'cancelled']),
+          isNotNull(campaigns.collectUntil),
+          // No payment recorded yet, or one that isn't disputed.
+          isNull(income.disputeStatus),
+        ),
+      )
+      .orderBy(asc(pledges.id));
+    return rows.flatMap(
+      ({ currency, amountCents, paidCents, refundedCents, grossCents, feeCents }) => {
+        // A launched campaign has its currency: the table checks it.
+        if (currency === null) return [];
+        const settled =
+          paidCents !== null && refundedCents !== null && grossCents !== null && feeCents !== null;
+        return [
+          {
+            currency,
+            amountCents,
+            payment: settled
+              ? { amountCents: paidCents, refundedCents, grossCents, feeCents }
+              : null,
+          },
+        ];
+      },
+    );
+  }
+
   async unfinished(limit: number): Promise<UnfinishedPledge[]> {
     const rows = await this.#uow
       .executor()
@@ -87,7 +133,7 @@ export class PostgresPledgeRepository implements PledgeRepository {
           ),
           and(
             eq(pledges.status, 'paid'),
-            eq(campaigns.status, 'failed'),
+            inArray(campaigns.status, ['failed', 'cancelled']),
             isNotNull(campaigns.collectUntil),
           ),
         ),

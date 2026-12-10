@@ -73,6 +73,7 @@ export function agreementsContract(name: string, create: () => Promise<Agreement
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

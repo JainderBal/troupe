@@ -330,6 +330,12 @@ export interface Payments {
    * was confirmed already only says how it ended, so a retry never charges twice.
    */
   confirmOffSessionPayment(paymentIntentId: string, idempotencyKey: string): Promise<ChargeOutcome>;
+  /**
+   * Cancels a payment `createOffSessionPayment` made, unless it got further first (#99): it never
+   * charges then. Gives back its status after: `canceled`, or `succeeded` or `processing` when it
+   * charged, or is charging. Null when the provider has none by that id. Safe to run twice.
+   */
+  cancelPayment(paymentIntentId: string, idempotencyKey: string): Promise<string | null>;
   /** Opens a Checkout in payment mode for a customer (#98). */
   createPaymentCheckout(checkout: NewPaymentCheckout): Promise<PaymentCheckout>;
   /** Reads a payment-mode Checkout; null when the provider has none by that id. */

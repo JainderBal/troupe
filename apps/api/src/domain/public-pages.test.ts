@@ -23,6 +23,7 @@ const PROJECT: Project = {
   status: 'forming',
   activatedAt: null,
   completedAt: null,
+  cancelledAt: null,
   pageStatus: 'open',
   pageToken: 'a'.repeat(22),
   pageOpenedAt: AT,

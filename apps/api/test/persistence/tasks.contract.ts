@@ -78,6 +78,7 @@ export function taskContract(name: string, create: () => Promise<TaskHarness>): 
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

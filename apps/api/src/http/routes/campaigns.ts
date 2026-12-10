@@ -109,7 +109,8 @@ const CampaignSchema = z
         '`draft` while the owners write it; `live` once launched. At the deadline it `failed` ' +
         'under its goal, and is `collecting` at or over it, while each card is charged; `funded` ' +
         'once what it collected reaches the goal, or `failed` if that never happens within the ' +
-        'week backers have to pay a failed charge. `cancelled` when owners cancelled it while live.',
+        'week backers have to pay a failed charge. `cancelled` when owners cancelled it while live, ' +
+        'or with the project after it collected (#99), when every backer who paid is refunded.',
     }),
     goalCents: z.number().int(),
     currency: CurrencySchema.nullable().openapi({
@@ -146,10 +147,24 @@ const CampaignSchema = z
     endedAt: z.iso.datetime().nullable().openapi({
       description: 'When it was funded, failed or cancelled.',
     }),
-    endedBy: z.uuid().nullable().openapi({ description: 'The owner who cancelled it.' }),
-    settledAt: z.iso.datetime().nullable().openapi({
-      description: 'When the week to pay was over: unpaid pledges dropped, and the ending final.',
-    }),
+    endedBy: z
+      .uuid()
+      .nullable()
+      .openapi({
+        description:
+          'Who cancelled it: an owner while it was live, or the last member to approve cancelling ' +
+          'the project (#99). Null when Troupe ended it, the 90-day rule included.',
+      }),
+    settledAt: z.iso
+      .datetime()
+      .nullable()
+      .openapi({
+        description:
+          'When it settled: once the week to pay was over, with unpaid pledges dropped and the ' +
+          'ending final; or, after its project was cancelled (#99), with every pledge let go or ' +
+          'its refund under way. Null again when a project is cancelled, until Troupe settles ' +
+          'its campaign, within minutes.',
+      }),
     createdBy: z.uuid(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -237,10 +252,11 @@ const launchCampaign = createRoute({
     'Owners only, in the web app, as of the version in If-Match. From then on backers can ' +
     'pledge, and its goal, deadline and rewards stay as they are. It takes an active project ' +
     'whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or ' +
-    '`backing_source_unclear` when several sources are and the draft names none), a deadline ' +
-    'from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms ' +
-    'that would change the currency or that source (`open_terms_conflict`). Without a Stripe ' +
-    'key, 409 `stripe_off`.',
+    '`backing_source_unclear` when several sources are and the draft names none), a release ' +
+    'date in the agreement (`release_date_missing`: backers are refunded if the project has not ' +
+    'shipped 90 days after it), a deadline from a day to 60 days away (`deadline_too_soon`, ' +
+    '`deadline_too_late`), and no open terms that would change the currency or that source, or ' +
+    'drop the release date (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.',
   request: { params: ProjectParamsSchema, headers: IfMatchHeaderSchema },
   responses: {
     200: campaignResponse('The live campaign.'),

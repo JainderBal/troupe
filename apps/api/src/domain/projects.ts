@@ -5,10 +5,24 @@ import { checkWebUrl } from './urls.js';
 
 /**
  * Projects (#13): where a collab lives. A project is `forming` while the creators agree on terms,
- * `active` once they have an agreement (#17), and `done` when the owner completes it.
+ * `active` once they have an agreement (#17), and `done` when the owner completes it. A funded
+ * project that won't ship is `cancelled` (#99): by every member, or by the rule that refunds its
+ * backers 90 days after its release date.
  */
-export const PROJECT_STATUSES = ['forming', 'active', 'done'] as const;
+export const PROJECT_STATUSES = ['forming', 'active', 'done', 'cancelled'] as const;
 export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+/** Whether the project's work is over, done or cancelled: then it is read-only. */
+export function projectEnded(status: ProjectStatus): status is 'done' | 'cancelled' {
+  return status === 'done' || status === 'cancelled';
+}
+
+/** What refuses a change to a project whose work is over: 409 `project_done` or `project_cancelled`. */
+export function projectEndedError(status: 'done' | 'cancelled'): InvalidState {
+  return status === 'done'
+    ? new InvalidState('project_done', 'This project is done, so it no longer changes.')
+    : new InvalidState('project_cancelled', 'This project was cancelled, so it no longer changes.');
+}
 
 /**
  * A member's role. Owners run the project; members work in it and share in it. Joining members
@@ -45,6 +59,8 @@ export interface Project {
   readonly activatedAt: Date | null;
   /** When an owner completed it (#17); null until it is done. */
   readonly completedAt: Date | null;
+  /** When it was cancelled (#99); null unless it is. */
+  readonly cancelledAt: Date | null;
   readonly pageStatus: PageStatus;
   /**
    * What the page's link carries (#90): 128 random bits in base64url, never the project's id,

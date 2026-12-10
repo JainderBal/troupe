@@ -84,6 +84,7 @@ export function submissionContract(name: string, create: () => Promise<Submissio
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

@@ -18,6 +18,7 @@ export function projectSummary({ project, role }: ProjectView) {
     timezone: project.timezone,
     activatedAt: project.activatedAt?.toISOString() ?? null,
     completedAt: project.completedAt?.toISOString() ?? null,
+    cancelledAt: project.cancelledAt?.toISOString() ?? null,
     createdAt: project.createdAt.toISOString(),
   };
 }
@@ -37,6 +38,7 @@ function contextOutput(context: ProjectContext, actor: Actor) {
       timezone: project.timezone,
       activatedAt: project.activatedAt?.toISOString() ?? null,
       completedAt: project.completedAt?.toISOString() ?? null,
+      cancelledAt: project.cancelledAt?.toISOString() ?? null,
     },
     role,
     members: members.map(({ membership, user }) => ({
@@ -68,7 +70,8 @@ export function projectTools({ projects, projectContext }: McpServices): AgentTo
       description:
         'Lists the Troupe projects the person is in, newest first, with their role (owner, ' +
         "member, or joining while they agree the terms) and each project's state: forming " +
-        '(agreeing on terms), active (the work is on) or done. A token limited to one project ' +
+        '(agreeing on terms), active (the work is on), done, or cancelled (a funded project that ' +
+        'did not ship, whose backers are refunded). A token limited to one project ' +
         'sees only that one. Use the ids with the other tools. When `nextCursor` is not null, ' +
         'pass it as `cursor` for the next page.',
       input: z

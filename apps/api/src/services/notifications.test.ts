@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { declinedRequest, withApproval, withdrawnRequest } from '../domain/cancel-requests.js';
 import type { Channel, Message } from '../domain/chat.js';
 import { Forbidden, NotFound, Validation } from '../domain/errors.js';
 import type { DomainEvent } from '../domain/events.js';
@@ -8,6 +9,7 @@ import type { Project } from '../domain/projects.js';
 import type { SplitLine } from '../domain/terms.js';
 import type { Actor } from '../domain/users.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
+import { openCancelRequest } from '../testing/cancel-requests.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
@@ -305,6 +307,57 @@ describe('NotificationService', () => {
         subject: 'Terms for Spring launch are waiting for you',
       });
       expect(mail?.text).toContain('ada proposed terms for "Spring launch" on Troupe (version 2)');
+    });
+
+    it('asks those yet to approve about a request to cancel the project, while it is open (#99)', async () => {
+      const asked = async () => {
+        const request = await openCancelRequest(memory, project.id, ada.userId);
+        await memory.unitOfWork.run(() =>
+          memory.events.record({
+            type: 'project.cancel_requested',
+            projectId: project.id,
+            actor: ada,
+            audience: { kind: 'members' },
+            payload: { requestId: request.id },
+          }),
+        );
+        return request;
+      };
+      // Grace approved before anyone was told: only Linus is asked.
+      const request = await asked();
+      await memory.unitOfWork.run(() =>
+        memory.cancelRequestRepository.update(withApproval(request, grace.userId, clock.now())!),
+      );
+      await memory.relayEvents();
+
+      expect(await inbox(linus)).toEqual([
+        { type: 'cancel_requested', data: { requestId: request.id } },
+      ]);
+      expect(await inbox(grace)).toEqual([]);
+      expect(await inbox(ada)).toEqual([]);
+      const [mail, ...others] = await mails();
+      expect(others).toEqual([]);
+      expect(mail).toMatchObject({
+        template: 'cancel-requested',
+        to: devEmail('linus'),
+        subject: 'ada asked to cancel Spring launch',
+      });
+
+      // A request that ended before anyone was told asks nobody.
+      await memory.unitOfWork.run(() =>
+        memory.cancelRequestRepository.update(withdrawnRequest(request, clock.now())),
+      );
+      clock.advance({ minutes: 1 });
+      await asked();
+      await memory.unitOfWork.run(async () => {
+        const open = (await memory.cancelRequestRepository.open(project.id))!;
+        await memory.cancelRequestRepository.update(
+          declinedRequest(open, linus.userId, clock.now()),
+        );
+      });
+      await memory.relayEvents();
+      expect(await inbox(linus)).toHaveLength(1);
+      expect(await inbox(grace)).toEqual([]);
     });
 
     it('tells the creator invited by handle, and nobody of an invitation by address', async () => {

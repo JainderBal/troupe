@@ -219,6 +219,7 @@ async function collecting() {
       status: 'active',
       activatedAt: at,
       completedAt: null,
+      cancelledAt: null,
       createdBy: ada,
       createdAt: at,
       updatedAt: at,

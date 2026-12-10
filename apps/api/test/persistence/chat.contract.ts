@@ -80,6 +80,7 @@ export function chatContract(name: string, create: () => Promise<ChatHarness>): 
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

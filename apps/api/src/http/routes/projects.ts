@@ -51,10 +51,14 @@ const ProjectSchema = z
     status: z.enum(PROJECT_STATUSES).openapi({
       description:
         '`forming` while the creators agree on terms, `active` once an owner starts the work ' +
-        'under an agreement, `done` once an owner completes it (read-only from then on).',
+        'under an agreement, `done` once an owner completes it, and `cancelled` once a funded ' +
+        'project that will not ship is cancelled (#99). Done and cancelled projects are read-only.',
     }),
     activatedAt: z.iso.datetime().nullable().openapi({ description: 'When it became active.' }),
     completedAt: z.iso.datetime().nullable().openapi({ description: 'When it was completed.' }),
+    cancelledAt: z.iso.datetime().nullable().openapi({
+      description: 'When it was cancelled (#99): a funded project that will not ship.',
+    }),
     createdBy: z.uuid(),
     createdAt: z.iso.datetime(),
     updatedAt: z.iso.datetime(),
@@ -299,6 +303,7 @@ function toProject({ project, role }: ProjectView): z.infer<typeof ProjectSchema
     status: project.status,
     activatedAt: project.activatedAt?.toISOString() ?? null,
     completedAt: project.completedAt?.toISOString() ?? null,
+    cancelledAt: project.cancelledAt?.toISOString() ?? null,
     createdBy: project.createdBy,
     createdAt: project.createdAt.toISOString(),
     updatedAt: project.updatedAt.toISOString(),

@@ -72,15 +72,19 @@ export const campaigns = pgTable(
         or (${table.status} in ('draft', 'live') and ${table.collectUntil} is null)
         or ${table.status} in ('failed', 'cancelled')`,
     ),
+    // Someone cancels a campaign; Troupe alone (no one) when its project didn't ship in time (#99).
     check(
       'campaigns_ended_check',
       sql`(${table.status} in ('funded', 'failed', 'cancelled')) = (${table.endedAt} is not null)
-        and (${table.status} = 'cancelled') = (${table.endedBy} is not null)`,
+        and (${table.endedBy} is null or ${table.status} = 'cancelled')
+        and (${table.status} <> 'cancelled' or ${table.endedBy} is not null
+          or ${table.collectUntil} is not null)`,
     ),
+    // A campaign that collected settles: funded or failed, or cancelled with its project (#99).
     check(
       'campaigns_settled_check',
       sql`${table.settledAt} is null or (${table.collectUntil} is not null
-        and ${table.status} in ('funded', 'failed'))`,
+        and ${table.status} in ('funded', 'failed', 'cancelled'))`,
     ),
     check('campaigns_version_check', sql`${table.version} >= 1`),
     check('campaigns_updated_at_check', sql`${table.updatedAt} >= ${table.createdAt}`),
@@ -190,10 +194,13 @@ export const pledges = pgTable(
             and ${table.activatedAt} is not null)))`,
     ),
     // Charged at the deadline (#98): with the payment, once paid, and with why a charge failed.
+    // One released while charging (#99) keeps the payment Stripe cancelled.
     check(
       'pledges_charged_check',
-      sql`(${table.status} in ('charging', 'paid', 'payment_failed', 'dropped', 'refunded'))
-          = (${table.paymentIntentId} is not null)
+      sql`(${table.status} not in ('charging', 'paid', 'payment_failed', 'dropped', 'refunded')
+          or ${table.paymentIntentId} is not null)
+        and (${table.paymentIntentId} is null or ${table.status} in ('charging', 'paid',
+          'payment_failed', 'dropped', 'refunded', 'released'))
         and (${table.status} in ('paid', 'refunded')) = (${table.paidAt} is not null)
         and (${table.status} not in ('payment_failed', 'dropped') or ${table.chargeFailure} is not null)`,
     ),

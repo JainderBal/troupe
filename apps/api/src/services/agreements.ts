@@ -15,6 +15,7 @@ import type { IdGenerator } from '../ports/ids.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { Authz } from './authz.js';
+import type { CancelRequestLapser } from './cancel-request-lapser.js';
 import type { EventRecorder } from './events.js';
 import type { ApprovalSettler } from './submissions.js';
 
@@ -25,13 +26,16 @@ export interface AgreementRecorderDeps {
   readonly ids: IdGenerator;
   /** Work the checks held for a deliverable the old agreement lacked may now be approved (#35). */
   readonly approvals: ApprovalSettler;
+  /** A request to cancel the project asked the team before the new members joined it (#99). */
+  readonly cancelRequests: Pick<CancelRequestLapser, 'lapseOpen'>;
 }
 
 /**
  * Freezes accepted terms into the project's next agreement (#17). The terms service calls it in
  * the unit that accepts them, under the project's lock, so versions are numbered one at a time
  * and accepted terms always have their agreement. In the same unit (ADR 0012), every joining
- * member the agreement names becomes a member (#94): from then on they see the plan and the work.
+ * member the agreement names becomes a member (#94): from then on they see the plan and the work,
+ * and an open request to cancel the project, which asked the team without them, lapses (#99).
  * Then work open for review whose approvals were given, and which the checks held only for a
  * deliverable the agreement now has, is approved (#35).
  */
@@ -43,7 +47,7 @@ export class AgreementRecorder {
   }
 
   async record(proposal: TermsProposal, actor: EventActor, at: Date): Promise<Agreement> {
-    const { agreements, memberships, events, ids, approvals } = this.#deps;
+    const { agreements, memberships, events, ids, approvals, cancelRequests } = this.#deps;
     const previous = await agreements.current(proposal.projectId);
     const agreement = agreementFrom(proposal, previous, ids.next(), at);
     await agreements.insert(agreement);
@@ -63,7 +67,8 @@ export class AgreementRecorder {
     const current = (await memberships.list(agreement.projectId)).map(
       ({ membership }) => membership,
     );
-    for (const promoted of promotedBy(current, named)) {
+    const promotions = promotedBy(current, named);
+    for (const promoted of promotions) {
       await memberships.update(promoted);
       await events.record({
         type: 'member.joined',
@@ -76,6 +81,9 @@ export class AgreementRecorder {
           agreementId: agreement.id,
         },
       });
+    }
+    if (promotions.length > 0) {
+      await cancelRequests.lapseOpen(agreement.projectId, actor, 'member_joined');
     }
     await approvals.settle(agreement.projectId, actor);
     return agreement;

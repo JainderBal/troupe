@@ -21,6 +21,7 @@ export const projects = pgTable(
     status: text().$type<ProjectStatus>().notNull(),
     activatedAt: timestamp({ withTimezone: true }),
     completedAt: timestamp({ withTimezone: true }),
+    cancelledAt: timestamp({ withTimezone: true }),
     // The unlisted page (#90). The token is shared in the open, so it is kept as it is, unique.
     pageStatus: text().$type<PageStatus>().notNull().default('draft'),
     pageToken: text().unique('projects_page_token_key'),
@@ -34,13 +35,17 @@ export const projects = pgTable(
     version: versionColumn(),
   },
   (table) => [
-    check('projects_status_check', sql`${table.status} in ('forming', 'active', 'done')`),
-    // The lifecycle (#17): each status has exactly the timestamps of the steps that led to it.
+    check(
+      'projects_status_check',
+      sql`${table.status} in ('forming', 'active', 'done', 'cancelled')`,
+    ),
+    // The lifecycle (#17, #99): each status has exactly the timestamps of the steps that led to it.
     check(
       'projects_lifecycle_check',
-      sql`(${table.status} = 'forming' and ${table.activatedAt} is null and ${table.completedAt} is null)
-        or (${table.status} = 'active' and ${table.activatedAt} is not null and ${table.completedAt} is null)
-        or (${table.status} = 'done' and ${table.activatedAt} is not null and ${table.completedAt} is not null)`,
+      sql`(${table.status} = 'forming' and ${table.activatedAt} is null and ${table.completedAt} is null and ${table.cancelledAt} is null)
+        or (${table.status} = 'active' and ${table.activatedAt} is not null and ${table.completedAt} is null and ${table.cancelledAt} is null)
+        or (${table.status} = 'done' and ${table.activatedAt} is not null and ${table.completedAt} is not null and ${table.cancelledAt} is null)
+        or (${table.status} = 'cancelled' and ${table.activatedAt} is not null and ${table.completedAt} is null and ${table.cancelledAt} is not null)`,
     ),
     // The page (#90): a draft has no link yet; an open page has its token and when it was last
     // opened; a closed one also when it was closed.

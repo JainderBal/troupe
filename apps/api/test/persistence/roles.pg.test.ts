@@ -58,6 +58,7 @@ describe('roles in Postgres', () => {
       status: 'forming',
       activatedAt: null,
       completedAt: null,
+      cancelledAt: null,
       createdBy: userId,
       createdAt: at,
       updatedAt: at,

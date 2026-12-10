@@ -7,6 +7,7 @@ import type { AgreementRepository } from '../repositories/agreements.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
+import type { CancelRequestLapser } from './cancel-request-lapser.js';
 import type { EventRecorder } from './events.js';
 import type { ProjectView } from './projects.js';
 import type { ProposalCanceller } from './terms.js';
@@ -18,6 +19,7 @@ export interface LifecycleServiceDeps {
   readonly agreements: AgreementRepository;
   readonly authz: Authz;
   readonly proposals: ProposalCanceller;
+  readonly cancelRequests: Pick<CancelRequestLapser, 'lapseOpen'>;
   readonly events: EventRecorder;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -70,12 +72,13 @@ export class LifecycleService {
 
   /**
    * Ends the work: the project is done and read-only from now on. An open proposal can no longer
-   * be agreed, so it is cancelled.
+   * be agreed, so it is cancelled, and an open request to cancel the project lapses (#99).
    *
    * @throws InvalidState `project_forming` before it is active
    */
   async complete(actor: Actor, projectId: string): Promise<ProjectView> {
-    const { unitOfWork, authz, projects, proposals, events, clock, logger } = this.#deps;
+    const { unitOfWork, authz, projects, proposals, cancelRequests, events, clock, logger } =
+      this.#deps;
     const view = await unitOfWork.run(async () => {
       const { project, membership } = await authz.require(actor, projectId, 'project.complete', {
         forUpdate: true,
@@ -83,6 +86,7 @@ export class LifecycleService {
       const completed = transition(project, 'complete', clock.now());
       await projects.update(completed);
       await proposals.cancelOpen(projectId, actor, 'project_completed');
+      await cancelRequests.lapseOpen(projectId, actor, 'project_completed');
       await events.record({
         type: 'project.completed',
         projectId,

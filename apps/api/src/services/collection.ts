@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { type Campaign, isPledgeToken, type Pledge, pledgeNotFound } from '../domain/campaigns.js';
+import {
+  type Campaign,
+  isPledgeToken,
+  type Pledge,
+  pledgeNotFound,
+  type PledgeStatus,
+} from '../domain/campaigns.js';
 import {
   chargingPledge,
   closeDue,
@@ -13,6 +19,7 @@ import {
   refundableCents,
   refundDue,
   refundedPledge,
+  refundReason,
   releasedPledge,
   settledCampaign,
   settleDue,
@@ -76,6 +83,14 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+/**
+ * Why the pledges a cancelled campaign never charged ended: the team cancelled it, or its project
+ * (#99); or Troupe cancelled a project that didn't ship in time, which no one ends.
+ */
+function cancelledEnd(campaign: Pick<Campaign, 'endedBy'>): PledgeEnd {
+  return campaign.endedBy === null ? 'not_shipped' : 'cancelled';
+}
+
 /** How a payment Stripe has stands for its pledge; null while it hasn't ended. */
 function outcomeOf(payment: PaymentRecord): ChargeOutcome | null {
   switch (payment.status) {
@@ -125,8 +140,10 @@ export interface CollectionSweep {
  * with its saved card, one job each. A backer whose charge fails is emailed a new link to pay
  * through Checkout within a week. The campaign is funded once what it collected reaches its goal;
  * when the week is over the sweep settles it: unpaid pledges are dropped, and a campaign still short
- * of its goal fails after all, its paid pledges refunded, less Stripe's fee. Every Stripe call is
- * made outside a unit, with an idempotency key, and its answer written in one.
+ * of its goal fails after all, its paid pledges refunded, less Stripe's fee. A campaign cancelled
+ * with its project (#99) settles at once the same way: nothing more is charged, and every paid
+ * pledge is refunded. Every Stripe call is made outside a unit, with an idempotency key, and its
+ * answer written in one.
  */
 export class CollectionService {
   readonly #deps: CollectionServiceDeps;
@@ -305,8 +322,9 @@ export class CollectionService {
 
   /**
    * Writes how a pledge's charge ended, while the pledge is still charging with that payment:
-   * paid, which can fund the campaign, or failed, when the backer is emailed a new link to pay.
-   * A charge still waiting on its bank changes nothing.
+   * paid, which can fund the campaign, or failed, when the backer is emailed a new link to pay,
+   * unless the project was cancelled meanwhile (#99): then the pledge is let go. A charge still
+   * waiting on its bank changes nothing.
    */
   async #applyCharge(
     pledgeId: string,
@@ -329,6 +347,10 @@ export class CollectionService {
         await this.#paid(paidPledge(pledge, paymentIntentId, at), campaign, project, at);
         return 'paid';
       }
+      if (campaign.status === 'cancelled') {
+        await this.#end(releasedPledge(pledge, at), campaign, project, cancelledEnd(campaign));
+        return 'released';
+      }
       const { token, hash } = newSecretToken();
       const failed = failedPledge(pledge, outcome.code, hash, at);
       await pledges.update(failed);
@@ -343,7 +365,33 @@ export class CollectionService {
       return 'payment_failed';
     });
     if (status !== null) {
-      logger.info({ pledgeId, status }, status === 'paid' ? 'pledge paid' : 'pledge charge failed');
+      const what = {
+        paid: 'pledge paid',
+        released: 'pledge released',
+        payment_failed: 'pledge charge failed',
+      };
+      logger.info({ pledgeId, status }, what[status]);
+    }
+  }
+
+  /**
+   * Cancels the payment of a pledge that was charging when its project was cancelled (#99), so
+   * that it never charges, and lets the pledge go. A payment that charged first is paid, and then
+   * refunded; one still waiting on its bank is left for the bank to finish.
+   */
+  async #cancelCharge(pledge: Pledge): Promise<void> {
+    // A charging pledge has its payment: the table checks it.
+    const paymentIntentId = pledge.paymentIntentId!;
+    const status = await this.#payments().cancelPayment(
+      paymentIntentId,
+      `pledge:${pledge.id}:cancel`,
+    );
+    if (status === 'succeeded') {
+      await this.#applyCharge(pledge.id, paymentIntentId, { status: 'succeeded' });
+    } else if (status === 'canceled' || status === null) {
+      await this.#applyCharge(pledge.id, paymentIntentId, { status: 'failed', code: 'canceled' });
+    } else {
+      this.#deps.logger.info({ pledgeId: pledge.id, status }, 'pledge charge waiting on the bank');
     }
   }
 
@@ -362,7 +410,8 @@ export class CollectionService {
 
   /**
    * Keeps a pledge that was just paid, queues taking its card off, now unneeded, and funds the
-   * campaign if what it collected reaches its goal. In the caller's unit, with the campaign locked.
+   * campaign if what it collected reaches its goal. A payment that ended after its project was
+   * cancelled (#99) is queued to be refunded. In the caller's unit, with the campaign locked.
    */
   async #paid(pledge: Pledge, campaign: Campaign, project: Project, at: Date): Promise<void> {
     const { pledges, jobs } = this.#deps;
@@ -374,6 +423,11 @@ export class CollectionService {
     );
     await this.#email(pledge, campaign, project, pledgePaidEmail, {});
     await this.#recordPledge('pledge.paid', pledge, campaign, project, {});
+    if (refundDue(pledge, campaign)) {
+      const key = hourlyKey(REFUND_PLEDGE_QUEUE, pledge.id, at);
+      await jobs.enqueue(REFUND_PLEDGE_QUEUE, { pledgeId: pledge.id }, { key });
+      return;
+    }
     const totals = await pledges.totals(campaign.id);
     const funded = fundedCampaign(campaign, totals.collected.pledgedCents, at);
     if (funded !== null) {
@@ -526,11 +580,14 @@ export class CollectionService {
   }
 
   /**
-   * Settles a campaign once its week to pay is over. Payments still under way end first: a
-   * Checkout open to pay is expired, one paid counts, and a pledge never charged, as when Stripe
-   * was down, is charged now. Then, in one unit: unpaid pledges are dropped, their cards taken
-   * off; a campaign that collected its goal is funded, and one that didn't has failed, each of
-   * its paid pledges queued to be refunded. Safe to run twice.
+   * Settles a campaign once its week to pay is over, or at once when its project was cancelled
+   * (#99). Payments still under way end first: a Checkout open to pay is expired, one paid
+   * counts, and a pledge never charged, as when Stripe was down, is charged now; once the project
+   * is cancelled, nothing more is charged, and a payment not yet confirmed is cancelled instead.
+   * Then, in one unit: unpaid pledges are dropped, their cards taken off; a campaign that
+   * collected its goal is funded, and one that didn't has failed, each of its paid pledges queued
+   * to be refunded, as are a cancelled one's, whose pledges never charged are let go. Safe to run
+   * twice.
    *
    * @throws while a charge is still waiting on its bank, so that it runs again
    */
@@ -545,14 +602,18 @@ export class CollectionService {
       const ended = await payments.expireCheckoutSession(pledge.payCheckoutSessionId);
       if (ended === 'complete') await this.syncPayCheckout(pledge.payCheckoutSessionId);
     }
+    const cancelled = campaign.status === 'cancelled';
     for (const pledge of await pledges.listByStatus(campaignId, ['active', 'charging'])) {
-      await this.charge(pledge.id);
+      if (!cancelled) await this.charge(pledge.id);
+      else if (pledge.status === 'charging') await this.#cancelCharge(pledge);
     }
     const outcome = await unitOfWork.run(async () => {
       const current = await campaigns.get(campaignId, { forUpdate: true });
       const at = clock.now();
       if (current === null || !settleDue(current, at)) return null;
-      const charging = await pledges.listByStatus(campaignId, ['active', 'charging']);
+      const unended: PledgeStatus[] =
+        current.status === 'cancelled' ? ['charging'] : ['active', 'charging'];
+      const charging = await pledges.listByStatus(campaignId, unended);
       if (charging.length > 0) {
         throw new Error(
           `Campaign ${campaignId} has ${charging.length} pledges whose charge hasn't ended.`,
@@ -562,36 +623,41 @@ export class CollectionService {
       const settled = settledCampaign(current, totals.collected.pledgedCents, at);
       await campaigns.update(settled);
       const project = await this.#project(settled);
+      const reason = settled.status === 'cancelled' ? cancelledEnd(settled) : 'not_paid';
       const unpaid = await pledges.listByStatus(campaignId, ['payment_failed']);
       for (const pledge of unpaid) {
-        await this.#end(droppedPledge(pledge, at), settled, project, 'not_paid');
+        await this.#end(droppedPledge(pledge, at), settled, project, reason);
       }
-      if (settled.status === 'failed') {
+      const released =
+        settled.status === 'cancelled' ? await this.releaseActive(settled, reason, at) : 0;
+      if (settled.status === 'failed' || settled.status === 'cancelled') {
         const paid = await pledges.listByStatus(campaignId, ['paid']);
         for (const pledge of paid) {
           const key = hourlyKey(REFUND_PLEDGE_QUEUE, pledge.id, at);
           await jobs.enqueue(REFUND_PLEDGE_QUEUE, { pledgeId: pledge.id }, { key });
         }
+      }
+      if (settled.status === 'failed') {
         await this.#recordCampaign('campaign.failed', settled, project, {
           reason: 'not_collected',
           collectedCents: totals.collected.pledgedCents,
         });
-      } else if (current.status !== 'funded') {
+      } else if (current.status === 'collecting') {
         await this.#recordCampaign('campaign.funded', settled, project, {
           collectedCents: totals.collected.pledgedCents,
         });
       }
-      return { status: settled.status, dropped: unpaid.length };
+      return { status: settled.status, dropped: unpaid.length, released };
     });
     if (outcome !== null) logger.info({ campaignId, ...outcome }, 'campaign settled');
   }
 
   /**
-   * Refunds a paid pledge whose campaign failed after collecting: what the backer paid, less the
-   * share of it Stripe kept as its fee, less anything already given back. Troupe never pays
-   * Stripe's fees. The fee comes from the ledger's record of the payment (#39), so the refund waits
-   * until the ledger has it. Safe to run twice: the refund's key names its amount, and Stripe
-   * never gives back more than is left of a payment.
+   * Refunds a paid pledge whose campaign failed after collecting, or was cancelled with its project
+   * (#99): what the backer paid, less the share of it Stripe kept as its fee, less anything already
+   * given back. Troupe never pays Stripe's fees. The fee comes from the ledger's record of the
+   * payment (#39), so the refund waits until the ledger has it. Safe to run twice: the refund's key
+   * names its amount, and Stripe never gives back more than is left of a payment.
    *
    * @throws while the ledger hasn't recorded the payment's fee, so that it runs again
    */
@@ -634,12 +700,15 @@ export class CollectionService {
       const done = refundedPledge(current, refund, clock.now());
       await pledges.update(done);
       const project = await this.#project(campaign);
+      const reason = refundReason(campaign);
       await this.#email(done, campaign, project, pledgeRefundedEmail, {
+        reason,
         refunded: formatMoney(refund.amountCents, income.currency),
         fee: formatMoney(Math.max(0, income.amountCents - refund.amountCents), income.currency),
       });
       await this.#recordPledge('pledge.refunded', done, campaign, project, {
         refundedCents: refund.amountCents,
+        reason,
       });
       return done;
     });
@@ -649,9 +718,10 @@ export class CollectionService {
   }
 
   /**
-   * Releases every active pledge of a campaign that ended without charging them, at its deadline
-   * or because its owners cancelled it: each card is queued to be taken off, and each backer told
-   * nothing was charged. In the caller's unit, with the campaign locked. Returns how many.
+   * Releases every active pledge of a campaign that ended without charging them, at its deadline,
+   * because its owners cancelled it, or with its project (#99): each card is queued to be taken
+   * off, and each backer told nothing was charged. In the caller's unit, with the campaign locked.
+   * Returns how many.
    */
   async releaseActive(campaign: Campaign, reason: PledgeEnd, at: Date): Promise<number> {
     const active = await this.#deps.pledges.listByStatus(campaign.id, ['active']);

@@ -96,9 +96,16 @@ export interface Campaign {
   readonly collectUntil: Date | null;
   /** When it was funded, failed or cancelled; null while it can still be any of them. */
   readonly endedAt: Date | null;
-  /** The owner who cancelled it; null for any other ending. */
+  /**
+   * Who cancelled it: an owner while it was live, or the member whose approval cancelled its
+   * project (#99). Null for any other ending, the 90-day rule's included.
+   */
   readonly endedBy: string | null;
-  /** When the week to pay was over and settled: unpaid pledges dropped, the ending final. */
+  /**
+   * When it settled: once the week to pay was over, unpaid pledges dropped; or, once its project
+   * was cancelled (#99), every pledge let go or queued for its refund. A campaign cancelled with
+   * its project is unsettled again until then.
+   */
   readonly settledAt: Date | null;
   /** In the order backers see them. */
   readonly rewards: readonly Reward[];
@@ -292,9 +299,9 @@ export function sameDraft(campaign: Campaign, draft: CampaignDraft): boolean {
 export interface LaunchContext {
   readonly projectStatus: ProjectStatus;
   /** The agreement in force; null before the team has agreed terms. */
-  readonly agreement: Pick<Terms, 'currency' | 'sources'> | null;
+  readonly agreement: Pick<Terms, 'currency' | 'sources' | 'releaseDate'> | null;
   /** The terms proposal still open, if any, which mustn't be able to undo the launch's lock. */
-  readonly openTerms: Pick<Terms, 'currency' | 'sources'> | null;
+  readonly openTerms: Pick<Terms, 'currency' | 'sources' | 'releaseDate'> | null;
   readonly at: Date;
   readonly actorId: string;
 }
@@ -303,10 +310,12 @@ export interface LaunchContext {
  * The campaign, live. From now on its goal, deadline and rewards stay as they are; it takes the
  * agreement's currency, and counts its pledges under the source it names, or under the
  * agreement's only source paid through Troupe when it names none. Its deadline is 1 to 60 days
- * away.
+ * away, and the agreement has a release date (#99): backers back a project to be released, and
+ * are refunded if it hasn't shipped 90 days after.
  *
  * @throws InvalidState `campaign_live`, `project_not_active`, `backing_not_agreed`,
- *   `backing_source_unclear`, `deadline_too_soon`, `deadline_too_late` or `open_terms_conflict`
+ *   `backing_source_unclear`, `release_date_missing`, `deadline_too_soon`, `deadline_too_late`
+ *   or `open_terms_conflict`
  */
 export function launchCampaign(campaign: Campaign, context: LaunchContext): Campaign {
   if (campaign.status !== 'draft') {
@@ -320,6 +329,13 @@ export function launchCampaign(campaign: Campaign, context: LaunchContext): Camp
   }
   const { agreement } = context;
   const source = backingSource(agreement, campaign.sourceKey);
+  // `backingSource` found a source, so there is an agreement.
+  if (agreement!.releaseDate === null) {
+    throw new InvalidState(
+      'release_date_missing',
+      'Backers back a project to be released: agree a release date in the terms first.',
+    );
+  }
   const remaining = campaign.deadline.getTime() - context.at.getTime();
   if (remaining < MIN_CAMPAIGN_MS) {
     throw new InvalidState(
@@ -333,14 +349,13 @@ export function launchCampaign(campaign: Campaign, context: LaunchContext): Camp
       'A campaign runs for at most 60 days. Move the deadline sooner, then launch.',
     );
   }
-  // `backingSource` found a source, so there is an agreement.
   const currency = agreement!.currency;
-  const lock: TermsLock = { currency, sourceKey: source.key };
+  const lock: TermsLock = { currency, sourceKey: source.key, releaseDate: true };
   if (context.openTerms !== null && lockBreaks(context.openTerms, lock).length > 0) {
     throw new InvalidState(
       'open_terms_conflict',
-      'The terms proposal still open changes the currency, or the source backing counts under. ' +
-        'Settle it first, then launch.',
+      'The terms proposal still open changes the currency or the source backing counts under, ' +
+        'or drops the release date. Settle it first, then launch.',
     );
   }
   return {
@@ -388,10 +403,17 @@ function backingSource(
   return paid[0]!;
 }
 
-/** What a launched campaign holds the terms to (#40): its currency and its source. */
+/**
+ * What a launched campaign holds the terms to (#40): its currency and its source, and while it
+ * holds backers' money or may yet, a release date (#99).
+ */
 export function campaignLock(campaign: Campaign | null): TermsLock | null {
   if (campaign === null || campaign.currency === null || campaign.sourceKey === null) return null;
-  return { currency: campaign.currency, sourceKey: campaign.sourceKey };
+  return {
+    currency: campaign.currency,
+    sourceKey: campaign.sourceKey,
+    releaseDate: ['live', 'collecting', 'funded'].includes(campaign.status),
+  };
 }
 
 export const PLEDGE_STATUSES = [
@@ -476,7 +498,8 @@ const PLEDGE_TRANSITIONS: Readonly<
   expired: {},
   cancelled: {},
   released: {},
-  charging: { succeed: 'paid', fail: 'payment_failed' },
+  // A payment never confirmed is let go when its project is cancelled (#99).
+  charging: { succeed: 'paid', fail: 'payment_failed', release: 'released' },
   paid: { refund: 'refunded' },
   // The backer pays through Checkout after all, or the week ends.
   payment_failed: { succeed: 'paid', drop: 'dropped' },

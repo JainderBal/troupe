@@ -28,7 +28,6 @@ import {
   UPLOAD_URL_TTL_MS,
   type UploadInput,
 } from '../domain/assets.js';
-import { InvalidState } from '../domain/errors.js';
 import type { EventPayload } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
 import { MAX_MEMBERS, projectFull } from '../domain/invitations.js';
@@ -39,7 +38,7 @@ import {
   slotsLeft,
 } from '../domain/memberships.js';
 import { type Page, pageRequest, timeCursor, timePosition, toPage } from '../domain/pagination.js';
-import type { Project } from '../domain/projects.js';
+import { type Project, projectEnded, projectEndedError } from '../domain/projects.js';
 import { isPageToken, pageNotFound } from '../domain/public-pages.js';
 import { type Role, withStatus } from '../domain/roles.js';
 import type { Actor, User } from '../domain/users.js';
@@ -264,7 +263,7 @@ export class ApplicationService {
    *   application to the project
    * @throws Validation `application_invalid`
    * @throws Quota `too_many_applications`
-   * @throws InvalidState `project_done`
+   * @throws InvalidState `project_done` or `project_cancelled`
    */
   async apply(
     actor: Actor,
@@ -620,15 +619,14 @@ export class ApplicationService {
   }
 
   /**
-   * Refuses someone who can't apply to the project: a current member, or anyone once it is done.
+   * Refuses someone who can't apply to the project: a current member, or anyone once it is done or
+   * cancelled.
    *
    * @throws Conflict `already_member`
-   * @throws InvalidState `project_done`
+   * @throws InvalidState `project_done` or `project_cancelled`
    */
   async #assertMayApplyTo(project: Project, actor: Actor): Promise<void> {
-    if (project.status === 'done') {
-      throw new InvalidState('project_done', 'This project is done, so it no longer changes.');
-    }
+    if (projectEnded(project.status)) throw projectEndedError(project.status);
     if ((await this.#deps.memberships.get(project.id, actor.userId)) !== null) {
       throw alreadyMember();
     }

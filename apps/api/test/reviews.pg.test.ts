@@ -135,6 +135,7 @@ async function reviewing(required: number) {
     status: 'active',
     activatedAt: at,
     completedAt: null,
+    cancelledAt: null,
     createdBy: ada.userId,
     createdAt: at,
     updatedAt: at,

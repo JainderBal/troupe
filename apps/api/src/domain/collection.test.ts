@@ -16,9 +16,12 @@ import {
   payCheckoutExpiresAt,
   payingPledge,
   paidPledge,
+  projectCancelledCampaign,
   refundableCents,
   refundDue,
   refundedPledge,
+  refundReason,
+  refundsOwedOf,
   releasedPledge,
   settledCampaign,
   settleDue,
@@ -206,6 +209,90 @@ describe('cancelling a campaign', () => {
     expect(code(() => cancelledCampaign(campaign({ status: 'draft' }), ada, after(-DAY)))).toBe(
       'campaign_not_live',
     );
+  });
+});
+
+describe('cancelling a campaign with its project (#99)', () => {
+  const at = after(40 * DAY);
+  const funded = { ...collecting, status: 'funded' as const, endedAt: after(DAY) };
+
+  it('cancels a campaign that collected, saying who approved last, or nobody for the rule', () => {
+    expect(projectCancelledCampaign(funded, ada, at)).toEqual({
+      ...funded,
+      status: 'cancelled',
+      endedAt: at,
+      endedBy: ada,
+      version: 4,
+      updatedAt: at,
+    });
+    expect(projectCancelledCampaign(collecting, null, at)).toMatchObject({
+      status: 'cancelled',
+      endedBy: null,
+      collectUntil,
+    });
+  });
+
+  it('unsettles it, so that it settles again as cancelled, whatever it settled as before', () => {
+    const settled = { ...funded, settledAt: collectUntil };
+    const cancelled = projectCancelledCampaign(settled, null, at);
+    expect(cancelled).toMatchObject({ status: 'cancelled', settledAt: null });
+    expect(settleDue(cancelled, at)).toBe(true);
+  });
+
+  it('cancels nothing that did not collect', () => {
+    for (const status of ['draft', 'live', 'failed', 'cancelled'] as const) {
+      expect(code(() => projectCancelledCampaign(campaign({ status }), ada, at))).toBe(
+        'campaign_not_collected',
+      );
+    }
+  });
+
+  it('settles at once, as cancelled, and refunds every paid pledge', () => {
+    const cancelled = projectCancelledCampaign(funded, ada, at);
+    expect(settleDue(cancelled, at)).toBe(true);
+    expect(settledCampaign(cancelled, 10_000, at)).toMatchObject({
+      status: 'cancelled',
+      settledAt: at,
+      endedBy: ada,
+    });
+    expect(settleDue({ ...cancelled, settledAt: at }, at)).toBe(false);
+    // A live campaign an owner cancelled never collected: nothing to settle.
+    expect(settleDue(cancelledCampaign(campaign(), ada, after(-DAY)), at)).toBe(false);
+    expect(refundDue(pledge({ status: 'paid' }), cancelled)).toBe(true);
+    expect(refundDue(pledge({ status: 'payment_failed' }), cancelled)).toBe(false);
+  });
+
+  it('says why a backer is refunded', () => {
+    expect(refundReason({ ...collecting, status: 'failed' })).toBe('not_collected');
+    expect(refundReason(projectCancelledCampaign(funded, ada, at))).toBe('cancelled');
+    expect(refundReason(projectCancelledCampaign(funded, null, at))).toBe('not_shipped');
+  });
+
+  it('opens no Checkout to pay a pledge once the project is cancelled', () => {
+    const cancelled = projectCancelledCampaign(collecting, ada, after(DAY));
+    expect(
+      code(() => payCheckoutExpiresAt(pledge({ status: 'payment_failed' }), cancelled, after(DAY))),
+    ).toBe('pledge_not_payable');
+  });
+});
+
+describe('the refunds a project owes (#99)', () => {
+  const settled = { amountCents: 2_500, refundedCents: 0, grossCents: 2_500, feeCents: 103 };
+
+  it("adds up what each refund gives back, by currency, or what was paid while the fee isn't known", () => {
+    expect(
+      refundsOwedOf([
+        { currency: 'usd', amountCents: 2_500, payment: settled },
+        { currency: 'eur', amountCents: 1_000, payment: null },
+        { currency: 'usd', amountCents: 1_000, payment: null },
+        // Given back in full already: nothing owed.
+        { currency: 'usd', amountCents: 2_500, payment: { ...settled, refundedCents: 2_397 } },
+      ]),
+    ).toEqual([
+      { currency: 'eur', cents: 1_000, backers: 1 },
+      { currency: 'usd', cents: 3_397, backers: 2 },
+    ]);
+    expect(refundsOwedOf([])).toEqual([]);
   });
 });
 
@@ -411,6 +498,18 @@ describe('a pledge as its campaign collects', () => {
     );
     expect(() => droppedPledge(pledge({ status: 'paid' }), at)).toThrow("can't drop");
     expect(() => refundedPledge(pledge(), { id: null, amountCents: 0 }, at)).toThrow();
-    expect(() => releasedPledge(pledge({ status: 'charging' }), at)).toThrow();
+    expect(() => releasedPledge(pledge({ status: 'paid' }), at)).toThrow();
+  });
+
+  it('lets a charging pledge go once its project is cancelled, and keeps its payment (#99)', () => {
+    const charging = pledge({ status: 'charging', paymentIntentId: 'pi_test1' });
+    const later = after(DAY);
+    expect(releasedPledge(charging, later)).toMatchObject({
+      status: 'released',
+      paymentIntentId: 'pi_test1',
+      paidAt: null,
+      endedAt: later,
+      updatedAt: later,
+    });
   });
 });

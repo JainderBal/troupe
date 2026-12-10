@@ -69,6 +69,7 @@ export function projectContract(name: string, create: () => Promise<ProjectHarne
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

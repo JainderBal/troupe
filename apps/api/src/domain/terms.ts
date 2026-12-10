@@ -199,15 +199,18 @@ export interface TermsRules {
 /**
  * What a launched campaign (#97) holds every later version of the terms to: backers pledged in
  * its currency, and its pledges count under its source, which stays one paid through Troupe.
+ * While it holds backers' money, or may yet, the terms keep a release date (#99), which the
+ * 90-day rule counts from.
  */
 export interface TermsLock {
   readonly currency: Currency;
   readonly sourceKey: string;
+  readonly releaseDate: boolean;
 }
 
 /** The ways terms break a lock, as field errors: none when they keep to it. */
 export function lockBreaks(
-  terms: Pick<Terms, 'currency' | 'sources'>,
+  terms: Pick<Terms, 'currency' | 'sources' | 'releaseDate'>,
   lock: TermsLock,
 ): FieldError[] {
   const errors: FieldError[] = [];
@@ -226,6 +229,15 @@ export function lockBreaks(
       message:
         'The campaign counts its pledges under one of the sources paid through Troupe, so the ' +
         'terms keep it, paid through Troupe.',
+    });
+  }
+  if (lock.releaseDate && terms.releaseDate === null) {
+    errors.push({
+      path: 'releaseDate',
+      code: 'release_date_locked',
+      message:
+        'Backers were promised a release date, and are refunded if the project has not shipped ' +
+        '90 days after it, so the terms keep one.',
     });
   }
   return errors;
@@ -295,7 +307,7 @@ export function parseTerms(input: TermsInput, rules: TermsRules): Terms {
   if (rules.lock !== undefined && rules.lock !== null) {
     // A currency that isn't supported has its own error already.
     const currencyChecked = !errors.some(({ path }) => path === 'currency');
-    for (const error of lockBreaks({ currency, sources }, rules.lock)) {
+    for (const error of lockBreaks({ currency, sources, releaseDate }, rules.lock)) {
       if (error.path !== 'currency' || currencyChecked) errors.push(error);
     }
   }

@@ -5,11 +5,14 @@ import {
   applicationReceivedEmail,
   assignmentEmail,
   campaignEndedEmail,
+  cancelRequestedEmail,
   changesRequestedEmail,
   mentionEmail,
   payoutAccountNeededEmail,
+  projectCancelledEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
+  shipByWarningEmail,
   submissionApprovedEmail,
   suggestionEmail,
   termsWaitingEmail,
@@ -272,6 +275,56 @@ describe('notification emails', () => {
     expect(cancelled.subject).toBe('Ada <Lovelace> cancelled the campaign for Spring & Summer');
     expect(cancelled.html).toContain(
       '<p>Ada &lt;Lovelace&gt; cancelled the campaign for &quot;Spring &amp; Summer&quot; on Troupe.',
+    );
+  });
+
+  it('asks everyone yet to approve about a request to cancel the project (#99)', () => {
+    const asked = renderEmail(cancelRequestedEmail, common);
+    expect(asked.subject).toBe('Ada <Lovelace> asked to cancel Spring & Summer');
+    expect(asked.text).toContain(
+      'Ada <Lovelace> asked to cancel "Spring & Summer" on Troupe and refund its backers. It is ' +
+        'cancelled only if everyone who works in it approves, and one decline ends the request.',
+    );
+    expect(asked.text).toContain('\nhttps://app.troupe.test/notifications\n');
+    expect(asked.html).toContain(
+      '<p>Ada &lt;Lovelace&gt; asked to cancel <strong>Spring &amp; Summer</strong> on Troupe',
+    );
+  });
+
+  it('tells everyone in the project it was cancelled, by its members or by the 90-day rule (#99)', () => {
+    const byMembers = renderEmail(projectCancelledEmail, { ...common, by: 'members' });
+    expect(byMembers.subject).toBe('Spring & Summer was cancelled');
+    expect(byMembers.text).toContain(
+      'Everyone who works on "Spring & Summer" approved cancelling it on Troupe. Every backer ' +
+        'who paid is refunded what they paid, less the fee Stripe kept, and no one is charged again.',
+    );
+    expect(byMembers.text).toContain('\nhttps://app.troupe.test/notifications\n');
+    expect(byMembers.text).not.toContain('Lovelace');
+
+    const byRule = renderEmail(projectCancelledEmail, { ...common, by: 'ship_by_rule' });
+    expect(byRule.text).toContain(
+      `"Spring & Summer" didn't ship within 90 days of its release date, so Troupe cancelled it.`,
+    );
+    expect(byRule.html).toContain(
+      '<p>&quot;Spring &amp; Summer&quot; didn&#39;t ship within 90 days of its release date',
+    );
+  });
+
+  it('warns everyone in a funded project of the day Troupe cancels it unless it ships (#99)', () => {
+    const warned = renderEmail(shipByWarningEmail, {
+      ...common,
+      shipBy: '2027-08-30',
+      cancelOn: '2027-09-04',
+    });
+    expect(warned.subject).toBe('Spring & Summer is cancelled on 2027-09-04 unless it ships');
+    expect(warned.text).toContain(
+      'Backers funded "Spring & Summer" on Troupe, which ships by 2027-08-30, 90 days after its ' +
+        'release date. Unless it ships, Troupe cancels it on 2027-09-04 and refunds every backer.',
+    );
+    expect(warned.text).toContain('agree a later release date in new terms');
+    expect(warned.text).not.toContain('Lovelace');
+    expect(warned.html).toContain(
+      '<p>Backers funded <strong>Spring &amp; Summer</strong> on Troupe, which ships by 2027-08-30',
     );
   });
 });

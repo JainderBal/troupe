@@ -65,6 +65,7 @@ export function activityContract(name: string, create: () => Promise<ActivityHar
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

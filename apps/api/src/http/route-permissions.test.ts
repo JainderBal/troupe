@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { paymentMetadata } from '../domain/ledger.js';
+import { openCancelRequest } from '../testing/cancel-requests.js';
 import { createTestApp } from '../testing/http.js';
 import { signedInAs } from '../testing/identity.js';
 import { addMember } from '../testing/projects.js';
@@ -46,6 +47,8 @@ interface Ids {
   readonly submissionId: string;
   /** A payment into the project, recorded from Stripe (#39). */
   readonly incomeId: string;
+  /** Ada's open request to cancel the project (#99). */
+  readonly cancelRequestId: string;
 }
 
 interface Expectation {
@@ -365,6 +368,24 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'PUT /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
   'POST /api/v1/projects/{projectId}/campaign/launch': { access: 'owner' },
   'POST /api/v1/projects/{projectId}/campaign/cancel': { access: 'owner' },
+  'GET /api/v1/projects/{projectId}/cancel-request': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/cancel-request': {
+    access: 'owner',
+    body: () => ({ reason: 'We stopped.' }),
+  },
+  'POST /api/v1/projects/{projectId}/cancel-request/approve': {
+    access: 'member',
+    body: (ids) => ({ requestId: ids.cancelRequestId }),
+  },
+  'POST /api/v1/projects/{projectId}/cancel-request/decline': {
+    access: 'member',
+    body: (ids) => ({ requestId: ids.cancelRequestId }),
+  },
+  // Only whoever asked withdraws: Ada, an owner, here.
+  'POST /api/v1/projects/{projectId}/cancel-request/withdraw': {
+    access: 'owner',
+    body: (ids) => ({ requestId: ids.cancelRequestId }),
+  },
   'POST /api/v1/public/pages/{token}/pledges': {
     access: 'public',
     body: () => ({ email: 'backer@example.com', amountCents: 2_500 }),
@@ -439,6 +460,7 @@ function request(
     reviewTaskId: PARAMETER,
     submissionId: PARAMETER,
     incomeId: PARAMETER,
+    cancelRequestId: PARAMETER,
   },
 ): Request {
   const path = operation.path
@@ -583,7 +605,8 @@ describe('route permissions', () => {
  * Grace's Claude Code proposed a task for each caller, and Ada opened a role and the project's
  * page, through which Margaret applied for the role with a file. Ada and Grace each have a task to
  * hand in, and handed in the work of another (Grace's also stand for Linus's). A backer paid into
- * the project through Stripe, and Ada drafted its campaign. Linus is not in it.
+ * the project through Stripe, Ada drafted its campaign, and asked to cancel the project (#99),
+ * which completing it lapses. Linus is not in it.
  */
 async function matrixProject(operation: Operation) {
   const { app, projects } = createTestApp();
@@ -721,6 +744,7 @@ async function matrixProject(operation: Operation) {
   if (recorded.kind === 'skipped') throw new Error(`The payment was skipped: ${recorded.reason}`);
   const incomeId = recorded.income.id;
   expect((await call('ada', 'POST', 'campaign', CAMPAIGN)).status).toBe(201);
+  const { id: cancelRequestId } = await openCancelRequest(projects, projectId, ada);
   const send = (name: string) => {
     const owner = name === 'alan' ? 'linus' : name;
     return app.request(
@@ -738,6 +762,7 @@ async function matrixProject(operation: Operation) {
         fileId,
         ...reviewIds.get(owner)!,
         incomeId,
+        cancelRequestId,
       }),
     );
   };

@@ -65,6 +65,8 @@ export interface LedgerRepository {
   ofIncome(incomeId: string): Promise<LedgerEntry[]>;
   /** What the project holds: the sum of its entries in each currency, by currency. */
   holdings(projectId: string): Promise<Holding[]>;
+  /** Whether the project paid anyone out (#40): its ledger has a transfer. */
+  paidOut(projectId: string): Promise<boolean>;
 }
 
 /** Reconciliations, kept as the record of each comparison with Stripe (#39). */

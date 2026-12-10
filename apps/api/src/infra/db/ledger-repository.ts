@@ -211,6 +211,16 @@ export class PostgresLedgerRepository implements LedgerRepository {
       .orderBy(asc(ledgerEntries.currency));
     return rows.map(({ currency, cents }) => ({ currency, cents: Number(cents) }));
   }
+
+  async paidOut(projectId: string): Promise<boolean> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ id: ledgerEntries.id })
+      .from(ledgerEntries)
+      .where(and(eq(ledgerEntries.projectId, projectId), eq(ledgerEntries.kind, 'transfer')))
+      .limit(1);
+    return row !== undefined;
+  }
 }
 
 /** Reconciliations in Postgres. */

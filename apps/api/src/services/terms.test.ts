@@ -8,7 +8,12 @@ import type { OutboxEvent } from '../repositories/outbox.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
-import { BACKING_SOURCE, campaignInput, launchCampaign } from '../testing/campaigns.js';
+import {
+  BACKING_SOURCE,
+  campaignInput,
+  launchCampaign,
+  RELEASE_DATE,
+} from '../testing/campaigns.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import type { ProposeInput } from './terms.js';
@@ -467,11 +472,12 @@ describe('TermsService', () => {
       });
     });
 
-    it("holds new terms to a launched campaign's currency and its source (#97)", async () => {
+    it("holds new terms to a launched campaign's currency, its source and a release date (#97, #99)", async () => {
       const first = await memory.terms.propose(ada, project.id, {
         deliverables: [],
         split: split([ada, 5_000], [grace, 5_000]),
         sources: [BACKING_SOURCE],
+        releaseDate: RELEASE_DATE,
       });
       await memory.terms.accept(grace, project.id, first.version);
       await memory.lifecycle.activate(ada, project.id);
@@ -491,16 +497,18 @@ describe('TermsService', () => {
       expect((broken as Validation).fieldErrors.map(({ path, code }) => [path, code])).toEqual([
         ['currency', 'currency_locked'],
         ['sources', 'source_locked'],
+        ['releaseDate', 'release_date_locked'],
       ]);
-      // Keeping both, the rest may change.
+      // Keeping all three, the rest may change: the release date too.
       expect(
         await memory.terms.propose(grace, project.id, {
           basedOnVersion: first.version,
           deliverables: [],
           split: split([ada, 6_000], [grace, 4_000]),
           sources: [{ key: backing!.key, label: 'Backers', kind: 'through_troupe' }],
+          releaseDate: '2027-07-01',
         }),
-      ).toMatchObject({ version: 2, currency: 'usd' });
+      ).toMatchObject({ version: 2, currency: 'usd', releaseDate: '2027-07-01' });
     });
 
     it('keeps the draft from people outside the project', async () => {

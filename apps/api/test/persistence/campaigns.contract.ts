@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Campaign, Pledge, Reward } from '../../src/domain/campaigns.js';
+import type { Income } from '../../src/domain/ledger.js';
 import type { CampaignRepository } from '../../src/repositories/campaigns.js';
+import type { IncomeRepository } from '../../src/repositories/ledger.js';
 import type { PledgeRepository } from '../../src/repositories/pledges.js';
 import type { ProjectRepository } from '../../src/repositories/projects.js';
 import { UnitOfWorkRequiredError, type UnitOfWork } from '../../src/repositories/unit-of-work.js';
@@ -11,6 +13,8 @@ export interface CampaignHarness {
   readonly campaigns: CampaignRepository;
   readonly pledges: PledgeRepository;
   readonly unitOfWork: UnitOfWork;
+  /** For the payments of paid pledges, which refunds owed read (#99). */
+  readonly income: IncomeRepository;
   /** For the projects campaigns belong to, and the people who make them. */
   readonly projects: ProjectRepository;
   readonly users: UserRepository;
@@ -51,7 +55,7 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
       return userId;
     }
 
-    async function project(): Promise<string> {
+    async function project(status: 'active' | 'done' = 'active'): Promise<string> {
       const projectId = nextId();
       await run(() =>
         harness.projects.insert({
@@ -65,9 +69,10 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
           pageOpenedAt: null,
           pageClosedAt: null,
           timezone: 'UTC',
-          status: 'active',
+          status,
           activatedAt: at,
-          completedAt: null,
+          completedAt: status === 'done' ? at : null,
+          cancelledAt: null,
           createdBy: owner,
           createdAt: at,
           updatedAt: at,
@@ -125,8 +130,11 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
     }
 
     /** A live campaign of a new project, with these rewards. */
-    async function launched(rewards: readonly Reward[] = []): Promise<Campaign> {
-      const made = draft(await project(), rewards);
+    async function launched(
+      rewards: readonly Reward[] = [],
+      projectId?: string,
+    ): Promise<Campaign> {
+      const made = draft(projectId ?? (await project()), rewards);
       await run(() => harness.campaigns.insert(made));
       await run(() => harness.campaigns.update(live(made)));
       return live(made);
@@ -257,6 +265,42 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
       await run(async () => {
         for (const one of kept) await harness.pledges.insert(one);
       });
+    }
+
+    /** The ledger's record of a paid pledge's payment: Stripe kept $1.03 of $25.00. */
+    async function recorded(campaign: Campaign, kept: Pledge, changes: Partial<Income> = {}) {
+      const n = kept.checkoutSessionId.slice('cs_test'.length);
+      await run(() =>
+        harness.income.insert({
+          id: nextId(),
+          projectId: campaign.projectId,
+          kind: 'pledge',
+          sourceKey: 'backing',
+          originId: kept.id,
+          refCode: null,
+          paymentIntentId: kept.paymentIntentId!,
+          chargeId: `ch_test${n}`,
+          amountCents: kept.amountCents,
+          currency: 'usd',
+          settlement: {
+            balanceTransactionId: `txn_test${n}`,
+            grossCents: kept.amountCents,
+            feeCents: 103,
+            netCents: kept.amountCents - 103,
+            currency: 'usd',
+          },
+          refundedCents: 0,
+          disputeStatus: null,
+          status: 'recorded',
+          agreementVersion: 1,
+          payerEmail: null,
+          payerCountry: null,
+          paidAt: minutes(31),
+          recordedAt: minutes(32),
+          updatedAt: minutes(32),
+          ...changes,
+        }),
+      );
     }
 
     beforeEach(async () => {
@@ -525,6 +569,78 @@ export function campaignContract(name: string, create: () => Promise<CampaignHar
       expect(await harness.campaigns.settleDue(over, 1)).toEqual([collecting.id]);
       await moved(funded, { settledAt: over });
       expect(await harness.campaigns.settleDue(over, 10)).toEqual([collecting.id]);
+    });
+
+    it('settles a campaign cancelled with its project (#99) at once, until settled', async () => {
+      const cancelled = await ended('funded', {
+        status: 'cancelled',
+        endedAt: minutes(90),
+        endedBy: owner,
+      });
+      // An owner's cancel of a live campaign never collected: nothing to settle.
+      await moved(await launched(), { status: 'cancelled', endedAt: minutes(30), endedBy: owner });
+
+      expect(await harness.campaigns.settleDue(minutes(91), 10)).toEqual([cancelled.id]);
+      await moved(cancelled, { settledAt: minutes(91) });
+      expect(await harness.campaigns.settleDue(minutes(92), 10)).toEqual([]);
+      expect(await harness.campaigns.get(cancelled.id)).toMatchObject({
+        status: 'cancelled',
+        settledAt: minutes(91),
+      });
+    });
+
+    it('finds the active projects whose campaign is funded, by id, a page at a time (#99)', async () => {
+      const first = await ended('funded');
+      const second = await ended('funded');
+      const third = await ended('funded');
+      // Not funded, or in a project that is done.
+      await ended('collecting');
+      await ended('failed', { settledAt: collectUntil });
+      await launched();
+      const done = await project('done');
+      await moved(await launched([], done), { status: 'funded', collectUntil, endedAt: deadline });
+
+      const ids = [first, second, third].map(({ projectId }) => projectId).sort();
+      expect(await harness.campaigns.fundedActiveProjects(null, 10)).toEqual(ids);
+      expect(await harness.campaigns.fundedActiveProjects(null, 2)).toEqual(ids.slice(0, 2));
+      expect(await harness.campaigns.fundedActiveProjects(ids[1]!, 2)).toEqual(ids.slice(2));
+    });
+
+    it('finds the paid pledges a project owes a refund, with their payments as recorded (#99)', async () => {
+      const failedOne = await ended('failed', { settledAt: collectUntil });
+      const recordedPaid = paid(saved(pledge(failedOne)));
+      const unrecorded = paid(saved(pledge(failedOne)));
+      const disputed = paid(saved(pledge(failedOne)));
+      const done = refunded(saved(pledge(failedOne)));
+      await keep(recordedPaid, unrecorded, disputed, done);
+      await recorded(failedOne, recordedPaid, { refundedCents: 100 });
+      await recorded(failedOne, disputed, { disputeStatus: 'needs_response' });
+      const cancelled = await ended('funded', {
+        status: 'cancelled',
+        endedAt: minutes(90),
+        endedBy: owner,
+      });
+      const backer = paid(saved(pledge(cancelled)));
+      const collecting = await ended('collecting');
+      await keep(backer, paid(saved(pledge(collecting))));
+
+      expect(await harness.pledges.owedRefunds(failedOne.projectId)).toEqual(
+        [
+          {
+            id: recordedPaid.id,
+            currency: 'usd',
+            amountCents: 2_500,
+            payment: { amountCents: 2_500, refundedCents: 100, grossCents: 2_500, feeCents: 103 },
+          },
+          { id: unrecorded.id, currency: 'usd', amountCents: 2_500, payment: null },
+        ]
+          .sort((a, b) => (a.id < b.id ? -1 : 1))
+          .map(({ id: _id, ...owed }) => owed),
+      );
+      expect(await harness.pledges.owedRefunds(cancelled.projectId)).toEqual([
+        { currency: 'usd', amountCents: 2_500, payment: null },
+      ]);
+      expect(await harness.pledges.owedRefunds(collecting.projectId)).toEqual([]);
     });
 
     it('keeps how a campaign ended, and locks it by id', async () => {

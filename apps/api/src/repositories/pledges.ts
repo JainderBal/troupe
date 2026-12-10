@@ -1,4 +1,5 @@
 import type { Pledge, PledgeStatus, PledgeTotals } from '../domain/campaigns.js';
+import type { OwedRefund } from '../domain/collection.js';
 
 /** A pledge whose collection a job should finish (#98): charge it, or refund it. */
 export interface UnfinishedPledge {
@@ -19,9 +20,16 @@ export interface PledgeRepository {
   /**
    * Pledges whose collection isn't finished (#98), the oldest first, at most `limit`: those still
    * to charge (active or charging) in a campaign that collects or is funded, and paid ones in a
-   * campaign that failed after collecting, which are due their refund.
+   * campaign that failed after collecting, or was cancelled with its project (#99), which are due
+   * their refund.
    */
   unfinished(limit: number): Promise<UnfinishedPledge[]>;
+  /**
+   * The project's paid pledges still due their refund (#99), each with its payment as the ledger
+   * recorded it, by pledge id: their campaign failed after collecting, or was cancelled with the
+   * project. A pledge whose payment is disputed is left out: the backer's bank settles it.
+   */
+  owedRefunds(projectId: string): Promise<OwedRefund[]>;
   /** The pledge a payment-mode Checkout is for; null for none. With `forUpdate`, locks it. */
   byPayCheckoutSession(
     sessionId: string,

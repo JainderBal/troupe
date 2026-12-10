@@ -166,6 +166,12 @@ export class MemoryLedgerRepository implements LedgerRepository {
       ...holdingsOf(this.#rows.all().filter((row) => row.projectId === projectId)),
     ]);
   }
+
+  paidOut(projectId: string): Promise<boolean> {
+    return Promise.resolve(
+      this.#rows.all().some((row) => row.projectId === projectId && row.kind === 'transfer'),
+    );
+  }
 }
 
 /** Reconciliations in the memory store. */

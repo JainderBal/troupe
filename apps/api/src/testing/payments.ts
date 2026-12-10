@@ -72,7 +72,10 @@ interface FakeCharge {
 /** A payment that charges a saved card (#98), as the fake keeps it before and after it charges. */
 export interface FakeOffSessionPayment extends NewOffSessionPayment {
   readonly id: string;
-  /** `requires_confirmation`, then `succeeded`, `processing` or `requires_payment_method`. */
+  /**
+   * `requires_confirmation`, then `succeeded`, `processing` or `requires_payment_method`; or
+   * `canceled` (#99).
+   */
   readonly status: string;
   readonly failureCode: string | null;
 }
@@ -160,6 +163,11 @@ export class FakePayments implements Payments {
    * says it is declined, wants its owner, or waits on the bank.
    */
   readonly cardOutcomes = new Map<string, ChargeOutcome>();
+  /**
+   * Cards whose payments Stripe makes, then fails to confirm, as when it goes down in between: the
+   * pledge stays charging, with a payment that can still be cancelled (#99).
+   */
+  readonly unconfirmable = new Set<string>();
   /** Payments that charge a saved card, by id, as made and as they stand. */
   readonly offSessionPayments = new Map<string, FakeOffSessionPayment>();
   /** Payment-mode Checkouts, by id. */
@@ -597,6 +605,7 @@ export class FakePayments implements Payments {
       const payment = this.offSessionPayments.get(paymentIntentId);
       if (payment === undefined) throw new Error(`The fake has no payment ${paymentIntentId}.`);
       if (payment.status !== 'requires_confirmation') return outcomeOf(payment);
+      if (this.unconfirmable.has(payment.paymentMethodId)) throw new Error('Stripe is down');
       const card = this.cards.get(payment.paymentMethodId);
       if (card?.customerId !== payment.customerId) {
         throw new Error(
@@ -607,6 +616,18 @@ export class FakePayments implements Payments {
       this.#settleOffSession(payment, outcome);
       this.#confirmed.set(idempotencyKey, outcome);
       return outcome;
+    });
+  }
+
+  cancelPayment(paymentIntentId: string, _idempotencyKey: string): Promise<string | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`cancelPayment ${paymentIntentId}`);
+      const payment = this.offSessionPayments.get(paymentIntentId);
+      if (payment === undefined) return null;
+      // Like Stripe: a payment that charged, or is charging, doesn't cancel.
+      if (payment.status === 'succeeded' || payment.status === 'processing') return payment.status;
+      this.offSessionPayments.set(paymentIntentId, { ...payment, status: 'canceled' });
+      return 'canceled';
     });
   }
 

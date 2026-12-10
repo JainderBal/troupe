@@ -1,3 +1,4 @@
+import type { RefundReason } from '../../domain/collection.js';
 import { type EmailTemplate, markup } from './templates.js';
 
 export interface PledgeEmail {
@@ -85,8 +86,12 @@ export const pledgePaymentFailedEmail: EmailTemplate<PledgePaymentFailedEmail> =
 <p>This link replaces the one we sent before. Anyone with it can see the pledge and pay it, so keep it to yourself.</p>`,
 };
 
-/** Why a pledge ended without being charged (#98). */
-export type PledgeEnd = 'goal_not_reached' | 'cancelled' | 'not_paid';
+/**
+ * Why a pledge ended uncharged: its campaign fell short, the team cancelled the campaign or the
+ * project, the backer didn't pay within the week, or Troupe cancelled a project that didn't ship
+ * within 90 days of its release date (#99).
+ */
+export type PledgeEnd = 'goal_not_reached' | 'cancelled' | 'not_paid' | 'not_shipped';
 
 export interface PledgeEndedEmail extends PledgeNoticeEmail {
   readonly reason: PledgeEnd;
@@ -100,6 +105,8 @@ function ending(data: PledgeEndedEmail): string {
       return `The team cancelled the campaign for "${data.projectTitle}", so your pledge of ${pledged(data)} was not charged.`;
     case 'not_paid':
       return `The week to pay your pledge of ${pledged(data)} to "${data.projectTitle}" is over, so the pledge was dropped. You were not charged.`;
+    case 'not_shipped':
+      return `"${data.projectTitle}" didn't ship within 90 days of its release date, so Troupe cancelled it. Your pledge of ${pledged(data)} was not charged.`;
   }
 }
 
@@ -114,22 +121,46 @@ export const pledgeEndedEmail: EmailTemplate<PledgeEndedEmail> = {
 };
 
 export interface PledgeRefundedEmail extends PledgeNoticeEmail {
+  /** Why: the campaign fell short after all, or the project was cancelled (#99). */
+  readonly reason: RefundReason;
   /** What went back to them, such as `$24.01`. */
   readonly refunded: string;
   /** What Stripe kept as its fee, such as `$0.99`. */
   readonly fee: string;
 }
 
-/** Sent when a paid pledge is refunded because the campaign fell short after all (#98). */
+/** Why it was refunded, in one sentence: what comes before the project's title, and after. */
+function refundLead(data: PledgeRefundedEmail): readonly [string, string] {
+  switch (data.reason) {
+    case 'not_collected':
+      return [
+        '',
+        ` fell short of its goal once every pledge was charged, so your pledge of ${pledged(data)} was refunded.`,
+      ];
+    case 'cancelled':
+      return ['The team cancelled ', `, so your pledge of ${pledged(data)} was refunded.`];
+    case 'not_shipped':
+      return [
+        '',
+        ` didn't ship within 90 days of its release date, so Troupe cancelled it and refunded your pledge of ${pledged(data)}.`,
+      ];
+  }
+}
+
+/**
+ * Sent when a paid pledge is refunded: the campaign fell short after all (#98), or the project
+ * was cancelled (#99).
+ */
 export const pledgeRefundedEmail: EmailTemplate<PledgeRefundedEmail> = {
   name: 'pledge-refunded',
   subject: ({ projectTitle }) => `Your pledge to ${projectTitle} was refunded`,
   text: (data) =>
-    `"${data.projectTitle}" fell short of its goal once every pledge was charged, so your ` +
-    `pledge of ${pledged(data)} was refunded.\n\n` +
+    `${refundLead(data).join(`"${data.projectTitle}"`)}\n\n` +
     `${data.refunded} is on its way back to your card: what you paid, less the ${data.fee} ` +
     'Stripe kept as its fee. Banks take 5 to 10 days to show it.\n',
-  body: (data) =>
-    markup`<p><strong>${data.projectTitle}</strong> fell short of its goal once every pledge was charged, so your pledge of ${pledged(data)} was refunded.</p>
-<p>${data.refunded} is on its way back to your card: what you paid, less the ${data.fee} Stripe kept as its fee. Banks take 5 to 10 days to show it.</p>`,
+  body: (data) => {
+    const [before, after] = refundLead(data);
+    return markup`<p>${before}<strong>${data.projectTitle}</strong>${after}</p>
+<p>${data.refunded} is on its way back to your card: what you paid, less the ${data.fee} Stripe kept as its fee. Banks take 5 to 10 days to show it.</p>`;
+  },
 };

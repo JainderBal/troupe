@@ -78,6 +78,7 @@ export function kitContract(name: string, create: () => Promise<KitHarness>): vo
         status,
         activatedAt: status === 'forming' ? null : at,
         completedAt: status === 'done' ? at : null,
+        cancelledAt: status === 'cancelled' ? at : null,
         createdBy: owner,
         createdAt: at,
         updatedAt: at,

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { type RefundsOwed, refundsOwedOf } from '../domain/collection.js';
 import { InvalidState, NotFound, Validation } from '../domain/errors.js';
 import { systemActor } from '../domain/events.js';
 import { isUuid } from '../domain/ids.js';
@@ -26,6 +27,7 @@ import type { Logger } from '../ports/logger.js';
 import type { ChargeRecord, Payments } from '../ports/payments.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
 import type { IncomeRepository, LedgerRepository } from '../repositories/ledger.js';
+import type { PledgeRepository } from '../repositories/pledges.js';
 import type { ProjectRepository } from '../repositories/projects.js';
 import type { StoredStripeEvent } from '../repositories/stripe-events.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
@@ -46,6 +48,8 @@ export interface LedgerServiceDeps {
   readonly agreements: AgreementRepository;
   readonly income: IncomeRepository;
   readonly ledger: LedgerRepository;
+  /** Paid pledges still due their refund (#99), which the ledger shows as owed. */
+  readonly pledges: Pick<PledgeRepository, 'owedRefunds'>;
   /** Null without a Stripe key: then nothing is paid, and nothing is recorded. */
   readonly payments: Payments | null;
   readonly jobs: JobQueue;
@@ -100,9 +104,14 @@ export interface IncomeDetail {
   readonly entries: readonly LedgerEntry[];
 }
 
-/** A page of the ledger, with what the project holds. */
+/** A page of the ledger, with what the project holds, and what it owes its backers. */
 export interface LedgerView {
   readonly holdings: readonly Holding[];
+  /**
+   * Refunds still to go out to backers (#99), in each currency: a failed refund is retried, and
+   * owed until it goes out.
+   */
+  readonly refundsOwed: readonly RefundsOwed[];
   readonly page: Page<LedgerEntry>;
 }
 
@@ -439,6 +448,7 @@ export class LedgerService {
     });
     return {
       holdings: await this.#deps.ledger.holdings(projectId),
+      refundsOwed: refundsOwedOf(await this.#deps.pledges.owedRefunds(projectId)),
       page: toPage(rows, page.limit, (entry) =>
         timeCursor({ createdAt: entry.occurredAt, id: entry.id }),
       ),

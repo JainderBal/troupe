@@ -375,7 +375,8 @@ export class TermsService {
 }
 
 /** Why an open proposal was cancelled: the members changed, or the project is done. */
-export type CancelReason = 'member_joined' | 'member_left' | 'project_completed';
+export type CancelReason =
+  'member_joined' | 'member_left' | 'project_completed' | 'project_cancelled';
 
 /**
  * Ends the open proposal when it can no longer be agreed: the people it covers changed (#16), so

@@ -5,10 +5,11 @@ import { nextVersion } from './versioning.js';
 
 /**
  * The project lifecycle (#17): forming → active → done, never back. An owner activates a forming
- * project once it has an agreement and at least two members, and completes an active one. A done
- * project is read-only: the policy refuses its writes.
+ * project once it has an agreement and at least two members, and completes an active one. An
+ * active project can instead be cancelled (#99), when it won't ship. A done or cancelled project
+ * is read-only: the policy refuses its writes.
  */
-export const LIFECYCLE_ACTIONS = ['activate', 'complete'] as const;
+export const LIFECYCLE_ACTIONS = ['activate', 'complete', 'cancel'] as const;
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number];
 
 export const LIFECYCLE: Readonly<
@@ -16,6 +17,7 @@ export const LIFECYCLE: Readonly<
 > = {
   activate: { from: 'forming', to: 'active' },
   complete: { from: 'active', to: 'done' },
+  cancel: { from: 'active', to: 'cancelled' },
 };
 
 /** A collab needs at least two creators. */
@@ -25,6 +27,7 @@ const WHERE_IT_IS: Readonly<Record<ProjectStatus, string>> = {
   forming: 'The project is still forming: activate it first.',
   active: 'The project is already active.',
   done: 'The project is done and no longer changes.',
+  cancelled: 'The project was cancelled and no longer changes.',
 };
 
 /**
@@ -44,6 +47,7 @@ export function transition(project: Project, action: LifecycleAction, at: Date):
     status: to,
     activatedAt: action === 'activate' ? at : project.activatedAt,
     completedAt: action === 'complete' ? at : project.completedAt,
+    cancelledAt: action === 'cancel' ? at : project.cancelledAt,
     updatedAt: at,
     version: nextVersion(project.version),
   };

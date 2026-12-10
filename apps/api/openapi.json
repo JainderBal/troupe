@@ -651,9 +651,10 @@
             "enum": [
               "forming",
               "active",
-              "done"
+              "done",
+              "cancelled"
             ],
-            "description": "`forming` while the creators agree on terms, `active` once an owner starts the work under an agreement, `done` once an owner completes it (read-only from then on)."
+            "description": "`forming` while the creators agree on terms, `active` once an owner starts the work under an agreement, `done` once an owner completes it, and `cancelled` once a funded project that will not ship is cancelled (#99). Done and cancelled projects are read-only."
           },
           "activatedAt": {
             "type": [
@@ -670,6 +671,14 @@
             ],
             "format": "date-time",
             "description": "When it was completed."
+          },
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When it was cancelled (#99): a funded project that will not ship."
           },
           "createdBy": {
             "type": "string",
@@ -708,6 +717,7 @@
           "status",
           "activatedAt",
           "completedAt",
+          "cancelledAt",
           "createdBy",
           "createdAt",
           "updatedAt",
@@ -886,7 +896,11 @@
                 "campaign.read",
                 "campaign.edit",
                 "campaign.launch",
-                "campaign.cancel"
+                "campaign.cancel",
+                "cancel_request.read",
+                "cancel_request.create",
+                "cancel_request.decide",
+                "cancel_request.withdraw"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -949,7 +963,11 @@
                 "campaign.read",
                 "campaign.edit",
                 "campaign.launch",
-                "campaign.cancel"
+                "campaign.cancel",
+                "cancel_request.read",
+                "cancel_request.create",
+                "cancel_request.decide",
+                "cancel_request.withdraw"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -7749,6 +7767,12 @@
               "$ref": "#/components/schemas/Holding"
             }
           },
+          "refundsOwed": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RefundsOwed"
+            }
+          },
           "items": {
             "type": "array",
             "items": {
@@ -7764,6 +7788,7 @@
         },
         "required": [
           "holdings",
+          "refundsOwed",
           "items",
           "nextCursor"
         ]
@@ -7791,6 +7816,36 @@
           "cents"
         ],
         "description": "What the project holds in one currency."
+      },
+      "RefundsOwed": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "example": "usd"
+          },
+          "cents": {
+            "type": "integer",
+            "description": "What goes back: what each backer paid, less the fee Stripe kept, or what they paid while the ledger doesn't know the fee yet."
+          },
+          "backers": {
+            "type": "integer",
+            "description": "How many backers it goes to."
+          }
+        },
+        "required": [
+          "currency",
+          "cents",
+          "backers"
+        ],
+        "description": "Refunds the project owes its backers in one currency (#99), once its campaign failed after collecting or the project was cancelled: owed until each goes out, a failed one retried."
       },
       "Reconciliation": {
         "type": "object",
@@ -8034,7 +8089,7 @@
               "failed",
               "cancelled"
             ],
-            "description": "`draft` while the owners write it; `live` once launched. At the deadline it `failed` under its goal, and is `collecting` at or over it, while each card is charged; `funded` once what it collected reaches the goal, or `failed` if that never happens within the week backers have to pay a failed charge. `cancelled` when owners cancelled it while live."
+            "description": "`draft` while the owners write it; `live` once launched. At the deadline it `failed` under its goal, and is `collecting` at or over it, while each card is charged; `funded` once what it collected reaches the goal, or `failed` if that never happens within the week backers have to pay a failed charge. `cancelled` when owners cancelled it while live, or with the project after it collected (#99), when every backer who paid is refunded."
           },
           "goalCents": {
             "type": "integer"
@@ -8132,7 +8187,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The owner who cancelled it."
+            "description": "Who cancelled it: an owner while it was live, or the last member to approve cancelling the project (#99). Null when Troupe ended it, the 90-day rule included."
           },
           "settledAt": {
             "type": [
@@ -8140,7 +8195,7 @@
               "null"
             ],
             "format": "date-time",
-            "description": "When the week to pay was over: unpaid pledges dropped, and the ending final."
+            "description": "When it settled: once the week to pay was over, with unpaid pledges dropped and the ending final; or, after its project was cancelled (#99), with every pledge let go or its refund under way. Null again when a project is cancelled, until Troupe settles its campaign, within minutes."
           },
           "createdBy": {
             "type": "string",
@@ -8342,6 +8397,155 @@
         "required": [
           "title",
           "minimumCents"
+        ],
+        "additionalProperties": false
+      },
+      "CancelRequest": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "requestedBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The owner who asked."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, as they wrote it."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "approved",
+              "declined",
+              "withdrawn",
+              "lapsed"
+            ],
+            "description": "`open` while everyone who works in the project decides; `approved` once all of them did, which cancelled the project; `declined` by one of them; `withdrawn` by whoever asked; `lapsed` when the team changed or the project ended another way."
+          },
+          "approvals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CancelApproval"
+            },
+            "description": "Who approved, in order: whoever asked first."
+          },
+          "awaiting": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Who works in the project and has not approved yet; empty once it ended."
+          },
+          "decidedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who ended it: the last to approve, whoever declined, or whoever withdrew it. Null while open, and when it lapsed."
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "lapseReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "member_joined",
+              "member_left",
+              "project_completed",
+              "project_cancelled",
+              null
+            ],
+            "description": "Why it lapsed: someone joined or left the work, or the project was completed, or cancelled by the 90-day rule."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "requestedBy",
+          "reason",
+          "status",
+          "approvals",
+          "awaiting",
+          "decidedBy",
+          "decidedAt",
+          "lapseReason",
+          "createdAt",
+          "updatedAt",
+          "version"
+        ],
+        "description": "A request to cancel a funded project (#99) and refund its backers what they paid, less the fee Stripe kept on each payment."
+      },
+      "CancelApproval": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "userId",
+          "at"
+        ]
+      },
+      "CancelRequestInput": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the project should be cancelled: 1 to 2000 characters.",
+            "example": "We can't finish the film: our lead has left and the location fell through."
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "CancelDecision": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The request you decide on, as you read it: if it ended meanwhile, 409 `cancel_request_closed`."
+          }
+        },
+        "required": [
+          "requestId"
         ],
         "additionalProperties": false
       },
@@ -9215,6 +9419,15 @@
           },
           {
             "$ref": "#/components/schemas/CampaignEndedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/CancelRequestedNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ProjectCancelledNotification"
+          },
+          {
+            "$ref": "#/components/schemas/ShipByWarningNotification"
           }
         ],
         "discriminator": {
@@ -9233,7 +9446,10 @@
             "changes_requested": "#/components/schemas/ChangesRequestedNotification",
             "reconciliation_mismatch": "#/components/schemas/ReconciliationMismatchNotification",
             "payout_account_needed": "#/components/schemas/PayoutAccountNeededNotification",
-            "campaign_ended": "#/components/schemas/CampaignEndedNotification"
+            "campaign_ended": "#/components/schemas/CampaignEndedNotification",
+            "cancel_requested": "#/components/schemas/CancelRequestedNotification",
+            "project_cancelled": "#/components/schemas/ProjectCancelledNotification",
+            "ship_by_warning": "#/components/schemas/ShipByWarningNotification"
           }
         }
       },
@@ -10632,6 +10848,296 @@
         ],
         "description": "To everyone who works in the project, those still joining aside: its campaign ended (#98). The actor is the owner who cancelled it; none when Troupe ended it at its deadline."
       },
+      "CancelRequestedNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "cancel_requested"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The request, as its project shows it."
+              }
+            },
+            "required": [
+              "requestId"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To everyone who works in the project and has not approved, while the request is open: an owner asked to cancel the project and refund its backers (#99). The actor is that owner."
+      },
+      "ProjectCancelledNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "project_cancelled"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "campaignId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The campaign whose backers are refunded."
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "members",
+                  "ship_by_rule"
+                ],
+                "description": "`members` when everyone who works in it approved, or `ship_by_rule` when Troupe cancelled it 90 days after its release date."
+              }
+            },
+            "required": [
+              "campaignId",
+              "by"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To everyone who works in the project: it was cancelled, and every backer who paid is refunded, less the fee Stripe kept (#99). The actor is the last member to approve; none when Troupe cancelled it."
+      },
+      "ShipByWarningNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ship_by_warning"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "shipBy": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-04-30",
+                "description": "90 days after the release date."
+              },
+              "cancelOn": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-04-30",
+                "description": "The day Troupe cancels the project and refunds its backers, unless it ships."
+              }
+            },
+            "required": [
+              "shipBy",
+              "cancelOn"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To everyone who works in a funded project, 30 and 7 days before: unless it ships, Troupe cancels it and refunds its backers (#99). Completing the project, or agreeing a later release date, stops it. No actor: Troupe warns them."
+      },
       "NotificationCount": {
         "type": "object",
         "properties": {
@@ -10689,7 +11195,10 @@
               "changes_requested",
               "reconciliation_mismatch",
               "payout_account_needed",
-              "campaign_ended"
+              "campaign_ended",
+              "cancel_requested",
+              "project_cancelled",
+              "ship_by_warning"
             ]
           },
           "inApp": {
@@ -10731,7 +11240,10 @@
                     "changes_requested",
                     "reconciliation_mismatch",
                     "payout_account_needed",
-                    "campaign_ended"
+                    "campaign_ended",
+                    "cancel_requested",
+                    "project_cancelled",
+                    "ship_by_warning"
                   ]
                 },
                 "inApp": {
@@ -10751,7 +11263,7 @@
               "additionalProperties": false
             },
             "minItems": 1,
-            "maxItems": 14,
+            "maxItems": 17,
             "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
           }
         },
@@ -12066,7 +12578,8 @@
               "enum": [
                 "forming",
                 "active",
-                "done"
+                "done",
+                "cancelled"
               ],
               "description": "Only projects in this state."
             },
@@ -23783,7 +24296,7 @@
           "Money"
         ],
         "summary": "A project's ledger and what it holds",
-        "description": "The ledger's entries, newest first, optionally in a time range, with what the project holds now: the sum of all its entries, in each currency.",
+        "description": "The ledger's entries, newest first, optionally in a time range, with what the project holds now: the sum of all its entries, in each currency, and the refunds it still owes its backers (#99).",
         "parameters": [
           {
             "schema": {
@@ -24979,7 +25492,7 @@
           "Backing"
         ],
         "summary": "Launch the campaign",
-        "description": "Owners only, in the web app, as of the version in If-Match. From then on backers can pledge, and its goal, deadline and rewards stay as they are. It takes an active project whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or `backing_source_unclear` when several sources are and the draft names none), a deadline from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms that would change the currency or that source (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.",
+        "description": "Owners only, in the web app, as of the version in If-Match. From then on backers can pledge, and its goal, deadline and rewards stay as they are. It takes an active project whose agreement says backing is paid through Troupe (409 `backing_not_agreed`, or `backing_source_unclear` when several sources are and the draft names none), a release date in the agreement (`release_date_missing`: backers are refunded if the project has not shipped 90 days after it), a deadline from a day to 60 days away (`deadline_too_soon`, `deadline_too_late`), and no open terms that would change the currency or that source, or drop the release date (`open_terms_conflict`). Without a Stripe key, 409 `stripe_off`.",
         "parameters": [
           {
             "schema": {
@@ -25212,6 +25725,584 @@
           },
           "412": {
             "description": "The If-Match version is stale.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/cancel-request": {
+      "get": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "The request to cancel the project",
+        "description": "The open one, or else the newest, for everyone who works in the project. 404 `cancel_request_not_found` before anyone asked. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Ask to cancel the project",
+        "description": "Owners only. Only once its campaign collected its pledges (409 `campaign_not_collected`), before anyone was paid out (409 `paid_out`), and one request at a time (409 `cancel_request_open`). The owner who asks approves it; the project is cancelled once everyone who works in it approves, and one decline ends the request. Then every backer who paid is refunded, less the fee Stripe kept, the project is read-only and its page closes. A reason too long or empty is 422 `cancel_request_invalid`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelRequestInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The request: `approved` already when the owner works in it alone.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/cancel-request/approve": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Approve cancelling the project",
+        "description": "Everyone who works in the project, while the request is open (409 `cancel_request_closed`). The last approval cancels the project and its campaign at once: nothing more is charged, every backer who paid is refunded, less the fee Stripe kept, and the page closes. Approving again changes nothing. A project paid out meanwhile is 409 `paid_out`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The request: `approved` once yours was the last approval.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/cancel-request/decline": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Decline cancelling the project",
+        "description": "Everyone who works in the project, while the request is open (409 `cancel_request_closed`), even after approving it: one decline ends the request. Whoever asked withdraws it instead (409 `own_request`). By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The declined request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/cancel-request/withdraw": {
+      "post": {
+        "tags": [
+          "Backing"
+        ],
+        "summary": "Withdraw your request to cancel the project",
+        "description": "Whoever asked, while it is open (409 `cancel_request_closed`); anyone else gets 403 `not_allowed`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every route of the request.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelDecision"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The withdrawn request.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelRequest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
             "content": {
               "application/problem+json": {
                 "schema": {

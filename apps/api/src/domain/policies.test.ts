@@ -17,6 +17,7 @@ import { PROJECT_STATUSES, type Role, ROLES } from './projects.js';
 const ALLOWED: Decision = { allowed: true };
 const ROLE: Decision = { allowed: false, refusal: 'role' };
 const DONE: Decision = { allowed: false, refusal: 'done' };
+const CANCELLED: Decision = { allowed: false, refusal: 'cancelled' };
 const AGENT: Decision = { allowed: false, refusal: 'agent' };
 
 function subject(overrides: Partial<PolicySubject> = {}): PolicySubject {
@@ -95,6 +96,12 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   'campaign.edit': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'campaign.launch': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'campaign.cancel': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // Cancelling a funded project (#99): owners ask, everyone who works in it decides, and only
+  // whoever asked withdraws.
+  'cancel_request.read': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'cancel_request.create': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'cancel_request.decide': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
+  'cancel_request.withdraw': { owner: ROLE, member: ROLE, joining: ROLE },
 };
 
 /**
@@ -104,8 +111,9 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * it, manage members or invitations, negotiate terms, lift a review, withdraw a delivery or say
  * how deliveries are approved (#33), approve a delivery or ask for changes to it (#34), or ask
  * for reviews of one or escalate it (#35), reconcile the ledger with Stripe (#39), which can
- * record income, or draft or launch a campaign (#97). Making agent tokens is no project action:
- * the token service refuses agents itself.
+ * record income, draft or launch a campaign (#97), or ask for, decide on or even read a request
+ * to cancel the project (#99). Making agent tokens is no project action: the token service
+ * refuses agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
   'project.update',
@@ -139,12 +147,17 @@ const PERSON_ONLY: readonly Action[] = [
   'campaign.edit',
   'campaign.launch',
   'campaign.cancel',
+  'cancel_request.read',
+  'cancel_request.create',
+  'cancel_request.decide',
+  'cancel_request.withdraw',
 ];
 
 /**
- * Actions that still work once a project is done: reading it, its work, its page, its
- * applications (#93) and its chat, taking the page out of reach (#90), taking yourself off it
- * (#92), and its money, which can still come in (#39), and its campaign (#97).
+ * Actions that still work once a project is done or cancelled (#99): reading it, its work, its
+ * page, its applications (#93) and its chat, taking the page out of reach (#90), taking yourself
+ * off it (#92), and its money, which can still come in (#39), its campaign (#97) and the request
+ * that cancelled it.
  */
 const OPEN_WHEN_DONE: readonly Action[] = [
   'project.read',
@@ -157,6 +170,7 @@ const OPEN_WHEN_DONE: readonly Action[] = [
   'money.read',
   'money.reconcile',
   'campaign.read',
+  'cancel_request.read',
 ];
 
 describe('the permission policy', () => {
@@ -175,6 +189,12 @@ describe('the permission policy', () => {
       const expected = EXPECTED[action][role];
       const done = !expected.allowed || OPEN_WHEN_DONE.includes(action) ? expected : DONE;
       expect(decide(action, subject({ role, status: 'done' }))).toEqual(done);
+    });
+
+    it.each(ACTIONS)('decides %s in a cancelled project as in a done one (#99)', (action) => {
+      const expected = EXPECTED[action][role];
+      const cancelled = !expected.allowed || OPEN_WHEN_DONE.includes(action) ? expected : CANCELLED;
+      expect(decide(action, subject({ role, status: 'cancelled' }))).toEqual(cancelled);
     });
   });
 
@@ -255,6 +275,7 @@ describe('the permission policy', () => {
         'message.edit',
         'message.delete',
         'asset.delete',
+        'cancel_request.withdraw',
       ]);
       expect(permissions.actions).not.toContain('project.update');
     });
@@ -271,7 +292,13 @@ describe('permissionsOf', () => {
   it('lists what an owner, a member, a joining member and an agent may do', () => {
     // An owner hands in only the work assigned to them (#33), escalates only their own (#35), and
     // edits only their own messages.
-    const ownersOwn: Action[] = ['submission.create', 'submission.escalate', 'message.edit'];
+    // An owner withdraws only the request to cancel they made (#99).
+    const ownersOwn: Action[] = [
+      'submission.create',
+      'submission.escalate',
+      'message.edit',
+      'cancel_request.withdraw',
+    ];
     expect(permissionsOf(subject())).toEqual({
       actions: ACTIONS.filter((action) => !ownersOwn.includes(action)),
       ownActions: ownersOwn,
@@ -296,6 +323,8 @@ describe('permissionsOf', () => {
         'asset.add',
         'money.read',
         'campaign.read',
+        'cancel_request.read',
+        'cancel_request.decide',
       ],
       ownActions: [
         'terms.withdraw',
@@ -308,6 +337,7 @@ describe('permissionsOf', () => {
         'message.edit',
         'message.delete',
         'asset.delete',
+        'cancel_request.withdraw',
       ],
     });
     // The project, its roles, members and terms, and nothing of the work (#94).
@@ -378,6 +408,7 @@ describe('permissionsOf', () => {
         'money.read',
         'money.reconcile',
         'campaign.read',
+        'cancel_request.read',
       ],
       ownActions: [],
     });
