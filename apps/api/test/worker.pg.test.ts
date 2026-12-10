@@ -28,6 +28,7 @@ describe('worker with Postgres', () => {
         'events.activity',
         'events.notifications',
         'events.agent-tokens',
+        'events.payout-accounts',
       ]);
       const messages = () => logLines(run.output().stdout).map((entry) => entry.msg);
       expect(messages().some((message) => /migrations/.test(String(message)))).toBe(true);

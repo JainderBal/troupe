@@ -26,6 +26,7 @@ import {
   TEST_WEBHOOK_SECRETS,
 } from './testing/stripe.js';
 import { AGREED_EVENTS, agreeEvenly } from './testing/terms.js';
+import { recipientHashOf } from './services/email/email-service.js';
 
 const testDatabase = useTestDatabase();
 
@@ -1252,22 +1253,29 @@ describe('createContainer with Postgres', () => {
       body: () => markup`<p>Hello there.</p>`,
     };
     const { db } = testDatabase.database;
+    // Other tests share this database, and the worker sends what their events still owe, such as
+    // reminders: count from here, and only this test's addresses.
+    const ourAddresses = ['ada@example.com', 'grace@example.com'];
+    const ourHashes = `{${ourAddresses.map(recipientHashOf).join(',')}}`;
+    /** Send jobs for this test's emails, and any for an email that was never kept. */
     const sendJobs = async () => {
-      const result = await db.execute<{ count: number }>(
-        `select count(*)::int as count from pgboss.job where name = 'email.send'`,
-      );
+      const result = await db.execute<{ count: number }>(sql`
+        select count(*)::int as count from pgboss.job j
+        where j.name = 'email.send'
+          and not exists (
+            select 1 from emails e
+            where e.id::text = j.data->>'emailId'
+              and not (e.recipient_hash = any(${ourHashes}::text[])))`);
       return result.rows[0]?.count ?? 0;
     };
     const emails = async () => {
-      const result = await db.execute<{ count: number }>(
-        'select count(*)::int as count from emails',
-      );
+      const result = await db.execute<{ count: number }>(sql`
+        select count(*)::int as count from emails
+        where recipient_hash = any(${ourHashes}::text[])`);
       return result.rows[0]?.count ?? 0;
     };
-    // Other tests share this database and may have queued email of their own: count from here,
-    // and watch only this test's addresses.
     const [jobsBefore, emailsBefore] = [await sendJobs(), await emails()];
-    const ours = (to: string) => to === 'ada@example.com' || to === 'grace@example.com';
+    const ours = (to: string) => ourAddresses.includes(to);
     try {
       await Promise.all([api.start(), worker.start()]);
       await expect(

@@ -249,6 +249,27 @@ describe('noticeOf', () => {
     ).toThrow('no valid "mismatches"');
   });
 
+  it('reminds the members terms pay to set up their payout account, each by name', () => {
+    const needed = { userIds: [grace, linus], agreementVersion: 2 };
+    const reminder = {
+      via: 'system',
+      audience: { kind: 'users', userIds: [grace, linus] },
+    } as const;
+
+    expect(noticeOf(event('payout_account.needed', needed, reminder))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'payout_account_needed', data: { agreementVersion: 2 } },
+      recipients: { kind: 'users', userIds: [grace, linus] },
+    });
+    expect(() =>
+      noticeOf(event('payout_account.needed', { ...needed, agreementVersion: 0 }, reminder)),
+    ).toThrow('no valid "agreementVersion"');
+    expect(() =>
+      noticeOf(event('payout_account.needed', { ...needed, userIds: ['ada'] }, reminder)),
+    ).toThrow('no valid "userIds"');
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

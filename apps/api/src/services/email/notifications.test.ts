@@ -6,6 +6,7 @@ import {
   assignmentEmail,
   changesRequestedEmail,
   mentionEmail,
+  payoutAccountNeededEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
   submissionApprovedEmail,
@@ -200,6 +201,25 @@ describe('notification emails', () => {
     );
   });
 
+  it('asks a member the terms pay to set up their payout account, on Stripe', () => {
+    const rendered = renderEmail(payoutAccountNeededEmail, {
+      ...common,
+      url: 'https://app.troupe.test/settings/payouts',
+    });
+    expect(rendered.subject).toBe('Set up your payout account to be paid for Spring & Summer');
+    expect(rendered.text).toContain(
+      'The terms of "Spring & Summer" on Troupe pay you. To receive your cut, set up your payout ' +
+        'account with Stripe, where you give your bank details: Troupe never sees them.',
+    );
+    expect(rendered.text).toContain('Set it up here:\nhttps://app.troupe.test/settings/payouts\n');
+    expect(rendered.html).toContain(
+      '<p>The terms of <strong>Spring &amp; Summer</strong> on Troupe pay you.',
+    );
+    expect(rendered.html).toContain('<a href="https://app.troupe.test/settings/payouts">');
+    // Nobody asked for it: the terms did.
+    expect(rendered.text).not.toContain('Lovelace');
+  });
+
   it('says why it was sent, and where to choose which arrive', () => {
     for (const rendered of [
       renderEmail(mentionEmail, { ...common, place: 'project' }),
@@ -209,6 +229,7 @@ describe('notification emails', () => {
       renderEmail(submissionApprovedEmail, { ...common, taskTitle: 'Cut' }),
       renderEmail(changesRequestedEmail, { ...common, taskTitle: 'Cut' }),
       renderEmail(reconciliationMismatchEmail, { ...common, mismatches: 1 }),
+      renderEmail(payoutAccountNeededEmail, common),
       renderEmail(releaseDayEmail, {
         projectTitle: 'Spring & Summer',
         releaseDate: '2027-03-12',
