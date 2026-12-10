@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { CancelRequest } from '../src/domain/cancel-requests.js';
 import type { Actor } from '../src/domain/users.js';
 import { PostgresAgreementRepository } from '../src/infra/db/agreement-repository.js';
+import { PostgresCostRepository } from '../src/infra/db/cost-repository.js';
 import { PostgresCampaignRepository } from '../src/infra/db/campaign-repository.js';
 import {
   PostgresCancelRequestRepository,
@@ -22,6 +23,7 @@ import { UuidV7Generator } from '../src/infra/uuid-v7.js';
 import { Authz } from '../src/services/authz.js';
 import { CancelRequestLapser } from '../src/services/cancel-request-lapser.js';
 import { CancelRequestService } from '../src/services/cancel-requests.js';
+import { CostLapser } from '../src/services/cost-lapser.js';
 import { EventRecorder } from '../src/services/events.js';
 import { ProposalCanceller } from '../src/services/terms.js';
 import { FixedClock } from '../src/testing/fixed-clock.js';
@@ -87,6 +89,7 @@ async function asked() {
     ledger: new PostgresLedgerRepository(unitOfWork),
     cancelRequests,
     lapser: new CancelRequestLapser({ cancelRequests, events, clock }),
+    costs: new CostLapser({ costs: new PostgresCostRepository(unitOfWork), events, clock }),
     warnings: new PostgresShipByWarningRepository(unitOfWork),
     proposals: new ProposalCanceller({
       terms: new PostgresTermsRepository(unitOfWork),

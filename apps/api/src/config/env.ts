@@ -90,6 +90,12 @@ export interface AnthropicConfig {
   readonly model: string;
 }
 
+/** Shared costs (#42). */
+export interface CostsConfig {
+  /** The most one cost is, in cents of its currency (`COST_MAX_CENTS`). */
+  readonly maxCents: number;
+}
+
 /** Agent tokens (#26) are kept as an HMAC keyed with this pepper. */
 export interface AgentTokenConfig {
   /** Null outside production when unset: the API then makes one that lasts until it stops. */
@@ -110,6 +116,7 @@ export interface Config {
   readonly stripe: StripeConfig | null;
   /** Null without an Anthropic key: the daily brief uses templates. */
   readonly anthropic: AnthropicConfig | null;
+  readonly costs: CostsConfig;
   /**
    * The API runs the worker's jobs too (`RUN_WORKER`), for hosts with no worker service, such as
    * free plans (#32). With memory data it always does.
@@ -295,6 +302,8 @@ const VARIABLES = {
     .optional(),
   STRIPE_WEBHOOK_SECRET: webhookSecret.optional(),
   STRIPE_CONNECT_WEBHOOK_SECRET: webhookSecret.optional(),
+  // A cost (#42) is from a unit of its currency to this, in cents: 10,000 units by default.
+  COST_MAX_CENTS: wholeNumber(100, 100_000_000).default(1_000_000),
 
   EMAIL_MODE: z.enum(EMAIL_MODES, { error: 'must be resend, log or disabled' }).optional(),
   EMAIL_FROM: sender.optional(),
@@ -544,6 +553,7 @@ function toConfig(v: Variables, derived: Derived): Config {
     anthropic: v.ANTHROPIC_API_KEY
       ? { apiKey: new Secret(v.ANTHROPIC_API_KEY), model: v.ANTHROPIC_MODEL }
       : null,
+    costs: { maxCents: v.COST_MAX_CENTS },
     runWorker: v.RUN_WORKER,
   };
 }

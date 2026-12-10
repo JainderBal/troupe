@@ -22,6 +22,7 @@ import type { ApprovalSettler } from './submissions.js';
 import type { TaskUnassigner } from './tasks.js';
 import type { ProposalCanceller } from './terms.js';
 import type { CancelRequestLapser } from './cancel-request-lapser.js';
+import type { CostLapser } from './cost-lapser.js';
 
 export interface MembershipServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -33,6 +34,8 @@ export interface MembershipServiceDeps {
   readonly proposals: ProposalCanceller;
   /** A request to cancel the project asked the team with the leaver in it (#99). */
   readonly cancelRequests: Pick<CancelRequestLapser, 'lapseOpen'>;
+  /** So did the shared costs not yet released (#42), which the leaver had a share of. */
+  readonly costs: Pick<CostLapser, 'lapse'>;
   /** Unassigns the leaver's tasks (#19): nobody else can see them on the board otherwise. */
   readonly tasks: TaskUnassigner;
   /**
@@ -305,7 +308,7 @@ export class MembershipService {
     reason: LeaveReason,
     options: { readonly handOver?: boolean } = {},
   ): Promise<void> {
-    const { memberships, events, proposals, cancelRequests, tasks, clock } = this.#deps;
+    const { memberships, events, proposals, cancelRequests, costs, tasks, clock } = this.#deps;
     const { projectId } = membership;
     const ownersAfter =
       (await memberships.countOwners(projectId)) - (membership.role === 'owner' ? 1 : 0);
@@ -314,6 +317,7 @@ export class MembershipService {
     await proposals.cancelOpen(projectId, actor, 'member_left');
     if (inWorkspace(membership.role)) {
       await cancelRequests.lapseOpen(projectId, actor, 'member_left');
+      await costs.lapse(projectId, actor, 'member_left');
     }
     await tasks.unassignLeaver(projectId, membership.userId, actor);
 

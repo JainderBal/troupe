@@ -8,6 +8,7 @@ import type { MembershipRepository, ProjectRepository } from '../repositories/pr
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
 import type { CancelRequestLapser } from './cancel-request-lapser.js';
+import type { CostLapser } from './cost-lapser.js';
 import type { EventRecorder } from './events.js';
 import type { ProjectView } from './projects.js';
 import type { ProposalCanceller } from './terms.js';
@@ -20,6 +21,8 @@ export interface LifecycleServiceDeps {
   readonly authz: Authz;
   readonly proposals: ProposalCanceller;
   readonly cancelRequests: Pick<CancelRequestLapser, 'lapseOpen'>;
+  /** Open shared costs (#42) can't be approved once the project is done. */
+  readonly costs: Pick<CostLapser, 'lapse'>;
   readonly events: EventRecorder;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -72,12 +75,13 @@ export class LifecycleService {
 
   /**
    * Ends the work: the project is done and read-only from now on. An open proposal can no longer
-   * be agreed, so it is cancelled, and an open request to cancel the project lapses (#99).
+   * be agreed, so it is cancelled, an open request to cancel the project lapses (#99), and so do
+   * open shared costs (#42); approved ones are still paid for and released.
    *
    * @throws InvalidState `project_forming` before it is active
    */
   async complete(actor: Actor, projectId: string): Promise<ProjectView> {
-    const { unitOfWork, authz, projects, proposals, cancelRequests, events, clock, logger } =
+    const { unitOfWork, authz, projects, proposals, cancelRequests, costs, events, clock, logger } =
       this.#deps;
     const view = await unitOfWork.run(async () => {
       const { project, membership } = await authz.require(actor, projectId, 'project.complete', {
@@ -87,6 +91,7 @@ export class LifecycleService {
       await projects.update(completed);
       await proposals.cancelOpen(projectId, actor, 'project_completed');
       await cancelRequests.lapseOpen(projectId, actor, 'project_completed');
+      await costs.lapse(projectId, actor, 'project_completed');
       await events.record({
         type: 'project.completed',
         projectId,
