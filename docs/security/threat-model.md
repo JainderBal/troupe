@@ -75,7 +75,8 @@ flowchart LR
    database and the outbox, never from a request
    ([ADR 0007](../adr/0007-transactional-job-enqueue.md)).
 5. **Public routes.** The unlisted project page, applications, pledges and checkout, invitation
-   previews and file links: each reached only by a token someone shared, and limited per address.
+   previews, file links and requests by email about one's data: each reached only by a token
+   someone shared or emailed, and limited per address.
 6. **Troupe ↔ its providers.** Troupe calls only Stripe, Clerk, Resend and object storage, at
    hosts its configuration sets, with keys from the environment that never print
    ([`env.ts`](../../apps/api/src/config/env.ts)).
@@ -194,7 +195,7 @@ and a member's Claude Code reads them.
 ### Abuse of public routes
 
 - A rate limit per address on every `/api` route, and limits of their own on pages,
-  applications, pledges and purchases ([`rate-limit.ts`](../../apps/api/src/http/middleware/rate-limit.ts)).
+  applications, pledges, purchases and requests by email about one's data ([`rate-limit.ts`](../../apps/api/src/http/middleware/rate-limit.ts)).
   The route matrix checks that each route counts against exactly the limits it should
   ([`route-permissions.test.ts`](../../apps/api/src/http/route-permissions.test.ts)).
 - A body limit on every request, and a time limit: a request still running after
@@ -229,6 +230,21 @@ a formula (`csvText` in [`money-summary.ts`](../../apps/api/src/domain/money-sum
   ([`public-pages.test.ts`](../../apps/api/src/http/routes/public-pages.test.ts)).
 - Looking up handles and profiles counts against a limit per person
   ([`route-permissions.test.ts`](../../apps/api/src/http/route-permissions.test.ts)).
+- Asking for one's data by email answers the same whatever the address, so it tells nobody whom
+  Troupe knows, and only someone who reads that mailbox can confirm it
+  ([`privacy-requests.test.ts`](../../apps/api/src/services/privacy-requests.test.ts)).
+
+### Taking someone's data
+
+- An export of one's data is downloaded only with the person's own session, never by a link, and
+  never by an agent; the email that says it is ready links to the web app
+  ([`data-exports.ts`](../../apps/api/src/services/data-exports.ts),
+  [ADR 0041](../adr/0041-accounts-deleted-here-first-exports-kept-in-postgres.md)).
+- A request by email works once, for a day, through a token in the link's fragment, which no
+  server logs, and its answer is never kept for a replay
+  ([`privacy.test.ts`](../../apps/api/src/http/routes/privacy.test.ts)).
+- No email address and no token reaches the logs
+  ([`logs.test.ts`](../../apps/api/src/http/logs.test.ts)).
 
 ### Webhook spoofing and replay
 

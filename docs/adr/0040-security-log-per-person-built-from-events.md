@@ -45,4 +45,4 @@ feed is no list of one person's account.
 - An entry appears once the relay delivers its event, a moment after the action.
 - A new kind of entry is a new type in `SECURITY_EVENT_TYPES`, which also sets the table's check
   (so it needs a migration), and its person in `securityEventOf`.
-- Exporting one's data (#58) will add an entry of its own when it lands.
+- Exporting one's data (#58) added `data_export.requested`, its own entry.

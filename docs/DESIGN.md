@@ -902,8 +902,12 @@ sequenceDiagram
   user Troupe never saw stores an anonymized placeholder, so a late `user.created` cannot create
   them.
 - Anonymizing a user records a `user.deleted` event addressed to that user (§10), for the features
-  that keep per-user data to act on as they arrive: their memberships end (§16), and their
-  notifications, agent tokens and credits are deleted (§27, §28, §59).
+  that keep per-user data to act on as they arrive: their memberships end (§16), their open
+  applications are withdrawn with their files (§38), and their notifications, agent tokens,
+  credits, security log and exports are deleted (§27, §28, §59, §60, §61).
+- People delete their own account with `DELETE /api/v1/me` (§61): Troupe anonymizes them first, in
+  the same way, then a job deletes them in Clerk, whose `user.deleted` then finds them deleted
+  already.
 - Marks are kept for 30 days, long after Svix stops retrying, then purged by
   `maintenance.purge-expired` (§9).
 
@@ -1405,7 +1409,7 @@ stateDiagram-v2
   in the same unit gives everyone who made the project a credit on their profile (§59).
 - **Done is read-only.** A done project refuses the policy's `write` actions with 409
   `project_done` (§15). It still allows reads, and `ledger` and `privacy` actions: sales, refunds
-  and payouts arrive after the work is over (#39–#41), and so do data requests (#58). Webhook
+  and payouts arrive after the work is over (#39–#41), and so do data requests (§61). Webhook
   deliveries are nobody's action in a project, so the policy never stops them. The route
   permission matrix completes a project and checks every project route: reads still work, every
   write is a 409 `project_done`.
@@ -2493,8 +2497,8 @@ template unless Troupe has an Anthropic API key.
   daily brief has no requester and an asked-for one has one; the template has no model and Claude
   always one; a summary is never empty; `since` is no later than `created_at`.
 - **Privacy.** A brief keeps the names and titles it was written with, in its facts and in its
-  message, as any message keeps what it said; the data inventory and account deletion (#58) cover
-  them. With a key set, members' names, task titles, blocked reasons and proposal titles go to
+  message, as any message keeps what it said, even after someone deletes their account (§61). With
+  a key set, members' names, task titles, blocked reasons and proposal titles go to
   Anthropic, and nothing else from Troupe does.
 
 | Endpoint or tool                           | Who                  |
@@ -2876,8 +2880,9 @@ sequenceDiagram
   titles, and never who referred them or which owner decided; anyone else's is 404
   `application_not_found`. Owners (`application.read`, §15) read every application, newest first,
   by role and status, with the applicant, the referrer while they are still a member,
-  `decidedBy`, and how many files came with it (`fileCount`, #96). Withdrawn and declined applications stay listed; #58 decides how long they are
-  kept.
+  `decidedBy`, and how many files came with it (`fileCount`, #96). Withdrawn, declined and
+  accepted applications stay listed for 90 days after the decision, then go, with their files and
+  the owners' notes (§61).
 - **The applicant, while it is open.** An application shows the applicant's name always, and
   their handle and picture only while it is open. That is also when the owners may open their
   profile (§14): `ApplicationRepository.reviewing` says whether the viewer owns a project with an
@@ -2929,7 +2934,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§61).
+its column (§62).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3187,7 +3192,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§61);
+application and with its project, each through an index leading with its column (§62);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3274,7 +3279,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§61). `release_day` joins both notification type checks.
+leading with those columns (§62). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3376,7 +3381,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§61). Lists read the
+revision with its submission, through indexes leading with those columns (§62). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3475,10 +3480,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§61). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§62). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§61).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§62).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3615,7 +3620,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§61). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§62). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3927,7 +3932,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§61); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§62); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4234,7 +4239,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§61).
+`ended_by` doesn't cascade (§62).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4360,7 +4365,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§61).
+keys don't cascade (§62).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4527,7 +4532,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§61).
+buys, approves or decides is a person, so those keys don't cascade (§62).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4665,7 +4670,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§61). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§62). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4814,7 +4819,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§61). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§62). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5232,7 +5237,7 @@ written. Checks keep its status, title, description, price, https link, source k
 range; a currency and a source exactly when it went on sale; an archived offer's time; and Stripe's
 product and price made together, the product under Troupe's id, the price an id of Stripe's and
 charging a price in range, for a version the offer has had. Its project's key cascades, through
-the index; its writer's doesn't (§61).
+the index; its writer's doesn't (§62).
 
 Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
 that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
@@ -5367,7 +5372,7 @@ and month where it waits to be paid in; and `settle_up_reminders`, keyed by proj
 month. Checks keep its status, source key, month, amount, currency, evidence, note, Checkout and
 payment ids in range, paid exactly when it has a time paid and a payment unless nothing was
 declared, cancelled exactly when it has a time cancelled, and nothing declared paid at once without
-a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§61).
+a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§62).
 `settle_up_due` joins both notification type checks.
 
 Tests: `src/domain/settle-ups.test.ts` the rules, every error at once, the state of a settle-up,
@@ -5455,7 +5460,7 @@ in their activity feed (§20) and nobody else's.
 
 ### Deleting an account
 
-People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§61).
+People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§62).
 The `credits` consumer of `user.deleted` deletes all of the person's credits (`credits deleted`,
 with how many). Only a forming project can be deleted, so a project with credits never is; the key
 to it cascades all the same, through the unique index, which leads with the project.
@@ -5494,6 +5499,7 @@ Each person has a log of what touched their account
 | `payout_account.created`, `payout_account.updated`                          | a payout account is made, or Stripe changes its status (§48)      | the account's person |
 | `payout.member_approved`, `cost.member_approved`, `project.cancel_approved` | they approve a payout (§55), a cost (§52) or a cancellation (§51) | whoever approved     |
 | `member.role_changed`                                                       | their role in a project changes (§16)                             | the member           |
+| `data_export.requested`                                                     | they ask for an export of their data (§61)                        | the person           |
 
 - **Built from events.** The `security-events` consumer of the outbox (§10) keeps each of these
   events in its person's log, keyed by the event's id, so a redelivered event adds nothing.
@@ -5508,14 +5514,13 @@ Each person has a log of what touched their account
   never reach `/api`, so only the person reads it. The cursor holds the last entry's time and id,
   read backwards on `security_events_user_idx` (§23).
 - **Deleting an account.** The consumer of `user.deleted` deletes the person's log, and logs
-  `security events deleted` with how many. Its keys to people don't cascade (§61). Exporting
-  one's data (#58) will add an entry of its own.
+  `security events deleted` with how many. Its keys to people don't cascade (§62).
 
 ### Guards
 
 | Test                                 | What it holds                                                                                                                                                                                                     |
 | ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/http/route-permissions.test.ts` | Every route's access, and now the rate limits it counts against: `global` on every `/api` route, and `lookup`, `page`, `pledge` or `purchase` where the matrix says, exactly                                      |
+| `src/http/route-permissions.test.ts` | Every route's access, and now the rate limits it counts against: `global` on every `/api` route, and `lookup`, `page`, `pledge`, `purchase`, `export` or `privacy` where the matrix says, exactly                 |
 | `src/mcp/tool-guard.test.ts`         | Reading the MCP tools with TypeScript's type checker: no tool reaches a service method kept for people (applicants, terms, members, approvals, money, tokens), and every method tools reach is on a reviewed list |
 | `src/http/public-responses.test.ts`  | From a scene with a plan, a campaign, a pledge, an invitation and an offer, no public answer holds an email, an id, the plan, a ref code or a Stripe id                                                           |
 | `src/http/public-fuzz.test.ts`       | fast-check sends random paths, queries, headers and bodies to every public route and to `/mcp`: no answer is a 500 or shows a stack, a query or a module path, and every refusal is a problem document            |
@@ -5550,7 +5555,160 @@ duplicates and deleting an account; `src/jobs/security-events.test.ts` the consu
 `src/http/routes/security-events.test.ts` the route; `src/http/middleware/request-timeout.test.ts`
 the 504 and what stays open; `src/http/app.test.ts` the headers; and the four guards above.
 
-## 61. Conventions
+## 61. Privacy (#58)
+
+Members, applicants, backers and buyers own their data. Troupe lets each of them export it and
+delete it, and keeps only what it needs, for as long as it needs it, while money records stay
+whole. The [data inventory](privacy/data-inventory.md) lists every personal field: where it lives,
+why it is kept, for how long and who sees it. This section is how the code does it
+([ADR 0041](adr/0041-accounts-deleted-here-first-exports-kept-in-postgres.md)). The privacy policy
+and the terms are Jainder's to write.
+
+| Endpoint                                          | Who                        | What                                                         |
+| ------------------------------------------------- | -------------------------- | ------------------------------------------------------------ |
+| `POST /api/v1/me/data-exports`                    | the person, in the web app | **202** an export, made in the background                    |
+| `GET /api/v1/me/data-exports`                     | the person                 | their exports from the last week, newest first, with a state |
+| `GET /api/v1/me/data-exports/{exportId}/download` | the person                 | **200** the archive, as a file                               |
+| `DELETE /api/v1/me?deleteMessages=`               | the person, in the web app | **204** their account deleted                                |
+| `POST /api/v1/public/privacy/requests`            | anyone                     | **202** a link emailed to confirm an export or an erasure    |
+| `POST /api/v1/public/privacy/requests/confirm`    | whoever holds the link     | **200** what the request did                                 |
+
+None of it goes through a project's policy (§15), so a done project holds none of it up.
+
+### Exporting one's data
+
+- **Asking.** Only the person, in the web app: an agent token never reaches `/api` (401
+  `agent_token_not_accepted`, §28), and the service refuses an agent itself (403
+  `agent_not_allowed`). One at a time, under the person's row lock: 409 `data_export_in_progress`
+  while the last one is being made. The `export` limit allows 3 a day per person. Asking records
+  `data_export.requested` in their security log (§60) and queues `data-exports.build` (5 attempts,
+  60 seconds doubling, 5-minute timeout).
+- **The archive.** `PersonalData.collect` (`src/services/personal-data.ts`) gathers, in one JSON
+  document of format `troupe-export/1`, every part the inventory lists: profile, notification
+  settings, memberships current and left, applications with their files' names, the messages they
+  wrote and haven't deleted, every task assigned to them in any project, the parts they handed in,
+  settle-ups, shares of costs, earnings as their money page shows them (§56), transfers, credits,
+  agent tokens and their security log. Other people appear only through the titles of the projects
+  and roles they shared; a token shows its prefix, never its secret. An `about` field says what the
+  file holds, and amounts are in cents. `src/services/__golden__/data-export.json` is a whole one.
+- **Kept in Postgres.** The archive is text in `data_exports.archive`, stored compact, with its
+  size: Troupe keeps no files of its own. It is ready for 7 days (`DATA_EXPORT_TTL_MS`), then 410
+  `data_export_expired`, and the sweep deletes it. A pending export older than an hour
+  (`DATA_EXPORT_STALE_MS`) has failed, as its job gave up long before: it shows as `failed`, no
+  longer stops a new one, and the sweep deletes it.
+- **The email.** `data-export-ready` says until when the export is ready and links to
+  `/settings/data` in the web app, never to the file, so a forwarded email gives nothing away.
+- **Downloading.** With the person's own session: 409 `data_export_not_ready` while it is made or
+  `data_export_failed`, and 404 `data_export_not_found` for anyone else's. The answer is the JSON
+  with `Content-Disposition: attachment; filename="troupe-data-<day>.json"` and
+  `Cache-Control: private, no-store`.
+- **Once.** The job saves the archive only while its export is still pending, so a second run
+  changes nothing. An account deleted meanwhile gets no email, and its exports go with it.
+
+### Deleting an account
+
+- **Troupe first.** `DELETE /api/v1/me` runs in one unit: with `deleteMessages=true` it deletes
+  every message the person wrote, each as if they had deleted it themselves (`message.deleted`);
+  then `UserSyncService.deleteLocally` anonymizes them and records `user.deleted` (§13), and
+  `identity.delete-user` is queued. **204.** From then on their session gets 401
+  `account_deleted`. Without `deleteMessages` their messages stay, under "Deleted user". It is
+  only for the person, in the web app, as exports are.
+- **Then Clerk.** `identity.delete-user` (10 attempts, 60 seconds doubling) deletes them in Clerk
+  with `DELETE /v1/users/{id}`; Clerk's 404 counts as done, and any other failure is retried.
+  Clerk's own `user.deleted` webhook then finds them deleted already, and changes nothing.
+- **What follows.** The consumers of `user.deleted` act as it is delivered: memberships end (§16),
+  which cancels the project's shared costs not released yet and gives back what was paid for them,
+  less Stripe's fee (§54), and hands a last owner's project to the earliest member; `applications`
+  withdraws their open applications and deletes their files (§38); `data-exports` deletes their
+  exports; and their agent tokens, notifications, credits and security log are deleted (§28, §27,
+  §59, §60).
+- **Money stays.** Income, ledger entries, costs, payouts, transfers and settle-ups keep pointing
+  at the anonymized person, so every project's books still add up. Decided applications go with
+  the sweep below.
+
+### Requests by email
+
+Backers and buyers have no account, so they ask by email:
+
+- **Asking.** `POST /api/v1/public/privacy/requests` with `{ "email", "kind": "export" | "erase" }`
+  answers **202**, with no body, whether or not Troupe keeps anything under the address: the
+  answer gives nothing away. 422 `invalid_email_address`; 503 `privacy_requests_unavailable` while
+  email is off, as nobody could confirm. The `privacy` limit allows 5 an hour per client address,
+  counting asks and confirmations, and the email is throttled like any public form's (§11).
+- **The link.** `privacy-request` emails `<web>/privacy#token=<token>`: 32 random bytes, base64url,
+  in the fragment, so it never reaches a server's log. Troupe keeps only its SHA-256, and the link
+  works once, for 24 hours (`PRIVACY_REQUEST_TTL_MS`).
+- **Confirming.** `POST /api/v1/public/privacy/requests/confirm` with `{ "token" }` runs the
+  request under its row lock and marks it done. An export answers with everything kept under the
+  address: pledges, payments and invitations, with their projects' titles. An erasure answers with
+  how many of each it changed. A link unknown, used or expired is 404
+  `privacy_request_not_found`. The answer is `no-store`, so a retry with the same
+  `Idempotency-Key` is 409 `idempotency_response_not_kept`, never a copy of someone's data (§8).
+- **Erasing.** Each pledge the backer could still cancel themselves is cancelled (§49), and the
+  address is removed from every pledge (`PledgeService.forgetBacker`) and every payment
+  (`income.payer_email`); invitations to it are deleted. A pledge already locked by its deadline
+  is still charged as agreed, and its backer is then emailed nothing. Stripe's customer and
+  payment stay, as Stripe's own records. The suppression list keeps only hashes (§11), so an
+  unsubscribe still holds.
+- **Kept.** A done request drops its address and is deleted 30 days later
+  (`DONE_PRIVACY_REQUEST_RETENTION_MS`); a pending one is deleted once its link expires.
+
+### Retention
+
+`maintenance.purge-expired` (§9) runs each sweep with its own cutoff, outside a unit:
+
+| What                                                     | Window                                   | Constant                              |
+| -------------------------------------------------------- | ---------------------------------------- | ------------------------------------- |
+| Decided applications, with their files and owners' notes | 90 days after the decision               | `DECIDED_APPLICATION_RETENTION_MS`    |
+| Closed invitations                                       | 90 days after they closed                | `CLOSED_INVITATION_RETENTION_MS`      |
+| A pledge's email, never charged                          | 30 days after its campaign ended         | `UNCHARGED_PLEDGE_EMAIL_RETENTION_MS` |
+| Exports                                                  | once expired; pending ones after an hour | `DATA_EXPORT_STALE_MS`                |
+| Requests by email                                        | once expired; done ones after 30 days    | `DONE_PRIVACY_REQUEST_RETENTION_MS`   |
+| Agents' tool calls, notifications                        | 90 days                                  | `AGENT_CALL_RETENTION_MS`, …          |
+| Emails, events, webhook deliveries, Stripe's events      | 30 days                                  | `EMAIL_RETENTION_MS`, …               |
+| Idempotency keys, page visitors                          | 24 hours, 1 hour                         | §8, §37                               |
+
+- **Uncharged emails.** A pledge that will never be charged (cancelled, released or dropped, §50)
+  loses its address once its campaign has been over 30 days; a charged one keeps it, for refunds
+  (§51), until its backer asks to be erased. `pledges.email` is nullable for that, and every place
+  that emails a backer skips a pledge without one.
+- **Sweeps and kits.** A member's kit counts the applications their link brought from the rows
+  that are left (§42), so the count drops as decided applications are swept.
+- **Stripe's events at 30 days.** #58 named 90 days for webhook and Stripe event payloads. They stay
+  at the 30 days of §13 and §46: the ledger keeps what money needs (§47), and a payload holds a
+  customer's details, which Troupe keeps no longer than it must.
+
+### Logs
+
+A request's log line has its method, path, status, time, user id and token id, never a query string
+or a project page's token (§37), and its client address only at debug level. `src/http/logs.test.ts`
+runs every kind of link, a request by email confirmed, a call from Claude Code, an export made and
+downloaded, an account deleted and every email sent, and checks that no email address and no token
+reaches the log. Locally, `EMAIL_MODE=log` writes each email to the log instead of sending it,
+address and links included; production refuses that mode (§11).
+
+Migration `0056_privacy` adds `data_exports` (`data_exports_ready_check`: a ready export has its
+archive, size, ready and expiry times, and a pending one none of them; its key to the person
+doesn't cascade, §62) and `privacy_requests` (a unique token hash, checked as SHA-256 hex; an
+address only while pending, 3 to 254 characters; `done_at` only once done). It makes
+`pledges.email` nullable and adds `messages_author_idx`, for a person's messages.
+
+Tests: `test/persistence/privacy.*` both stores on memory and Postgres, with their checks; the
+campaigns, invitations, chat, tasks, submissions, settle-ups, projects and ledger contracts what an
+export and an erasure read and change; `src/services/data-exports.test.ts`
+the archive, one at a time, staleness, the email, the security log and deletion;
+`src/services/money.test.ts` the golden export of a member whose project paid out;
+`src/services/account.test.ts` deletion with and without messages, once, and Clerk's retries;
+`src/services/contributions.test.ts` a cost refunded when a member deletes their account, the books
+whole; `src/services/privacy-requests.test.ts` the same answer for any address, export, erasure,
+a pledge past its deadline, bad links and email off; `src/services/applications.test.ts` and
+`src/services/collection.test.ts` a deleted applicant and an erased backer;
+`src/services/maintenance.test.ts` each sweep's cutoff, and the stores' contracts what each sweep
+takes; `src/jobs/privacy.test.ts` the jobs and consumers; `src/infra/clerk-identity.test.ts`
+Clerk's deletion; `src/http/routes/privacy.test.ts` the routes; `src/http/logs.test.ts` the logs;
+and the route matrix's limits.
+
+## 62. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5566,7 +5724,7 @@ the 504 and what stays open; `src/http/app.test.ts` the headers; and the four gu
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 62. Decision records
+## 63. Decision records
 
 | ADR                                                                           | Decision                                                   |
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -5610,3 +5768,4 @@ the 504 and what stays open; `src/http/app.test.ts` the headers; and the four gu
 | [0038](adr/0038-settle-ups-declared-monthly-paid-in-through-checkout.md)      | Settle-ups declared monthly, paid in through Checkout      |
 | [0039](adr/0039-credits-made-when-a-project-ships-counted-from-the-ledger.md) | Credits made when a project ships, counted from the ledger |
 | [0040](adr/0040-security-log-per-person-built-from-events.md)                 | A security log per person, built from events               |
+| [0041](adr/0041-accounts-deleted-here-first-exports-kept-in-postgres.md)      | Accounts deleted here first, exports kept in Postgres      |
