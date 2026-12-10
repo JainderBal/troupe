@@ -27,6 +27,7 @@ import { MemoryTable } from './table.js';
 import { NOTES } from './notes.js';
 import { PAGE_VISITORS, PAGE_VISITS } from './page-visits.js';
 import { ROLES } from './roles.js';
+import { REVIEW_POLICIES, SUBMISSION_REVISIONS, SUBMISSIONS } from './submissions.js';
 import { TASK_PROPOSALS } from './task-proposals.js';
 import { TASK_COUNTERS, type TaskCounter } from './tasks.js';
 import type { MemoryUnitOfWork } from './unit-of-work.js';
@@ -80,6 +81,9 @@ export class MemoryProjectRepository implements ProjectRepository {
   readonly #kitTemplates: MemoryTable<ProjectRow>;
   readonly #memberKits: MemoryTable<ProjectRow>;
   readonly #releaseReminders: MemoryTable<ProjectRow>;
+  readonly #submissions: MemoryTable<ProjectRow>;
+  readonly #submissionRevisions: MemoryTable<ProjectRow>;
+  readonly #reviewPolicies: MemoryTable<ProjectRow>;
   readonly #assets: MemoryAssetTables;
   readonly #uow: MemoryUnitOfWork;
 
@@ -112,6 +116,9 @@ export class MemoryProjectRepository implements ProjectRepository {
     this.#kitTemplates = new MemoryTable(store, KIT_TEMPLATES);
     this.#memberKits = new MemoryTable(store, MEMBER_KITS);
     this.#releaseReminders = new MemoryTable(store, RELEASE_REMINDERS);
+    this.#submissions = new MemoryTable(store, SUBMISSIONS);
+    this.#submissionRevisions = new MemoryTable(store, SUBMISSION_REVISIONS);
+    this.#reviewPolicies = new MemoryTable(store, REVIEW_POLICIES);
     this.#assets = new MemoryAssetTables(store);
     this.#uow = uow;
   }
@@ -156,7 +163,8 @@ export class MemoryProjectRepository implements ProjectRepository {
     // (their stored objects discarded), the notifications about it, the agent tokens limited to
     // it, its briefs, its roles and the applications to them (their files with the rest, and the
     // owners' notes on them), its page's visits and visitors, and its kit: the template, each
-    // member's own and release day's reminders.
+    // member's own and release day's reminders, and its submissions with their revisions and its
+    // review policy.
     this.#assets.removeProject(id);
     this.#taskCounters.delete(id);
     for (const table of [
@@ -185,6 +193,9 @@ export class MemoryProjectRepository implements ProjectRepository {
       this.#kitTemplates,
       this.#memberKits,
       this.#releaseReminders,
+      this.#submissions,
+      this.#submissionRevisions,
+      this.#reviewPolicies,
     ]) {
       for (const row of table.all()) {
         if (row.projectId !== id) continue;
