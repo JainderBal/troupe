@@ -13294,7 +13294,7 @@ export interface paths {
                     /** @description The previous page's `nextCursor`, for the page after it. */
                     cursor?: string;
                     /** @description Only costs in this state: `open` for those still to decide. */
-                    status?: "open" | "approved" | "funding" | "funded" | "declined" | "cancelled";
+                    status?: "open" | "approved" | "funding" | "funded" | "released" | "completed" | "declined" | "cancelled" | "refunding" | "refunded";
                 };
                 header?: never;
                 path: {
@@ -14049,6 +14049,220 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Show what you spent of a released cost
+         * @description Only its buyer (403 `not_allowed` for anyone else), once Troupe released the money to them (409 `cost_not_released` before, and once a receipt is shown): what they spent, the receipt, from the project's files or links, unless the cost needs none, and a note. The cost is completed. Still allowed once the project is done or cancelled, as a receipt can come after. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostReceiptInput"];
+                };
+            };
+            responses: {
+                /** @description The completed cost. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A shared cost's history
+         * @description For everyone who works in the project: every change to the cost, oldest first, with who made it or the rule that did. Troupe's rules move the money; people only propose, answer, cancel before the release, and show receipts. 404 `cost_not_found` for none by that id.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The cost's history. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostHistory"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -18984,12 +19198,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -21899,10 +22113,10 @@ export interface components {
             /** @description Who has yet to approve this version; empty once the cost is no longer open. */
             awaiting: string[];
             /**
-             * @description `open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `funding` once Troupe asked each of them but its buyer for their share (#43); `funded` once every share is paid; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended.
+             * @description `open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `funding` once Troupe asked each of them but its buyer for their share (#43); `funded` once every share is paid; `released` once Troupe sent what they paid, less Stripe's fees, to its buyer (#44); `completed` once the buyer showed what they spent. `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed, the project ended, its deadline passed before everyone paid, or its buyer couldn't be paid in time; then `refunding` while Troupe gives back what members paid, less Stripe's fees, and `refunded` once it has.
              * @enum {string}
              */
-            status: "open" | "approved" | "funding" | "funded" | "declined" | "cancelled";
+            status: "open" | "approved" | "funding" | "funded" | "released" | "completed" | "declined" | "cancelled" | "refunding" | "refunded";
             /**
              * Format: uuid
              * @description Who ended it: the last to approve, whoever declined, or whoever cancelled it. Null while open, and when Troupe cancelled it.
@@ -21913,15 +22127,36 @@ export interface components {
             /** @description Why it was declined or cancelled, as they wrote it. */
             reason: string | null;
             /**
-             * @description Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled.
+             * @description Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled; its deadline passed before everyone paid; or its buyer's payout account couldn't receive the money in time (#44).
              * @enum {string|null}
              */
-            lapseReason: "member_joined" | "member_left" | "project_completed" | "project_cancelled" | null;
+            lapseReason: "member_joined" | "member_left" | "project_completed" | "project_cancelled" | "deadline_passed" | "buyer_not_ready" | null;
             /**
              * Format: date-time
              * @description When the last share was paid, or when it was approved with none to pay.
              */
             fundedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When Troupe first held the money for its buyer, whose payout account couldn't receive it yet: it is cancelled unless the account can a week after funding, or by the deadline if later.
+             */
+            releaseHeldAt: string | null;
+            /**
+             * Format: date-time
+             * @description When Troupe released the money to its buyer: it can't be cancelled after.
+             */
+            releasedAt: string | null;
+            receipt: components["schemas"]["CostReceipt"];
+            /**
+             * Format: date-time
+             * @description When everyone heard that its buyer hadn't shown what they spent, 14 days after the release: once only.
+             */
+            receiptRemindedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When everything members paid for it was given back.
+             */
+            refundedAt: string | null;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -21939,6 +22174,20 @@ export interface components {
             /** Format: date-time */
             at: string;
         };
+        /** @description Once completed: what the buyer showed they spent. */
+        CostReceipt: {
+            /**
+             * Format: uuid
+             * @description The receipt: one of the project's files or links. Null when the cost needs none and its buyer showed none, or once the file is deleted.
+             */
+            assetId: string | null;
+            /** @description What the buyer says they spent, in cents of the cost's currency. */
+            spentCents: number;
+            /** @description What the buyer wrote with it. */
+            note: string | null;
+            /** Format: date-time */
+            at: string;
+        } | null;
         /** @description A shared cost (#42): what a task's work costs, and what each owner and member pays of it. Members pay it, never backers. */
         CostDetail: components["schemas"]["Cost"] & {
             /** @description Once everyone approved it, what each member with a share was asked for, in join order: everyone but its buyer, who pays the vendor. Empty before. */
@@ -21951,12 +22200,22 @@ export interface components {
             /** @description What they were asked for, in cents. */
             amountCents: number;
             /**
-             * @description `requested` until they pay it; `paid`; `cancelled` when the cost ended before they paid; `refunded` once what they paid went back to them.
+             * @description `requested` until they pay it; `paid`; `cancelled` when the cost ended before they paid; `refunded` once what they paid went back to them, less Stripe's fee.
              * @enum {string}
              */
             status: "requested" | "paid" | "refunded" | "cancelled";
             /** Format: date-time */
             paidAt: string | null;
+            /**
+             * Format: date-time
+             * @description When what they paid, less Stripe's fee, went to the cost's buyer (#44).
+             */
+            releasedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When what they paid, less Stripe's fee, went back to them (#44).
+             */
+            refundedAt: string | null;
         };
         CostInput: {
             /**
@@ -22057,6 +22316,53 @@ export interface components {
              */
             reason: string;
         };
+        CostReceiptInput: {
+            /**
+             * Format: uuid
+             * @description The receipt: one of the project's files or links, added first. Needed when the cost needs a receipt (422 `cost_receipt_invalid`); 404 `asset_not_found` for none.
+             */
+            assetId?: string | null;
+            /** @description What you spent, in cents of the cost's currency: from 0 up to the most a cost is. */
+            spentCents: number;
+            /** @description Anything to say with it: 1 to 1000 characters. */
+            note?: string | null;
+        };
+        /** @description Every change to a cost, oldest first. */
+        CostHistory: {
+            items: components["schemas"]["CostChange"][];
+        };
+        /** @description One change in a cost's history (#44): by a person, by hand, or by one of Troupe's rules. */
+        CostChange: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * @description What it was before; null when it was proposed.
+             * @enum {string|null}
+             */
+            from: "open" | "approved" | "funding" | "funded" | "released" | "completed" | "declined" | "cancelled" | "refunding" | "refunded" | null;
+            /** @enum {string} */
+            to: "open" | "approved" | "funding" | "funded" | "released" | "completed" | "declined" | "cancelled" | "refunding" | "refunded";
+            /** @description Its version after the change. */
+            version: number;
+            /** @description Who changed it, and how; null when one of Troupe's rules did. */
+            by: {
+                /** Format: uuid */
+                userId: string;
+                /** @enum {string} */
+                via: "web" | "claude_code";
+            } | null;
+            /**
+             * @description The rule that changed it, when nobody did: `shares_asked`, `nothing_owed`, `all_paid`, `release_held`, `released`, `receipt_overdue`, `refunds_started`, `all_refunded`, or why Troupe cancelled it.
+             * @enum {string|null}
+             */
+            rule: "shares_asked" | "nothing_owed" | "all_paid" | "release_held" | "released" | "receipt_overdue" | "refunds_started" | "all_refunded" | "member_joined" | "member_left" | "project_completed" | "project_cancelled" | "deadline_passed" | "buyer_not_ready" | null;
+            /** @description Small facts about the change, such as amounts: never money ids. */
+            details: {
+                [key: string]: string | number | boolean | null;
+            };
+            /** Format: date-time */
+            at: string;
+        };
         ContributionPage: {
             items: components["schemas"]["Contribution"][];
             nextCursor: string | null;
@@ -22090,7 +22396,7 @@ export interface components {
              * @description `funding` while its shares are paid; `funded` once every one of them is.
              * @enum {string}
              */
-            costStatus: "open" | "approved" | "funding" | "funded" | "declined" | "cancelled";
+            costStatus: "open" | "approved" | "funding" | "funded" | "released" | "completed" | "declined" | "cancelled" | "refunding" | "refunded";
             /**
              * @description `requested` until you pay it; `paid`; `cancelled` when the cost ended before you paid; `refunded` once what you paid went back to you.
              * @enum {string}
@@ -22465,7 +22771,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"] | components["schemas"]["CostReleaseHeldNotification"] | components["schemas"]["CostReceiptOverdueNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -23259,6 +23565,97 @@ export interface components {
                 payBy: string;
             };
         };
+        /** @description To a cost's buyer, once everyone paid their share: their payout account can't receive the money yet, so Troupe holds it (#44). No actor: Troupe holds it. */
+        CostReleaseHeldNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "cost_release_held";
+            data: {
+                /** Format: uuid */
+                costId: string;
+                /** @description What the cost is for. */
+                purpose: string;
+                /** @description What members paid for it, in cents: the buyer receives it less Stripe's fees. */
+                amountCents: number;
+                /** @enum {string} */
+                currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+                /**
+                 * Format: date
+                 * @description The project's day Troupe cancels the cost and gives the money back, unless your payout account can receive it by then.
+                 * @example 2026-04-30
+                 */
+                holdUntil: string;
+            };
+        };
+        /** @description To everyone who works in the project, once per cost: its buyer received the money two weeks ago and hasn't shown what they spent (#44). No actor: Troupe tells them. */
+        CostReceiptOverdueNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "cost_receipt_overdue";
+            data: {
+                /** Format: uuid */
+                costId: string;
+                /** @description What the cost is for. */
+                purpose: string;
+                /**
+                 * Format: uuid
+                 * @description Who bought it, and got its money.
+                 */
+                buyerId: string;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -23276,7 +23673,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -23286,7 +23683,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

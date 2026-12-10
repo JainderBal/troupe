@@ -334,6 +334,47 @@ const ContributionReminderSchema = z
       'from the day after Troupe asked until its deadline (#43). No actor: Troupe reminds them.',
   });
 
+const CostReleaseHeldSchema = z
+  .object({
+    ...common,
+    type: z.literal('cost_release_held'),
+    data: z.object({
+      costId: z.uuid(),
+      purpose: z.string().openapi({ description: 'What the cost is for.' }),
+      amountCents: z.number().int().openapi({
+        description:
+          "What members paid for it, in cents: the buyer receives it less Stripe's fees.",
+      }),
+      currency: z.enum(SUPPORTED_CURRENCIES),
+      holdUntil: IsoDate.openapi({
+        description:
+          "The project's day Troupe cancels the cost and gives the money back, unless your " +
+          'payout account can receive it by then.',
+      }),
+    }),
+  })
+  .openapi('CostReleaseHeldNotification', {
+    description:
+      "To a cost's buyer, once everyone paid their share: their payout account can't receive the " +
+      'money yet, so Troupe holds it (#44). No actor: Troupe holds it.',
+  });
+
+const CostReceiptOverdueSchema = z
+  .object({
+    ...common,
+    type: z.literal('cost_receipt_overdue'),
+    data: z.object({
+      costId: z.uuid(),
+      purpose: z.string().openapi({ description: 'What the cost is for.' }),
+      buyerId: z.uuid().openapi({ description: 'Who bought it, and got its money.' }),
+    }),
+  })
+  .openapi('CostReceiptOverdueNotification', {
+    description:
+      'To everyone who works in the project, once per cost: its buyer received the money two ' +
+      "weeks ago and hasn't shown what they spent (#44). No actor: Troupe tells them.",
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -355,6 +396,8 @@ const NotificationSchema = z
     ShipByWarningSchema,
     ContributionRequestedSchema,
     ContributionReminderSchema,
+    CostReleaseHeldSchema,
+    CostReceiptOverdueSchema,
   ])
   .openapi('Notification');
 

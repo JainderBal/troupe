@@ -904,7 +904,8 @@
                 "cost.read",
                 "cost.propose",
                 "cost.respond",
-                "cost.cancel"
+                "cost.cancel",
+                "cost.receipt"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -975,7 +976,8 @@
                 "cost.read",
                 "cost.propose",
                 "cost.respond",
-                "cost.cancel"
+                "cost.cancel",
+                "cost.receipt"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -8672,10 +8674,14 @@
               "approved",
               "funding",
               "funded",
+              "released",
+              "completed",
               "declined",
-              "cancelled"
+              "cancelled",
+              "refunding",
+              "refunded"
             ],
-            "description": "`open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `funding` once Troupe asked each of them but its buyer for their share (#43); `funded` once every share is paid; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended."
+            "description": "`open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `funding` once Troupe asked each of them but its buyer for their share (#43); `funded` once every share is paid; `released` once Troupe sent what they paid, less Stripe's fees, to its buyer (#44); `completed` once the buyer showed what they spent. `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed, the project ended, its deadline passed before everyone paid, or its buyer couldn't be paid in time; then `refunding` while Troupe gives back what members paid, less Stripe's fees, and `refunded` once it has."
           },
           "decidedBy": {
             "type": [
@@ -8709,9 +8715,11 @@
               "member_left",
               "project_completed",
               "project_cancelled",
+              "deadline_passed",
+              "buyer_not_ready",
               null
             ],
-            "description": "Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled."
+            "description": "Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled; its deadline passed before everyone paid; or its buyer's payout account couldn't receive the money in time (#44)."
           },
           "fundedAt": {
             "type": [
@@ -8720,6 +8728,41 @@
             ],
             "format": "date-time",
             "description": "When the last share was paid, or when it was approved with none to pay."
+          },
+          "releaseHeldAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When Troupe first held the money for its buyer, whose payout account couldn't receive it yet: it is cancelled unless the account can a week after funding, or by the deadline if later."
+          },
+          "releasedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When Troupe released the money to its buyer: it can't be cancelled after."
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/CostReceipt"
+          },
+          "receiptRemindedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When everyone heard that its buyer hadn't shown what they spent, 14 days after the release: once only."
+          },
+          "refundedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When everything members paid for it was given back."
           },
           "createdAt": {
             "type": "string",
@@ -8752,6 +8795,11 @@
           "reason",
           "lapseReason",
           "fundedAt",
+          "releaseHeldAt",
+          "releasedAt",
+          "receipt",
+          "receiptRemindedAt",
+          "refundedAt",
           "createdAt",
           "updatedAt"
         ],
@@ -8790,6 +8838,44 @@
           "userId",
           "at"
         ]
+      },
+      "CostReceipt": {
+        "type": [
+          "object",
+          "null"
+        ],
+        "properties": {
+          "assetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The receipt: one of the project's files or links. Null when the cost needs none and its buyer showed none, or once the file is deleted."
+          },
+          "spentCents": {
+            "type": "integer",
+            "description": "What the buyer says they spent, in cents of the cost's currency."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the buyer wrote with it."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "assetId",
+          "spentCents",
+          "note",
+          "at"
+        ],
+        "description": "Once completed: what the buyer showed they spent."
       },
       "CostDetail": {
         "allOf": [
@@ -8833,7 +8919,7 @@
               "refunded",
               "cancelled"
             ],
-            "description": "`requested` until they pay it; `paid`; `cancelled` when the cost ended before they paid; `refunded` once what they paid went back to them."
+            "description": "`requested` until they pay it; `paid`; `cancelled` when the cost ended before they paid; `refunded` once what they paid went back to them, less Stripe's fee."
           },
           "paidAt": {
             "type": [
@@ -8841,13 +8927,31 @@
               "null"
             ],
             "format": "date-time"
+          },
+          "releasedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When what they paid, less Stripe's fee, went to the cost's buyer (#44)."
+          },
+          "refundedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When what they paid, less Stripe's fee, went back to them (#44)."
           }
         },
         "required": [
           "userId",
           "amountCents",
           "status",
-          "paidAt"
+          "paidAt",
+          "releasedAt",
+          "refundedAt"
         ],
         "description": "Who was asked for their share, and whether they paid it: never how they paid."
       },
@@ -9019,6 +9123,180 @@
         ],
         "additionalProperties": false
       },
+      "CostReceiptInput": {
+        "type": "object",
+        "properties": {
+          "assetId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The receipt: one of the project's files or links, added first. Needed when the cost needs a receipt (422 `cost_receipt_invalid`); 404 `asset_not_found` for none."
+          },
+          "spentCents": {
+            "type": "integer",
+            "description": "What you spent, in cents of the cost's currency: from 0 up to the most a cost is."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Anything to say with it: 1 to 1000 characters."
+          }
+        },
+        "required": [
+          "spentCents"
+        ],
+        "additionalProperties": false
+      },
+      "CostHistory": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CostChange"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "description": "Every change to a cost, oldest first."
+      },
+      "CostChange": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "open",
+              "approved",
+              "funding",
+              "funded",
+              "released",
+              "completed",
+              "declined",
+              "cancelled",
+              "refunding",
+              "refunded",
+              null
+            ],
+            "description": "What it was before; null when it was proposed."
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "open",
+              "approved",
+              "funding",
+              "funded",
+              "released",
+              "completed",
+              "declined",
+              "cancelled",
+              "refunding",
+              "refunded"
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "description": "Its version after the change."
+          },
+          "by": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "via": {
+                "type": "string",
+                "enum": [
+                  "web",
+                  "claude_code"
+                ]
+              }
+            },
+            "required": [
+              "userId",
+              "via"
+            ],
+            "description": "Who changed it, and how; null when one of Troupe's rules did."
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "shares_asked",
+              "nothing_owed",
+              "all_paid",
+              "release_held",
+              "released",
+              "receipt_overdue",
+              "refunds_started",
+              "all_refunded",
+              "member_joined",
+              "member_left",
+              "project_completed",
+              "project_cancelled",
+              "deadline_passed",
+              "buyer_not_ready",
+              null
+            ],
+            "description": "The rule that changed it, when nobody did: `shares_asked`, `nothing_owed`, `all_paid`, `release_held`, `released`, `receipt_overdue`, `refunds_started`, `all_refunded`, or why Troupe cancelled it."
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "description": "Small facts about the change, such as amounts: never money ids."
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "from",
+          "to",
+          "version",
+          "by",
+          "rule",
+          "details",
+          "at"
+        ],
+        "description": "One change in a cost's history (#44): by a person, by hand, or by one of Troupe's rules."
+      },
       "ContributionPage": {
         "type": "object",
         "properties": {
@@ -9093,8 +9371,12 @@
               "approved",
               "funding",
               "funded",
+              "released",
+              "completed",
               "declined",
-              "cancelled"
+              "cancelled",
+              "refunding",
+              "refunded"
             ],
             "description": "`funding` while its shares are paid; `funded` once every one of them is."
           },
@@ -10050,6 +10332,12 @@
           },
           {
             "$ref": "#/components/schemas/ContributionReminderNotification"
+          },
+          {
+            "$ref": "#/components/schemas/CostReleaseHeldNotification"
+          },
+          {
+            "$ref": "#/components/schemas/CostReceiptOverdueNotification"
           }
         ],
         "discriminator": {
@@ -10073,7 +10361,9 @@
             "project_cancelled": "#/components/schemas/ProjectCancelledNotification",
             "ship_by_warning": "#/components/schemas/ShipByWarningNotification",
             "contribution_requested": "#/components/schemas/ContributionRequestedNotification",
-            "contribution_reminder": "#/components/schemas/ContributionReminderNotification"
+            "contribution_reminder": "#/components/schemas/ContributionReminderNotification",
+            "cost_release_held": "#/components/schemas/CostReleaseHeldNotification",
+            "cost_receipt_overdue": "#/components/schemas/CostReceiptOverdueNotification"
           }
         }
       },
@@ -12010,6 +12300,225 @@
         ],
         "description": "To a member whose share of a cost is still unpaid: once a day in the project's time zone, from the day after Troupe asked until its deadline (#43). No actor: Troupe reminds them."
       },
+      "CostReleaseHeldNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "cost_release_held"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "costId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "What the cost is for."
+              },
+              "amountCents": {
+                "type": "integer",
+                "description": "What members paid for it, in cents: the buyer receives it less Stripe's fees."
+              },
+              "currency": {
+                "type": "string",
+                "enum": [
+                  "usd",
+                  "cad",
+                  "eur",
+                  "gbp",
+                  "aud"
+                ]
+              },
+              "holdUntil": {
+                "type": "string",
+                "format": "date",
+                "example": "2026-04-30",
+                "description": "The project's day Troupe cancels the cost and gives the money back, unless your payout account can receive it by then."
+              }
+            },
+            "required": [
+              "costId",
+              "purpose",
+              "amountCents",
+              "currency",
+              "holdUntil"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To a cost's buyer, once everyone paid their share: their payout account can't receive the money yet, so Troupe holds it (#44). No actor: Troupe holds it."
+      },
+      "CostReceiptOverdueNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "cost_receipt_overdue"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "costId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "What the cost is for."
+              },
+              "buyerId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Who bought it, and got its money."
+              }
+            },
+            "required": [
+              "costId",
+              "purpose",
+              "buyerId"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To everyone who works in the project, once per cost: its buyer received the money two weeks ago and hasn't shown what they spent (#44). No actor: Troupe tells them."
+      },
       "NotificationCount": {
         "type": "object",
         "properties": {
@@ -12072,7 +12581,9 @@
               "project_cancelled",
               "ship_by_warning",
               "contribution_requested",
-              "contribution_reminder"
+              "contribution_reminder",
+              "cost_release_held",
+              "cost_receipt_overdue"
             ]
           },
           "inApp": {
@@ -12119,7 +12630,9 @@
                     "project_cancelled",
                     "ship_by_warning",
                     "contribution_requested",
-                    "contribution_reminder"
+                    "contribution_reminder",
+                    "cost_release_held",
+                    "cost_receipt_overdue"
                   ]
                 },
                 "inApp": {
@@ -12139,7 +12652,7 @@
               "additionalProperties": false
             },
             "minItems": 1,
-            "maxItems": 19,
+            "maxItems": 21,
             "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
           }
         },
@@ -27259,8 +27772,12 @@
                 "approved",
                 "funding",
                 "funded",
+                "released",
+                "completed",
                 "declined",
-                "cancelled"
+                "cancelled",
+                "refunding",
+                "refunded"
               ],
               "description": "Only costs in this state: `open` for those still to decide."
             },
@@ -28068,6 +28585,238 @@
           },
           "422": {
             "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}/receipt": {
+      "post": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "Show what you spent of a released cost",
+        "description": "Only its buyer (403 `not_allowed` for anyone else), once Troupe released the money to them (409 `cost_not_released` before, and once a receipt is shown): what they spent, the receipt, from the project's files or links, unless the cost needs none, and a note. The cost is completed. Still allowed once the project is done or cancelled, as a receipt can come after. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostReceiptInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The completed cost.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cost"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/costs/{costId}/history": {
+      "get": {
+        "tags": [
+          "Costs"
+        ],
+        "summary": "A shared cost's history",
+        "description": "For everyone who works in the project: every change to the cost, oldest first, with who made it or the rule that did. Troupe's rules move the money; people only propose, answer, cancel before the release, and show receipts. 404 `cost_not_found` for none by that id.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "costId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cost's history.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostHistory"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
             "content": {
               "application/problem+json": {
                 "schema": {
