@@ -9,14 +9,22 @@ import { RandomRefCodes } from './infra/random-ref-codes.js';
 import { systemClock } from './infra/system-clock.js';
 import type { EventConsumer } from './jobs/consumers.js';
 import { markup } from './services/email/templates.js';
+import type { StripeEventHandler } from './services/stripe-events.js';
 import { clerkEvent, clerkUser, signedWebhook, webhookSecret } from './testing/clerk.js';
 import { testConfig } from './testing/config.js';
 import { RecordingEmailSender } from './testing/email.js';
 import { FakeS3 } from './testing/fake-s3.js';
 import { signedInAs } from './testing/identity.js';
 import { MemoryLogger } from './testing/memory-logger.js';
+import { FakePayments, paymentEvent } from './testing/payments.js';
 import { useTestDatabase } from './testing/postgres.js';
 import { SseReader } from './testing/sse.js';
+import {
+  stripeEventBody,
+  stripeSigned,
+  TEST_SECRET_KEY,
+  TEST_WEBHOOK_SECRETS,
+} from './testing/stripe.js';
 import { AGREED_EVENTS, agreeEvenly } from './testing/terms.js';
 
 const testDatabase = useTestDatabase();
@@ -1287,6 +1295,72 @@ describe('createContainer with Postgres', () => {
         })
         .toEqual([{ status: 'sent' }]);
       expect(await emails()).toBe(emailsBefore + 1);
+    } finally {
+      await Promise.all([api.close(), worker.close()]);
+    }
+  });
+
+  it("stores Stripe's events in the API, once each, and runs their handlers in the worker", async () => {
+    const config = postgresConfig({
+      STRIPE_SECRET_KEY: TEST_SECRET_KEY,
+      STRIPE_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.platform,
+      STRIPE_CONNECT_WEBHOOK_SECRET: TEST_WEBHOOK_SECRETS.connect,
+    });
+    const handled: string[] = [];
+    const ledger: StripeEventHandler = {
+      name: 'ledger',
+      types: ['account.updated'],
+      handle: (event) => {
+        handled.push(event.id);
+        return Promise.resolve();
+      },
+    };
+    // No event consumers, so the worker records no events of its own for later tests to meet.
+    const api = createContainer(config, {
+      logger: new MemoryLogger(),
+      payments: new FakePayments(),
+      eventConsumers: [],
+    });
+    const worker = createContainer(config, {
+      role: 'worker',
+      logger: new MemoryLogger(),
+      jobPollingIntervalSeconds: 0.5,
+      eventConsumers: [],
+      payments: new FakePayments(),
+      stripeEventHandlers: [ledger],
+    });
+    const event = paymentEvent({
+      id: `evt_pg_${randomBytes(6).toString('hex')}`,
+      type: 'account.updated',
+      account: 'acct_1Ada',
+    });
+    const body = stripeEventBody(event);
+    const deliver = () =>
+      api.app.request('/api/webhooks/stripe/connect', {
+        method: 'POST',
+        headers: stripeSigned(body, { at: new Date(), secret: TEST_WEBHOOK_SECRETS.connect }),
+        body,
+      });
+    try {
+      await api.start();
+      expect((await deliver()).status).toBe(204);
+      expect((await deliver()).status).toBe(204);
+      const stored = () =>
+        testDatabase.database.db
+          .execute(
+            sql`select endpoint, account, status, attempts from stripe_events where id = ${event.id}`,
+          )
+          .then(({ rows }) => rows);
+      // The API stores it and enqueues its job, once; it runs no handlers.
+      expect(await stored()).toEqual([
+        { endpoint: 'connect', account: 'acct_1Ada', status: 'pending', attempts: 0 },
+      ]);
+
+      await worker.start();
+      await expect
+        .poll(stored, { timeout: 10_000 })
+        .toEqual([{ endpoint: 'connect', account: 'acct_1Ada', status: 'processed', attempts: 1 }]);
+      expect(handled).toEqual([event.id]);
     } finally {
       await Promise.all([api.close(), worker.close()]);
     }

@@ -21,6 +21,7 @@ describe('worker with Postgres', () => {
         'brief.sweep',
         'brief.write',
         'release.remind',
+        'stripe.event',
         'events.memberships',
         'events.activity',
         'events.notifications',

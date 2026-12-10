@@ -3,8 +3,9 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['src/**/*.test.ts', 'test/**/*.test.ts'],
-    // Postgres suites need Docker and run with vitest.postgres.config.ts (node --run test:pg).
-    exclude: ['test/fixtures/**', 'node_modules/**', '**/*.pg.test.ts'],
+    // Suites that need Docker (Postgres, stripe-mock) run with vitest.postgres.config.ts
+    // (node --run test:pg).
+    exclude: ['test/fixtures/**', 'node_modules/**', '**/*.pg.test.ts', '**/*.docker.test.ts'],
     environment: 'node',
     coverage: {
       provider: 'v8',
