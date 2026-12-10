@@ -319,10 +319,13 @@ describe('ProjectService', () => {
       const [ada, grace] = [await signIn('ada'), await signIn('grace')];
       const created = await project(ada, grace);
 
+      // An owner hands in only the work of tasks assigned to them (#33).
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',
-        actions: ACTIONS.filter((action) => action !== 'message.edit'),
-        ownActions: ['message.edit'],
+        actions: ACTIONS.filter(
+          (action) => action !== 'submission.create' && action !== 'message.edit',
+        ),
+        ownActions: ['submission.create', 'message.edit'],
       });
       expect(await memory.projects.permissions(grace, created.id)).toMatchObject({
         role: 'member',

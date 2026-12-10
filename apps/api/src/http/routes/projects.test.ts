@@ -253,6 +253,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'terms.withdraw',
         'task.update',
         'task.delete',
+        'submission.create',
+        'submission.withdraw',
         'message.edit',
         'message.delete',
         'asset.delete',

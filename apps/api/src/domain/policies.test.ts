@@ -61,6 +61,11 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
   // `own`: tasks the member created.
   'task.delete': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'task.waive_review': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  // `own` for everyone: only a task's assignee hands in its work (#33).
+  'submission.create': { owner: ROLE, member: ROLE, joining: ROLE },
+  // `own`: a member's own submissions.
+  'submission.withdraw': { owner: ALLOWED, member: ROLE, joining: ROLE },
+  'review_policy.update': { owner: ALLOWED, member: ROLE, joining: ROLE },
   'task.propose': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'note.add': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
   'message.post': { owner: ALLOWED, member: ALLOWED, joining: ROLE },
@@ -79,8 +84,8 @@ const EXPECTED: Record<Action, Record<Role, Decision>> = {
  * What a creator's own Claude Code may never do (#26), however far the agents' allowlist grows:
  * change or end the project, see or change who can reach its page, write the kit's template
  * (#52) or its roles, decide on an application (#96), put its person on the page or take them off
- * it, manage members or invitations, negotiate terms, or lift a review.
- * Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
+ * it, manage members or invitations, negotiate terms, lift a review, withdraw a delivery or say
+ * how deliveries are approved (#33). Reviews and money add theirs as they arrive. Making agent tokens is no project action: the token
  * service refuses agents itself.
  */
 const PERSON_ONLY: readonly Action[] = [
@@ -106,6 +111,8 @@ const PERSON_ONLY: readonly Action[] = [
   // Agents propose tasks (#29); making one, and so accepting a proposal, is for people.
   'task.create',
   'task.waive_review',
+  'submission.withdraw',
+  'review_policy.update',
 ];
 
 /**
@@ -164,7 +171,7 @@ describe('the permission policy', () => {
     }
   });
 
-  it('lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants and keep their kit', () => {
+  it('lets agents read, work on tasks, propose tasks, add notes, post, keep links, review applicants, keep their kit and hand in work', () => {
     expect([...AGENT_ALLOWED_ACTIONS]).toEqual([
       'project.read',
       'workspace.read',
@@ -176,6 +183,7 @@ describe('the permission policy', () => {
       'application.read',
       'application.note',
       'kit.edit',
+      'submission.create',
     ]);
   });
 
@@ -209,6 +217,8 @@ describe('the permission policy', () => {
         'terms.withdraw',
         'task.update',
         'task.delete',
+        'submission.create',
+        'submission.withdraw',
         'message.edit',
         'message.delete',
         'asset.delete',
@@ -226,9 +236,12 @@ describe('inWorkspace', () => {
 
 describe('permissionsOf', () => {
   it('lists what an owner, a member, a joining member and an agent may do', () => {
+    // An owner hands in only the work assigned to them (#33), and edits only their own messages.
     expect(permissionsOf(subject())).toEqual({
-      actions: ACTIONS.filter((action) => action !== 'message.edit'),
-      ownActions: ['message.edit'],
+      actions: ACTIONS.filter(
+        (action) => action !== 'submission.create' && action !== 'message.edit',
+      ),
+      ownActions: ['submission.create', 'message.edit'],
     });
     expect(permissionsOf(subject({ role: 'member' }))).toEqual({
       actions: [
@@ -252,6 +265,8 @@ describe('permissionsOf', () => {
         'terms.withdraw',
         'task.update',
         'task.delete',
+        'submission.create',
+        'submission.withdraw',
         'message.edit',
         'message.delete',
         'asset.delete',
@@ -283,7 +298,8 @@ describe('permissionsOf', () => {
         'message.post',
         'asset.add',
       ],
-      ownActions: [],
+      // It hands in the work assigned to its person (#33), never withdraws it.
+      ownActions: ['submission.create'],
     });
     // Within the person's role: a member's agent moves only their own tasks.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'member' }))).toEqual({
@@ -296,7 +312,7 @@ describe('permissionsOf', () => {
         'message.post',
         'asset.add',
       ],
-      ownActions: ['task.update'],
+      ownActions: ['task.update', 'submission.create'],
     });
     // A joining member's agent reads what they read, and keeps their kit.
     expect(permissionsOf(subject({ via: 'claude_code', role: 'joining' }))).toEqual({
