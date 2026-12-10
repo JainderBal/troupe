@@ -53,6 +53,7 @@ import {
 } from './infra/db/payout-repository.js';
 import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
 import { PostgresOfferRepository } from './infra/db/offer-repository.js';
+import { PostgresSettleUpRepository } from './infra/db/settle-up-repository.js';
 import {
   PostgresCancelRequestRepository,
   PostgresShipByWarningRepository,
@@ -145,6 +146,7 @@ import {
 } from './repositories/memory/payouts.js';
 import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from './repositories/memory/offers.js';
+import { MemorySettleUpRepository } from './repositories/memory/settle-ups.js';
 import {
   MemoryCancelRequestRepository,
   MemoryShipByWarningRepository,
@@ -189,6 +191,7 @@ import type {
 } from './repositories/payouts.js';
 import type { CampaignRepository } from './repositories/campaigns.js';
 import type { OfferRepository } from './repositories/offers.js';
+import type { SettleUpRepository } from './repositories/settle-ups.js';
 import type {
   CancelRequestRepository,
   ShipByWarningRepository,
@@ -266,6 +269,7 @@ import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { MoneyService } from './services/money.js';
 import { OfferService } from './services/offers.js';
+import { settleUpEventHandlers, SettleUpService } from './services/settle-ups.js';
 import { PayoutService, payoutEventHandlers } from './services/payouts.js';
 import { PledgeService, pledgeEventHandlers } from './services/pledges.js';
 import { CollectionService, collectionEventHandlers } from './services/collection.js';
@@ -801,6 +805,13 @@ function createOfferRepository(persistence: Persistence): OfferRepository {
   return new MemoryOfferRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createSettleUpRepository(persistence: Persistence): SettleUpRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresSettleUpRepository(persistence.unitOfWork);
+  }
+  return new MemorySettleUpRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createCancelRequestRepository(persistence: Persistence): CancelRequestRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresCancelRequestRepository(persistence.unitOfWork);
@@ -866,7 +877,8 @@ export function createPayments(config: Config): Payments | null {
 /**
  * What each feature does with Stripe's events: features register their handlers here, the ledger
  * first (#39), then payout accounts (#37), pledges (#97), collecting them (#98), contributions to
- * costs (#43) and payouts (#40). An event no handler takes is stored and ignored.
+ * costs (#43), payouts (#40) and settle-ups (#100). An event no handler takes is stored and
+ * ignored.
  */
 export function stripeEventHandlers(services: {
   readonly ledger: LedgerService;
@@ -875,6 +887,7 @@ export function stripeEventHandlers(services: {
   readonly collection: CollectionService;
   readonly contributions: ContributionService;
   readonly payouts: PayoutService;
+  readonly settleUps: SettleUpService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
@@ -883,6 +896,7 @@ export function stripeEventHandlers(services: {
     ...collectionEventHandlers(services.collection),
     ...contributionEventHandlers(services.contributions),
     ...payoutEventHandlers(services.payouts),
+    ...settleUpEventHandlers(services.settleUps),
   ];
 }
 
@@ -1153,6 +1167,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const agreementRepository = createAgreementRepository(persistence);
   const campaignRepository = createCampaignRepository(persistence);
   const offerRepository = createOfferRepository(persistence);
+  const settleUpRepository = createSettleUpRepository(persistence);
   const pledgeRepository = createPledgeRepository(persistence);
   const roleRepository = createRoleRepository(persistence);
   const taskRepository = createTaskRepository(persistence);
@@ -1735,6 +1750,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     campaigns: campaignRepository,
     pledges: pledgeRepository,
     ...payoutRepositories,
+    settleUps: settleUpRepository,
     previews: payouts,
   });
   const offers = new OfferService({
@@ -1752,6 +1768,21 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     logger,
     webUrl,
   });
+  const settleUps = new SettleUpService({
+    unitOfWork,
+    authz,
+    settleUps: settleUpRepository,
+    projects: projectRepositories.projects,
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    assets: assetRepository,
+    payments,
+    events,
+    ids,
+    clock,
+    logger,
+    webUrl,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1761,7 +1792,15 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     jobs,
     handlers:
       overrides.stripeEventHandlers ??
-      stripeEventHandlers({ ledger, payoutAccounts, pledges, collection, contributions, payouts }),
+      stripeEventHandlers({
+        ledger,
+        payoutAccounts,
+        pledges,
+        collection,
+        contributions,
+        payouts,
+        settleUps,
+      }),
     clock,
     logger,
   });
@@ -1863,6 +1902,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       offers,
       profiles,
       projectContext,
+      settleUps,
       projects,
       roles,
       submissions,
@@ -1923,6 +1963,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     payouts,
     money,
     offers,
+    settleUps,
     ops,
     chat,
     reads,
@@ -1988,6 +2029,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           costReleases,
           payouts,
           offers,
+          settleUps,
         });
         await listener?.start();
         relayLoop.start();

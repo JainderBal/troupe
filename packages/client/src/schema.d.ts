@@ -12729,6 +12729,516 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/settle-ups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the settle-ups
+         * @description Everyone who works in the project reads every declaration and what shows it, newest first. Members still joining get 403.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description Only those of this source. */
+                    sourceKey?: string;
+                    status?: "declared" | "paid" | "cancelled";
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of settle-ups. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettleUpList"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Declare what a settled-up source brought in
+         * @description Only the member the terms in force say the source lands with (403 `not_receiver`), in the web app: what came in for a month, from the project's first to this one, in the terms' currency, with links and files that show it. Nothing at all is `paid` at once. A month with a declaration waiting to be paid in takes no other (409 `settle_up_open`); a paid one never changes, so a correction is a new declaration. 422 `settle_up_invalid` lists every field that is wrong.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["NewSettleUp"];
+                };
+            };
+            responses: {
+                /** @description Declared. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettleUp"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/settle-ups/{settleUpId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a settle-up
+         * @description Everyone who works in the project.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    settleUpId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The settle-up. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettleUp"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/settle-ups/{settleUpId}/pay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pay a settle-up in
+         * @description Its declarer only, in the web app: opens Stripe's Checkout for what they declared, or hands out the one still open. Once Stripe says it is paid, the settle-up is `paid`, and the ledger has it as income of its source. Never stored or cached.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    settleUpId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The Checkout to pay it in. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettleUpCheckout"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/settle-ups/{settleUpId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a settle-up
+         * @description Its declarer only, in the web app, while it waits to be paid in: its Checkout ends, and the month can be declared again. One paid meanwhile is 409 `settle_up_paid`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    settleUpId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Cancelled. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["SettleUp"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/payout-account": {
         parameters: {
             query?: never;
@@ -20791,12 +21301,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind" | "payout.read" | "payout.propose" | "payout.respond" | "offer.read" | "offer.edit" | "offer.activate" | "offer.archive")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind" | "payout.read" | "payout.propose" | "payout.respond" | "offer.read" | "offer.edit" | "offer.activate" | "offer.archive" | "settle_up.read" | "settle_up.declare" | "settle_up.pay" | "settle_up.cancel")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind" | "payout.read" | "payout.propose" | "payout.respond" | "offer.read" | "offer.edit" | "offer.activate" | "offer.archive")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel" | "cost.receipt" | "cost.remind" | "payout.read" | "payout.propose" | "payout.respond" | "offer.read" | "offer.edit" | "offer.activate" | "offer.archive" | "settle_up.read" | "settle_up.declare" | "settle_up.pay" | "settle_up.cancel")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -23405,6 +23915,8 @@ export interface components {
             preview: components["schemas"]["Statement"] | null;
             /** @description Everyone who works in the project, in the order they joined, then anyone else money moved for, such as someone who left. */
             members: components["schemas"]["MemberMoney"][];
+            /** @description Each settled-up source's months, in the order of `sources`, each oldest first: what was declared and paid in. Cancelled declarations count nowhere. */
+            settleUps: components["schemas"]["SettleUpMonth"][];
         };
         IncomeMoney: {
             total: components["schemas"]["MoneyFlow"];
@@ -23581,6 +24093,26 @@ export interface components {
             buyers: number;
             /** @description What those buyers paid. */
             boughtCents: number;
+        };
+        /** @description What the receiver of a settled-up source declared for one month, and what of it they paid in (#100): their declarations made in the range. */
+        SettleUpMonth: {
+            sourceKey: string;
+            /**
+             * @description `YYYY-MM`.
+             * @example 2027-03
+             */
+            month: string;
+            /**
+             * Format: uuid
+             * @description Who declared: the source's receiver then.
+             */
+            userId: string;
+            /** @description Declarations not cancelled. */
+            declarations: number;
+            /** @description What they add up to. */
+            declaredCents: number;
+            /** @description Of it, what was paid in by the end of the range. */
+            paidCents: number;
         };
         Earnings: {
             /** @description In all, by currency. */
@@ -23777,6 +24309,85 @@ export interface components {
         ReconciliationPage: {
             items: components["schemas"]["Reconciliation"][];
             nextCursor: string | null;
+        };
+        SettleUpList: {
+            items: components["schemas"]["SettleUp"][];
+            nextCursor: string | null;
+        };
+        /** @description What the receiver of a settled-up source declared for a month (#100), and whether they paid it in. Paid in, it is income of its source (`GET …/income?kind=settle_up`), split at the next payout. */
+        SettleUp: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /** @description The settled-up source of the terms (#95). */
+            sourceKey: string;
+            /**
+             * @description The month the money came in, `YYYY-MM`, in the project's time zone.
+             * @example 2027-03
+             */
+            month: string;
+            /**
+             * @description What came in, in cents of its currency; 0 when nothing did.
+             * @example 41250
+             */
+            amountCents: number;
+            /**
+             * @description The terms' currency when it was declared: what it is paid in.
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /**
+             * @description `declared` until its receiver pays it in, `paid` once Stripe says so (at once for nothing declared), or `cancelled` by its receiver, to declare again.
+             * @enum {string}
+             */
+            status: "declared" | "paid" | "cancelled";
+            /** @description https links that show it. */
+            links: string[];
+            /** @description The project's files that show it, as long as the project keeps them. */
+            files: components["schemas"]["Asset"][];
+            note: string | null;
+            /**
+             * Format: uuid
+             * @description The source's receiver, who declared it.
+             */
+            declaredBy: string;
+            /** Format: date-time */
+            declaredAt: string;
+            paidAt: string | null;
+            cancelledAt: string | null;
+        };
+        NewSettleUp: {
+            /**
+             * @description A settled-up source of the terms in force that lands with you.
+             * @example adsense
+             */
+            sourceKey: string;
+            /**
+             * @description The month the money came in, `YYYY-MM`, in the project's time zone.
+             * @example 2027-03
+             */
+            month: string;
+            /**
+             * @description What came in, in cents of the terms' currency: 0 when nothing did, or from $1 to $100,000.
+             * @example 41250
+             */
+            amountCents: number;
+            /** @description Up to 5 https links that show it, such as a report. */
+            links?: string[];
+            /** @description Up to 5 of the project's files that show it, uploaded first; no videos. */
+            assetIds?: string[];
+            /** @description Up to 2,000 characters. */
+            note?: string | null;
+        };
+        SettleUpCheckout: {
+            /**
+             * Format: uri
+             * @description Stripe's Checkout, where you pay it in. Open it at once: it is never kept, and ends within the hour.
+             */
+            checkoutUrl: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         /** @description Your Stripe connected account, which Troupe pays your cut through (#37). One per person. */
         PayoutAccount: {
@@ -24858,7 +25469,7 @@ export interface components {
             items: components["schemas"]["Notification"][];
             nextCursor: string | null;
         };
-        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"] | components["schemas"]["CostReleaseHeldNotification"] | components["schemas"]["CostReceiptOverdueNotification"] | components["schemas"]["PayoutProposedNotification"] | components["schemas"]["PayoutHeldNotification"];
+        Notification: components["schemas"]["InvitationReceivedNotification"] | components["schemas"]["InvitationSuggestedNotification"] | components["schemas"]["MentionedNotification"] | components["schemas"]["TaskAssignedNotification"] | components["schemas"]["TermsWaitingNotification"] | components["schemas"]["ApplicationReceivedNotification"] | components["schemas"]["ApplicationDeclinedNotification"] | components["schemas"]["ApplicationAcceptedNotification"] | components["schemas"]["ReleaseDayNotification"] | components["schemas"]["SubmissionApprovedNotification"] | components["schemas"]["ChangesRequestedNotification"] | components["schemas"]["ReconciliationMismatchNotification"] | components["schemas"]["PayoutAccountNeededNotification"] | components["schemas"]["CampaignEndedNotification"] | components["schemas"]["CancelRequestedNotification"] | components["schemas"]["ProjectCancelledNotification"] | components["schemas"]["ShipByWarningNotification"] | components["schemas"]["ContributionRequestedNotification"] | components["schemas"]["ContributionReminderNotification"] | components["schemas"]["CostReleaseHeldNotification"] | components["schemas"]["CostReceiptOverdueNotification"] | components["schemas"]["PayoutProposedNotification"] | components["schemas"]["PayoutHeldNotification"] | components["schemas"]["SettleUpDueNotification"];
         /** @description An owner invited you to the project. Answer it among your invitations. */
         InvitationReceivedNotification: {
             /** Format: uuid */
@@ -25829,6 +26440,46 @@ export interface components {
                 currency: "usd" | "cad" | "eur" | "gbp" | "aud";
             };
         };
+        /** @description To a settled-up source's receiver, on the first of the month: last month waits to be declared, even if nothing came in (#100). No actor: Troupe reminds them. */
+        SettleUpDueNotification: {
+            /** Format: uuid */
+            id: string;
+            /** @description The project it is about, by its title now. */
+            project: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            } | null;
+            actor: components["schemas"]["Person"] & unknown;
+            /**
+             * @description How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe.
+             * @enum {string}
+             */
+            via: "web" | "claude_code" | "system";
+            /**
+             * Format: date-time
+             * @description When what it is about happened.
+             */
+            createdAt: string;
+            /**
+             * Format: date-time
+             * @description When you read it; null while it is unread.
+             */
+            readAt: string | null;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "settle_up_due";
+            data: {
+                /** @description The settled-up source of the terms. */
+                sourceKey: string;
+                /** @description The source, as the terms in force name it. */
+                label: string;
+                /** @description The month to declare, `YYYY-MM`. */
+                month: string;
+            };
+        };
         NotificationCount: {
             /** @example 3 */
             count: number;
@@ -25846,7 +26497,7 @@ export interface components {
         };
         NotificationPreference: {
             /** @enum {string} */
-            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue" | "payout_proposed" | "payout_held";
+            type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue" | "payout_proposed" | "payout_held" | "settle_up_due";
             /** @description Whether it shows in the app. */
             inApp: boolean;
             /** @description Whether it is emailed, to your verified address. */
@@ -25856,7 +26507,7 @@ export interface components {
             /** @description The types to change, each once (422 `preferences_invalid`); the others stay as they are. */
             items: {
                 /** @enum {string} */
-                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue" | "payout_proposed" | "payout_held";
+                type: "invitation_received" | "invitation_suggested" | "mentioned" | "task_assigned" | "terms_waiting" | "application_received" | "application_declined" | "application_accepted" | "release_day" | "submission_approved" | "changes_requested" | "reconciliation_mismatch" | "payout_account_needed" | "campaign_ended" | "cancel_requested" | "project_cancelled" | "ship_by_warning" | "contribution_requested" | "contribution_reminder" | "cost_release_held" | "cost_receipt_overdue" | "payout_proposed" | "payout_held" | "settle_up_due";
                 /** @description Whether it shows in the app. */
                 inApp: boolean;
                 /** @description Whether it is emailed, to your verified address. */

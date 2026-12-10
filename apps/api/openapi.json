@@ -913,7 +913,11 @@
                 "offer.read",
                 "offer.edit",
                 "offer.activate",
-                "offer.archive"
+                "offer.archive",
+                "settle_up.read",
+                "settle_up.declare",
+                "settle_up.pay",
+                "settle_up.cancel"
               ]
             },
             "description": "Allowed on the project as a whole.",
@@ -993,7 +997,11 @@
                 "offer.read",
                 "offer.edit",
                 "offer.activate",
-                "offer.archive"
+                "offer.archive",
+                "settle_up.read",
+                "settle_up.declare",
+                "settle_up.pay",
+                "settle_up.cancel"
               ]
             },
             "description": "Allowed only on items the signed-in user created or is assigned to.",
@@ -7932,6 +7940,13 @@
               "$ref": "#/components/schemas/MemberMoney"
             },
             "description": "Everyone who works in the project, in the order they joined, then anyone else money moved for, such as someone who left."
+          },
+          "settleUps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettleUpMonth"
+            },
+            "description": "Each settled-up source's months, in the order of `sources`, each oldest first: what was declared and paid in. Cancelled declarations count nowhere."
           }
         },
         "required": [
@@ -7943,7 +7958,8 @@
           "paidOutCents",
           "payouts",
           "preview",
-          "members"
+          "members",
+          "settleUps"
         ]
       },
       "IncomeMoney": {
@@ -8536,6 +8552,45 @@
           "boughtCents"
         ],
         "description": "One person's money in the project, in one currency."
+      },
+      "SettleUpMonth": {
+        "type": "object",
+        "properties": {
+          "sourceKey": {
+            "type": "string"
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM`.",
+            "example": "2027-03"
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who declared: the source's receiver then."
+          },
+          "declarations": {
+            "type": "integer",
+            "description": "Declarations not cancelled."
+          },
+          "declaredCents": {
+            "type": "integer",
+            "description": "What they add up to."
+          },
+          "paidCents": {
+            "type": "integer",
+            "description": "Of it, what was paid in by the end of the range."
+          }
+        },
+        "required": [
+          "sourceKey",
+          "month",
+          "userId",
+          "declarations",
+          "declaredCents",
+          "paidCents"
+        ],
+        "description": "What the receiver of a settled-up source declared for one month, and what of it they paid in (#100): their declarations made in the range."
       },
       "Earnings": {
         "type": "object",
@@ -9149,6 +9204,218 @@
         "required": [
           "items",
           "nextCursor"
+        ]
+      },
+      "SettleUpList": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SettleUp"
+            }
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ]
+      },
+      "SettleUp": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "projectId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "sourceKey": {
+            "type": "string",
+            "description": "The settled-up source of the terms (#95)."
+          },
+          "month": {
+            "type": "string",
+            "description": "The month the money came in, `YYYY-MM`, in the project's time zone.",
+            "example": "2027-03"
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What came in, in cents of its currency; 0 when nothing did.",
+            "example": 41250
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "usd",
+              "cad",
+              "eur",
+              "gbp",
+              "aud"
+            ],
+            "description": "The terms' currency when it was declared: what it is paid in."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "declared",
+              "paid",
+              "cancelled"
+            ],
+            "description": "`declared` until its receiver pays it in, `paid` once Stripe says so (at once for nothing declared), or `cancelled` by its receiver, to declare again."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "https links that show it."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Asset"
+            },
+            "description": "The project's files that show it, as long as the project keeps them."
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "declaredBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The source's receiver, who declared it."
+          },
+          "declaredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "paidAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelledAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "sourceKey",
+          "month",
+          "amountCents",
+          "currency",
+          "status",
+          "links",
+          "files",
+          "note",
+          "declaredBy",
+          "declaredAt",
+          "paidAt",
+          "cancelledAt"
+        ],
+        "description": "What the receiver of a settled-up source declared for a month (#100), and whether they paid it in. Paid in, it is income of its source (`GET …/income?kind=settle_up`), split at the next payout."
+      },
+      "NewSettleUp": {
+        "type": "object",
+        "properties": {
+          "sourceKey": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "A settled-up source of the terms in force that lands with you.",
+            "example": "adsense"
+          },
+          "month": {
+            "type": "string",
+            "description": "The month the money came in, `YYYY-MM`, in the project's time zone.",
+            "example": "2027-03"
+          },
+          "amountCents": {
+            "type": "integer",
+            "description": "What came in, in cents of the terms' currency: 0 when nothing did, or from $1 to $100,000.",
+            "example": 41250
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "description": "Up to 5 https links that show it, such as a report."
+          },
+          "assetIds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 10,
+            "description": "Up to 5 of the project's files that show it, uploaded first; no videos."
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2,000 characters."
+          }
+        },
+        "required": [
+          "sourceKey",
+          "month",
+          "amountCents"
+        ],
+        "additionalProperties": false
+      },
+      "SettleUpCheckout": {
+        "type": "object",
+        "properties": {
+          "checkoutUrl": {
+            "type": "string",
+            "format": "uri",
+            "description": "Stripe's Checkout, where you pay it in. Open it at once: it is never kept, and ends within the hour."
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "checkoutUrl",
+          "expiresAt"
         ]
       },
       "PayoutAccount": {
@@ -11891,6 +12158,9 @@
           },
           {
             "$ref": "#/components/schemas/PayoutHeldNotification"
+          },
+          {
+            "$ref": "#/components/schemas/SettleUpDueNotification"
           }
         ],
         "discriminator": {
@@ -11918,7 +12188,8 @@
             "cost_release_held": "#/components/schemas/CostReleaseHeldNotification",
             "cost_receipt_overdue": "#/components/schemas/CostReceiptOverdueNotification",
             "payout_proposed": "#/components/schemas/PayoutProposedNotification",
-            "payout_held": "#/components/schemas/PayoutHeldNotification"
+            "payout_held": "#/components/schemas/PayoutHeldNotification",
+            "settle_up_due": "#/components/schemas/SettleUpDueNotification"
           }
         }
       },
@@ -14301,6 +14572,106 @@
         ],
         "description": "To a member whose transfer from an approved payout waits until their payout account can receive money (#40), and again two weeks on. No actor: Troupe holds it."
       },
+      "SettleUpDueNotification": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "project": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title"
+            ],
+            "description": "The project it is about, by its title now."
+          },
+          "actor": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "description": "Who did it. A deleted account shows as \"Deleted user\"."
+              }
+            ]
+          },
+          "via": {
+            "type": "string",
+            "enum": [
+              "web",
+              "claude_code",
+              "system"
+            ],
+            "description": "How: `web` in the app, `claude_code` through the person's own Claude Code, `system` by Troupe."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When what it is about happened."
+          },
+          "readAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When you read it; null while it is unread."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "settle_up_due"
+            ]
+          },
+          "data": {
+            "type": "object",
+            "properties": {
+              "sourceKey": {
+                "type": "string",
+                "description": "The settled-up source of the terms."
+              },
+              "label": {
+                "type": "string",
+                "description": "The source, as the terms in force name it."
+              },
+              "month": {
+                "type": "string",
+                "description": "The month to declare, `YYYY-MM`."
+              }
+            },
+            "required": [
+              "sourceKey",
+              "label",
+              "month"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "project",
+          "actor",
+          "via",
+          "createdAt",
+          "readAt",
+          "type",
+          "data"
+        ],
+        "description": "To a settled-up source's receiver, on the first of the month: last month waits to be declared, even if nothing came in (#100). No actor: Troupe reminds them."
+      },
       "NotificationCount": {
         "type": "object",
         "properties": {
@@ -14367,7 +14738,8 @@
               "cost_release_held",
               "cost_receipt_overdue",
               "payout_proposed",
-              "payout_held"
+              "payout_held",
+              "settle_up_due"
             ]
           },
           "inApp": {
@@ -14418,7 +14790,8 @@
                     "cost_release_held",
                     "cost_receipt_overdue",
                     "payout_proposed",
-                    "payout_held"
+                    "payout_held",
+                    "settle_up_due"
                   ]
                 },
                 "inApp": {
@@ -14438,7 +14811,7 @@
               "additionalProperties": false
             },
             "minItems": 1,
-            "maxItems": 23,
+            "maxItems": 24,
             "description": "The types to change, each once (422 `preferences_invalid`); the others stay as they are."
           }
         },
@@ -28966,6 +29339,589 @@
           },
           "422": {
             "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/settle-ups": {
+      "get": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "List the settle-ups",
+        "description": "Everyone who works in the project reads every declaration and what shows it, newest first. Members still joining get 403.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "description": "Items per page, 1 to 100 (25 if left out).",
+              "example": 25
+            },
+            "required": false,
+            "description": "Items per page, 1 to 100 (25 if left out).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 512,
+              "description": "The previous page's `nextCursor`, for the page after it."
+            },
+            "required": false,
+            "description": "The previous page's `nextCursor`, for the page after it.",
+            "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64,
+              "description": "Only those of this source."
+            },
+            "required": false,
+            "description": "Only those of this source.",
+            "name": "sourceKey",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "declared",
+                "paid",
+                "cancelled"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of settle-ups.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettleUpList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "Declare what a settled-up source brought in",
+        "description": "Only the member the terms in force say the source lands with (403 `not_receiver`), in the web app: what came in for a month, from the project's first to this one, in the terms' currency, with links and files that show it. Nothing at all is `paid` at once. A month with a declaration waiting to be paid in takes no other (409 `settle_up_open`); a paid one never changes, so a correction is a new declaration. 422 `settle_up_invalid` lists every field that is wrong.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewSettleUp"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Declared.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettleUp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/settle-ups/{settleUpId}": {
+      "get": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "Read a settle-up",
+        "description": "Everyone who works in the project.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "settleUpId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The settle-up.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettleUp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/settle-ups/{settleUpId}/pay": {
+      "post": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "Pay a settle-up in",
+        "description": "Its declarer only, in the web app: opens Stripe's Checkout for what they declared, or hands out the one still open. Once Stripe says it is paid, the settle-up is `paid`, and the ledger has it as income of its source. Never stored or cached.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "settleUpId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The Checkout to pay it in.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettleUpCheckout"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/projects/{projectId}/settle-ups/{settleUpId}/cancel": {
+      "post": {
+        "tags": [
+          "Money"
+        ],
+        "summary": "Cancel a settle-up",
+        "description": "Its declarer only, in the web app, while it waits to be paid in: its Checkout ends, and the month can be declared again. One paid meanwhile is 409 `settle_up_paid`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "settleUpId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettleUp"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
             "content": {
               "application/problem+json": {
                 "schema": {

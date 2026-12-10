@@ -53,6 +53,7 @@ import { registerMcpRoute } from './routes/mcp.js';
 import { registerNoteRoutes } from './routes/notes.js';
 import { registerBriefRoutes } from './routes/briefs.js';
 import { registerMoneyRoutes } from './routes/money.js';
+import { registerSettleUpRoutes } from './routes/settle-ups.js';
 import { registerPayoutAccountRoutes } from './routes/payout-accounts.js';
 import { registerCampaignRoutes } from './routes/campaigns.js';
 import { registerCancelRequestRoutes } from './routes/cancel-requests.js';
@@ -225,6 +226,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   registerNoteRoutes(app, deps.notes);
   registerBriefRoutes(app, deps.briefs);
   registerMoneyRoutes(app, deps.ledger, deps.reconciliations, deps.money);
+  registerSettleUpRoutes(app, deps.settleUps);
   registerPayoutAccountRoutes(app, deps.payoutAccounts);
   registerCampaignRoutes(app, deps.campaigns);
   registerCancelRequestRoutes(app, deps.cancelRequests);
