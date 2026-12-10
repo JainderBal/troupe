@@ -26,6 +26,7 @@ import { reconcileLedgerJob, recordFeeJob } from './ledger.js';
 import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
 import { notificationsConsumer } from './notifications.js';
+import { syncOfferJob } from './offers.js';
 import { payoutAccountsConsumer } from './payout-accounts.js';
 import { payoutsConsumer, reverseTransferJob, sendPayoutJob, sweepPayoutsJob } from './payouts.js';
 import { releasePledgeCardJob } from './pledges.js';
@@ -74,6 +75,7 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     sendPayoutJob,
     reverseTransferJob,
     sweepPayoutsJob,
+    syncOfferJob,
     ...consumers.map(consumerJob),
   ];
 }
