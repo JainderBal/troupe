@@ -43,6 +43,7 @@ import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
 import { PostgresApplicantNoteRepository } from './infra/db/applicant-note-repository.js';
+import { PostgresKitRepository } from './infra/db/kit-repository.js';
 import { PostgresApplicationRepository } from './infra/db/application-repository.js';
 import { PostgresPageVisitRepository } from './infra/db/page-visit-repository.js';
 import { anthropicBriefClient, ClaudeBriefWriter } from './infra/claude-brief-writer.js';
@@ -108,6 +109,7 @@ import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
 import { MemoryApplicantNoteRepository } from './repositories/memory/applicant-notes.js';
+import { MemoryKitRepository } from './repositories/memory/kits.js';
 import { MemoryApplicationRepository } from './repositories/memory/applications.js';
 import { MemoryPageVisitRepository } from './repositories/memory/page-visits.js';
 import { MemoryTaskProposalRepository } from './repositories/memory/task-proposals.js';
@@ -135,6 +137,7 @@ import type { AgentSessionRepository } from './repositories/agent-sessions.js';
 import type { BriefRepository } from './repositories/briefs.js';
 import type { RoleRepository } from './repositories/roles.js';
 import type { ApplicantNoteRepository } from './repositories/applicant-notes.js';
+import type { KitRepository } from './repositories/kits.js';
 import type { ApplicationRepository } from './repositories/applications.js';
 import type { PageVisitRepository } from './repositories/page-visits.js';
 import { MemoryUserRepository } from './repositories/memory/users.js';
@@ -155,6 +158,7 @@ import { ProposalCanceller, TermsService } from './services/terms.js';
 import { ActivityService } from './services/activity.js';
 import { AgreementRecorder, AgreementService } from './services/agreements.js';
 import { ApplicantNoteService } from './services/applicant-notes.js';
+import { KitService } from './services/kits.js';
 import { ApplicationService } from './services/applications.js';
 import { AssetService } from './services/assets.js';
 import { NotificationService } from './services/notifications.js';
@@ -397,6 +401,12 @@ function createApplicantNoteRepository(persistence: Persistence): ApplicantNoteR
     return new PostgresApplicantNoteRepository(persistence.unitOfWork);
   }
   return new MemoryApplicantNoteRepository(persistence.store);
+}
+
+/** The pitch and release kit (#52), in the unit of work's database. */
+function createKitRepository(persistence: Persistence): KitRepository {
+  if (persistence.kind === 'postgres') return new PostgresKitRepository(persistence.unitOfWork);
+  return new MemoryKitRepository(persistence.store);
 }
 
 /** Invitations to projects, in the unit of work's database. */
@@ -1053,6 +1063,19 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const kits = new KitService({
+    unitOfWork,
+    authz,
+    kits: createKitRepository(persistence),
+    memberships: projectRepositories.memberships,
+    agreements: agreementRepository,
+    pageVisits,
+    applications: applicationRepository,
+    events,
+    clock,
+    logger,
+    webUrl,
+  });
   const invitationRepository = createInvitationRepository(persistence);
   const invitations = new InvitationService({
     unitOfWork,
@@ -1299,6 +1322,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           notifications,
           agentTokens,
           briefs,
+          kits,
         });
         await listener?.start();
         relayLoop.start();

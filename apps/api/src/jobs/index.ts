@@ -7,6 +7,7 @@ import { consumerJob, type EventConsumer } from './consumers.js';
 import type { DefinedJob } from './definition.js';
 import { sendEmailJob } from './email.js';
 import { expireInvitationsJob } from './invitations.js';
+import { remindReleaseJob } from './kits.js';
 import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
 import { notificationsConsumer } from './notifications.js';
@@ -31,6 +32,7 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     cleanUpAssetsJob,
     sweepBriefsJob,
     writeBriefJob,
+    remindReleaseJob,
     ...consumers.map(consumerJob),
   ];
 }
