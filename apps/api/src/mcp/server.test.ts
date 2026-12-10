@@ -83,7 +83,7 @@ describe.each(ERAS)('the MCP endpoint, %s era', (era) => {
       expect(tool.inputSchema).toMatchObject({ type: 'object', additionalProperties: false });
     }
     expect(tools[1]?.inputSchema.properties).toMatchObject({
-      status: { enum: ['forming', 'active', 'done'] },
+      status: { enum: ['forming', 'active', 'done', 'cancelled'] },
       limit: { type: 'integer', minimum: 1, maximum: 100 },
       cursor: { type: 'string' },
     });
@@ -122,6 +122,7 @@ describe('the MCP endpoint', () => {
           timezone: 'UTC',
           activatedAt: null,
           completedAt: null,
+          cancelledAt: null,
           createdAt: '2026-02-01T10:00:00.000Z',
         },
         expect.objectContaining({ id: spring, role: 'owner' }) as unknown,

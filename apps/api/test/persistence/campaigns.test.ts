@@ -1,4 +1,5 @@
 import { MemoryCampaignRepository } from '../../src/repositories/memory/campaigns.js';
+import { MemoryIncomeRepository } from '../../src/repositories/memory/ledger.js';
 import { MemoryPledgeRepository } from '../../src/repositories/memory/pledges.js';
 import { MemoryProjectRepository } from '../../src/repositories/memory/projects.js';
 import { MemoryStore } from '../../src/repositories/memory/store.js';
@@ -14,6 +15,7 @@ campaignContract('memory', () => {
     campaigns: new MemoryCampaignRepository(store, unitOfWork),
     pledges: new MemoryPledgeRepository(store, unitOfWork),
     unitOfWork,
+    income: new MemoryIncomeRepository(store, unitOfWork),
     projects: new MemoryProjectRepository(store, unitOfWork),
     users: new MemoryUserRepository(store, unitOfWork),
   });

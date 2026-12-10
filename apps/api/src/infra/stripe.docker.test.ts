@@ -219,6 +219,22 @@ describe('StripePayments against stripe-mock: charges (#98)', () => {
     expect(typeof ended).toBe('string');
   });
 
+  it('cancels a payment it never confirmed (#99)', async () => {
+    const made = await payments.createOffSessionPayment({
+      customerId: 'cus_1Q2w3E4r5T6y7U8i',
+      paymentMethodId: 'pm_1Q2w3E4r5T6y7U8i',
+      amountCents: 3_000,
+      currency: 'usd',
+      description: 'Your pledge to Night Market',
+      metadata: tag,
+      idempotencyKey: 'pledge:payment:stripe-mock:cancel',
+    });
+
+    expect(typeof (await payments.cancelPayment(made.id, 'pledge:cancel:stripe-mock'))).toBe(
+      'string',
+    );
+  });
+
   it('refunds part of a payment', async () => {
     const refund = await payments.refundPayment({
       paymentIntentId: 'pi_1Q2w3E4r5T6y7U8i',

@@ -64,6 +64,7 @@ export function agentTokenContract(name: string, create: () => Promise<AgentToke
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

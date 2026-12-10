@@ -79,6 +79,7 @@ export function assetContract(name: string, create: () => Promise<AssetHarness>)
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

@@ -381,14 +381,16 @@ describe('parseTerms', () => {
 });
 
 describe('the lock a launched campaign puts on the terms', () => {
-  const lock = { currency: 'usd' as const, sourceKey: 'backing' };
+  const lock = { currency: 'usd' as const, sourceKey: 'backing', releaseDate: false };
   const backing = { key: 'backing', label: 'Backing', kind: 'through_troupe' as const };
   const locked = (overrides: Partial<TermsInput>) =>
     parseTerms(input({ currency: 'usd', sources: [backing], ...overrides }), rules({ lock }));
 
   it('keeps terms in its currency that keep its source paid through Troupe', () => {
     expect(locked({}).sources).toEqual([{ ...backing, receiverId: null }]);
-    expect(lockBreaks({ currency: 'usd', sources: locked({}).sources }, lock)).toEqual([]);
+    expect(
+      lockBreaks({ currency: 'usd', sources: locked({}).sources, releaseDate: null }, lock),
+    ).toEqual([]);
   });
 
   it('refuses another currency, and dropping the source or paying it another way', () => {
@@ -407,6 +409,17 @@ describe('the lock a launched campaign puts on the terms', () => {
 
   it('holds nothing without a lock', () => {
     expect(parseTerms(input({ currency: 'eur' }), rules({ lock: null })).currency).toBe('eur');
+  });
+
+  it('keeps a release date while the campaign holds money (#99)', () => {
+    const holding = { ...lock, releaseDate: true };
+    const terms = (releaseDate: string | null) =>
+      parseTerms(
+        input({ currency: 'usd', sources: [backing], releaseDate }),
+        rules({ lock: holding }),
+      );
+    expect(terms('2026-04-20').releaseDate).toBe('2026-04-20');
+    expect(problems(() => terms(null))).toEqual([['releaseDate', 'release_date_locked']]);
   });
 });
 

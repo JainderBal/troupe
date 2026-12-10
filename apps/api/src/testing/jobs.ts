@@ -24,6 +24,7 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     payoutAccounts: unused,
     pledges: unused,
     collection: unused,
+    cancelRequests: unused,
     ...services,
   };
 }

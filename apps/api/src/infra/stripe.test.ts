@@ -1211,6 +1211,70 @@ describe("StripePayments' charges (#98)", () => {
     });
   });
 
+  it('cancels a payment it never confirmed (#99), once per key', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/payment_intents/pi_1Pledge/cancel': { body: { ...intent, status: 'canceled' } },
+    });
+
+    expect(await payments.cancelPayment('pi_1Pledge', 'pledge:2:cancel')).toBe('canceled');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('pledge:2:cancel');
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({ cancellation_reason: 'abandoned' });
+  });
+
+  it("says how a payment that got further stands, and null for one Stripe doesn't have", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/payment_intents/pi_1Pledge/cancel': {
+        status: 400,
+        body: {
+          error: {
+            type: 'invalid_request_error',
+            code: 'payment_intent_unexpected_state',
+            message: 'You cannot cancel this PaymentIntent because it has a status of succeeded.',
+          },
+        },
+      },
+      'GET /v1/payment_intents/pi_1Pledge': { body: intent },
+    });
+
+    expect(await payments.cancelPayment('pi_1Pledge', 'pledge:2:cancel')).toBe('succeeded');
+    expect(await payments.cancelPayment('pi_1Gone', 'pledge:3:cancel')).toBeNull();
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'POST /v1/payment_intents/pi_1Pledge/cancel',
+      'GET /v1/payment_intents/pi_1Pledge',
+      'POST /v1/payment_intents/pi_1Gone/cancel',
+      'GET /v1/payment_intents/pi_1Gone',
+    ]);
+  });
+
+  it("reports any other refusal to cancel as Stripe's failure, without Stripe's words", async () => {
+    const refusal = {
+      status: 401,
+      body: { error: { type: 'authentication_error', message: 'Invalid API Key provided' } },
+    };
+    const { payments } = stripeRecording({
+      'POST /v1/payment_intents/pi_1Pledge/cancel': refusal,
+    });
+    const { payments: reading } = stripeRecording({
+      'POST /v1/payment_intents/pi_1Pledge/cancel': {
+        status: 400,
+        body: { error: { type: 'invalid_request_error', message: 'Not now' } },
+      },
+      'GET /v1/payment_intents/pi_1Pledge': refusal,
+    });
+
+    for (const refused of [payments, reading]) {
+      const failure = await refused
+        .cancelPayment('pi_1Pledge', 'pledge:2:cancel')
+        .catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(ExternalService);
+      expect(failure).toMatchObject({
+        code: 'stripe_failed',
+        message: 'Stripe failed: StripeAuthenticationError.',
+      });
+    }
+  });
+
   it.each([
     ['making a payment', 'POST /v1/payment_intents'],
     ['confirming one', confirmPath],

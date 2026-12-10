@@ -78,6 +78,7 @@ export function ledgerContract(name: string, create: () => Promise<LedgerHarness
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy: ada,
         createdAt: at,
         updatedAt: at,

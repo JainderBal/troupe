@@ -68,6 +68,7 @@ describe('POST /api/v1/projects', () => {
       status: 'forming',
       activatedAt: null,
       completedAt: null,
+      cancelledAt: null,
       createdBy: expect.any(String) as string,
       createdAt: '2026-02-01T10:00:00.000Z',
       updatedAt: '2026-02-01T10:00:00.000Z',
@@ -251,6 +252,8 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'asset.add',
         'money.read',
         'campaign.read',
+        'cancel_request.read',
+        'cancel_request.decide',
       ],
       ownActions: [
         'terms.withdraw',
@@ -263,6 +266,7 @@ describe('GET /api/v1/projects/{projectId}/permissions', () => {
         'message.edit',
         'message.delete',
         'asset.delete',
+        'cancel_request.withdraw',
       ],
     });
   });

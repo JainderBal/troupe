@@ -87,6 +87,7 @@ describe('emails once the deadline has passed (#98)', () => {
     ['goal_not_reached', `"Night <Market>" didn't reach its goal by its deadline`],
     ['cancelled', 'The team cancelled the campaign for "Night <Market>"'],
     ['not_paid', 'The week to pay your pledge of $30.00 for "Credits & a poster"'],
+    ['not_shipped', `"Night <Market>" didn't ship within 90 days of its release date`],
   ] as const)('tells a backer their pledge ended uncharged: %s', (reason, says) => {
     const rendered = renderEmail(pledgeEndedEmail, { ...pledge, reason });
 
@@ -98,6 +99,7 @@ describe('emails once the deadline has passed (#98)', () => {
   it('tells a backer what came back, and what Stripe kept as its fee', () => {
     const rendered = renderEmail(pledgeRefundedEmail, {
       ...pledge,
+      reason: 'not_collected',
       refunded: '$28.83',
       fee: '$1.17',
     });
@@ -107,5 +109,29 @@ describe('emails once the deadline has passed (#98)', () => {
       '$28.83 is on its way back to your card: what you paid, less the $1.17 Stripe kept as its fee.',
     );
     expect(rendered.html).toContain('<strong>Night &lt;Market&gt;</strong> fell short of its goal');
+  });
+
+  it.each([
+    [
+      'cancelled',
+      'The team cancelled "Night <Market>", so your pledge',
+      'The team cancelled <strong>',
+    ],
+    [
+      'not_shipped',
+      `"Night <Market>" didn't ship within 90 days of its release date, so Troupe cancelled it`,
+      '<strong>Night &lt;Market&gt;</strong> didn&#39;t ship',
+    ],
+  ] as const)('tells a backer why they were refunded: %s (#99)', (reason, says, html) => {
+    const rendered = renderEmail(pledgeRefundedEmail, {
+      ...pledge,
+      reason,
+      refunded: '$28.83',
+      fee: '$1.17',
+    });
+
+    expect(rendered.text).toContain(says);
+    expect(rendered.text).toContain('less the $1.17 Stripe kept as its fee');
+    expect(rendered.html).toContain(html);
   });
 });

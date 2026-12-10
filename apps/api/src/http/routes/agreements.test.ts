@@ -8,6 +8,7 @@ interface ProjectBody {
   status: string;
   activatedAt: string | null;
   completedAt: string | null;
+  cancelledAt: string | null;
   version: number;
 }
 
@@ -157,6 +158,7 @@ describe('lifecycle routes', () => {
       status: 'active',
       activatedAt: clock.now().toISOString(),
       completedAt: null,
+      cancelledAt: null,
       version: 2,
     } satisfies Partial<ProjectBody>);
     const again = await call('POST', `${project}/activate`, 'ada');

@@ -65,6 +65,7 @@ export function pageVisitContract(name: string, create: () => Promise<PageVisitH
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

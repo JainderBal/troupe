@@ -77,6 +77,7 @@ describe('ProjectService', () => {
           status: 'forming',
           activatedAt: null,
           completedAt: null,
+          cancelledAt: null,
           // The page starts as a draft (#90): no link until an owner opens it.
           pageStatus: 'draft',
           pageToken: null,
@@ -341,9 +342,14 @@ describe('ProjectService', () => {
       const [ada, grace] = [await signIn('ada'), await signIn('grace')];
       const created = await project(ada, grace);
 
-      // An owner hands in only the work of tasks assigned to them (#33), and escalates only their
-      // own (#35).
-      const ownersOwn: Action[] = ['submission.create', 'submission.escalate', 'message.edit'];
+      // An owner hands in only the work of tasks assigned to them (#33), escalates only their own
+      // (#35), and withdraws only the request to cancel they made (#99).
+      const ownersOwn: Action[] = [
+        'submission.create',
+        'submission.escalate',
+        'message.edit',
+        'cancel_request.withdraw',
+      ];
       expect(await memory.projects.permissions(ada, created.id)).toEqual({
         role: 'owner',
         actions: ACTIONS.filter((action) => !ownersOwn.includes(action)),
@@ -370,6 +376,8 @@ describe('ProjectService', () => {
           'asset.add',
           'money.read',
           'campaign.read',
+          'cancel_request.read',
+          'cancel_request.decide',
         ],
       });
       // An owner's agent also reviews applicants (#96), and never decides on one; it keeps its
@@ -407,8 +415,9 @@ describe('ProjectService', () => {
         ownActions: ['terms.withdraw'],
       });
       await setStatus(created.id, 'done');
-      // Reading, the campaign too (#97), taking the page (#90) or yourself off it (#92) out of
-      // reach, and the money, which still comes and goes once the work is over (#39).
+      // Reading, the campaign and a request to cancel too (#97, #99), taking the page (#90) or
+      // yourself off it (#92) out of reach, and the money, which still comes and goes once the
+      // work is over (#39).
       expect(await memory.projects.permissions(ada, created.id)).toMatchObject({
         actions: [
           'project.read',
@@ -421,6 +430,7 @@ describe('ProjectService', () => {
           'money.read',
           'money.reconcile',
           'campaign.read',
+          'cancel_request.read',
         ],
       });
     });

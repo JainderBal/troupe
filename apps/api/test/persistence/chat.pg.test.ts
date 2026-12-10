@@ -61,6 +61,7 @@ async function setting() {
     status: 'active',
     activatedAt: at,
     completedAt: null,
+    cancelledAt: null,
     createdBy: userId,
     createdAt: at,
     updatedAt: at,

@@ -79,6 +79,7 @@ export function opsContract(name: string, create: () => Promise<OpsHarness>): vo
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

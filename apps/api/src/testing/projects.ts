@@ -14,6 +14,12 @@ import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-acc
 import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
 import { MemoryPledgeRepository } from '../repositories/memory/pledges.js';
 import { CampaignService } from '../services/campaigns.js';
+import {
+  MemoryCancelRequestRepository,
+  MemoryShipByWarningRepository,
+} from '../repositories/memory/cancel-requests.js';
+import { CancelRequestLapser } from '../services/cancel-request-lapser.js';
+import { CancelRequestService } from '../services/cancel-requests.js';
 import { CollectionService } from '../services/collection.js';
 import { PledgeService } from '../services/pledges.js';
 import { LedgerService } from '../services/ledger.js';
@@ -153,6 +159,13 @@ export function createMemoryProjects(
   });
   const termsRepository = new MemoryTermsRepository(store, unitOfWork);
   const proposals = new ProposalCanceller({ terms: termsRepository, events, clock: deps.clock });
+  const cancelRequestRepository = new MemoryCancelRequestRepository(store, unitOfWork);
+  const shipByWarningRepository = new MemoryShipByWarningRepository(store, unitOfWork);
+  const cancelLapser = new CancelRequestLapser({
+    cancelRequests: cancelRequestRepository,
+    events,
+    clock: deps.clock,
+  });
   const agreementRepository = new MemoryAgreementRepository(store, unitOfWork);
   const roleRepository = new MemoryRoleRepository(store);
   const taskRepository = new MemoryTaskRepository(store);
@@ -184,6 +197,7 @@ export function createMemoryProjects(
       memberships: membershipRepository,
       events,
       approvals,
+      cancelRequests: cancelLapser,
       ids: deps.ids,
     }),
     ...deps,
@@ -217,6 +231,7 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     authz,
     proposals,
+    cancelRequests: cancelLapser,
     events,
     ...deps,
   });
@@ -462,6 +477,7 @@ export function createMemoryProjects(
     authz,
     events,
     proposals,
+    cancelRequests: cancelLapser,
     tasks: new TaskUnassigner({
       tasks: taskRepository,
       ops: opsRepository,
@@ -510,6 +526,7 @@ export function createMemoryProjects(
     invitations: invitationRepository,
     terms: termsRepository,
     applications: applicationRepository,
+    cancelRequests: cancelRequestRepository,
     events,
     email: mail.email,
     webUrl: TEST_WEB_ORIGIN,
@@ -563,6 +580,7 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     income: incomeRepository,
     ledger: ledgerRepository,
+    pledges: pledgeRepository,
     payments,
     jobs: ledgerJobs,
     events,
@@ -636,6 +654,20 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const cancelRequests = new CancelRequestService({
+    unitOfWork,
+    authz,
+    ...repositories,
+    campaigns: campaignRepository,
+    agreements: agreementRepository,
+    ledger: ledgerRepository,
+    cancelRequests: cancelRequestRepository,
+    lapser: cancelLapser,
+    warnings: shipByWarningRepository,
+    proposals,
+    events,
+    ...deps,
+  });
 
   return {
     projects,
@@ -676,6 +708,8 @@ export function createMemoryProjects(
     briefWriter,
     relayActivity,
     relayEvents,
+    /** Records events as services do, for tests of what an event alone causes. */
+    events,
     projectRepository,
     membershipRepository,
     invitationRepository,
@@ -710,6 +744,9 @@ export function createMemoryProjects(
     campaigns,
     pledges,
     collection,
+    cancelRequests,
+    cancelRequestRepository,
+    shipByWarningRepository,
     pledgeJobs,
     ledger,
     ledgerJobs,
@@ -722,6 +759,7 @@ export function createMemoryProjects(
     mail,
     authz,
     refCodes,
+    unitOfWork,
     clock: deps.clock,
     ids: deps.ids,
   };

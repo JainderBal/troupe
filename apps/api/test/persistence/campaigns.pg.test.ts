@@ -3,6 +3,7 @@ import { type SQL, sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { PostgresCampaignRepository } from '../../src/infra/db/campaign-repository.js';
 import { sqlStateOf } from '../../src/infra/db/errors.js';
+import { PostgresIncomeRepository } from '../../src/infra/db/ledger-repository.js';
 import { PostgresPledgeRepository } from '../../src/infra/db/pledge-repository.js';
 import { PostgresProjectRepository } from '../../src/infra/db/project-repository.js';
 import { PostgresUnitOfWork } from '../../src/infra/db/unit-of-work.js';
@@ -22,6 +23,7 @@ async function harness() {
     campaigns: new PostgresCampaignRepository(unitOfWork),
     pledges: new PostgresPledgeRepository(unitOfWork),
     unitOfWork,
+    income: new PostgresIncomeRepository(unitOfWork),
     projects: new PostgresProjectRepository(unitOfWork),
     users: new PostgresUserRepository(unitOfWork),
   };
@@ -72,6 +74,7 @@ describe('campaigns and pledges in Postgres', () => {
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy: owner,
         createdAt: at,
         updatedAt: at,

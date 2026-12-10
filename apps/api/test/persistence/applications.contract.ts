@@ -90,6 +90,7 @@ export function applicationContract(name: string, create: () => Promise<Applicat
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy,
         createdAt: at,
         updatedAt: at,

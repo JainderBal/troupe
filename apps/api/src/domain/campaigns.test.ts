@@ -90,6 +90,7 @@ function source(key: string, kind: RevenueSource['kind']): RevenueSource {
 const agreed = {
   currency: 'usd' as const,
   sources: [source('own_channels', 'kept'), source(backing, 'through_troupe')],
+  releaseDate: '2027-03-01' as string | null,
 };
 
 function launch(changes: Partial<LaunchContext> = {}, of: Campaign = campaign()): Campaign {
@@ -297,6 +298,11 @@ describe('launchCampaign', () => {
       'backing_not_agreed',
     ],
     [
+      'no release date (#99)',
+      { agreement: { ...agreed, releaseDate: null } },
+      'release_date_missing',
+    ],
+    [
       'a deadline under a day away',
       { at: new Date(now.getTime() + 29 * DAY + 1) },
       'deadline_too_soon',
@@ -314,6 +320,11 @@ describe('launchCampaign', () => {
     [
       'open terms that keep the source but not paid through Troupe',
       { openTerms: { ...agreed, sources: [source(backing, 'kept')] } },
+      'open_terms_conflict',
+    ],
+    [
+      'open terms without a release date (#99)',
+      { openTerms: { ...agreed, releaseDate: null } },
       'open_terms_conflict',
     ],
   ])('refuses with %s', (_, changes, code) => {
@@ -345,7 +356,24 @@ describe('campaignLock', () => {
   it('holds the terms to a launched campaign, and to nothing before', () => {
     expect(campaignLock(null)).toBeNull();
     expect(campaignLock(campaign({ sourceKey: backing }))).toBeNull();
-    expect(campaignLock(launch())).toEqual({ currency: 'usd', sourceKey: backing });
+    expect(campaignLock(launch())).toEqual({
+      currency: 'usd',
+      sourceKey: backing,
+      releaseDate: true,
+    });
+  });
+
+  it('keeps a release date while the campaign holds money, or may yet (#99)', () => {
+    const live = launch();
+    const keeps = (status: Campaign['status']) =>
+      campaignLock({ ...live, status })?.releaseDate ?? null;
+    expect(
+      ['live', 'collecting', 'funded'].map((status) => keeps(status as Campaign['status'])),
+    ).toEqual([true, true, true]);
+    expect(['failed', 'cancelled'].map((status) => keeps(status as Campaign['status']))).toEqual([
+      false,
+      false,
+    ]);
   });
 });
 
@@ -359,6 +387,7 @@ describe('pledgeTransition', () => {
     'active charge': 'charging',
     'charging succeed': 'paid',
     'charging fail': 'payment_failed',
+    'charging release': 'released',
     'paid refund': 'refunded',
     'payment_failed succeed': 'paid',
     'payment_failed drop': 'dropped',

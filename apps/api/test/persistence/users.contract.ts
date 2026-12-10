@@ -284,6 +284,7 @@ export function userContract(name: string, create: () => Promise<UserHarness>): 
           status: 'forming',
           activatedAt: null,
           completedAt: null,
+          cancelledAt: null,
           createdBy: owner.id,
           createdAt: at,
           updatedAt: at,

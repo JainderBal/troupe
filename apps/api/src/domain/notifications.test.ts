@@ -290,6 +290,57 @@ describe('noticeOf', () => {
     },
   );
 
+  it('asks whoever works in the project and has yet to approve about a request to cancel it (#99)', () => {
+    expect(noticeOf(event('project.cancel_requested', { requestId: objectId }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'cancel_requested', data: { requestId: objectId } },
+      recipients: { kind: 'cancel_awaiting', requestId: objectId },
+    });
+    expect(() => noticeOf(event('project.cancel_requested', { requestId: 'r1' }))).toThrow(
+      'no valid "requestId"',
+    );
+  });
+
+  it.each([
+    ['members', 'web', objectId, null],
+    ['ship_by_rule', 'system', null, '2027-08-30'],
+  ] as const)(
+    'tells everyone who works in the project that it was cancelled (#99): by %s',
+    (by, via, requestId, shipBy) => {
+      const cancelled = { campaignId: objectId, requestId, by, shipBy };
+      expect(
+        noticeOf(event('project.cancelled', cancelled, { via, audience: { kind: 'everyone' } })),
+      ).toEqual({
+        kind: 'notify',
+        projectId,
+        content: { type: 'project_cancelled', data: { campaignId: objectId, by } },
+        recipients: { kind: 'project_members' },
+      });
+      expect(() => noticeOf(event('project.cancelled', { ...cancelled, by: 'owner' }))).toThrow(
+        'no valid "by"',
+      );
+    },
+  );
+
+  it('warns everyone who works in the project before the 90-day rule cancels it (#99)', () => {
+    const warned = {
+      releaseDate: '2027-06-01',
+      shipBy: '2027-08-30',
+      cancelOn: '2027-09-04',
+      days: 7,
+    };
+    expect(noticeOf(event('project.ship_by_warned', warned, { via: 'system' }))).toEqual({
+      kind: 'notify',
+      projectId,
+      content: { type: 'ship_by_warning', data: { shipBy: '2027-08-30', cancelOn: '2027-09-04' } },
+      recipients: { kind: 'project_members' },
+    });
+    expect(() =>
+      noticeOf(event('project.ship_by_warned', { ...warned, cancelOn: '4 September' })),
+    ).toThrow('no valid "cancelOn"');
+  });
+
   it('forgets what a member who left was told, and everything of a deleted account', () => {
     const left = event('member.left', { membershipId: objectId, userId: grace, reason: 'left' });
     expect(noticeOf(left)).toEqual({ kind: 'forget_member', projectId, userId: grace });

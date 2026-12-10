@@ -28,6 +28,7 @@ describe('worker with Postgres', () => {
         'campaign.sweep',
         'pledge.charge',
         'pledge.refund',
+        'project.ship-by-sweep',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -52,6 +53,9 @@ describe('worker with Postgres', () => {
         // Compares the ledger with Stripe once a day, at a quiet minute.
         { name: 'ledger.reconcile', cron: '23 4 * * *', timezone: 'UTC' },
         { name: 'maintenance.purge-expired', cron: '*/10 * * * *', timezone: 'UTC' },
+        // Warns funded projects 30 and 7 days before they must ship, and cancels those that
+        // didn't, each by its own day.
+        { name: 'project.ship-by-sweep', cron: '17 * * * *', timezone: 'UTC' },
         // Finds each project's release day in its own time zone.
         { name: 'release.remind', cron: '*/15 * * * *', timezone: 'UTC' },
       ]);

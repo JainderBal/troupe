@@ -71,6 +71,7 @@ export function invitationContract(name: string, create: () => Promise<Invitatio
         status: 'forming',
         activatedAt: null,
         completedAt: null,
+        cancelledAt: null,
         createdBy: ownerId,
         createdAt: at,
         updatedAt: at,

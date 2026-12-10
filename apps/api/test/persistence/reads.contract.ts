@@ -85,6 +85,7 @@ export function readContract(name: string, create: () => Promise<ReadHarness>): 
         status: 'active',
         activatedAt: at,
         completedAt: null,
+        cancelledAt: null,
         createdBy: ada,
         createdAt: at,
         updatedAt: at,
