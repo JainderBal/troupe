@@ -13275,6 +13275,786 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/projects/{projectId}/costs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A project's shared costs
+         * @description Newest first, for everyone who works in the project.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Items per page, 1 to 100 (25 if left out). */
+                    limit?: number;
+                    /** @description The previous page's `nextCursor`, for the page after it. */
+                    cursor?: string;
+                    /** @description Only costs in this state: `open` for those still to decide. */
+                    status?: "open" | "approved" | "declined" | "cancelled";
+                };
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description A page of costs. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CostPage"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Propose what a task's work costs
+         * @description Only whoever created the task (403 `not_allowed` for anyone else; 404 `task_not_found` for none), once the project is active (409 `project_forming`). It takes the currency of the agreement in force. Every owner and member has a share, zero for anyone who pays none of it, and the shares add up to the total: otherwise 422 `cost_invalid`, as for a total, deadline or buyer out of bounds. Whoever proposes it approves it; it is approved once everyone with a share approved the same version, and nobody pays before. Working alone, it is approved at once. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostInput"];
+                };
+            };
+            responses: {
+                /** @description The cost: `approved` already when you work in the project alone. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A shared cost
+         * @description For everyone who works in the project. 404 `cost_not_found` for none by that id.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description The cost. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}/counter": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Answer a cost with a counter-offer
+         * @description Anyone who works in the project, while the cost is open (409 `cost_not_open`), answering the version they read. The next version changes what you send, keeps the rest, and is checked again as a whole (422 `cost_invalid`; `counter_unchanged` when it changes nothing). Every approval of the version before is gone: only yours counts. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostCounter"];
+                };
+            };
+            responses: {
+                /** @description The cost at its next version. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve a cost
+         * @description Anyone who works in the project, approving the version they read, while the cost is open (409 `cost_not_open`). The last approval approves the cost, once: from then on it stays as it is. Approving again changes nothing. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostApprovalInput"];
+                };
+            };
+            responses: {
+                /** @description The cost: `approved` once yours was the last approval. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}/decline": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decline a cost
+         * @description Anyone who works in the project, declining the version they read, with why, while the cost is open (409 `cost_not_open`), even after approving it: one decline ends the cost. Whoever proposed the version counters it or cancels the cost instead (409 `own_version`). By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostDecline"];
+                };
+            };
+            responses: {
+                /** @description The declined cost. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/costs/{costId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a cost
+         * @description Whoever proposed it, or an owner (403 `not_allowed` for anyone else), with why, before its money is released: a cost that ended already is 409 `cost_ended`. By hand in the web app only: Claude Code gets 403 `agent_not_allowed` here, as for every change to a cost.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                    costId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["CostCancel"];
+                };
+            };
+            responses: {
+                /** @description The cancelled cost. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Cost"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/projects/{projectId}/tasks/{taskId}/ops": {
         parameters: {
             query?: never;
@@ -18008,12 +18788,12 @@ export interface components {
              *       "invite.suggest"
              *     ]
              */
-            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw")[];
+            actions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel")[];
             /**
              * @description Allowed only on items the signed-in user created or is assigned to.
              * @example []
              */
-            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw")[];
+            ownActions: ("project.read" | "workspace.read" | "project.update" | "project.delete" | "project.activate" | "project.complete" | "project.leave" | "page.read" | "page.open" | "page.close" | "kit.manage" | "kit.edit" | "role.manage" | "application.read" | "application.note" | "application.decide" | "member.manage" | "member.show" | "member.hide" | "invite.create" | "invite.suggest" | "terms.propose" | "terms.respond" | "terms.withdraw" | "task.create" | "task.update" | "task.delete" | "task.waive_review" | "submission.create" | "submission.withdraw" | "submission.review" | "submission.request_agent_review" | "submission.agent_review" | "submission.escalate" | "review_policy.update" | "task.propose" | "note.add" | "message.post" | "message.edit" | "message.delete" | "chat.mark_read" | "asset.add" | "asset.delete" | "brief.create" | "money.read" | "money.reconcile" | "campaign.read" | "campaign.edit" | "campaign.launch" | "campaign.cancel" | "cancel_request.read" | "cancel_request.create" | "cancel_request.decide" | "cancel_request.withdraw" | "cost.read" | "cost.propose" | "cost.respond" | "cost.cancel")[];
         };
         /** @description Current members, earliest joined first. */
         MemberList: {
@@ -20868,6 +21648,194 @@ export interface components {
              * @description The request you decide on, as you read it: if it ended meanwhile, 409 `cancel_request_closed`.
              */
             requestId: string;
+        };
+        CostPage: {
+            items: components["schemas"]["Cost"][];
+            nextCursor: string | null;
+        };
+        /** @description A shared cost (#42): what a task's work costs, and what each owner and member pays of it. Members pay it, never backers. */
+        Cost: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            projectId: string;
+            /**
+             * Format: uuid
+             * @description The task whose work it pays for; null once that task is deleted.
+             */
+            taskId: string | null;
+            /**
+             * Format: uuid
+             * @description Whoever created the task, who proposed it.
+             */
+            proposedBy: string;
+            /** @description What the money is for. */
+            purpose: string;
+            totalCents: number;
+            /**
+             * @description The currency of the agreement in force when it was proposed.
+             * @enum {string}
+             */
+            currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /**
+             * Format: date-time
+             * @description By when every share is to be paid.
+             */
+            deadline: string;
+            /**
+             * Format: uuid
+             * @description The member who pays the vendor, and receives what the others paid.
+             */
+            buyerId: string;
+            /** @description Whether the buyer shows a receipt once the money is released. */
+            receiptRequired: boolean;
+            /** @description One for each owner and member, in the order they joined, adding up to the total: zero for anyone who pays none of it. */
+            shares: components["schemas"]["CostShare"][];
+            /** @description 1, then one more with each counter-offer. Approving names it. */
+            version: number;
+            /**
+             * Format: uuid
+             * @description Who proposed this version.
+             */
+            versionBy: string;
+            /** @description Who approved this version, in order: whoever proposed it first. */
+            approvals: components["schemas"]["CostApproval"][];
+            /** @description Who has yet to approve this version; empty once the cost is no longer open. */
+            awaiting: string[];
+            /**
+             * @description `open` while everyone with a share decides; `approved` once all of them approved the same version, after which it stays as it is; `declined` by one of them; `cancelled` by whoever proposed it, an owner, or Troupe when the team changed or the project ended.
+             * @enum {string}
+             */
+            status: "open" | "approved" | "declined" | "cancelled";
+            /**
+             * Format: uuid
+             * @description Who ended it: the last to approve, whoever declined, or whoever cancelled it. Null while open, and when Troupe cancelled it.
+             */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** @description Why it was declined or cancelled, as they wrote it. */
+            reason: string | null;
+            /**
+             * @description Why Troupe cancelled it: someone joined or left the work, or the project was completed while it was open, or cancelled.
+             * @enum {string|null}
+             */
+            lapseReason: "member_joined" | "member_left" | "project_completed" | "project_cancelled" | null;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        CostShare: {
+            /** Format: uuid */
+            userId: string;
+            /** @description What they pay, in cents: 0 or more. */
+            amountCents: number;
+        };
+        CostApproval: {
+            /** Format: uuid */
+            userId: string;
+            /** Format: date-time */
+            at: string;
+        };
+        CostInput: {
+            /**
+             * Format: uuid
+             * @description A task you created, whose work the money is for.
+             */
+            taskId: string;
+            /**
+             * @description What the money is for, on one line: 1 to 200 characters.
+             * @example Studio rental for the shoot
+             */
+            purpose: string;
+            /**
+             * @description What it costs in all, in cents: from one unit of the currency to what the deployment allows (`COST_MAX_CENTS`, 10,000 units unless set).
+             * @example 50000
+             */
+            totalCents: number;
+            /**
+             * Format: date-time
+             * @description By when every share is to be paid: 1 to 60 days away.
+             * @example 2027-01-15T18:00:00Z
+             */
+            deadline: string;
+            /**
+             * Format: uuid
+             * @description The owner or member who pays the vendor: whoever proposes it if left out.
+             */
+            buyerId?: string;
+            /** @description Whether the buyer shows a receipt once the money is released: yes if left out. */
+            receiptRequired?: boolean;
+            /** @description One for each owner and member, all as amounts that add up to the total, or all as basis points that add up to 10000. One member covers it all with zeros for the rest. */
+            shares: components["schemas"]["CostShareInput"][];
+        };
+        CostShareInput: {
+            /**
+             * Format: uuid
+             * @description An owner or member of the project.
+             */
+            userId: string;
+            /**
+             * @description What they pay, in cents: 0 or more. Give this, or `bps`, for every share.
+             * @example 2500
+             */
+            amountCents?: number;
+            /**
+             * @description Their part of the total, in basis points: 0 to 10000. Troupe turns these into amounts that add up to the total to the cent, the leftover cents to the largest parts.
+             * @example 5000
+             */
+            bps?: number;
+        };
+        /** @description What the next version changes: anything left out stays as it was. */
+        CostCounter: {
+            /** @description The version you answer, as you read it: one superseded meanwhile is 409 `cost_version_superseded`. */
+            basedOnVersion: number;
+            /**
+             * @description What the money is for, on one line: 1 to 200 characters.
+             * @example Studio rental for the shoot
+             */
+            purpose?: string;
+            /**
+             * @description What it costs in all, in cents: from one unit of the currency to what the deployment allows (`COST_MAX_CENTS`, 10,000 units unless set).
+             * @example 50000
+             */
+            totalCents?: number;
+            /**
+             * Format: date-time
+             * @description By when every share is to be paid: 1 to 60 days away.
+             * @example 2027-01-15T18:00:00Z
+             */
+            deadline?: string;
+            /**
+             * Format: uuid
+             * @description The owner or member who pays the vendor: whoever proposes it if left out.
+             */
+            buyerId?: string;
+            /** @description Whether the buyer shows a receipt once the money is released: yes if left out. */
+            receiptRequired?: boolean;
+            /** @description One for each owner and member, all as amounts that add up to the total, or all as basis points that add up to 10000. One member covers it all with zeros for the rest. */
+            shares?: components["schemas"]["CostShareInput"][];
+        };
+        CostApprovalInput: {
+            /** @description The version you answer, as you read it: one superseded by a counter-offer meanwhile is 409 `cost_version_superseded`. */
+            version: number;
+        };
+        CostDecline: {
+            /** @description The version you answer, as you read it: one superseded by a counter-offer meanwhile is 409 `cost_version_superseded`. */
+            version: number;
+            /**
+             * @description Why, for everyone in the project to read: 1 to 1000 characters.
+             * @example We can borrow the gear instead.
+             */
+            reason: string;
+        };
+        CostCancel: {
+            /**
+             * @description Why, for everyone in the project to read: 1 to 1000 characters.
+             * @example We can borrow the gear instead.
+             */
+            reason: string;
         };
         /** @description An ops task's details and checklist. */
         TaskOps: {
