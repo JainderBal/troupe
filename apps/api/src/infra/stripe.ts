@@ -15,6 +15,7 @@ import type {
   NewRefund,
   NewSetupCheckout,
   NewTransfer,
+  NewTransferReversal,
   OnboardingUrls,
   PaymentCheckout,
   PaymentCheckoutState,
@@ -30,6 +31,7 @@ import type {
   SetupCheckout,
   SetupCheckoutState,
   TransferRecord,
+  TransferReversalRecord,
 } from '../ports/payments.js';
 
 /**
@@ -553,8 +555,11 @@ export class StripePayments implements Payments {
           amount: transfer.amountCents,
           currency: transfer.currency,
           // Sent as soon as the charge is paid: the money reaches the member when Stripe makes it
-          // available, instead of waiting for Troupe's own balance.
-          source_transaction: transfer.sourceChargeId,
+          // available, instead of waiting for Troupe's own balance (#44). A payout's transfer
+          // pays out many charges at once, from the available balance (#40).
+          ...(transfer.sourceChargeId === undefined
+            ? {}
+            : { source_transaction: transfer.sourceChargeId }),
           transfer_group: transfer.group,
           metadata: { ...transfer.metadata },
         },
@@ -574,6 +579,55 @@ export class StripePayments implements Payments {
       });
     return listed.data.map(transferRecord);
   }
+
+  async retrieveTransfer(transferId: string): Promise<TransferRecord | null> {
+    const transfer = await missingAsNull(() => this.#stripe.transfers.retrieve(transferId));
+    if (transfer === null) return null;
+    if (!transfer.reversals.has_more) return transferRecord(transfer);
+    // Stripe answers with the first ten: a payout's transfer gives back once for each refund of
+    // income it paid out, which can be more.
+    const reversals = await this.#stripe.transfers
+      .listReversals(transferId, { limit: 100 })
+      .autoPagingToArray({ limit: MAX_LISTED })
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return transferRecord({
+      ...transfer,
+      reversals: { ...transfer.reversals, data: reversals, has_more: false },
+    });
+  }
+
+  async reverseTransfer(reversal: NewTransferReversal): Promise<TransferReversalRecord | null> {
+    try {
+      const made = await this.#stripe.transfers.createReversal(
+        reversal.transferId,
+        { amount: reversal.amountCents, metadata: { ...reversal.metadata } },
+        { idempotencyKey: reversal.idempotencyKey },
+      );
+      return reversalRecord(made);
+    } catch (error) {
+      // The member's account holds too little to give it back: they owe it instead.
+      if (
+        error instanceof Stripe.errors.StripeError &&
+        (error.code === 'balance_insufficient' || error.code === 'insufficient_funds')
+      ) {
+        return null;
+      }
+      throw stripeFailure(error);
+    }
+  }
+}
+
+/** A transfer reversal as Troupe reads it. */
+function reversalRecord(reversal: Stripe.TransferReversal): TransferReversalRecord {
+  return {
+    id: reversal.id,
+    amountCents: reversal.amount,
+    balanceTransactionId: idOf(reversal.balance_transaction),
+    metadata: { ...reversal.metadata },
+    createdAt: fromSeconds(reversal.created),
+  };
 }
 
 /** A transfer as Troupe reads it: what it took from Troupe's own balance included. */
@@ -590,6 +644,8 @@ function transferRecord(transfer: Stripe.Transfer): TransferRecord {
     balanceTransactionId,
     metadata: { ...transfer.metadata },
     createdAt: new Date(transfer.created * 1000),
+    amountReversedCents: transfer.amount_reversed,
+    reversals: transfer.reversals.data.map(reversalRecord),
   };
 }
 
@@ -634,7 +690,10 @@ function connectedAccountState(account: Stripe.Account): ConnectedAccountState {
   };
 }
 
-/** The most refunds or disputes of one charge Troupe reads: far more than a charge ever has. */
+/**
+ * The most refunds or disputes of one charge, or reversals of one transfer, Troupe reads: far more
+ * than one ever has.
+ */
 const MAX_LISTED = 1_000;
 
 /**

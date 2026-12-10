@@ -27,13 +27,14 @@ import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
 import { notificationsConsumer } from './notifications.js';
 import { payoutAccountsConsumer } from './payout-accounts.js';
+import { payoutsConsumer, reverseTransferJob, sendPayoutJob, sweepPayoutsJob } from './payouts.js';
 import { releasePledgeCardJob } from './pledges.js';
 import { dispatchStripeEventJob } from './stripe-events.js';
 
 /**
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
- * notifications (#25), agent tokens (#26), payout accounts (#37), cost releases (#44). Realtime
- * (#23) reads the outbox itself.
+ * notifications (#25), agent tokens (#26), payout accounts (#37), cost releases (#44), payouts
+ * (#40). Realtime (#23) reads the outbox itself.
  */
 export const EVENT_CONSUMERS: readonly EventConsumer[] = [
   membershipsConsumer,
@@ -42,6 +43,7 @@ export const EVENT_CONSUMERS: readonly EventConsumer[] = [
   agentTokensConsumer,
   payoutAccountsConsumer,
   costReleasesConsumer,
+  payoutsConsumer,
 ];
 
 /** The jobs a worker runs with these event consumers: the fixed jobs plus one per consumer. */
@@ -69,6 +71,9 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     releaseCostJob,
     refundContributionJob,
     sweepCostsJob,
+    sendPayoutJob,
+    reverseTransferJob,
+    sweepPayoutsJob,
     ...consumers.map(consumerJob),
   ];
 }
