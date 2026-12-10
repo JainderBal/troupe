@@ -8,8 +8,10 @@ import {
   MemoryLedgerRepository,
   MemoryReconciliationRepository,
 } from '../repositories/memory/ledger.js';
+import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-accounts.js';
 import { LedgerService } from '../services/ledger.js';
 import { ReconciliationService } from '../services/reconciliations.js';
+import { PayoutAccountService } from '../services/payout-accounts.js';
 import { FakePayments } from './payments.js';
 import { MemoryRateLimitStore } from '../infra/memory-rate-limit-store.js';
 import { MemoryRealtimeHub } from '../infra/memory-realtime-hub.js';
@@ -129,6 +131,7 @@ export function createMemoryProjects(
   const refCodes = new SequentialRefCodes();
   const incomeRepository = new MemoryIncomeRepository(store, unitOfWork);
   const ledgerRepository = new MemoryLedgerRepository(store, unitOfWork);
+  const payoutAccountRepository = new MemoryPayoutAccountRepository(store, unitOfWork);
   const projects = new ProjectService({
     unitOfWork,
     ...repositories,
@@ -441,6 +444,8 @@ export function createMemoryProjects(
   const members = new MembershipService({
     unitOfWork,
     ...repositories,
+    agreements: agreementRepository,
+    payoutAccounts: payoutAccountRepository,
     authz,
     events,
     proposals,
@@ -562,6 +567,17 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  const payoutAccounts = new PayoutAccountService({
+    unitOfWork,
+    payoutAccounts: payoutAccountRepository,
+    users,
+    projects: projectRepository,
+    agreements: agreementRepository,
+    payments,
+    events,
+    webUrl: TEST_WEB_ORIGIN,
+    ...deps,
+  });
 
   return {
     projects,
@@ -629,6 +645,8 @@ export function createMemoryProjects(
     incomeRepository,
     ledgerRepository,
     reconciliationRepository,
+    payoutAccountRepository,
+    payoutAccounts,
     ledger,
     ledgerJobs,
     reconciliations,

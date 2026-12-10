@@ -243,6 +243,20 @@ export const reconciliationMismatchEmail: EmailTemplate<ReconciliationEmail> = {
 ${htmlFooter(settingsUrl)}`,
 };
 
+/** Asks a member whom the terms pay to set up the account they're paid through (#37). */
+export const payoutAccountNeededEmail: EmailTemplate<NotificationEmail> = {
+  name: 'payout-account-needed',
+  subject: ({ projectTitle }) => `Set up your payout account to be paid for ${projectTitle}`,
+  text: ({ projectTitle, url, settingsUrl }) =>
+    `The terms of "${projectTitle}" on Troupe pay you. To receive your cut, set up your payout ` +
+    `account with Stripe, where you give your bank details: Troupe never sees them.\n\n` +
+    `Set it up here:\n${url}\n\n${footer(settingsUrl)}\n`,
+  body: ({ projectTitle, url, settingsUrl }) =>
+    markup`<p>The terms of <strong>${projectTitle}</strong> on Troupe pay you. To receive your cut, set up your payout account with Stripe, where you give your bank details: Troupe never sees them.</p>
+<p><a href="${url}">Set it up</a></p>
+${htmlFooter(settingsUrl)}`,
+};
+
 function differences(count: number): string {
   return count === 1 ? 'one difference' : `${count} differences`;
 }
