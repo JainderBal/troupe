@@ -98,9 +98,15 @@ probes. Every variable is described in `.env.example` and in `docs/DESIGN.md`.
 | ----------------- | -------------------------------------------------------------- |
 | `apps/api`        | The backend: HTTP API, MCP endpoint and background worker.     |
 | `packages/client` | The typed API client for the web app (generated from OpenAPI). |
-| `docs`            | Design doc, architecture decision records and guides.          |
+| `docs`            | Design doc, decision records, security review and guides.      |
 
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md): every change starts from an issue, lives on a
 `feat/<n>-slug` branch and lands through a squash-merged pull request that says `Closes #n`.
+
+## Security
+
+Please report a vulnerability privately, as [SECURITY.md](SECURITY.md) explains. The
+[threat model](docs/security/threat-model.md) and the
+[ASVS level 1 review](docs/security/asvs-l1.md) say how Troupe is defended.
