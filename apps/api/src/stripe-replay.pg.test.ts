@@ -42,13 +42,13 @@ describe('pnpm stripe:replay', () => {
       insert into stripe_events
         (id, endpoint, type, account, payload, created_at, received_at, status, attempts,
          last_error)
-      values ('evt_replay_1', 'connect', 'account.updated', 'acct_1Ada', '{}'::jsonb, now(),
+      values ('evt_replay_1', 'connect', 'capability.updated', 'acct_1Ada', '{}'::jsonb, now(),
               now(), 'failed', 10, 'ledger: The ledger was locked.')`);
 
     const { code, stdout, stderr } = await replay(['evt_replay_1']);
 
     expect({ code, stderr }).toEqual({ code: 0, stderr: '' });
-    expect(stdout).toBe('evt_replay_1 (account.updated) is ignored after 11 attempts.\n');
+    expect(stdout).toBe('evt_replay_1 (capability.updated) is ignored after 11 attempts.\n');
     const { rows } = await testDatabase.database.db.execute(
       sql`select status, attempts, last_error from stripe_events where id = 'evt_replay_1'`,
     );

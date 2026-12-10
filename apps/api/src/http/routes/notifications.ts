@@ -218,6 +218,23 @@ const ReconciliationMismatchSchema = z
       'owner asked.',
   });
 
+const PayoutAccountNeededSchema = z
+  .object({
+    ...common,
+    type: z.literal('payout_account_needed'),
+    data: z.object({
+      agreementVersion: z
+        .number()
+        .int()
+        .openapi({ description: 'The version of the agreement that pays you.' }),
+    }),
+  })
+  .openapi('PayoutAccountNeededNotification', {
+    description:
+      "The terms pay you, but your payout account (#37) isn't ready to be paid: set it up, or " +
+      'finish what Stripe asks for. No actor: Troupe reminds you.',
+  });
+
 const NotificationSchema = z
   .discriminatedUnion('type', [
     InvitationReceivedSchema,
@@ -232,6 +249,7 @@ const NotificationSchema = z
     SubmissionApprovedSchema,
     ChangesRequestedSchema,
     ReconciliationMismatchSchema,
+    PayoutAccountNeededSchema,
   ])
   .openapi('Notification');
 

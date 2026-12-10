@@ -12,6 +12,7 @@ import { reconcileLedgerJob, recordFeeJob } from './ledger.js';
 import { purgeExpiredJob } from './maintenance.js';
 import { membershipsConsumer } from './memberships.js';
 import { notificationsConsumer } from './notifications.js';
+import { payoutAccountsConsumer } from './payout-accounts.js';
 import { dispatchStripeEventJob } from './stripe-events.js';
 
 /**
@@ -23,6 +24,7 @@ export const EVENT_CONSUMERS: readonly EventConsumer[] = [
   activityConsumer,
   notificationsConsumer,
   agentTokensConsumer,
+  payoutAccountsConsumer,
 ];
 
 /** The jobs a worker runs with these event consumers: the fixed jobs plus one per consumer. */

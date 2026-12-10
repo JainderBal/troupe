@@ -21,6 +21,7 @@ export function stubJobServices(services: Partial<JobServices> = {}): JobService
     stripeEvents: unused,
     ledger: unused,
     reconciliations: unused,
+    payoutAccounts: unused,
     ...services,
   };
 }

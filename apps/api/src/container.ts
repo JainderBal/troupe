@@ -45,6 +45,7 @@ import {
   PostgresLedgerRepository,
   PostgresReconciliationRepository,
 } from './infra/db/ledger-repository.js';
+import { PostgresPayoutAccountRepository } from './infra/db/payout-account-repository.js';
 import { PostgresNoteRepository } from './infra/db/note-repository.js';
 import { PostgresBriefRepository } from './infra/db/brief-repository.js';
 import { PostgresRoleRepository } from './infra/db/role-repository.js';
@@ -121,6 +122,7 @@ import {
   MemoryLedgerRepository,
   MemoryReconciliationRepository,
 } from './repositories/memory/ledger.js';
+import { MemoryPayoutAccountRepository } from './repositories/memory/payout-accounts.js';
 import { MemoryNoteRepository } from './repositories/memory/notes.js';
 import { MemoryBriefRepository } from './repositories/memory/briefs.js';
 import { MemoryRoleRepository } from './repositories/memory/roles.js';
@@ -149,6 +151,7 @@ import type {
   LedgerRepository,
   ReconciliationRepository,
 } from './repositories/ledger.js';
+import type { PayoutAccountRepository } from './repositories/payout-accounts.js';
 import type { NoteRepository } from './repositories/notes.js';
 import type { TaskProposalRepository } from './repositories/task-proposals.js';
 import type { TaskRepository } from './repositories/tasks.js';
@@ -215,6 +218,7 @@ import { AgentReviewService } from './services/agent-reviews.js';
 import { type StripeEventHandler, StripeEventService } from './services/stripe-events.js';
 import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
 import { ReconciliationService } from './services/reconciliations.js';
+import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { SubmissionService, TaskSubmissions } from './services/submissions.js';
 import { TaskService, TaskUnassigner } from './services/tasks.js';
 import { OutboxRelay } from './services/outbox-relay.js';
@@ -684,6 +688,13 @@ function createLedgerRepository(persistence: Persistence): LedgerRepository {
   return new MemoryLedgerRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createPayoutAccountRepository(persistence: Persistence): PayoutAccountRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresPayoutAccountRepository(persistence.unitOfWork);
+  }
+  return new MemoryPayoutAccountRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createReconciliationRepository(persistence: Persistence): ReconciliationRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresReconciliationRepository(persistence.unitOfWork);
@@ -710,12 +721,16 @@ export function createPayments(config: Config): Payments | null {
 
 /**
  * What each feature does with Stripe's events: features register their handlers here, the ledger
- * first (#39). An event no handler takes is stored and ignored.
+ * first (#39), then payout accounts (#37). An event no handler takes is stored and ignored.
  */
 export function stripeEventHandlers(services: {
   readonly ledger: LedgerService;
+  readonly payoutAccounts: PayoutAccountService;
 }): StripeEventHandler[] {
-  return [...ledgerEventHandlers(services.ledger)];
+  return [
+    ...ledgerEventHandlers(services.ledger),
+    ...payoutAccountEventHandlers(services.payoutAccounts),
+  ];
 }
 
 /**
@@ -1197,9 +1212,12 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     authz,
     clock,
   });
+  const payoutAccountRepository = createPayoutAccountRepository(persistence);
   const members = new MembershipService({
     unitOfWork,
     ...projectRepositories,
+    agreements: agreementRepository,
+    payoutAccounts: payoutAccountRepository,
     authz,
     events,
     proposals,
@@ -1375,6 +1393,18 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const payoutAccounts = new PayoutAccountService({
+    unitOfWork,
+    payoutAccounts: payoutAccountRepository,
+    users,
+    projects: projectRepositories.projects,
+    agreements: agreementRepository,
+    payments,
+    events,
+    clock,
+    logger,
+    webUrl,
+  });
   const stripeEventRepository = createStripeEventRepository(persistence);
   const stripeEvents = new StripeEventService({
     unitOfWork,
@@ -1382,7 +1412,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     webhooks: createPaymentWebhooks(config),
     payments,
     jobs,
-    handlers: overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger }),
+    handlers: overrides.stripeEventHandlers ?? stripeEventHandlers({ ledger, payoutAccounts }),
     clock,
     logger,
   });
@@ -1530,6 +1560,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     briefs,
     ledger,
     reconciliations,
+    payoutAccounts,
     ops,
     chat,
     reads,
@@ -1587,6 +1618,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           stripeEvents,
           ledger,
           reconciliations,
+          payoutAccounts,
         });
         await listener?.start();
         relayLoop.start();

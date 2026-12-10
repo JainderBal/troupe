@@ -142,10 +142,14 @@ For Troupe this means:
   `https://troupe-api.onrender.com/api/webhooks/stripe`, listening to `payment_intent.succeeded`,
   `charge.refunded`, `charge.refund.updated` and the five `charge.dispute.*` events
   ([DESIGN.md §46](DESIGN.md#46-stripes-webhooks-36)), and set `STRIPE_WEBHOOK_SECRET` to its
-  signing secret. Payout accounts (#37) add a second endpoint, for events on connected accounts,
-  at `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, with
-  `STRIPE_CONNECT_WEBHOOK_SECRET`; until then the API warns at start that it is missing. A
-  sleeping service takes longer to wake than Stripe waits, so an event sent while it sleeps
+  signing secret. For members' payout accounts
+  ([DESIGN.md §48](DESIGN.md#48-payout-accounts-37)), turn on Connect in test mode and fill in
+  the platform's profile and branding, which Stripe's onboarding pages show members. Then add a
+  second endpoint, for events on connected accounts, at
+  `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, listening to `account.updated`,
+  and set `STRIPE_CONNECT_WEBHOOK_SECRET` to its signing secret; until then the API warns at start
+  that it is missing. Stripe sends members back to `/settings/payouts` on the first `WEB_ORIGIN`.
+  A sleeping service takes longer to wake than Stripe waits, so an event sent while it sleeps
   arrives on Stripe's retry.
 
 `.env.example` documents every variable.

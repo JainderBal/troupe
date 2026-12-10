@@ -1,10 +1,15 @@
 import type { BalanceMove } from '../domain/ledger.js';
+import type { ConnectedAccountState } from '../domain/payout-accounts.js';
 import type {
+  AccountLink,
   ChargeRecord,
+  NewConnectedAccount,
+  OnboardingUrls,
   PaymentEvent,
   PaymentList,
   PaymentRecord,
   Payments,
+  PlatformAccount,
 } from '../ports/payments.js';
 
 /** A payment as a test makes it, with what the test leaves out filled in. */
@@ -53,6 +58,20 @@ interface FakeCharge {
   disputes: FakeDispute[];
 }
 
+/** A connected account as the fake keeps it: Stripe's state, and what it was made with. */
+export interface FakeConnectedAccount extends ConnectedAccountState {
+  readonly userId: string;
+  readonly email: string | null;
+  readonly crossBorder: boolean;
+}
+
+/** What Stripe asks of a new account before it can take transfers. */
+export const NEW_ACCOUNT_REQUIREMENTS = [
+  'business_type',
+  'external_account',
+  'tos_acceptance.date',
+];
+
 /** Stripe's fee on a US card payment: 2.9% and 30 cents. */
 export function cardFee(amountCents: number): number {
   return Math.round(amountCents * 0.029) + 30;
@@ -73,8 +92,15 @@ export class FakePayments implements Payments {
   readonly calls: string[] = [];
   /** When set, every call fails with it, as when Stripe can't be reached. */
   failing: Error | null = null;
+  /** Troupe's own account: in the US, and able to pay members in these countries. */
+  platform: PlatformAccount = { country: 'US', transferCountries: ['US', 'CA', 'GB', 'FR', 'MX'] };
+  /** When the links it hands out expire. */
+  linksExpireAt = new Date('2026-12-09T10:05:00.000Z');
   readonly #payments = new Map<string, Omit<PaymentRecord, 'charge'> & { chargeId: string }>();
   readonly #charges = new Map<string, FakeCharge>();
+  readonly #accounts = new Map<string, FakeConnectedAccount>();
+  /** The account each idempotency key made. */
+  readonly #accountKeys = new Map<string, string>();
   #counter = 0;
 
   #next(prefix: string): string {
@@ -286,6 +312,106 @@ export class FakePayments implements Payments {
       return { payments: all.slice(0, limit), complete: all.length <= limit };
     });
   }
+
+  /** A connected account as the fake has it, with what it was made with. */
+  connectedAccount(accountId: string): FakeConnectedAccount {
+    const account = this.#accounts.get(accountId);
+    if (account === undefined) throw new Error(`The fake has no account ${accountId}.`);
+    return account;
+  }
+
+  /** Changes a connected account, as Stripe does while the member onboards. */
+  updateAccount(accountId: string, changes: Partial<ConnectedAccountState>): void {
+    this.#accounts.set(accountId, { ...this.connectedAccount(accountId), ...changes });
+  }
+
+  /** The member finishes onboarding, and Stripe turns transfers and payouts on. */
+  completeOnboarding(accountId: string): void {
+    this.updateAccount(accountId, {
+      detailsSubmitted: true,
+      transfers: 'active',
+      payoutsEnabled: true,
+      requirementsDue: [],
+      disabledReason: null,
+    });
+  }
+
+  platformAccount(): Promise<PlatformAccount> {
+    return Promise.resolve().then(() => {
+      this.#call('platformAccount');
+      return this.platform;
+    });
+  }
+
+  createConnectedAccount(input: NewConnectedAccount): Promise<ConnectedAccountState> {
+    return Promise.resolve().then(() => {
+      this.#call(`createConnectedAccount ${input.country}`);
+      // As Stripe does with an idempotency key it has seen: the first answer, again.
+      const made = this.#accountKeys.get(input.idempotencyKey);
+      if (made !== undefined) return state(this.connectedAccount(made));
+      this.#counter += 1;
+      const id = `acct_test${this.#counter}`;
+      this.#accounts.set(id, {
+        id,
+        country: input.country,
+        transfers: 'inactive',
+        payoutsEnabled: false,
+        detailsSubmitted: false,
+        requirementsDue: NEW_ACCOUNT_REQUIREMENTS,
+        disabledReason: 'requirements.past_due',
+        userId: input.userId,
+        email: input.email,
+        crossBorder: input.crossBorder,
+      });
+      this.#accountKeys.set(input.idempotencyKey, id);
+      return state(this.connectedAccount(id));
+    });
+  }
+
+  retrieveConnectedAccount(accountId: string): Promise<ConnectedAccountState | null> {
+    return Promise.resolve().then(() => {
+      this.#call(`retrieveConnectedAccount ${accountId}`);
+      const account = this.#accounts.get(accountId);
+      return account === undefined ? null : state(account);
+    });
+  }
+
+  createOnboardingLink(accountId: string, urls: OnboardingUrls): Promise<AccountLink> {
+    return Promise.resolve().then(() => {
+      this.#call(`createOnboardingLink ${accountId}`);
+      this.connectedAccount(accountId);
+      const back = encodeURIComponent(urls.returnUrl);
+      return {
+        url: `https://connect.stripe.test/setup/${accountId}?back=${back}`,
+        expiresAt: this.linksExpireAt,
+      };
+    });
+  }
+
+  createDashboardLink(accountId: string): Promise<AccountLink> {
+    return Promise.resolve().then(() => {
+      this.#call(`createDashboardLink ${accountId}`);
+      // Stripe refuses a dashboard to an account that hasn't finished onboarding.
+      if (!this.connectedAccount(accountId).detailsSubmitted) {
+        throw new Error(`Account ${accountId} hasn't finished onboarding.`);
+      }
+      return { url: `https://connect.stripe.test/express/${accountId}`, expiresAt: null };
+    });
+  }
+}
+
+/** Stripe's state of a fake account, without what the fake keeps for tests. */
+function state(account: FakeConnectedAccount): ConnectedAccountState {
+  const { id, country, transfers, payoutsEnabled, detailsSubmitted, requirementsDue } = account;
+  return {
+    id,
+    country,
+    transfers,
+    payoutsEnabled,
+    detailsSubmitted,
+    requirementsDue,
+    disabledReason: account.disabledReason,
+  };
 }
 
 /** How much of a charge has gone back to the payer: refunds, less those that failed. */

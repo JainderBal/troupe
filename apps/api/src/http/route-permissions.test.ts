@@ -355,6 +355,11 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'GET /api/v1/me/tokens': { access: 'signed-in' },
   'DELETE /api/v1/me/tokens/{tokenId}': { access: 'signed-in' },
   'POST /api/v1/me/claude-code/connect': { access: 'signed-in' },
+  'GET /api/v1/me/payout-account': { access: 'signed-in' },
+  'POST /api/v1/me/payout-account': { access: 'signed-in', body: () => ({ country: 'CA' }) },
+  'POST /api/v1/me/payout-account/onboarding-link': { access: 'signed-in' },
+  'POST /api/v1/me/payout-account/dashboard-link': { access: 'signed-in' },
+  'POST /api/v1/me/payout-account/refresh': { access: 'signed-in' },
 };
 
 const METHODS = ['get', 'put', 'post', 'patch', 'delete'] as const;

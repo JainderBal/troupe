@@ -309,6 +309,13 @@
       "when": 1796877162806,
       "tag": "0043_ledger",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796879776238,
+      "tag": "0044_payout_accounts",
+      "breakpoints": true
     }
   ]
 }

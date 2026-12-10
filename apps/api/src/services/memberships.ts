@@ -2,11 +2,14 @@ import { NotFound, Validation } from '../domain/errors.js';
 import { isUuid } from '../domain/ids.js';
 import { assertOwnerRemains, type LeaveReason, memberJoining } from '../domain/memberships.js';
 import { inWorkspace } from '../domain/policies.js';
+import { payeesOf, readyToBePaid } from '../domain/payout-accounts.js';
 import type { Membership, Role } from '../domain/projects.js';
 import { type EventActor, systemActor } from '../domain/events.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
+import type { AgreementRepository } from '../repositories/agreements.js';
+import type { PayoutAccountRepository } from '../repositories/payout-accounts.js';
 import type {
   MemberListing,
   MembershipRepository,
@@ -34,12 +37,21 @@ export interface MembershipServiceDeps {
    * approval they would have given is no longer waited for.
    */
   readonly approvals: ApprovalSettler;
+  /** With payout accounts, says whether a payout can pay each member the terms pay (#37). */
+  readonly agreements: AgreementRepository;
+  readonly payoutAccounts: PayoutAccountRepository;
   readonly clock: Clock;
   readonly logger: Logger;
 }
 
 /** A current member with their user record, as the service returns members. */
-export type MemberView = MemberListing;
+export interface MemberView extends MemberListing {
+  /**
+   * Whether a payout can pay them now, their payout account being enabled (#37). Null when the
+   * agreement in force pays them no money, or none is in force yet. Never any account detail.
+   */
+  readonly payoutReady: boolean | null;
+}
 
 /** What a member shares to be credited (#14): their code, added to public links as `?ref=`. */
 export interface Referral {
@@ -63,9 +75,9 @@ export class MembershipService {
   }
 
   /** The project's current members, earliest joined first. */
-  async list(actor: Actor, projectId: string): Promise<MemberListing[]> {
+  async list(actor: Actor, projectId: string): Promise<MemberView[]> {
     await this.#deps.authz.require(actor, projectId, 'project.read');
-    return this.#deps.memberships.list(projectId);
+    return this.#views(projectId, await this.#deps.memberships.list(projectId));
   }
 
   /**
@@ -80,7 +92,7 @@ export class MembershipService {
     projectId: string,
     membershipId: string,
     role: Exclude<Role, 'joining'>,
-  ): Promise<MemberListing> {
+  ): Promise<MemberView> {
     const { unitOfWork, authz, memberships, logger } = this.#deps;
     const listing = await unitOfWork.run(async () => {
       await authz.require(actor, projectId, 'member.manage', { forUpdate: true });
@@ -142,7 +154,7 @@ export class MembershipService {
     actor: Actor,
     projectId: string,
     membershipId: string,
-  ): Promise<MemberListing[]> {
+  ): Promise<MemberView[]> {
     const { unitOfWork, authz, memberships, logger } = this.#deps;
     const members = await unitOfWork.run(async () => {
       const { membership: own } = await authz.require(actor, projectId, 'member.manage', {
@@ -155,7 +167,7 @@ export class MembershipService {
       if (target.role === 'joining') throw memberJoining();
       if (target.role !== 'owner') await this.#setRole(actor, target, 'owner');
       await this.#setRole(actor, own, 'member');
-      return memberships.list(projectId);
+      return this.#views(projectId, await memberships.list(projectId));
     });
     logger.info({ projectId, membershipId }, 'ownership transferred');
     return members;
@@ -166,7 +178,7 @@ export class MembershipService {
    * whatever they choose; the choice counts if they become a member. Taking yourself off still
    * works once the project is done. Choosing what you chose already changes nothing.
    */
-  async showOnPage(actor: Actor, projectId: string, show: boolean): Promise<MemberListing> {
+  async showOnPage(actor: Actor, projectId: string, show: boolean): Promise<MemberView> {
     const { unitOfWork, authz, memberships, events, logger } = this.#deps;
     const { listing, changed } = await unitOfWork.run(async () => {
       const { membership } = await authz.require(
@@ -201,7 +213,7 @@ export class MembershipService {
    * The actor's own membership (#94): their tier, which says whether they are still joining, and
    * the role they were picked for.
    */
-  async me(actor: Actor, projectId: string): Promise<MemberListing> {
+  async me(actor: Actor, projectId: string): Promise<MemberView> {
     const { membership } = await this.#deps.authz.require(actor, projectId, 'project.read');
     return this.#listing(projectId, membership.id);
   }
@@ -236,12 +248,26 @@ export class MembershipService {
     return membership;
   }
 
-  async #listing(projectId: string, membershipId: string): Promise<MemberListing> {
+  async #listing(projectId: string, membershipId: string): Promise<MemberView> {
     const listing = (await this.#deps.memberships.list(projectId)).find(
       ({ membership }) => membership.id === membershipId,
     );
     if (listing === undefined) throw memberNotFound();
-    return listing;
+    const [view] = await this.#views(projectId, [listing]);
+    if (view === undefined) throw memberNotFound();
+    return view;
+  }
+
+  /** Members, each with whether a payout can pay them now (#37). */
+  async #views(projectId: string, listings: readonly MemberListing[]): Promise<MemberView[]> {
+    const agreement = await this.#deps.agreements.current(projectId);
+    const payees = new Set(agreement === null ? [] : payeesOf(agreement.split));
+    const accounts = await this.#deps.payoutAccounts.many([...payees]);
+    const ready = new Set(accounts.filter(readyToBePaid).map((account) => account.userId));
+    return listings.map((listing) => ({
+      ...listing,
+      payoutReady: payees.has(listing.user.id) ? ready.has(listing.user.id) : null,
+    }));
   }
 
   async #setRole(actor: EventActor, membership: Membership, role: Role): Promise<Membership> {

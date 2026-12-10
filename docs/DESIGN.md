@@ -1156,16 +1156,16 @@ everyone in it carries a referral code, so what they bring in is credited to the
   joined earliest of those who work in it, or else of those still joining, since a project always
   keeps an owner; one left with nobody stays, unseen.
 
-| Endpoint                                          | Who      | Result                                                               |
-| ------------------------------------------------- | -------- | -------------------------------------------------------------------- |
-| `GET /api/v1/projects/{id}/members`               | everyone | Current members, earliest joined first, with their role and `roleId` |
-| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners   | Change the role                                                      |
-| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners   | End the membership (`removed`)                                       |
-| `POST /api/v1/projects/{id}/leave`                | everyone | End your own (`left`)                                                |
-| `POST /api/v1/projects/{id}/transfer-ownership`   | owners   | Hand the project to a member                                         |
-| `GET /api/v1/projects/{id}/members/me`            | everyone | Your own membership (§39)                                            |
-| `GET /api/v1/projects/{id}/members/me/referral`   | everyone | Your referral code                                                   |
-| `PATCH /api/v1/projects/{id}/members/me`          | everyone | Whether the project page shows you (§37)                             |
+| Endpoint                                          | Who      | Result                                                                                    |
+| ------------------------------------------------- | -------- | ----------------------------------------------------------------------------------------- |
+| `GET /api/v1/projects/{id}/members`               | everyone | Current members, earliest joined first, with their role, `roleId` and `payoutReady` (§48) |
+| `PATCH /api/v1/projects/{id}/members/{memberId}`  | owners   | Change the role                                                                           |
+| `DELETE /api/v1/projects/{id}/members/{memberId}` | owners   | End the membership (`removed`)                                                            |
+| `POST /api/v1/projects/{id}/leave`                | everyone | End your own (`left`)                                                                     |
+| `POST /api/v1/projects/{id}/transfer-ownership`   | owners   | Hand the project to a member                                                              |
+| `GET /api/v1/projects/{id}/members/me`            | everyone | Your own membership (§39)                                                                 |
+| `GET /api/v1/projects/{id}/members/me/referral`   | everyone | Your referral code                                                                        |
+| `PATCH /api/v1/projects/{id}/members/me`          | everyone | Whether the project page shows you (§37)                                                  |
 
 In these tables, `everyone` is everyone in the project, someone joining included, and `members`
 the owners and members who work in it (§39).
@@ -1432,8 +1432,10 @@ Every project has a feed of what happened in it, built from its domain events (�
   feed and is skipped. So are unlisted types (`UNLISTED_TYPES`): `task.reordered` (a task put
   elsewhere in its own column), `checklist.item_moved` (an item elsewhere in its checklist) and
   `role.reordered` (a role elsewhere in the project's list, §36) still reach the outbox for
-  anything that keeps a board live, but are not worth reading about later. Chat messages (`message.*`, §23) are read in their channel, so the feed does not repeat
-  them. Entries go with their project.
+  anything that keeps a board live, but are not worth reading about later. Chat messages
+  (`message.*`, §23) are read in their channel, so the feed does not repeat them. Reminders, of
+  release day (`release.reminded`, §42) and to set up a payout account (`payout_account.needed`,
+  §48), are for their people's notifications. Entries go with their project.
 - **What it is about.** `object` is what the app links to: the project for `project.*` events;
   otherwise the object of the event's subject whose id the payload holds. That is `membership`
   for `member.*` (`membershipId`), `proposal` for `terms.*` (`proposalId`), `invitation`,
@@ -1976,19 +1978,21 @@ flowchart LR
   D -->|by email, to a verified address| E[email.send]
 ```
 
-| Type                   | When                                                                                                                                    | Who is told                                                         |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| `invitation_received`  | `invitation.sent`: an owner invites a creator, approves a suggestion or resends                                                         | The invitee with an account, while the invitation waits             |
-| `invitation_suggested` | `invitation.suggested`                                                                                                                  | The owners, while the suggestion waits for them                     |
-| `mentioned`            | `message.posted` (its `mentions`), `message.edited` (its `newMentions`)                                                                 | The members mentioned                                               |
-| `task_assigned`        | `task.created` and `checklist.item_added` with an assignee; `task.updated` and `checklist.item_changed` when `fields` hold `assigneeId` | The new assignee                                                    |
-| `terms_waiting`        | `terms.proposed`                                                                                                                        | The members yet to accept, while the proposal is open               |
-| `application_received` | `application.submitted` (§38)                                                                                                           | The owners, while the application is open                           |
-| `application_declined` | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                              |
-| `application_accepted` | `application.accepted` (§39)                                                                                                            | The applicant, while it stays accepted and they stay in the project |
-| `release_day`          | `release.reminded` (§42): release day, and they haven't marked their part posted                                                        | The member, while they stay in the project                          |
-| `submission_approved`  | `submission.approved` (§44): by the owners, or by Troupe when the owners, the review policy, the agreement or an escalation changed     | Its submitter, while they stay in the project                       |
-| `changes_requested`    | `submission.changes_requested` (§44)                                                                                                    | Its submitter, while they stay in the project                       |
+| Type                      | When                                                                                                                                    | Who is told                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `invitation_received`     | `invitation.sent`: an owner invites a creator, approves a suggestion or resends                                                         | The invitee with an account, while the invitation waits             |
+| `invitation_suggested`    | `invitation.suggested`                                                                                                                  | The owners, while the suggestion waits for them                     |
+| `mentioned`               | `message.posted` (its `mentions`), `message.edited` (its `newMentions`)                                                                 | The members mentioned                                               |
+| `task_assigned`           | `task.created` and `checklist.item_added` with an assignee; `task.updated` and `checklist.item_changed` when `fields` hold `assigneeId` | The new assignee                                                    |
+| `terms_waiting`           | `terms.proposed`                                                                                                                        | The members yet to accept, while the proposal is open               |
+| `application_received`    | `application.submitted` (§38)                                                                                                           | The owners, while the application is open                           |
+| `application_declined`    | `application.declined` (§38)                                                                                                            | The applicant, while it stays declined                              |
+| `application_accepted`    | `application.accepted` (§39)                                                                                                            | The applicant, while it stays accepted and they stay in the project |
+| `release_day`             | `release.reminded` (§42): release day, and they haven't marked their part posted                                                        | The member, while they stay in the project                          |
+| `submission_approved`     | `submission.approved` (§44): by the owners, or by Troupe when the owners, the review policy, the agreement or an escalation changed     | Its submitter, while they stay in the project                       |
+| `changes_requested`       | `submission.changes_requested` (§44)                                                                                                    | Its submitter, while they stay in the project                       |
+| `reconciliation_mismatch` | `reconciliation.completed` (§47), when it found differences it couldn't fix                                                             | The owners, except one who asked for it                             |
+| `payout_account_needed`   | `payout_account.needed` (§48): terms in force pay them money, and their payout account isn't enabled                                    | The members it names, while they stay in the project                |
 
 - **Never about yourself.** The event's actor is left out, so nobody hears about what they did,
   through their own Claude Code included. What Troupe did on someone's behalf (`via: system`),
@@ -2910,7 +2914,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§48).
+its column (§49).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3167,7 +3171,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§48);
+application and with its project, each through an index leading with its column (§49);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3254,7 +3258,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§48). `release_day` joins both notification type checks.
+leading with those columns (§49). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38), and
 `PageVisitRepository.memberTotal` sums a member's days.
 
@@ -3355,7 +3359,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§48). Lists read the
+revision with its submission, through indexes leading with those columns (§49). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3454,10 +3458,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§48). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§49). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§48).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§49).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3594,7 +3598,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§48). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§49). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3664,13 +3668,13 @@ flowchart TD
   failed.
 - **What handlers promise.** A handler can run twice and in any order: it reads the current state
   of what the event is about, from the payload or from Stripe, before acting, and never calls
-  Stripe inside a unit. The ledger's are the first (§47).
+  Stripe inside a unit. The ledger's are the first (§47), then payout accounts' (§48).
 - **The events to send.** In Stripe's Dashboard, Troupe's own endpoint listens to
   `payment_intent.succeeded`, `charge.refunded`, `charge.refund.updated`,
   `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`,
   `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger. The
-  Connect endpoint is needed once members have payout accounts (#37), which add its types. An
-  event of any other type is stored and ignored.
+  Connect endpoint listens to `account.updated`, for payout accounts (§48). An event of any
+  other type is stored and ignored.
 - **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
   again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
   on a host. An event Troupe doesn't have is read back from Stripe, from the platform or the
@@ -3684,8 +3688,9 @@ flowchart TD
 - **The ports.** `PaymentWebhooks` checks deliveries with the secrets alone; `Payments` calls
   Stripe with the key, and is null without one. The adapter (`infra/stripe.ts`) pins API version
   `2026-11-18.endive`, retries a call twice, gives up after 20 seconds and sends Stripe no
-  telemetry. It reads events back, and for the ledger payments, charges with their refunds and
-  disputes, and the payments of the last few days (§47); each feature adds the calls it needs,
+  telemetry. It reads events back; for the ledger payments, charges with their refunds and
+  disputes, and the payments of the last few days (§47); and for payout accounts Troupe's own
+  account, members' accounts and their links (§48). Each feature adds the calls it needs,
   with a contract test against stripe-mock. A failed call is 502 `stripe_failed`, naming only
   Stripe's error type and code: Stripe's message can quote part of the key.
 
@@ -3815,7 +3820,104 @@ webhook recorded once, each mismatch, and the owners told; `src/jobs/ledger.test
 `src/container.test.ts` a signed webhook followed to the API; `src/http/routes/money.test.ts` the
 routes.
 
-## 48. Conventions
+## 48. Payout accounts (#37)
+
+Troupe pays each member their cut through a Stripe connected account of their own, their payout
+account. Troupe makes it; the member gives their bank and identity details on Stripe's own pages,
+so Troupe never sees them
+([ADR 0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md)).
+
+```mermaid
+flowchart TD
+  member["A member, in the web app"] -->|their country| make["Make the account in Stripe, once"]
+  make --> kept["payout_accounts: onboarding"]
+  member -->|onboarding-link| link["A fresh link to Stripe's onboarding"]
+  link --> pages["Stripe's pages: bank and identity details"]
+  pages -->|back to /settings/payouts| member
+  pages -->|account.updated, at the Connect endpoint| sync["Read the account from Stripe again"]
+  member -->|refresh| sync
+  sync --> unit["One unit: the row locked, what changed saved, payout_account.updated"]
+  accepted["terms.accepted"] --> remind["events.payout-accounts"]
+  remind -->|paid money, account not enabled| needed["payout_account_needed, in the app and by email"]
+```
+
+- **One per person.** A member makes their payout account once, in the country they live in,
+  which Stripe can't change later. Asked again, Troupe answers 200 with the account they have,
+  whatever country they give. The account is the person's, so every project pays them through
+  it. Stripe's idempotency key is `payout-account:<user id>`, so two requests at once make one
+  account; the table keeps one row per person and one person per account.
+- **What Stripe makes.** An account Stripe collects everything for on its own pages, with the
+  Express dashboard, Troupe paying Stripe's fees and bearing its losses (Stripe's `controller`
+  properties, which replace the Express type), able only to receive transfers. A member in
+  another country than Troupe's account accepts Stripe's recipient service agreement, as
+  transfers across borders need. Stripe gets the member's email only once it is verified, and
+  the account carries `troupe_user_id` in its metadata.
+- **Where Troupe can pay.** The country is a two-letter code (422 `invalid_country`), and one
+  Troupe's account can transfer to: its own, or one of Stripe's `supported_transfer_countries`
+  for it, read once per process (422 `country_unsupported`).
+- **Statuses.** From what Stripe says of the account:
+
+| Status       | When                                                                        |
+| ------------ | --------------------------------------------------------------------------- |
+| `onboarding` | The member hasn't finished Stripe's onboarding                              |
+| `restricted` | They have, but Stripe needs more, is checking it, or is looking into it     |
+| `enabled`    | Its `transfers` capability is active: a payout (#40) can pay them           |
+| `disabled`   | Stripe rejected it (`rejected.*`), or Troupe paused it: nothing can be sent |
+
+- **What is kept.** The status, whether transfers are active, whether Stripe pays out to the
+  member's bank, whether onboarding is done, what Stripe still needs (currently and past due, by
+  Stripe's field names, sorted) and why it is disabled. Never a bank or identity detail, and
+  never a link. A check keeps an account `enabled` only while transfers to it are active.
+- **Kept current.** Stripe sends `account.updated` to the Connect endpoint (§46) when an account
+  changes. Its handler reads the account from Stripe again, so events twice or out of order
+  change nothing, and in one unit locks the row, saves what changed and records
+  `payout_account.updated` for the member (`via: system`), with the status before and after.
+  `POST …/refresh` does the same at once, for when the webhook is late, such as just after
+  onboarding. An account Troupe doesn't keep is passed over.
+- **Links, never kept.** `POST …/onboarding-link` makes a fresh link to Stripe's onboarding each
+  time, since Stripe's links work once and expire within minutes. Stripe sends the member back to
+  the web app's `/settings/payouts`, with `?link=expired` when the link had expired, where the app
+  asks for a new one. A disabled account has nothing left to set up (409
+  `payout_account_disabled`). `POST …/dashboard-link` signs the member in to their Express
+  dashboard on Stripe once the account is enabled (409 `payout_account_not_enabled`). Both answer
+  `Cache-Control: no-store`, so neither a cache nor an idempotent replay keeps them, and neither
+  is logged or stored.
+- **Reminders.** When terms take effect (`terms.accepted`), the `events.payout-accounts` consumer
+  finds the members the agreement pays a share or a fixed amount whose account isn't enabled, and
+  records `payout_account.needed` for them, by Troupe on the creator's behalf (`via: system`). It
+  becomes a `payout_account_needed` notification (§27), emailed as `payout-account-needed` with a
+  link to the payout settings. A member paid credit only needs no account, and terms superseded
+  before the consumer runs remind nobody: their successor does. The feed leaves it out.
+- **Member lists.** Each member carries `payoutReady`: true once their account is enabled, false
+  while it isn't or they have none, and null when the agreement in force pays them no money, or
+  none is in force. Nothing else about anyone's account is shown to anyone else.
+- **Only the person.** The routes are under `/api/v1/me`, for whoever is signed in to the web
+  app. No agent can make, read or open a payout account (403 `agent_not_allowed`), and no MCP tool
+  reaches one. Without a Stripe key, nobody can make one (409 `stripe_off`).
+
+| Endpoint                                         | What                                                                      |
+| ------------------------------------------------ | ------------------------------------------------------------------------- |
+| `GET /api/v1/me/payout-account`                  | Your account; 404 `payout_account_not_found` until you make one           |
+| `POST /api/v1/me/payout-account`                 | `{ "country": "CA" }`: 201 with the new account, 200 with the one you had |
+| `POST /api/v1/me/payout-account/onboarding-link` | 201 `{ url, expiresAt }`, `no-store`                                      |
+| `POST /api/v1/me/payout-account/dashboard-link`  | 201 `{ url, expiresAt: null }`, `no-store`                                |
+| `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
+
+A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
+each account by its person, a key that doesn't cascade (§49); Stripe's id is unique and must look
+like one, the country is two capital letters, and the status one of the four.
+
+Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
+property test that reading an account twice changes nothing; `src/infra/stripe.test.ts` and
+`src/infra/stripe.docker.test.ts` the account, link and platform calls, through a recording client
+and against stripe-mock; `test/persistence/payout-accounts.*` both stores, and Postgres's checks;
+`src/services/payout-accounts.test.ts` one account per person even when asked twice at once,
+verified emails only, the countries, agents refused, fresh links never logged, syncs that tell the
+member, the handler on the Connect endpoint only, reminders for those paid money and not for
+credit or superseded terms, and member lists; `src/jobs/payout-accounts.test.ts` the consumer;
+`src/http/routes/payout-accounts.test.ts` the routes, `no-store` and no replay.
+
+## 49. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -3831,35 +3933,36 @@ routes.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 49. Decision records
+## 50. Decision records
 
-| ADR                                                                 | Decision                                          |
-| ------------------------------------------------------------------- | ------------------------------------------------- |
-| [0001](adr/0001-layered-architecture.md)                            | Layered architecture                              |
-| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)           | Money in cents, splits in bps                     |
-| [0003](adr/0003-unit-of-work-and-repository-contracts.md)           | Unit of work and contract tests                   |
-| [0004](adr/0004-idempotency-keys.md)                                | Idempotency keys: claim, then store after         |
-| [0005](adr/0005-jobs-in-postgres.md)                                | Background jobs in Postgres with pg-boss          |
-| [0006](adr/0006-outbox-numbering-at-relay-time.md)                  | Number outbox events at relay time                |
-| [0007](adr/0007-transactional-job-enqueue.md)                       | Enqueue jobs in the unit's transaction            |
-| [0008](adr/0008-clerk-sessions-and-local-users.md)                  | Bearer Clerk sessions, local user records         |
-| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)            | Clerk webhooks: mark once, apply if newer         |
-| [0010](adr/0010-one-permission-policy.md)                           | One permission policy, checked in services        |
-| [0011](adr/0011-hashed-link-tokens.md)                              | Hashed link tokens, kept out of URLs              |
-| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)         | Agreements frozen in the accepting unit           |
-| [0013](adr/0013-activity-keeps-the-event-audience.md)               | Activity keeps its event's audience               |
-| [0014](adr/0014-fractional-ranks-for-board-order.md)                | Fractional ranks for board order                  |
-| [0015](adr/0015-realtime-reads-the-outbox.md)                       | Realtime reads the outbox, woken by hints         |
-| [0016](adr/0016-files-go-straight-to-storage.md)                    | Files go straight to storage, then checked        |
-| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)    | Notifications per person, decided at delivery     |
-| [0018](adr/0018-personal-agent-tokens.md)                           | Personal agent tokens, peppered, only at /mcp     |
-| [0019](adr/0019-stateless-mcp-tools-call-services.md)               | Stateless MCP; tools call services, audited       |
-| [0020](adr/0020-task-numbers-from-a-counter-row.md)                 | Task numbers per project, from a counter row      |
-| [0021](adr/0021-agents-propose-people-decide.md)                    | Agents propose tasks; people decide               |
-| [0022](adr/0022-agent-sessions-from-tool-calls.md)                  | Agent sessions come from tool calls               |
-| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)    | Briefs: Troupe's facts, a checked writer's words  |
-| [0024](adr/0024-v0-on-free-plans.md)                                | v0 on free plans: one process, explicit opt-outs  |
-| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)            | Page tokens in the link's path, stored as is      |
-| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md) | Delivery checks read fresh, held until escalated  |
-| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)      | Stripe events stored first, then handled by a job |
-| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)      | The ledger mirrors Stripe's balance transactions  |
+| ADR                                                                     | Decision                                                  |
+| ----------------------------------------------------------------------- | --------------------------------------------------------- |
+| [0001](adr/0001-layered-architecture.md)                                | Layered architecture                                      |
+| [0002](adr/0002-money-in-cents-splits-in-basis-points.md)               | Money in cents, splits in bps                             |
+| [0003](adr/0003-unit-of-work-and-repository-contracts.md)               | Unit of work and contract tests                           |
+| [0004](adr/0004-idempotency-keys.md)                                    | Idempotency keys: claim, then store after                 |
+| [0005](adr/0005-jobs-in-postgres.md)                                    | Background jobs in Postgres with pg-boss                  |
+| [0006](adr/0006-outbox-numbering-at-relay-time.md)                      | Number outbox events at relay time                        |
+| [0007](adr/0007-transactional-job-enqueue.md)                           | Enqueue jobs in the unit's transaction                    |
+| [0008](adr/0008-clerk-sessions-and-local-users.md)                      | Bearer Clerk sessions, local user records                 |
+| [0009](adr/0009-clerk-webhooks-ordered-by-updated-at.md)                | Clerk webhooks: mark once, apply if newer                 |
+| [0010](adr/0010-one-permission-policy.md)                               | One permission policy, checked in services                |
+| [0011](adr/0011-hashed-link-tokens.md)                                  | Hashed link tokens, kept out of URLs                      |
+| [0012](adr/0012-agreements-frozen-in-the-accepting-unit.md)             | Agreements frozen in the accepting unit                   |
+| [0013](adr/0013-activity-keeps-the-event-audience.md)                   | Activity keeps its event's audience                       |
+| [0014](adr/0014-fractional-ranks-for-board-order.md)                    | Fractional ranks for board order                          |
+| [0015](adr/0015-realtime-reads-the-outbox.md)                           | Realtime reads the outbox, woken by hints                 |
+| [0016](adr/0016-files-go-straight-to-storage.md)                        | Files go straight to storage, then checked                |
+| [0017](adr/0017-notifications-per-person-decided-at-delivery.md)        | Notifications per person, decided at delivery             |
+| [0018](adr/0018-personal-agent-tokens.md)                               | Personal agent tokens, peppered, only at /mcp             |
+| [0019](adr/0019-stateless-mcp-tools-call-services.md)                   | Stateless MCP; tools call services, audited               |
+| [0020](adr/0020-task-numbers-from-a-counter-row.md)                     | Task numbers per project, from a counter row              |
+| [0021](adr/0021-agents-propose-people-decide.md)                        | Agents propose tasks; people decide                       |
+| [0022](adr/0022-agent-sessions-from-tool-calls.md)                      | Agent sessions come from tool calls                       |
+| [0023](adr/0023-briefs-from-facts-worded-by-a-checked-writer.md)        | Briefs: Troupe's facts, a checked writer's words          |
+| [0024](adr/0024-v0-on-free-plans.md)                                    | v0 on free plans: one process, explicit opt-outs          |
+| [0025](adr/0025-page-tokens-in-the-path-stored-as-is.md)                | Page tokens in the link's path, stored as is              |
+| [0026](adr/0026-delivery-checks-read-fresh-hold-until-escalated.md)     | Delivery checks read fresh, held until escalated          |
+| [0027](adr/0027-stripe-events-stored-then-handled-by-a-job.md)          | Stripe events stored first, then handled by a job         |
+| [0028](adr/0028-ledger-mirrors-stripe-balance-transactions.md)          | The ledger mirrors Stripe's balance transactions          |
+| [0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md) | Payout accounts: Stripe collects, Troupe keeps the status |

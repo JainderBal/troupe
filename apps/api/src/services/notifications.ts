@@ -50,6 +50,7 @@ import {
   assignmentEmail,
   changesRequestedEmail,
   mentionEmail,
+  payoutAccountNeededEmail,
   reconciliationMismatchEmail,
   releaseDayEmail,
   submissionApprovedEmail,
@@ -57,6 +58,7 @@ import {
   termsWaitingEmail,
 } from './email/notifications.js';
 import type { EventRecorder } from './events.js';
+import { payoutSettingsUrl } from './payout-accounts.js';
 
 export interface NotificationServiceDeps {
   readonly unitOfWork: UnitOfWork;
@@ -475,6 +477,10 @@ export class NotificationService {
         const data = { ...common, mismatches: content.data.mismatches };
         return (await email.queue({ to, template: reconciliationMismatchEmail, data })).queued;
       }
+      case 'payout_account_needed': {
+        const data = { ...common, url: payoutSettingsUrl(webUrl) };
+        return (await email.queue({ to, template: payoutAccountNeededEmail, data })).queued;
+      }
     }
   }
 
@@ -522,6 +528,9 @@ function shownActor(type: NotificationType, actor: User | null): User | null {
       return null;
     // Troupe compared the ledger with Stripe (#39), daily or because an owner asked.
     case 'reconciliation_mismatch':
+      return null;
+    // Troupe reminds them that the terms pay them (#37).
+    case 'payout_account_needed':
       return null;
     // They are in the project now, where they see who is.
     case 'application_accepted':

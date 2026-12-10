@@ -72,8 +72,10 @@ describe('GET /api/v1/projects/{projectId}/members', () => {
         handle: null,
         avatarUrl: null,
         showOnPage: false,
+        // No agreement is in force yet, so the terms pay nobody.
+        payoutReady: null,
       },
-      expect.objectContaining({ role: 'member', displayName: 'grace' }),
+      expect.objectContaining({ role: 'member', displayName: 'grace', payoutReady: null }),
     ]);
   });
 });

@@ -510,3 +510,268 @@ describe("StripePayments' reads for the ledger", () => {
     await expect(payments.listPayments(AT, 10)).rejects.toBeInstanceOf(ExternalService);
   });
 });
+
+interface Call {
+  readonly method: string;
+  readonly path: string;
+  readonly headers: Headers;
+  readonly form: URLSearchParams;
+}
+
+/**
+ * Stripe's API, as a fetch that answers each call by its method and path, 404 for any other, and
+ * keeps what was sent. Answers can change between calls.
+ */
+function stripeRecording(routes: Record<string, { status?: number; body: unknown }>) {
+  const calls: Call[] = [];
+  const fetch = (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const method = (init?.method ?? 'GET').toUpperCase();
+    calls.push({
+      method,
+      path: url.pathname,
+      headers: new Headers(init?.headers),
+      form: new URLSearchParams(typeof init?.body === 'string' ? init.body : ''),
+    });
+    const answer = routes[`${method} ${url.pathname}`] ?? {
+      status: 404,
+      body: {
+        error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such' },
+      },
+    };
+    return Promise.resolve(
+      new Response(JSON.stringify(answer.body), {
+        status: answer.status ?? 200,
+        headers: { 'Content-Type': 'application/json', 'Request-Id': 'req_test' },
+      }),
+    );
+  };
+  const payments = new StripePayments({
+    secretKey: TEST_SECRET_KEY,
+    httpClient: Stripe.createFetchHttpClient(fetch),
+  });
+  return { payments, calls };
+}
+
+describe("StripePayments' connected accounts", () => {
+  const ada = '00000000-0000-7000-8000-000000000001';
+  const account = {
+    id: 'acct_1Ada',
+    object: 'account',
+    country: 'CA',
+    capabilities: { transfers: 'inactive' },
+    payouts_enabled: false,
+    details_submitted: false,
+    requirements: {
+      currently_due: ['business_type', 'tos_acceptance.date'],
+      past_due: ['external_account'],
+      disabled_reason: 'requirements.past_due',
+    },
+  };
+  const state = {
+    id: 'acct_1Ada',
+    country: 'CA',
+    transfers: 'inactive',
+    payoutsEnabled: false,
+    detailsSubmitted: false,
+    requirementsDue: ['business_type', 'tos_acceptance.date', 'external_account'],
+    disabledReason: 'requirements.past_due',
+  };
+  const platform = { id: 'acct_1Troupe', object: 'account', country: 'US' };
+  const spec = (countries: string[]) => ({
+    body: { id: 'US', object: 'country_spec', supported_transfer_countries: countries },
+  });
+  const refused = {
+    status: 400,
+    body: { error: { type: 'invalid_request_error', message: 'acct_1Ada cannot do that' } },
+  };
+
+  it("reads where Troupe's account can send money once, its own country first", async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/account': { body: platform },
+      'GET /v1/country_specs/US': spec(['ca', 'gb']),
+    });
+
+    expect(await payments.platformAccount()).toEqual({
+      country: 'US',
+      transferCountries: ['US', 'CA', 'GB'],
+    });
+    await payments.platformAccount();
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/account',
+      'GET /v1/country_specs/US',
+    ]);
+  });
+
+  it("reads Troupe's account again after Stripe failed to answer", async () => {
+    const routes: Record<string, { status?: number; body: unknown }> = {
+      'GET /v1/account': { status: 500, body: { error: { type: 'api_error' } } },
+      'GET /v1/country_specs/US': spec(['US', 'CA']),
+    };
+    const { payments } = stripeRecording(routes);
+
+    await expect(payments.platformAccount()).rejects.toMatchObject({ code: 'stripe_failed' });
+    routes['GET /v1/account'] = { body: platform };
+
+    expect(await payments.platformAccount()).toEqual({
+      country: 'US',
+      transferCountries: ['US', 'CA'],
+    });
+  });
+
+  it("makes a member's account with Stripe collecting what it needs, once per key", async () => {
+    const { payments, calls } = stripeRecording({ 'POST /v1/accounts': { body: account } });
+
+    const created = await payments.createConnectedAccount({
+      country: 'CA',
+      email: 'ada@example.com',
+      userId: ada,
+      crossBorder: true,
+      idempotencyKey: `payout-account:${ada}`,
+    });
+
+    expect(created).toEqual(state);
+    const [call] = calls;
+    expect(call?.headers.get('Idempotency-Key')).toBe(`payout-account:${ada}`);
+    expect(Object.fromEntries(call?.form ?? [])).toEqual({
+      country: 'CA',
+      email: 'ada@example.com',
+      'controller[stripe_dashboard][type]': 'express',
+      'controller[requirement_collection]': 'stripe',
+      'controller[fees][payer]': 'application',
+      'controller[losses][payments]': 'application',
+      'capabilities[transfers][requested]': 'true',
+      // Abroad, they agree to be paid only, under Stripe's recipient agreement.
+      'tos_acceptance[service_agreement]': 'recipient',
+      'metadata[troupe_user_id]': ada,
+    });
+  });
+
+  it("sends no address, and the full agreement, for a member in Troupe's own country", async () => {
+    const { payments, calls } = stripeRecording({ 'POST /v1/accounts': { body: account } });
+
+    await payments.createConnectedAccount({
+      country: 'US',
+      email: null,
+      userId: ada,
+      crossBorder: false,
+      idempotencyKey: `payout-account:${ada}`,
+    });
+
+    const form = calls[0]?.form;
+    expect(form?.has('email')).toBe(false);
+    expect(form?.has('tos_acceptance[service_agreement]')).toBe(false);
+  });
+
+  it('reads an account, and answers null for one Stripe does not have', async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/accounts/acct_1Ada': {
+        body: { ...account, capabilities: {}, requirements: null },
+      },
+    });
+
+    expect(await payments.retrieveConnectedAccount('acct_1Ada')).toEqual({
+      ...state,
+      transfers: null,
+      requirementsDue: [],
+      disabledReason: null,
+    });
+    expect(await payments.retrieveConnectedAccount('acct_1Gone')).toBeNull();
+    expect(calls.map(({ path }) => path)).toEqual([
+      '/v1/accounts/acct_1Ada',
+      '/v1/accounts/acct_1Gone',
+    ]);
+  });
+
+  it('refuses an account Stripe answered without its country', async () => {
+    const { country, ...nowhere } = account;
+    void country;
+    const { payments } = stripeRecording({ 'GET /v1/accounts/acct_1Ada': { body: nowhere } });
+
+    await expect(payments.retrieveConnectedAccount('acct_1Ada')).rejects.toThrow(
+      'Stripe answered with account acct_1Ada without its country.',
+    );
+  });
+
+  it('makes an onboarding link that brings the member back to Troupe', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/account_links': {
+        body: {
+          object: 'account_link',
+          url: 'https://connect.stripe.com/setup/e/acct_1Ada/a',
+          created: AT.getTime() / 1_000,
+          expires_at: AT.getTime() / 1_000 + 300,
+        },
+      },
+    });
+
+    const link = await payments.createOnboardingLink('acct_1Ada', {
+      returnUrl: 'https://app.example.com/settings/payouts',
+      refreshUrl: 'https://app.example.com/settings/payouts?link=expired',
+    });
+
+    expect(link).toEqual({
+      url: 'https://connect.stripe.com/setup/e/acct_1Ada/a',
+      expiresAt: seconds(300),
+    });
+    expect(Object.fromEntries(calls[0]?.form ?? [])).toEqual({
+      account: 'acct_1Ada',
+      type: 'account_onboarding',
+      return_url: 'https://app.example.com/settings/payouts',
+      refresh_url: 'https://app.example.com/settings/payouts?link=expired',
+    });
+  });
+
+  it("makes a link to the member's Express dashboard", async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/accounts/acct_1Ada/login_links': {
+        body: {
+          object: 'login_link',
+          url: 'https://connect.stripe.com/express/acct_1Ada/b',
+          created: AT.getTime() / 1_000,
+        },
+      },
+    });
+
+    expect(await payments.createDashboardLink('acct_1Ada')).toEqual({
+      url: 'https://connect.stripe.com/express/acct_1Ada/b',
+      expiresAt: null,
+    });
+    expect(calls[0]?.method).toBe('POST');
+  });
+
+  it.each([
+    ['making an account', 'POST /v1/accounts'],
+    ['making an onboarding link', 'POST /v1/account_links'],
+    ['making a dashboard link', 'POST /v1/accounts/acct_1Ada/login_links'],
+    ['reading an account', 'GET /v1/accounts/acct_1Ada'],
+  ])("reports a refusal %s as Stripe's failure, without Stripe's words", async (_case, route) => {
+    const { payments } = stripeRecording({ [route]: refused });
+    const calls = {
+      'POST /v1/accounts': () =>
+        payments.createConnectedAccount({
+          country: 'CA',
+          email: null,
+          userId: ada,
+          crossBorder: true,
+          idempotencyKey: `payout-account:${ada}`,
+        }),
+      'POST /v1/account_links': () =>
+        payments.createOnboardingLink('acct_1Ada', {
+          returnUrl: 'https://app.example.com/settings/payouts',
+          refreshUrl: 'https://app.example.com/settings/payouts?link=expired',
+        }),
+      'POST /v1/accounts/acct_1Ada/login_links': () => payments.createDashboardLink('acct_1Ada'),
+      'GET /v1/accounts/acct_1Ada': () => payments.retrieveConnectedAccount('acct_1Ada'),
+    } as Record<string, () => Promise<unknown>>;
+
+    const failure = await calls[route]?.().catch((e: unknown) => e);
+
+    expect(failure).toBeInstanceOf(ExternalService);
+    expect(failure).toMatchObject({
+      code: 'stripe_failed',
+      message: 'Stripe failed: StripeInvalidRequestError.',
+    });
+  });
+});
