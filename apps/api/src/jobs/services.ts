@@ -5,6 +5,7 @@ import type { BriefService } from '../services/briefs.js';
 import type { CancelRequestService } from '../services/cancel-requests.js';
 import type { CollectionService } from '../services/collection.js';
 import type { ContributionService } from '../services/contributions.js';
+import type { CostReleaseService } from '../services/cost-releases.js';
 import type { EmailService } from '../services/email/email-service.js';
 import type { EventConsumption } from '../services/events.js';
 import type { InvitationService } from '../services/invitations.js';
@@ -39,4 +40,5 @@ export interface JobServices {
   readonly collection: CollectionService;
   readonly cancelRequests: CancelRequestService;
   readonly contributions: ContributionService;
+  readonly costReleases: CostReleaseService;
 }
