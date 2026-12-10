@@ -129,7 +129,8 @@ export const POLICY = {
   'brief.create': { owner: 'yes', member: 'no', joining: 'no', kind: 'write' },
   // Money (#39): everyone who works in the project reads what came in and what it holds, but only
   // owners see who paid. Owners compare the ledger with Stripe on demand, still once the project
-  // is done, when income can still arrive. Agents may not, for now (#41).
+  // is done, when income can still arrive. Agents read the money page's totals and their person's
+  // own numbers (#41), which name no payer.
   'money.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'money.reconcile': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   // Backing (#97): everyone who works in the project reads the campaign, its totals and what each
@@ -192,8 +193,9 @@ export function inWorkspace(role: Role): boolean {
  * change or launch it. Anyone's may read the project's shared costs, propose one for a task its
  * person created, and remind whoever hasn't paid their share (#45), but never approve, answer or
  * cancel one, pay a share or show a receipt: a cost an agent proposes waits for its own person's
- * approval too. Anything else, such as accepting terms or applicants, approving work, managing
- * members or moving money, needs the creator in the web app.
+ * approval too. Anyone's may read the project's money (#41), which moves none. Anything else, such
+ * as accepting terms or applicants, approving work, managing members or moving money, needs the
+ * creator in the web app.
  */
 export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'project.read',
@@ -212,6 +214,7 @@ export const AGENT_ALLOWED_ACTIONS: ReadonlySet<Action> = new Set<Action>([
   'cost.read',
   'cost.propose',
   'cost.remind',
+  'money.read',
 ]);
 
 /** A resource some actions are granted on only to the people it belongs to. */
