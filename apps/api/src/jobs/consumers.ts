@@ -47,5 +47,5 @@ export function consumerJob(consumer: EventConsumer): DefinedJob {
 
 /** What the relay needs to know about `consumer`. */
 export function subscriptionOf(consumer: EventConsumer): EventSubscription {
-  return { queue: consumerQueue(consumer), types: consumer.types };
+  return { consumer: consumer.name, queue: consumerQueue(consumer), types: consumer.types };
 }

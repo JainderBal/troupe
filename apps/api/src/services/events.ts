@@ -8,6 +8,7 @@ import {
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import type { Telemetry } from '../ports/telemetry.js';
 import type {
   OutboxEvent,
   OutboxRepository,
@@ -31,9 +32,16 @@ export class EventRecorder {
     readonly outbox: OutboxRepository;
     readonly ids: IdGenerator;
     readonly clock: Clock;
+    /** Whose trace the events join (#59); none by default. */
+    readonly telemetry?: Telemetry;
   };
 
-  constructor(deps: { outbox: OutboxRepository; ids: IdGenerator; clock: Clock }) {
+  constructor(deps: {
+    outbox: OutboxRepository;
+    ids: IdGenerator;
+    clock: Clock;
+    telemetry?: Telemetry;
+  }) {
     this.#deps = deps;
   }
 
@@ -55,7 +63,8 @@ export class EventRecorder {
         occurredAt,
       }),
     );
-    await this.#deps.outbox.append(created);
+    // The jobs delivering these events continue the current trace (#59).
+    await this.#deps.outbox.append(created, this.#deps.telemetry?.traceParent() ?? null);
     return created;
   }
 }

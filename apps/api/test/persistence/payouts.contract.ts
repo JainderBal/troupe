@@ -401,6 +401,19 @@ export function payoutContract(name: string, create: () => Promise<PayoutHarness
         expect(await harness.payouts.open(projectId, 'eur')).toBeNull();
       });
 
+      it('counts the payouts waiting for approval, since the oldest was proposed (#59)', async () => {
+        expect(await harness.payouts.awaitingApproval()).toEqual({ count: 0, oldestAt: null });
+        const waiting = [proposed(2, { minute: 5 }), proposed(3, { currency: 'cad', minute: 3 })];
+        await run(async () => {
+          for (const payout of [paid(1), ...waiting]) await harness.payouts.insert(payout);
+        });
+
+        expect(await harness.payouts.awaitingApproval()).toEqual({
+          count: 2,
+          oldestAt: minutes(3),
+        });
+      });
+
       it("lists a project's payouts newest first, a page at a time", async () => {
         const payouts = [paid(1), paid(2, { minute: 10 }), proposed(3, { minute: 20 })];
         await run(async () => {
@@ -523,6 +536,48 @@ export function payoutContract(name: string, create: () => Promise<PayoutHarness
         expect(await harness.transfers.unsent(nextId())).toEqual([]);
         expect(ids(await harness.transfers.heldFor(grace))).toEqual(ids([held, later]));
         expect(await harness.transfers.heldFor(ada)).toEqual([]);
+      });
+
+      it('counts the transfers held, since the oldest was made, and those that failed (#59)', async () => {
+        expect(await harness.transfers.stuck()).toEqual({
+          held: { count: 0, oldestAt: null },
+          failed: 0,
+        });
+        const [first, second] = [paid(1), paid(2, { minute: 10 })];
+        await run(async () => {
+          await harness.payouts.insert(first);
+          await harness.payouts.insert(second);
+        });
+        await run(() =>
+          harness.transfers.insert([
+            transfer(second, grace, { minute: 11, status: 'held' }),
+            transfer(first, grace, { minute: 2, status: 'held' }),
+            transfer(second, ada, { minute: 10, status: 'failed', lastError: 'Too low.' }),
+            sent(first, ada, 1),
+          ]),
+        );
+
+        expect(await harness.transfers.stuck()).toEqual({
+          held: { count: 2, oldestAt: minutes(2) },
+          failed: 1,
+        });
+      });
+
+      it('lists the transfers sent since a time, whatever became of them, first sent first (#59)', async () => {
+        const [first, second] = [paid(1), paid(2, { minute: 10 })];
+        await run(async () => {
+          await harness.payouts.insert(first);
+          await harness.payouts.insert(second);
+        });
+        const early = sent(first, ada, 1, { minute: 1 });
+        const middle = sent(first, grace, 2, { minute: 20 });
+        const late = sent(second, ada, 3, { minute: 30, reversedCents: 1_000 });
+        const held = transfer(second, grace, { minute: 11, status: 'held' });
+        await run(() => harness.transfers.insert([late, held, middle, early]));
+
+        expect(await harness.transfers.sentSince(minutes(20), 10)).toEqual([middle, late]);
+        expect(await harness.transfers.sentSince(minutes(0), 2)).toEqual([early, middle]);
+        expect(await harness.transfers.sentSince(minutes(31), 10)).toEqual([]);
       });
 
       it('finds held transfers to remind their members of, once, oldest first', async () => {

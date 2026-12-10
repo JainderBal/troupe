@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { type JobContext, type QueueSpec, UnrecoverableJobError } from '../../ports/jobs.js';
 import { MemoryLogger } from '../../testing/memory-logger.js';
@@ -178,6 +179,54 @@ describe('PgBossJobQueue', () => {
       .toBe('failed');
     expect(runs).toBe(1);
     expect(logger.find('job failed')?.fields).toMatchObject({ attempt: 1 });
+  });
+
+  it('lists the jobs that failed for good, and runs one once more when asked (#59)', async () => {
+    const { queue } = await startQueue([spec('test.failures'), spec('test.fine')]);
+    let failing = true;
+    const attempts: number[] = [];
+    await queue.work('test.failures', (_payload, job) => {
+      attempts.push(job.attempt);
+      return failing ? Promise.reject(new Error('mail provider down')) : Promise.resolve();
+    });
+    await queue.work('test.fine', () => Promise.resolve());
+    const id = (await queue.enqueue('test.failures', {})) ?? '';
+    const fine = (await queue.enqueue('test.fine', {})) ?? '';
+    const since = new Date(Date.now() - 60_000);
+    await expect.poll(() => queue.state('test.failures', id), { timeout: 10_000 }).toBe('failed');
+    await expect.poll(() => queue.state('test.fine', fine), { timeout: 10_000 }).toBe('completed');
+
+    // Other tests' jobs fail in this database too: only this test's queues are looked at.
+    const listed = await queue.failures(since, 50);
+    expect(listed.byQueue).toContainEqual({ queue: 'test.failures', failed: 1 });
+    expect(listed.byQueue.map((failed) => failed.queue)).not.toContain('test.fine');
+    expect(listed.total).toBe(listed.byQueue.reduce((total, failed) => total + failed.failed, 0));
+    expect(listed.latest.filter((job) => job.queue === 'test.failures')).toEqual([
+      {
+        id,
+        queue: 'test.failures',
+        failedAt: expect.any(Date) as Date,
+        error: 'mail provider down',
+      },
+    ]);
+    expect(await queue.failures(new Date(Date.now() + 60_000), 10)).toEqual({
+      total: 0,
+      byQueue: [],
+      latest: [],
+    });
+
+    failing = false;
+    expect(await queue.retry('not-an-id')).toBe(false);
+    expect(await queue.retry(randomUUID())).toBe(false);
+    expect(await queue.retry(fine)).toBe(false);
+    expect(await queue.retry(id)).toBe(true);
+    await expect
+      .poll(() => queue.state('test.failures', id), { timeout: 10_000 })
+      .toBe('completed');
+    expect(attempts).toEqual([1, 2]);
+    expect(await queue.retry(id)).toBe(false);
+    const after = await queue.failures(since, 50);
+    expect(after.byQueue.map((failed) => failed.queue)).not.toContain('test.failures');
   });
 
   it('records a non-Error rejection as the failure message', async () => {

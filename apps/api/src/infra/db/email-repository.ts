@@ -1,5 +1,5 @@
-import { and, count, desc, eq, gte, lt, sql } from 'drizzle-orm';
-import type { EmailSource } from '../../domain/email.js';
+import { and, count, desc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
+import type { EmailSource, SuppressionReason } from '../../domain/email.js';
 import type {
   EmailOutcome,
   EmailRepository,
@@ -106,6 +106,15 @@ export class PostgresEmailRepository implements EmailRepository {
     const purged = await this.#uow.executor().delete(emails).where(lt(emails.createdAt, before));
     return purged.rowCount ?? 0;
   }
+
+  async countFailedSince(since: Date): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count() })
+      .from(emails)
+      .where(and(eq(emails.status, 'failed'), gte(emails.finishedAt, since)));
+    return row?.count ?? 0;
+  }
 }
 
 function toStoredEmail(row: EmailRow): StoredEmail {
@@ -161,5 +170,20 @@ export class PostgresEmailSuppressionRepository implements EmailSuppressionRepos
       .delete(emailSuppressions)
       .where(eq(emailSuppressions.recipientHash, recipientHash));
     return (removed.rowCount ?? 0) > 0;
+  }
+
+  async countSince(since: Date, reasons: readonly SuppressionReason[]): Promise<number> {
+    if (reasons.length === 0) return 0;
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count() })
+      .from(emailSuppressions)
+      .where(
+        and(
+          inArray(emailSuppressions.reason, [...reasons]),
+          gte(emailSuppressions.createdAt, since),
+        ),
+      );
+    return row?.count ?? 0;
   }
 }

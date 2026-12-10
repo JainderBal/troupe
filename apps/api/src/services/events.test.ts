@@ -11,6 +11,7 @@ import { UnitOfWorkRequiredError } from '../repositories/unit-of-work.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
+import { createRecordingTelemetry } from '../testing/telemetry.js';
 import { EventConsumption, EventRecorder } from './events.js';
 
 function setup() {
@@ -60,6 +61,33 @@ describe('EventRecorder', () => {
     });
     expect(invited).toMatchObject({ actorId: 'user-1', via: 'claude_code', payload: {} });
     expect(await outbox.get(created?.id ?? '')).toMatchObject({ type: 'task.created' });
+  });
+
+  it('keeps the trace an event was recorded in, for the jobs that deliver it (#59)', async () => {
+    const { uow, outbox, ids } = setup();
+    const { telemetry } = createRecordingTelemetry();
+    const recorder = new EventRecorder({
+      outbox,
+      ids,
+      clock: new FixedClock('2026-02-01T10:00:00.000Z'),
+      telemetry,
+    });
+    const event = {
+      type: 'task.created',
+      projectId,
+      actor: { userId: 'user-1', via: 'web' },
+      audience: { kind: 'members' },
+    } as const;
+
+    const [traced, traceParent] = await telemetry.span('POST /tasks', {}, async () => {
+      const [recorded] = await uow.run(() => recorder.record(event));
+      return [recorded, telemetry.traceParent()] as const;
+    });
+    const [untraced] = await uow.run(() => recorder.record(event));
+
+    expect(traceParent).toMatch(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+    expect((await outbox.get(traced?.id ?? ''))?.traceParent).toBe(traceParent);
+    expect((await outbox.get(untraced?.id ?? ''))?.traceParent).toBeNull();
   });
 
   it('refuses malformed events, and recording outside a unit', async () => {

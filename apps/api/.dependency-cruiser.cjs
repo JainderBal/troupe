@@ -8,7 +8,7 @@
  *
  * @type {import('dependency-cruiser').IConfiguration}
  */
-const COMPOSITION_ROOT = '^src/(container|main|worker|stripe-replay)\\.ts$';
+const COMPOSITION_ROOT = '^src/(container|main|worker|stripe-replay|ops)\\.ts$';
 const TESTS = '\\.test\\.ts$|^src/testing/';
 
 module.exports = {

@@ -217,4 +217,54 @@ describe('MemoryJobQueue', () => {
       'No queue is defined for job nope.',
     );
   });
+
+  it('lists the jobs that failed for good since a time, by queue, the latest first (#59)', async () => {
+    const { queue, clock } = setup();
+    await queue.work('email.send', () => Promise.reject(new Error('Resend is down')));
+    await queue.work('brief.daily', () =>
+      Promise.reject(new UnrecoverableJobError('No such project.')),
+    );
+    const brief = await queue.enqueue('brief.daily', {});
+    const email = await queue.enqueue('email.send', {});
+    const briefFailedAt = clock.now();
+    await queue.drain();
+    clock.advance({ seconds: 10 });
+    await queue.drain();
+    clock.advance({ seconds: 20 });
+    await queue.drain();
+    const emailFailedAt = clock.now();
+
+    expect(await queue.failures(new Date(0), 10)).toEqual({
+      total: 2,
+      byQueue: [
+        { queue: 'brief.daily', failed: 1 },
+        { queue: 'email.send', failed: 1 },
+      ],
+      latest: [
+        { id: email, queue: 'email.send', failedAt: emailFailedAt, error: 'Resend is down' },
+        { id: brief, queue: 'brief.daily', failedAt: briefFailedAt, error: 'No such project.' },
+      ],
+    });
+    expect((await queue.failures(emailFailedAt, 10)).total).toBe(1);
+    expect((await queue.failures(new Date(0), 1)).latest.map((job) => job.id)).toEqual([email]);
+  });
+
+  it('gives a failed job one more attempt, due now, and nothing else (#59)', async () => {
+    const { queue } = setup();
+    let fail = true;
+    await queue.work('brief.daily', () =>
+      fail ? Promise.reject(new Error('Claude is down')) : Promise.resolve(),
+    );
+    const id = await queue.enqueue('brief.daily', {});
+    if (id === null) throw new Error('expected a job');
+    await queue.drain();
+
+    expect(await queue.retry('00000000-0000-7000-8000-000000000999')).toBe(false);
+    fail = false;
+    expect(await queue.retry(id)).toBe(true);
+    expect(await queue.retry(id)).toBe(false);
+    expect(await queue.drain()).toEqual({ completed: 1, retried: 0, failed: 0 });
+    expect((await queue.failures(new Date(0), 10)).total).toBe(0);
+    expect(await queue.retry(id)).toBe(false);
+  });
 });

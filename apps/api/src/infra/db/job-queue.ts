@@ -1,15 +1,24 @@
 import { createHash } from 'node:crypto';
 import { type Job, type JobResult, PgBoss } from 'pg-boss';
+import type { FailedJobs } from '../../domain/system-status.js';
 import {
   type EnqueueOptions,
+  type JobFailures,
   type JobHandler,
   type JobPayload,
   type JobQueue,
   type QueueSpec,
   UnrecoverableJobError,
 } from '../../ports/jobs.js';
+import { NO_ERROR_REPORTER, type ErrorReporter } from '../../ports/error-reporter.js';
 import type { Logger } from '../../ports/logger.js';
-import { logJobFailure } from '../job-failures.js';
+import { NO_TELEMETRY, type Telemetry } from '../../ports/telemetry.js';
+import {
+  type JobObservers,
+  observeAttempt,
+  splitTraceParent,
+  TRACE_PARENT_KEY,
+} from '../job-runs.js';
 import type { TransactionClient } from './unit-of-work.js';
 
 /**
@@ -35,6 +44,10 @@ export interface PgBossJobQueueOptions {
    * enqueued inside a unit is inserted on it, so it exists only if the unit commits.
    */
   readonly transaction?: () => TransactionClient | undefined;
+  /** Traces each attempt and counts it (#59). None by default. */
+  readonly telemetry?: Telemetry;
+  /** Where a job that failed for good is reported (#59). Nowhere by default. */
+  readonly errors?: ErrorReporter;
 }
 
 export type PgBossJobState = 'created' | 'retry' | 'active' | 'completed' | 'cancelled' | 'failed';
@@ -51,9 +64,12 @@ export type PgBossJobState = 'created' | 'retry' | 'active' | 'completed' | 'can
  * Inside a unit of work, `enqueue` inserts the job in the unit's transaction: workers see it once
  * the unit commits, and never if it rolls back.
  */
-export class PgBossJobQueue implements JobQueue {
+export class PgBossJobQueue implements JobQueue, JobFailures {
   readonly #boss: PgBoss;
+  /** pg-boss's schema, checked to be a plain name: the ops queries name it. */
+  readonly #schema: string;
   readonly #logger: Logger;
+  readonly #observers: JobObservers;
   readonly #specs: ReadonlyMap<string, QueueSpec>;
   readonly #pollingIntervalSeconds: number;
   readonly #stopTimeoutMs: number;
@@ -63,13 +79,22 @@ export class PgBossJobQueue implements JobQueue {
   constructor(options: PgBossJobQueueOptions) {
     const worker = options.role === 'worker';
     this.#logger = options.logger;
+    this.#observers = {
+      logger: options.logger,
+      telemetry: options.telemetry ?? NO_TELEMETRY,
+      errors: options.errors ?? NO_ERROR_REPORTER,
+    };
     this.#specs = new Map(options.queues.map((spec) => [spec.name, spec]));
     this.#pollingIntervalSeconds = options.pollingIntervalSeconds ?? 2;
     this.#stopTimeoutMs = options.stopTimeoutMs ?? 30_000;
     this.#transaction = options.transaction ?? (() => undefined);
+    this.#schema = options.schema ?? 'pgboss';
+    if (!/^[a-z_][a-z0-9_]*$/.test(this.#schema)) {
+      throw new Error(`pg-boss's schema must be a plain lowercase name, not ${this.#schema}.`);
+    }
     this.#boss = new PgBoss({
       connectionString: options.url,
-      schema: options.schema ?? 'pgboss',
+      schema: this.#schema,
       application_name: `troupe-${options.role}-jobs`,
       max: worker ? 5 : 2,
       // Only the worker fires schedules and runs maintenance (expiry, retention, archiving).
@@ -111,7 +136,12 @@ export class PgBossJobQueue implements JobQueue {
   ): Promise<string | null> {
     this.#spec(name);
     const client = this.#transaction();
-    return this.#boss.send(name, payload, {
+    const traceParent =
+      options.traceParent === undefined
+        ? this.#observers.telemetry.traceParent()
+        : options.traceParent;
+    const data = traceParent === null ? payload : { ...payload, [TRACE_PARENT_KEY]: traceParent };
+    return this.#boss.send(name, data, {
       ...(options.key === undefined ? {} : { id: uuidFromKey(name, options.key) }),
       ...(options.startAfter === undefined ? {} : { startAfter: options.startAfter }),
       ...(client && { db: { executeSql: (text, values) => client.query(text, values) } }),
@@ -142,6 +172,57 @@ export class PgBossJobQueue implements JobQueue {
     );
   }
 
+  async failures(since: Date, limit: number): Promise<FailedJobs> {
+    const db = this.#boss.getDb();
+    const job = `${this.#schema}.job`;
+    const counted = await db.executeSql(
+      `select name, count(*)::int as failed from ${job}
+        where state = 'failed' and completed_on >= $1
+        group by name order by failed desc, name`,
+      [since.toISOString()],
+    );
+    const listed = await db.executeSql(
+      `select id, name, completed_on, output->>'message' as error from ${job}
+        where state = 'failed' and completed_on >= $1
+        order by completed_on desc, id limit $2`,
+      [since.toISOString(), limit],
+    );
+    const byQueue = (counted.rows as { name: string; failed: number }[]).map(
+      ({ name, failed }) => ({
+        queue: name,
+        failed,
+      }),
+    );
+    return {
+      total: byQueue.reduce((total, { failed }) => total + failed, 0),
+      byQueue,
+      latest: (
+        listed.rows as {
+          id: string;
+          name: string;
+          completed_on: Date | string;
+          error: string | null;
+        }[]
+      ).map((row) => ({
+        id: row.id,
+        queue: row.name,
+        failedAt: new Date(row.completed_on),
+        error: row.error,
+      })),
+    };
+  }
+
+  async retry(id: string): Promise<boolean> {
+    if (!UUID.test(id)) return false;
+    const found = await this.#boss
+      .getDb()
+      .executeSql(`select name from ${this.#schema}.job where id = $1 and state = 'failed'`, [id]);
+    const [row] = found.rows as { name: string }[];
+    if (row === undefined) return false;
+    const result = await this.#boss.retry(row.name, id);
+    return result.affected > 0;
+  }
+
   /** A job's state, or null once pg-boss has deleted it (or never had it). */
   async state(name: string, id: string): Promise<PgBossJobState | null> {
     const [job] = await this.#boss.findJobs(name, { id });
@@ -159,17 +240,14 @@ export class PgBossJobQueue implements JobQueue {
 
   async #run(spec: QueueSpec, job: Job<unknown>, handler: JobHandler): Promise<JobResult> {
     const attempt = { id: job.id, name: job.name, attempt: job.retryCount + 1 };
+    const { payload, traceParent } = splitTraceParent(job.data);
     try {
-      await handler(job.data, { ...attempt, signal: job.signal });
+      await observeAttempt(this.#observers, spec, attempt, traceParent, () =>
+        handler(payload, { ...attempt, signal: job.signal }),
+      );
       return { id: job.id, status: 'completed' };
     } catch (error) {
       const unrecoverable = error instanceof UnrecoverableJobError;
-      logJobFailure(
-        this.#logger,
-        attempt,
-        error,
-        unrecoverable || attempt.attempt >= spec.attempts,
-      );
       return {
         id: job.id,
         // `deadletter` fails the job without a retry.
@@ -194,6 +272,9 @@ function queueSettings(spec: QueueSpec) {
     expireInSeconds: spec.timeoutSeconds,
   };
 }
+
+/** A job id: pg-boss refuses anything else where a uuid goes. */
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * The job id for a key: a name-based UUID (version 5 layout over SHA-1) of the queue and the key,

@@ -1,8 +1,9 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lt, min, sql } from 'drizzle-orm';
 import { type DomainEvent, type StreamPosition, streamsOf } from '../../domain/events.js';
 import type {
   OutboxEvent,
   OutboxRepository,
+  PendingEvents,
   ProcessedEventRepository,
   StreamEntry,
 } from '../../repositories/outbox.js';
@@ -40,7 +41,7 @@ export class PostgresOutboxRepository implements OutboxRepository {
     this.#uow = uow;
   }
 
-  async append(events: readonly DomainEvent[]): Promise<void> {
+  async append(events: readonly DomainEvent[], traceParent: string | null = null): Promise<void> {
     const tx = this.#uow.transaction('OutboxRepository.append');
     if (events.length === 0) return;
     await tx.insert(outboxEvents).values(
@@ -53,6 +54,7 @@ export class PostgresOutboxRepository implements OutboxRepository {
         audience: event.audience,
         payload: event.payload,
         occurredAt: event.occurredAt,
+        traceParent,
       })),
     );
     for (let start = 0; start < events.length; start += IDS_PER_NOTIFICATION) {
@@ -130,6 +132,15 @@ export class PostgresOutboxRepository implements OutboxRepository {
     return row?.last ?? 0;
   }
 
+  async pending(): Promise<PendingEvents> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: sql<number>`count(*)::int`, oldestAt: min(outboxEvents.occurredAt) })
+      .from(outboxEvents)
+      .where(isNull(outboxEvents.relayedAt));
+    return { count: row?.count ?? 0, oldestAt: row?.oldestAt ?? null };
+  }
+
   async purgeRelayed(before: Date): Promise<number> {
     const purged = await this.#uow
       .executor()
@@ -160,6 +171,7 @@ export class PostgresOutboxRepository implements OutboxRepository {
       ...domainEvent(row),
       positions: positions.get(row.id) ?? [],
       relayedAt: row.relayedAt,
+      traceParent: row.traceParent,
     }));
   }
 }
@@ -179,6 +191,15 @@ export class PostgresProcessedEventRepository implements ProcessedEventRepositor
       .onConflictDoNothing()
       .returning({ eventId: processedEvents.eventId });
     return inserted.length === 1;
+  }
+
+  async isProcessed(consumer: string, eventId: string): Promise<boolean> {
+    const rows = await this.#uow
+      .executor()
+      .select({ eventId: processedEvents.eventId })
+      .from(processedEvents)
+      .where(and(eq(processedEvents.consumer, consumer), eq(processedEvents.eventId, eventId)));
+    return rows.length === 1;
   }
 
   async purgeBefore(before: Date): Promise<number> {

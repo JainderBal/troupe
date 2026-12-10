@@ -69,6 +69,8 @@ flowchart LR
   stripe[Stripe Connect, test mode] -- webhooks --> api
   worker --> stripe
   worker --> email[Email provider]
+  api -.->|"optional: traces, metrics, errors"| obs[OTLP backend, Sentry]
+  worker -.-> obs
 ```
 
 ## 3. Layers (#2)
@@ -270,16 +272,17 @@ Invalid configuration. Fix these environment variables:
   `[redacted]` through `String`, JSON and `util.inspect`. Only the composition root calls
   `reveal()`, where a value is handed to a client library.
 
-| Production guard                                           | Why                                        |
-| ---------------------------------------------------------- | ------------------------------------------ |
-| `AUTH_MODE=dev` is refused                                 | It skips real sign-in.                     |
-| `DATA_DRIVER=memory` is refused                            | Data would be lost on restart.             |
-| `STORAGE_DRIVER=local` is refused                          | The disk is wiped on redeploy.             |
-| `EMAIL_MODE=log` is refused                                | Addresses and links would go to the log.   |
-| `EMAIL_FROM` on a real domain, plus `RESEND_API_KEY`       | Mail must come from a verified sender.     |
-| `WEB_ORIGIN` and `PUBLIC_API_URL` are required, https      | CORS and links must point at the real app. |
-| `STRIPE_SECRET_KEY` must start with `sk_test_`, **always** | Troupe never touches live money.           |
-| `AGENT_TOKEN_PEPPER` is required, 32 characters or more    | Agent tokens are hashed with it (§28).     |
+| Production guard                                                  | Why                                                             |
+| ----------------------------------------------------------------- | --------------------------------------------------------------- |
+| `AUTH_MODE=dev` is refused                                        | It skips real sign-in.                                          |
+| `DATA_DRIVER=memory` is refused                                   | Data would be lost on restart.                                  |
+| `STORAGE_DRIVER=local` is refused                                 | The disk is wiped on redeploy.                                  |
+| `EMAIL_MODE=log` is refused                                       | Addresses and links would go to the log.                        |
+| `EMAIL_FROM` on a real domain, plus `RESEND_API_KEY`              | Mail must come from a verified sender.                          |
+| `WEB_ORIGIN` and `PUBLIC_API_URL` are required, https             | CORS and links must point at the real app.                      |
+| `STRIPE_SECRET_KEY` must start with `sk_test_`, **always**        | Troupe never touches live money.                                |
+| `AGENT_TOKEN_PEPPER` is required, 32 characters or more           | Agent tokens are hashed with it (§28).                          |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` and `SENTRY_DSN`, if set, are https | What they carry must not cross the internet in the clear (§62). |
 
 Resend refuses senders on unverified domains, so a production `EMAIL_FROM` must be on a domain
 verified there; config rejects local and example domains outright.
@@ -2934,7 +2937,7 @@ carries what the applicant wrote, or the owners' message.
 Migration `0032_applications` adds `applications` and the assets' scope, and
 `0033_application_notifications` the two notification types. A role's applications go with it,
 and a referrer's membership going sets `referred_by` to null, each through an index leading with
-its column (§62).
+its column (§63).
 
 | Route                                                                                   | Who           | Does                                                  |
 | --------------------------------------------------------------------------------------- | ------------- | ----------------------------------------------------- |
@@ -3192,7 +3195,7 @@ people watch the applicants' videos.
 | `applicant_note.added` | `noteId`, `applicationId`, `applicantId` |
 
 **In Postgres.** Migration `0037_applicant_notes` adds `applicant_notes`. A note goes with its
-application and with its project, each through an index leading with its column (§62);
+application and with its project, each through an index leading with its column (§63);
 `applicant_notes_application_idx` on (application, created at, id) also serves the pages.
 `applicant_notes_via_check` holds the channel, and `applicant_notes_body_check` a body that isn't
 empty. The author is a person, so that key never cascades.
@@ -3279,7 +3282,7 @@ per project from version 2, with texts that aren't empty. `member_kits` keeps on
 changed theirs: their texts, null for the template's, and their post, whose link and time are
 both there or neither, the link https. `release_reminders` keeps one per member and release day.
 Each goes with its project, and the kits and reminders with their membership, through indexes
-leading with those columns (§62). `release_day` joins both notification type checks.
+leading with those columns (§63). `release_day` joins both notification type checks.
 `ApplicationRepository.countReferred` counts through the referrer index (§38),
 `PageVisitRepository.memberTotal` sums a member's days, and `PledgeRepository.countReferred`
 counts the active pledges a code brought (§49).
@@ -3381,7 +3384,7 @@ index (`submissions_task_active_idx`), so two people handing in at once can't bo
 ids as arrays (`text[]` and `uuid[]`, up to 20 each, one at least). The file ids have no foreign
 key, so a file can still be deleted. `review_policies` keeps one row per project from version 2,
 asking for 1 to 10 approvals. Each goes with its project, a submission with its task and a
-revision with its submission, through indexes leading with those columns (§62). Lists read the
+revision with its submission, through indexes leading with those columns (§63). Lists read the
 project's index backwards (§23's Paging).
 
 Tests: `src/domain/submissions.test.ts` the delivery's rules, the file checks, the state machine
@@ -3480,10 +3483,10 @@ Each review records exactly one of them, and each move of its task records `task
 
 **In Postgres.** Migration `0040_submission_reviews` adds `submission_reviews`. Each review keeps
 its submission and revision, a foreign key to `submission_revisions` that takes it with its
-revision, through `submission_reviews_revision_idx`, which leads with the submission (§62). A
+revision, through `submission_reviews_revision_idx`, which leads with the submission (§63). A
 partial unique index (`submission_reviews_approval_idx`) takes one approval of a revision per
 owner, and checks keep the decision known, a comment where changes are asked for, and a
-self-approval an approval. The reviewer is a person, so their key doesn't cascade (§62).
+self-approval an approval. The reviewer is a person, so their key doesn't cascade (§63).
 `submission_approved` and `changes_requested` join both notification type checks.
 
 Tests: `src/domain/reviews.test.ts` the parsing, the rule as a table of owners, policy and
@@ -3620,7 +3623,7 @@ one escalation per revision, its primary key the submission and the revision, wi
 array, one review per member and revision (`agent_reviews_reviewer_idx`); its checks keep the
 verdict known, the revision from 1, and up to 20 findings, one at least when it fails. Escalations
 and reviews go with their revision, and requests with their submission, through those keys, which
-lead with the submission (§62). Whoever escalates, asks or reviews is a person, so those keys
+lead with the submission (§63). Whoever escalates, asks or reviews is a person, so those keys
 don't cascade.
 
 Tests: `src/domain/checks.test.ts` each rule as a table, the agreement in force, approved work,
@@ -3932,7 +3935,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
-each account by its person, a key that doesn't cascade (§62); Stripe's id is unique and must look
+each account by its person, a key that doesn't cascade (§63); Stripe's id is unique and must look
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
@@ -4239,7 +4242,7 @@ Migration `0046_pledge_charges` adds `collect_until`, `ended_at`, `ended_by` and
 Checkout to pay (unique) and when it ends, the attempts, the refund and its amount, and when the
 pledge ended. Checks tie each status to its fields, Stripe's ids must look like theirs, and
 `campaign_ended` joins both notification type checks. Whoever cancelled is a person, so
-`ended_by` doesn't cascade (§62).
+`ended_by` doesn't cascade (§63).
 
 Tests: `src/domain/collection.test.ts` closing, funding, settling and cancelling at their edges,
 the week to pay, the refund's amount and each change of a pledge; `src/infra/stripe.test.ts` and
@@ -4365,7 +4368,7 @@ Migration `0047_cancel_requests` adds `cancel_requests` (one open per project), 
 warning), each going with its project, and `projects.cancelled_at`. Checks tie a request's status
 to who ended it, when and why, and let a campaign end `cancelled` after collecting, by its last
 approver or by no one, and settle as such. Whoever asks, decides or approves is a person, so those
-keys don't cascade (§62).
+keys don't cascade (§63).
 
 Tests: `src/domain/cancel-requests.test.ts` the reason, approvals, every ending and the 90-day
 rule's dates; `src/domain/collection.test.ts` cancelling a campaign that collected, settling it
@@ -4532,7 +4535,7 @@ approvals but its proposer's, and the earlier versions' stay as the record of wh
 Each goes with its project or cost, and a cost outlives its task (`task_id` set null, through
 `costs_task_idx`). Checks tie a cost's status to who ended it, when and why, keep its purpose,
 total, currency, version and reason in bounds, and refuse a negative share. Whoever proposes,
-buys, approves or decides is a person, so those keys don't cascade (§62).
+buys, approves or decides is a person, so those keys don't cascade (§63).
 
 Tests: `src/domain/costs.test.ts` the terms and shares, counter-offers, approvals, declining,
 cancelling and lapses; `test/persistence/costs.*` costs, shares in order, approvals per version,
@@ -4670,7 +4673,7 @@ the cost, the member and the amount) to members.
 
 Migration `0049_cost_contributions` adds `cost_contributions`: one per person and cost, each
 Checkout and payment one share's. A contribution goes with its cost and its project, through
-indexes leading with each, and its person doesn't cascade (§62). Checks keep its status, amount
+indexes leading with each, and its person doesn't cascade (§63). Checks keep its status, amount
 (above zero), currency and attempts in bounds, a Checkout with its expiry, a paid or refunded
 share with its payment and when, a cancelled one with when, and Stripe's fee with the charge it
 was read from. `costs` gains `funded_at`, set when a cost is `funded` and kept if it's cancelled
@@ -4819,7 +4822,7 @@ The `cost-releases` consumer starts releases on `payout_account.updated`. The sw
 release or refund again at most once an hour each, and never calls Stripe itself.
 
 Migration `0050_cost_releases` adds `cost_changes`, which goes with its cost, through
-`cost_changes_cost_idx`, and whose person doesn't cascade (§62). Its checks keep each change by a
+`cost_changes_cost_idx`, and whose person doesn't cascade (§63). Its checks keep each change by a
 person or by a rule, never both, and its statuses, rule and version in bounds. `costs` gains
 `release_held_at`, `released_at`, the receipt (`receipt_asset_id`, `spent_cents`, `receipt_note`
 and `completed_at`), `receipt_reminded_at` and `refunded_at`, and `costs_status_idx` for the
@@ -5237,7 +5240,7 @@ written. Checks keep its status, title, description, price, https link, source k
 range; a currency and a source exactly when it went on sale; an archived offer's time; and Stripe's
 product and price made together, the product under Troupe's id, the price an id of Stripe's and
 charging a price in range, for a version the offer has had. Its project's key cascades, through
-the index; its writer's doesn't (§62).
+the index; its writer's doesn't (§63).
 
 Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
 that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
@@ -5372,7 +5375,7 @@ and month where it waits to be paid in; and `settle_up_reminders`, keyed by proj
 month. Checks keep its status, source key, month, amount, currency, evidence, note, Checkout and
 payment ids in range, paid exactly when it has a time paid and a payment unless nothing was
 declared, cancelled exactly when it has a time cancelled, and nothing declared paid at once without
-a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§62).
+a Checkout. Both tables' project keys cascade, through those indexes; their people's don't (§63).
 `settle_up_due` joins both notification type checks.
 
 Tests: `src/domain/settle-ups.test.ts` the rules, every error at once, the state of a settle-up,
@@ -5460,7 +5463,7 @@ in their activity feed (§20) and nobody else's.
 
 ### Deleting an account
 
-People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§62).
+People are anonymized, never deleted (§13), so a credit's key to its person doesn't cascade (§63).
 The `credits` consumer of `user.deleted` deletes all of the person's credits (`credits deleted`,
 with how many). Only a forming project can be deleted, so a project with credits never is; the key
 to it cascades all the same, through the unique index, which leads with the project.
@@ -5514,7 +5517,7 @@ Each person has a log of what touched their account
   never reach `/api`, so only the person reads it. The cursor holds the last entry's time and id,
   read backwards on `security_events_user_idx` (§23).
 - **Deleting an account.** The consumer of `user.deleted` deletes the person's log, and logs
-  `security events deleted` with how many. Its keys to people don't cascade (§62).
+  `security events deleted` with how many. Its keys to people don't cascade (§63).
 
 ### Guards
 
@@ -5689,7 +5692,7 @@ address and links included; production refuses that mode (§11).
 
 Migration `0056_privacy` adds `data_exports` (`data_exports_ready_check`: a ready export has its
 archive, size, ready and expiry times, and a pending one none of them; its key to the person
-doesn't cascade, §62) and `privacy_requests` (a unique token hash, checked as SHA-256 hex; an
+doesn't cascade, §63) and `privacy_requests` (a unique token hash, checked as SHA-256 hex; an
 address only while pending, 3 to 254 characters; `done_at` only once done). It makes
 `pledges.email` nullable and adds `messages_author_idx`, for a person's messages.
 
@@ -5708,7 +5711,181 @@ takes; `src/jobs/privacy.test.ts` the jobs and consumers; `src/infra/clerk-ident
 Clerk's deletion; `src/http/routes/privacy.test.ts` the routes; `src/http/logs.test.ts` the logs;
 and the route matrix's limits.
 
-## 62. Conventions
+## 62. Observability (#59)
+
+When money or messages get stuck, whoever runs Troupe should see it before users do, and know what
+to do about it. #59 adds traces and metrics, error reports, a watch that alerts by email, a daily
+money check, an operator's commands and [runbooks](runbooks/README.md)
+([ADR 0042](adr/0042-observability-opt-in-errors-sent-without-an-sdk.md)). Each part that sends
+anything is off until it is configured: without these settings nothing leaves the process, and logs
+go to stdout as before.
+
+| Variable                      | Turns on                                                                                         |
+| ----------------------------- | ------------------------------------------------------------------------------------------------ |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Traces and metrics, over OTLP/HTTP to `/v1/traces` and `/v1/metrics` under it                    |
+| `OTEL_EXPORTER_OTLP_HEADERS`  | The collector's headers, such as its key: `key=value` pairs, values percent-encoded. Kept secret |
+| `SENTRY_DSN`                  | Unexpected errors sent to Sentry, scrubbed                                                       |
+| `OPS_EMAIL`                   | Alerts and the daily money check by email; without it, both are only logged                      |
+
+Production refuses an `http` endpoint or DSN (§6). Any backend that takes OTLP over HTTP works;
+none of this needs a paid plan.
+
+### Traces
+
+Spans follow async code through `AsyncLocalStorage`, so a request's queries and calls nest under
+it. Each is named for what it did, never with a raw path, a query's values or a person's details:
+
+| Span             | Kind     | Name                                        | Attributes                                                   |
+| ---------------- | -------- | ------------------------------------------- | ------------------------------------------------------------ |
+| A request        | server   | `GET /api/v1/projects/:projectId`, by route | method, route pattern and status; a 5xx fails it             |
+| A tool call      | internal | `mcp.tool list_projects`                    | the tool                                                     |
+| A job's attempt  | consumer | `job events.activity`                       | queue and attempt                                            |
+| A query          | client   | `pg SELECT`                                 | the operation, and the text with its placeholders, no values |
+| A call to Stripe | client   | `stripe.createTransfer`                     | the service; arguments and results are not recorded          |
+
+- **One trace for a request and all it causes.** A unit records the current span's W3C
+  `traceparent` on each event it appends (`outbox_events.trace_parent`), and the relay hands it to
+  each consumer's job, a replay included. A job enqueued directly carries it in its payload, under
+  `__traceparent`, which the queue takes out before the handler runs. So a request, its queries, the
+  events it recorded and the jobs they caused are one trace (`test/tracing.pg.test.ts`).
+- **Starting fresh.** A request's own `traceparent` header is ignored: requests come from the
+  internet, so each starts its own trace. Schedules start their own. A query outside any span, such
+  as the relay's polling or the pool's checks, starts none.
+- **Failures.** A thrown error gives its span an `error.type`: a domain error's code, or the error's
+  name. Only an unexpected one fails the span, as a refusal is an answer. Messages and stacks are
+  never recorded.
+- **Sending.** Spans go in batches, and metrics every minute, from each process as `troupe-api`,
+  `troupe-worker` or `troupe-script`, in the `troupe` namespace. An attribute is cut at 2,000
+  characters. A request's log line carries its trace's id, so a log line leads to its trace.
+
+### Metrics
+
+`METRICS` in `src/ports/telemetry.ts` lists each one with its kind, unit and meaning.
+
+- **As things happen:** `http.server.request.duration`, by method, route and status;
+  `troupe.jobs.runs`, by queue and outcome (`completed`, `retried` or `failed`), and
+  `troupe.jobs.duration`; `troupe.mcp.tool.calls`, by tool and outcome (`ok`, `refused` or
+  `failed`), from which a backend works out each tool's error rate.
+- **Gauges, every five minutes:** `ops.watch` reads where things stand and sets one gauge for each
+  line below. A queue whose failures have cleared is set to 0 once, then left out.
+
+`OperatorService.status()` reads it all at once, and only reads:
+
+| What                        | Counts                                                                                   |
+| --------------------------- | ---------------------------------------------------------------------------------------- |
+| The outbox                  | Events not relayed yet, and how long the oldest has waited                               |
+| Failed jobs                 | Jobs failed for good in the last 24 hours, by queue, and the latest 20 with their errors |
+| Stripe's events             | Those not handled yet, how long the oldest has waited, and those failed                  |
+| Transfers                   | Those held, how long the oldest has been, and those failed                               |
+| Payouts awaiting approval   | Those proposed, and how long the oldest has waited                                       |
+| Pledges whose charge failed | Those `payment_failed`                                                                   |
+| Costs refunding             | Those giving back what their members paid, and since when                                |
+| Costs near their deadline   | Those approved or being paid for, two days or less from their deadline                   |
+| Settle-ups overdue          | Those declared over a week ago and not paid in                                           |
+| Emails                      | Those failed in the last 24 hours, and addresses suppressed since for a bounce or spam   |
+| Agents' tool calls          | The last 24 hours', by tool, with how many failed                                        |
+
+### Alerts
+
+`ops.watch` runs every five minutes wherever jobs run, one attempt each time. After setting the
+gauges it checks each alert (`ALERTS` in `src/domain/system-status.ts`). Each that fires is logged
+as a warning, `alert` with its id, detail and runbook. With `OPS_EMAIL`, it also queues
+`ops.alert`, keyed by the alert and the day, so the same alert emails at most once a day. The
+email, `ops-alert`, says "Troupe alert: <title>", why it fires and which runbook says what to do.
+
+| Alert                   | Fires when                                                                 | Runbook                                                    |
+| ----------------------- | -------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `outbox_lag`            | The oldest event not relayed has waited more than 5 minutes                | [outbox lag](runbooks/outbox-lag.md)                       |
+| `jobs_failed`           | A job failed for good in the last 24 hours                                 | [failed jobs](runbooks/failed-jobs.md)                     |
+| `webhooks_stuck`        | One of Stripe's events has waited more than 15 minutes, or failed          | [webhook failures](runbooks/webhook-failures.md)           |
+| `transfers_stuck`       | A transfer failed, or one has been held for more than 14 days              | [stuck transfers](runbooks/stuck-transfers.md)             |
+| `pledge_charges_failed` | A pledge's charge failed and its backer hasn't paid yet                    | [failed pledge charges](runbooks/failed-pledge-charges.md) |
+| `refunds_stuck`         | A shared cost has been refunding for more than an hour                     | [failed refunds](runbooks/failed-refunds.md)               |
+| `emails_failing`        | An email failed, or an address bounced or complained, in the last 24 hours | [email bounces](runbooks/email-bounces.md)                 |
+
+`src/domain/system-status.test.ts` checks that every alert's runbook exists. An OTLP backend can
+alert on the gauges too, for whoever wants something louder than an email.
+
+### The daily money check
+
+`ops.money-check` runs at 05:07 UTC, after the ledger's reconciliation at 04:23 (§47). It sums the
+reconciliations of the 24 hours before it: payments checked, recorded late and mismatches. It reads
+each transfer sent in that time back from Stripe, the first 200 (`MAX_CHECKED_TRANSFERS_A_DAY`),
+and compares its amount, currency and what was reversed: `missing`, `amount_differs` or
+`reversals_differ`. Then it adds the transfers held and failed now. It logs the counts and emails
+`ops-money-check` to `OPS_EMAIL`, "all clear" or how many things to look at. Without Stripe it
+checks the ledger alone.
+
+It runs once, so it never emails twice: a check that fails is a failed job, which the watch reports,
+and `pnpm ops:retry-job` runs it again, over the 24 hours before the retry.
+
+### Error reports
+
+With `SENTRY_DSN`, `SentryReporter` sends each unexpected error to Sentry, from five places:
+
+| Source    | When                                                                                 | Where     |
+| --------- | ------------------------------------------------------------------------------------ | --------- |
+| `http`    | A request answered 500 `internal_error`                                              | Its route |
+| `mcp`     | A tool call failed unexpectedly                                                      | Its tool  |
+| `job`     | A job failed for good, reported from inside its span                                 | Its queue |
+| `loop`    | A background loop, such as the outbox relay, failed for the first time in an outage  | Its name  |
+| `process` | An error nothing caught: the process reports it, waits up to 2 seconds, then exits 1 | The event |
+
+- **No SDK.** Troupe writes Sentry's envelope itself and posts it with `fetch`, so every field that
+  leaves is one it chose: the error's type, its scrubbed message and stack, with paths relative to
+  the app and the home folder as `~`; its causes, up to five; the environment, the process's role,
+  the source and where; the request's or job's id; and the trace's id. Never a request, a header, a
+  body, a user, an address, a host name or a variable's value.
+- **Scrubbed.** `scrubText` (`src/infra/scrub.ts`) takes out of every message a URL's query and
+  fragment, email addresses, credentials and keyed secrets (`password=…`, `"token": …`), keys of a
+  known shape (`sk_test_…`, `whsec_…`, `re_…`, `sk-ant-…`, `trp_…`), ids, long runs of letters
+  mixed with digits, such as a page's token, and IP addresses. Errors should hold none of these in
+  the first place; this is the second line.
+- **Never a flood.** At most 10 reports go a minute (`REPORTS_PER_MINUTE`), none while Sentry
+  answers 429, for as long as it asks, and each send gives up after 5 seconds. Domain errors are
+  answers, and are never sent. Without `SENTRY_DSN`, errors are only logged.
+
+### The operator's commands
+
+There is no admin route. `src/ops.ts` is a composition root of its own that runs as a `script`
+process against the database `DATABASE_URL` names: it enqueues like the API, never works jobs, and
+refuses memory data. The [runbooks](runbooks/README.md) say how to point it at the service.
+
+| Command                            | Does                                                                                                                        |
+| ---------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm ops:status [--json]`         | Prints where things stand, a line a topic, then each alert that fires with its runbook                                      |
+| `pnpm ops:retry-job <job id>`      | Gives a job that failed for good one more attempt; refuses one that didn't fail or was deleted                              |
+| `pnpm ops:replay-event <event id>` | Sends a relayed event again to each consumer that hasn't processed it, in its trace; refuses one unknown or not relayed yet |
+
+Each prints what it did and exits 0, or why it couldn't and exits 1; `node dist/ops.js` does the
+same where the image runs. Consumers record what they process in the same unit as their changes
+(§10), so a replay never applies an event twice.
+
+### Not yet
+
+- Nothing records bounces or complaints: no Resend webhook is connected, so
+  `troupe.emails.suppressed` and that half of `emails_failing` stay at 0 until one is.
+- Only Stripe's calls are traced, as #59 asked; Clerk's, Resend's and storage's are not.
+- Logs stay where the host keeps them: nothing ships them elsewhere.
+
+Migration `0057_observability` adds `outbox_events.trace_parent`, checked as a W3C `traceparent`.
+
+Tests: `src/infra/telemetry.test.ts` spans, nesting, failures, metrics and the export over OTLP to a
+local server; `src/infra/db/traced-client.test.ts` query spans, never a value;
+`src/infra/traced.test.ts` Stripe's spans; `src/infra/job-runs.test.ts` a job's span, counts and
+report; `src/http/middleware/tracing.test.ts` request spans by route, never the raw path;
+`src/services/agent-calls.test.ts` tool spans, counts and reports; `src/services/events.test.ts`
+the trace kept on an event; `test/tracing.pg.test.ts` one trace from a request through Postgres,
+the outbox and a job; `src/infra/scrub.test.ts` scrubbing, with fast-check;
+`src/infra/sentry.test.ts` the envelope, the limit and Sentry's 429, against a local server;
+`src/infra/process-errors.test.ts` crashes; `src/infra/polling-loop.test.ts` one report an outage;
+`src/domain/system-status.test.ts` the alerts, the report and their runbooks; `src/services/operator.test.ts` the status, gauges,
+alerts, money check and replays; `src/jobs/operator.test.ts` the jobs; `src/ops.pg.test.ts` the
+commands, run as an operator would; `src/config/env.test.ts` the settings;
+`src/container.test.ts` that nothing is sent without them; and the stores' contracts on memory and
+Postgres what the status reads.
+
+## 63. Conventions
 
 - TypeScript `~6.0` strict ESM (`nodenext`), with `noUncheckedIndexedAccess`.
 - Tests sit next to the code (`*.test.ts`); cross-cutting tests live in `apps/api/test/`.
@@ -5724,7 +5901,7 @@ and the route matrix's limits.
   `.desc()` as `DESC NULLS LAST`, which `order by … desc` cannot read in order.
   `test/schema.pg.test.ts` refuses any descending index.
 
-## 63. Decision records
+## 64. Decision records
 
 | ADR                                                                           | Decision                                                   |
 | ----------------------------------------------------------------------------- | ---------------------------------------------------------- |
@@ -5769,3 +5946,4 @@ and the route matrix's limits.
 | [0039](adr/0039-credits-made-when-a-project-ships-counted-from-the-ledger.md) | Credits made when a project ships, counted from the ledger |
 | [0040](adr/0040-security-log-per-person-built-from-events.md)                 | A security log per person, built from events               |
 | [0041](adr/0041-accounts-deleted-here-first-exports-kept-in-postgres.md)      | Accounts deleted here first, exports kept in Postgres      |
+| [0042](adr/0042-observability-opt-in-errors-sent-without-an-sdk.md)           | Observability opt-in; errors sent without an SDK           |

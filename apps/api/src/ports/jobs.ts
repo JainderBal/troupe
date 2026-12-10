@@ -1,3 +1,5 @@
+import type { FailedJobs } from '../domain/system-status.js';
+
 /** A job's payload: JSON data, normally ids. Never secrets, never whole records. */
 export type JobPayload = Readonly<Record<string, unknown>>;
 
@@ -29,6 +31,11 @@ export interface EnqueueOptions {
   readonly key?: string;
   /** Not before this time. */
   readonly startAfter?: Date;
+  /**
+   * The W3C `traceparent` the job's span continues (#59), such as that of the request whose event
+   * it delivers. By default the current span's; null starts a trace of its own.
+   */
+  readonly traceParent?: string | null;
 }
 
 /** What a handler knows about the job it runs. */
@@ -69,4 +76,15 @@ export interface JobQueue {
   schedule(name: string, cron: string, payload?: JobPayload): Promise<void>;
   /** Runs `handler` for the jobs of `name` in this process. */
   work(name: string, handler: JobHandler): Promise<void>;
+}
+
+/** What an operator needs from the queue (#59): the jobs that failed, and running one again. */
+export interface JobFailures {
+  /** The jobs that failed for good at `since` or later: how many, by queue, and the latest `limit`. */
+  failures(since: Date, limit: number): Promise<FailedJobs>;
+  /**
+   * Runs a job that failed for good once more, as soon as a worker is free. Returns false when no
+   * failed job has the id: it never existed, it didn't fail, or it was deleted after 7 days.
+   */
+  retry(id: string): Promise<boolean>;
 }

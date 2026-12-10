@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, ne, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, lt, ne, type SQL, sql } from 'drizzle-orm';
 import type { SettleUp } from '../../domain/settle-ups.js';
 import type {
   ReminderCandidate,
@@ -133,5 +133,14 @@ export class PostgresSettleUpRepository implements SettleUpRepository {
       .onConflictDoNothing()
       .returning({ projectId: settleUpReminders.projectId });
     return inserted.length === 1;
+  }
+
+  async countDeclaredBefore(before: Date): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count() })
+      .from(settleUps)
+      .where(and(eq(settleUps.status, 'declared'), lt(settleUps.declaredAt, before)));
+    return row?.count ?? 0;
   }
 }

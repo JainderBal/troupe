@@ -4,6 +4,7 @@ import type {
   StripeEventAttempt,
   StripeEventRepository,
 } from '../stripe-events.js';
+import { type Backlog, backlogOf } from '../../domain/system-status.js';
 import { type UnitOfWork, UnitOfWorkRequiredError } from '../unit-of-work.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
@@ -65,5 +66,15 @@ export class MemoryStripeEventRepository implements StripeEventRepository {
       );
     for (const { id } of finished) this.#rows.delete(id);
     return Promise.resolve(finished.length);
+  }
+
+  backlog(): Promise<{ readonly pending: Backlog; readonly failed: number }> {
+    const rows = this.#rows.all();
+    return Promise.resolve({
+      pending: backlogOf(
+        rows.filter((row) => row.status === 'pending').map((row) => row.receivedAt),
+      ),
+      failed: rows.filter((row) => row.status === 'failed').length,
+    });
   }
 }

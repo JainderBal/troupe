@@ -28,6 +28,11 @@ import { MemoryIdempotencyStore } from './infra/memory-idempotency-store.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { MemoryRateLimitStore } from './infra/memory-rate-limit-store.js';
 import { MemoryRealtimeHub } from './infra/memory-realtime-hub.js';
+import { SentryReporter } from './infra/sentry.js';
+import { createOtlpTelemetry, type OtelTelemetry, parseOtlpHeaders } from './infra/telemetry.js';
+import { traced } from './infra/traced.js';
+import { NO_ERROR_REPORTER, type ErrorReporter } from './ports/error-reporter.js';
+import { NO_TELEMETRY, type Telemetry } from './ports/telemetry.js';
 import {
   PostgresMembershipRepository,
   PostgresProjectRepository,
@@ -110,7 +115,7 @@ import type { HealthCheck } from './ports/health.js';
 import type { IdempotencyStore } from './ports/idempotency.js';
 import type { IdentityProvider, IdentityWebhooks } from './ports/identity.js';
 import type { IdGenerator } from './ports/ids.js';
-import type { JobQueue, QueueSpec } from './ports/jobs.js';
+import type { JobFailures, JobQueue, QueueSpec } from './ports/jobs.js';
 import type { Logger } from './ports/logger.js';
 import type { PaymentWebhooks, Payments } from './ports/payments.js';
 import type { RateLimitStore } from './ports/rate-limit.js';
@@ -285,6 +290,7 @@ import { CheckService, Checks } from './services/checks.js';
 import { AgentReviewService } from './services/agent-reviews.js';
 import { type StripeEventHandler, StripeEventService } from './services/stripe-events.js';
 import { LedgerService, ledgerEventHandlers } from './services/ledger.js';
+import { OperatorService } from './services/operator.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { MoneyService } from './services/money.js';
@@ -327,6 +333,10 @@ export interface Container {
   readonly clock: Clock;
   readonly ids: IdGenerator;
   readonly logger: Logger;
+  /** Traces and metrics (#59): exported over OTLP when configured, otherwise none. */
+  readonly telemetry: Telemetry;
+  /** Where unexpected errors are reported (#59): Sentry when configured, otherwise nowhere. */
+  readonly errors: ErrorReporter;
   readonly unitOfWork: UnitOfWork;
   readonly readiness: ReadinessService;
   readonly jobs: JobQueue;
@@ -342,6 +352,8 @@ export interface Container {
   readonly stripeEvents: StripeEventService;
   /** Live event streams (#23). End them (`endAll`) before the HTTP server shuts down. */
   readonly realtime: RealtimeService;
+  /** Status, alerts, the money check, and running failed work again (#59), for `pnpm ops:…`. */
+  readonly operator: OperatorService;
   readonly app: OpenAPIHono<AppEnv>;
   /**
    * Starts the job queue; in the API, starts hearing realtime hints from other instances; and
@@ -365,6 +377,10 @@ export interface ContainerOverrides {
   readonly clock?: Clock;
   readonly ids?: IdGenerator;
   readonly logger?: Logger;
+  /** Replaces the telemetry picked from configuration (OTLP or none), for tests. */
+  readonly telemetry?: Telemetry;
+  /** Replaces the error reporter picked from configuration (Sentry or none), for tests. */
+  readonly errors?: ErrorReporter;
   /** Default `api`. */
   readonly role?: ProcessRole;
   /** How often an idle Postgres worker looks for jobs (default 2 seconds), for tests. */
@@ -1039,8 +1055,8 @@ export function createBriefWriter(
   });
 }
 
-/** A job queue the container starts and stops. */
-interface ManagedJobQueue extends JobQueue {
+/** A job queue the container starts and stops, and an operator looks into (#59). */
+interface ManagedJobQueue extends JobQueue, JobFailures {
   start(): Promise<void>;
   stop(): Promise<void>;
 }
@@ -1054,7 +1070,13 @@ function createJobQueue(
   role: ProcessRole,
   persistence: Persistence,
   queues: readonly QueueSpec[],
-  deps: { readonly clock: Clock; readonly ids: IdGenerator; readonly logger: Logger },
+  deps: {
+    readonly clock: Clock;
+    readonly ids: IdGenerator;
+    readonly logger: Logger;
+    readonly telemetry: Telemetry;
+    readonly errors: ErrorReporter;
+  },
   pollingIntervalSeconds: number | undefined,
 ): ManagedJobQueue {
   if (persistence.kind === 'postgres' && config.data.driver === 'postgres') {
@@ -1062,6 +1084,8 @@ function createJobQueue(
     return new PgBossJobQueue({
       url: config.data.directUrl.reveal(),
       logger: deps.logger,
+      telemetry: deps.telemetry,
+      errors: deps.errors,
       queues,
       role,
       pollingIntervalSeconds,
@@ -1086,9 +1110,48 @@ function createRealtimeHub(config: Config, persistence: Persistence, logger: Log
   return new MemoryRealtimeHub(logger);
 }
 
-function createPersistence(config: Config, logger: Logger): Persistence {
+/** How long closing waits for error reports still being sent. */
+const ERROR_FLUSH_TIMEOUT_MS = 2_000;
+
+/**
+ * Traces and metrics (#59), exported over OTLP when `OTEL_EXPORTER_OTLP_ENDPOINT` is set. Without
+ * it there is none, and nothing leaves the process.
+ */
+function createTelemetry(config: Config, role: ProcessRole, logger: Logger): OtelTelemetry | null {
+  if (config.telemetry === null) return null;
+  const { endpoint, headers } = config.telemetry;
+  return createOtlpTelemetry({
+    endpoint,
+    headers: headers === null ? {} : parseOtlpHeaders(headers.reveal()),
+    serviceName: `troupe-${role}`,
+    logger,
+  });
+}
+
+/** Sentry when `SENTRY_DSN` is set (#59); otherwise unexpected errors are only logged. */
+function createErrorReporter(
+  config: Config,
+  role: ProcessRole,
+  deps: { readonly logger: Logger; readonly clock: Clock; readonly telemetry: Telemetry },
+): ErrorReporter {
+  if (config.ops.sentryDsn === null) return NO_ERROR_REPORTER;
+  return new SentryReporter({
+    dsn: config.ops.sentryDsn.reveal(),
+    environment: config.env,
+    role,
+    ...deps,
+  });
+}
+
+/** Stripe's API with every call a span (#59), when there is telemetry. */
+function tracedPayments(payments: Payments | null, telemetry: Telemetry): Payments | null {
+  if (payments === null || telemetry === NO_TELEMETRY) return payments;
+  return traced(payments, 'stripe', telemetry);
+}
+
+function createPersistence(config: Config, logger: Logger, telemetry: Telemetry): Persistence {
   if (config.data.driver === 'postgres') {
-    const database = createPostgresDatabase({ url: config.data.url.reveal(), logger });
+    const database = createPostgresDatabase({ url: config.data.url.reveal(), logger, telemetry });
     return { kind: 'postgres', database, unitOfWork: new PostgresUnitOfWork(database.db, logger) };
   }
   const store = new MemoryStore();
@@ -1109,7 +1172,16 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const healthChecks: HealthCheck[] = [];
   const closers: (() => Promise<void>)[] = [];
 
-  const persistence = createPersistence(config, logger);
+  // Closers run in reverse: telemetry is shut down last, so the spans of everything before it are
+  // sent, and error reports go out just before it.
+  const otlp = overrides.telemetry === undefined ? createTelemetry(config, role, logger) : null;
+  if (otlp !== null) closers.push(() => otlp.shutdown());
+  const telemetry = overrides.telemetry ?? otlp ?? NO_TELEMETRY;
+  const errors =
+    overrides.errors ?? createErrorReporter(config, role, { logger, clock, telemetry });
+  closers.push(() => errors.flush(ERROR_FLUSH_TIMEOUT_MS));
+
+  const persistence = createPersistence(config, logger, telemetry);
   if (persistence.kind === 'postgres') {
     healthChecks.push(persistence.database.healthCheck);
     closers.push(() => persistence.database.close());
@@ -1125,14 +1197,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     role,
     persistence,
     queueSpecs(jobList),
-    { clock, ids, logger },
+    { clock, ids, logger, telemetry, errors },
     overrides.jobPollingIntervalSeconds,
   );
   closers.push(() => jobs.stop());
 
   const { unitOfWork } = persistence;
   const { outbox, processed } = createEventStores(persistence);
-  const events = new EventRecorder({ outbox, ids, clock });
+  const events = new EventRecorder({ outbox, ids, clock, telemetry });
   const consumption = new EventConsumption({ unitOfWork, outbox, processed, clock, logger });
   const { emails, suppressions } = createEmailStores(persistence);
   const email = new EmailService({
@@ -1654,9 +1726,15 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     ids,
     clock,
     logger,
+    telemetry,
+    errors,
   });
   const streamTickets = createStreamTicketRepository(persistence);
-  const payments = overrides.payments === undefined ? createPayments(config) : overrides.payments;
+  // Every call to Stripe is a span (#59).
+  const payments = tracedPayments(
+    overrides.payments === undefined ? createPayments(config) : overrides.payments,
+    telemetry,
+  );
   const ledger = new LedgerService({
     unitOfWork,
     authz,
@@ -1672,12 +1750,13 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  const reconciliationRepository = createReconciliationRepository(persistence);
   const reconciliations = new ReconciliationService({
     unitOfWork,
     authz,
     ledger,
     income: incomeRepository,
-    reconciliations: createReconciliationRepository(persistence),
+    reconciliations: reconciliationRepository,
     projects: projectRepositories.projects,
     payments,
     events,
@@ -1980,11 +2059,35 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const relay = new OutboxRelay({
     unitOfWork,
     outbox,
+    processed,
     jobs,
     clock,
     logger,
     hub,
     subscriptions: consumers.map(subscriptionOf),
+  });
+  // What an operator needs (#59): status, alerts, the money check, and runs of failed work.
+  const operator = new OperatorService({
+    unitOfWork,
+    outbox,
+    jobs,
+    stripeEvents: stripeEventRepository,
+    payouts: payoutRepositories.payouts,
+    transfers: payoutRepositories.transfers,
+    pledges: pledgeRepository,
+    costs: costRepository,
+    settleUps: settleUpRepository,
+    emails,
+    suppressions,
+    agentToolCalls: agentToolCallRepository,
+    reconciliations: reconciliationRepository,
+    payments,
+    relay,
+    email,
+    telemetry,
+    clock,
+    logger,
+    opsEmail: config.ops.email,
   });
   const relayLoop = new PollingLoop({
     name: 'outbox relay',
@@ -1992,6 +2095,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     idleMs: persistence.kind === 'postgres' ? 5_000 : 1_000,
     failureBackoffMs: 5_000,
     logger,
+    errors,
   });
   let listener: PostgresListener | undefined;
   if (config.data.driver === 'postgres') {
@@ -2074,6 +2178,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     ids,
     logger,
+    telemetry,
+    errors,
     idempotencyStore,
     rateLimitStore,
     readiness,
@@ -2147,6 +2253,8 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     ids,
     logger,
+    telemetry,
+    errors,
     unitOfWork,
     readiness,
     jobs,
@@ -2156,6 +2264,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     userSync,
     stripeEvents,
     realtime,
+    operator,
     app,
     start() {
       started ??= (async () => {
@@ -2192,6 +2301,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
           applications,
           dataExports,
           account,
+          operator,
         });
         await listener?.start();
         relayLoop.start();

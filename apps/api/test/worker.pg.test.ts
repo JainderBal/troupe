@@ -43,6 +43,9 @@ describe('worker with Postgres', () => {
         'settle-up.remind',
         'data-exports.build',
         'identity.delete-user',
+        'ops.watch',
+        'ops.alert',
+        'ops.money-check',
         'events.memberships',
         'events.activity',
         'events.notifications',
@@ -79,6 +82,10 @@ describe('worker with Postgres', () => {
         // Compares the ledger with Stripe once a day, at a quiet minute.
         { name: 'ledger.reconcile', cron: '23 4 * * *', timezone: 'UTC' },
         { name: 'maintenance.purge-expired', cron: '*/10 * * * *', timezone: 'UTC' },
+        // Emails the day's money check, after the ledger's reconciliation.
+        { name: 'ops.money-check', cron: '7 5 * * *', timezone: 'UTC' },
+        // Reads where things stand as gauges, and emails each alert that fires once a day.
+        { name: 'ops.watch', cron: '*/5 * * * *', timezone: 'UTC' },
         // Starts again payouts' transfers and reversals that gave up, and reminds members whose
         // transfer has waited two weeks for their payout account.
         { name: 'payout.sweep', cron: '47 * * * *', timezone: 'UTC' },

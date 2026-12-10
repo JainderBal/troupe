@@ -1,4 +1,5 @@
 import type { Cost, CostStatus } from '../domain/costs.js';
+import type { Backlog } from '../domain/system-status.js';
 import type { TimePosition } from '../domain/pagination.js';
 
 /** Which of a project's costs to list: newest first, from after `before`. */
@@ -51,6 +52,13 @@ export interface CostRepository {
    * earlier, and whose members haven't heard yet (#44). Oldest release first, up to `limit`.
    */
   receiptsOverdue(releasedBefore: Date, limit: number): Promise<Cost[]>;
+  /**
+   * For the ops status (#59): the costs refunding, by when they last changed, which is when they
+   * started to.
+   */
+  refunding(): Promise<Backlog>;
+  /** For the ops status (#59): the costs approved or funding whose deadline is at `by` or sooner. */
+  countUnfundedBy(by: Date): Promise<number>;
 }
 
 /** Newest first, then by id, as costs are listed. */

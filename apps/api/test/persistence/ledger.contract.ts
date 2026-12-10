@@ -545,6 +545,20 @@ export function ledgerContract(name: string, create: () => Promise<LedgerHarness
         const page = { before: { createdAt: asked.createdAt, id: asked.id }, limit: 10 };
         expect(ids(await harness.reconciliations.list(spring, page))).toEqual([daily.id]);
       });
+
+      it("lists every project's comparisons since a time, oldest first, up to a limit (#59)", async () => {
+        const old = reconciliation({ createdAt: minutes(-25 * 60) });
+        const springs = reconciliation({ createdAt: minutes(-60) });
+        const summers = reconciliation({ projectId: summer, createdAt: minutes(-30) });
+        const latest = reconciliation({ requestedBy: ada });
+        for (const row of [latest, old, summers, springs])
+          await harness.reconciliations.insert(row);
+
+        const day = minutes(-24 * 60);
+        expect(await harness.reconciliations.since(day, 10)).toEqual([springs, summers, latest]);
+        expect(ids(await harness.reconciliations.since(day, 2))).toEqual(ids([springs, summers]));
+        expect(await harness.reconciliations.since(minutes(1), 10)).toEqual([]);
+      });
     });
   });
 }

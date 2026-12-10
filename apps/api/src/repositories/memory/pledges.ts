@@ -238,6 +238,10 @@ export class MemoryPledgeRepository implements PledgeRepository {
         .sort(oldestFirst),
     );
   }
+
+  countWithStatus(status: PledgeStatus): Promise<number> {
+    return Promise.resolve(this.#rows.all().filter((pledge) => pledge.status === status).length);
+  }
 }
 
 function oldestFirst(a: Pledge, b: Pledge): number {

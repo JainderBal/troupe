@@ -62,6 +62,8 @@ describe('loadConfig', () => {
       agentTokens: { pepper: null },
       stripe: null,
       anthropic: null,
+      telemetry: null,
+      ops: { sentryDsn: null, email: null },
       costs: { maxCents: 1_000_000 },
       runWorker: false,
     });
@@ -162,6 +164,39 @@ describe('loadConfig', () => {
     expect(config.runWorker).toBe(true);
   });
 
+  it('reads where traces, errors and alerts go (#59)', () => {
+    const headers = `Authorization=Basic%20${'a'.repeat(12)}, x-scope=troupe`;
+    const config = loadConfig({
+      ...PRODUCTION,
+      OTEL_EXPORTER_OTLP_ENDPOINT: 'https://otlp.troupe-fixture.dev/',
+      OTEL_EXPORTER_OTLP_HEADERS: headers,
+      SENTRY_DSN: 'https://public@o1.ingest.sentry.io/42',
+      OPS_EMAIL: 'ops@troupe-fixture.dev',
+    });
+    expect(config.telemetry?.endpoint).toBe('https://otlp.troupe-fixture.dev');
+    expect(config.telemetry?.headers?.reveal()).toBe(headers);
+    expect(config.ops.sentryDsn?.reveal()).toBe('https://public@o1.ingest.sentry.io/42');
+    expect(config.ops.email).toBe('ops@troupe-fixture.dev');
+    expect(loadConfig({ OTEL_EXPORTER_OTLP_ENDPOINT: 'http://localhost:4318' }).telemetry).toEqual({
+      endpoint: 'http://localhost:4318',
+      headers: null,
+    });
+  });
+
+  it.each([
+    ['OTEL_EXPORTER_OTLP_ENDPOINT', 'otlp.troupe-fixture.dev', /http\(s\) URL/],
+    ['OTEL_EXPORTER_OTLP_HEADERS', 'Authorization Basic abc', /key=value pairs/],
+    ['OTEL_EXPORTER_OTLP_HEADERS', 'a=1,,b=2', /key=value pairs/],
+    ['SENTRY_DSN', 'https://o1.ingest.sentry.io/42', /Sentry DSN/],
+    ['SENTRY_DSN', 'https://public:x@o1.ingest.sentry.io/42', /Sentry DSN/],
+    ['SENTRY_DSN', 'https://public@o1.ingest.sentry.io/project', /Sentry DSN/],
+    ['OPS_EMAIL', 'ops at troupe', /email address/],
+  ])('refuses %s=%s (#59)', (variable, value, message) => {
+    expect(problemsOf({ [variable]: value })).toEqual([
+      { variable, message: expect.stringMatching(message) as string },
+    ]);
+  });
+
   it('picks drivers from the variables that are set', () => {
     const config = loadConfig({
       DATABASE_URL: 'postgres://localhost/troupe',
@@ -197,6 +232,16 @@ describe('loadConfig', () => {
     ['WEB_ORIGIN', { WEB_ORIGIN: 'http://app.troupe-fixture.dev' }, /https in production/],
     ['PUBLIC_API_URL', { PUBLIC_API_URL: 'http://api.troupe-fixture.dev' }, /https/],
     ['CLERK_PUBLISHABLE_KEY', { CLERK_PUBLISHABLE_KEY: 'pk_live_123' }, /same Clerk instance/],
+    [
+      'OTEL_EXPORTER_OTLP_ENDPOINT',
+      { OTEL_EXPORTER_OTLP_ENDPOINT: 'http://otlp.troupe-fixture.dev' },
+      /https in production/,
+    ],
+    [
+      'SENTRY_DSN',
+      { SENTRY_DSN: 'http://public@sentry.troupe-fixture.dev/1' },
+      /https in production/,
+    ],
   ])('refuses %s %o in production', (variable, change, message) => {
     expect(problemsOf({ ...PRODUCTION, ...change })).toEqual([
       { variable, message: expect.stringMatching(message) as string },

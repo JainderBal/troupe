@@ -37,6 +37,7 @@ function instance(database: PostgresDatabase) {
   const relay = new OutboxRelay({
     unitOfWork: uow,
     outbox,
+    processed: new PostgresProcessedEventRepository(uow),
     jobs: new MemoryJobQueue({ clock, ids: new SequentialIds(), logger: silentLogger, queues: [] }),
     clock,
     logger: silentLogger,

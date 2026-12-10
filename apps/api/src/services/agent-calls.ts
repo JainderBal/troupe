@@ -2,8 +2,10 @@ import { INTERNAL_ERROR, type AgentToolCall } from '../domain/agent-calls.js';
 import { isDomainError } from '../domain/errors.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
+import { NO_ERROR_REPORTER, type ErrorReporter } from '../ports/error-reporter.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
+import { NO_TELEMETRY, type Telemetry } from '../ports/telemetry.js';
 import type { AgentToolCallRepository } from '../repositories/agent-tool-calls.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { AgentActivityService, AgentCallSeen, SessionEffect } from './agent-activity.js';
@@ -16,6 +18,10 @@ export interface AgentCallServiceDeps {
   readonly ids: IdGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
+  /** Traces each call and counts it by tool and outcome (#59); none by default. */
+  readonly telemetry?: Telemetry;
+  /** Where a call that failed unexpectedly is reported (#59); nowhere by default. */
+  readonly errors?: ErrorReporter;
 }
 
 /** Who makes a tool call: the token's person, acting through their Claude Code, and the token. */
@@ -52,10 +58,27 @@ export class AgentCallService {
   /**
    * Runs a tool call, records it and counts it towards its person's sessions. What `run` returns
    * or throws passes through unchanged: a failure to record or count is logged, and never changes
-   * the call's outcome. A failure that is not a domain error is logged too, as it is not the
-   * agent's to fix.
+   * the call's outcome. A failure that is not a domain error is logged and reported too, as it is
+   * not the agent's to fix. Each call is a span, counted by tool and outcome (#59).
    */
   async track<T>(caller: AgentCaller, call: ToolCallRef<T>, run: () => Promise<T>): Promise<T> {
+    const telemetry = this.#deps.telemetry ?? NO_TELEMETRY;
+    let outcome: 'ok' | 'refused' | 'failed' = 'ok';
+    try {
+      return await telemetry.span(
+        `mcp.tool ${call.tool}`,
+        { attributes: { 'troupe.mcp.tool': call.tool } },
+        () => this.#track(caller, call, run),
+      );
+    } catch (error) {
+      outcome = isDomainError(error) ? 'refused' : 'failed';
+      throw error;
+    } finally {
+      telemetry.count('troupe.mcp.tool.calls', 1, { tool: call.tool, outcome });
+    }
+  }
+
+  async #track<T>(caller: AgentCaller, call: ToolCallRef<T>, run: () => Promise<T>): Promise<T> {
     const started = this.#deps.clock.now();
     let result: T;
     try {
@@ -73,6 +96,7 @@ export class AgentCallService {
           },
           'agent tool failed',
         );
+        (this.#deps.errors ?? NO_ERROR_REPORTER).report(error, { source: 'mcp', where: call.tool });
       }
       const errorCode = isDomainError(error) ? error.code : INTERNAL_ERROR;
       await this.#record(caller, call.tool, call.projectId, started, errorCode);

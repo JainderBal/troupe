@@ -1,5 +1,6 @@
-import { and, asc, desc, eq, inArray, isNull, lte, type SQL, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, lte, min, type SQL, sql } from 'drizzle-orm';
 import { type Cost, type CostStatus, UNRELEASED_COST_STATUSES } from '../../domain/costs.js';
+import { type Backlog, NO_BACKLOG } from '../../domain/system-status.js';
 import type { CostQuery, CostRepository } from '../../repositories/costs.js';
 import { costApprovals, costShares, costs } from './schema/costs.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
@@ -221,5 +222,23 @@ export class PostgresCostRepository implements CostRepository {
         .filter(({ costId, version }) => costId === row.id && version === row.version)
         .map(({ userId, approvedAt }) => ({ userId, at: approvedAt })),
     }));
+  }
+
+  async refunding(): Promise<Backlog> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count(), oldestAt: min(costs.updatedAt) })
+      .from(costs)
+      .where(eq(costs.status, 'refunding'));
+    return row ?? NO_BACKLOG;
+  }
+
+  async countUnfundedBy(by: Date): Promise<number> {
+    const [row] = await this.#uow
+      .executor()
+      .select({ count: count() })
+      .from(costs)
+      .where(and(inArray(costs.status, ['approved', 'funding']), lte(costs.deadline, by)));
+    return row?.count ?? 0;
   }
 }

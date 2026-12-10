@@ -1,3 +1,4 @@
+import type { ErrorReporter } from '../ports/error-reporter.js';
 import type { Logger } from '../ports/logger.js';
 
 export interface PollingLoopOptions {
@@ -10,17 +11,23 @@ export interface PollingLoopOptions {
   /** How long the loop waits after a round that failed. Waking does not cut it short. */
   readonly failureBackoffMs: number;
   readonly logger: Logger;
+  /**
+   * Where a loop that starts failing is reported (#59): its first failed round after one that
+   * worked, so an outage is one report, not one a round.
+   */
+  readonly errors?: ErrorReporter;
 }
 
 /**
  * Runs `run` over and over in the background: straight away while there is work, otherwise after
  * `idleMs`, or sooner when `wake()` is called (for example on a Postgres notification). A failed
- * round is logged and retried after `failureBackoffMs`.
+ * round is logged and retried after `failureBackoffMs`; the first of a run of failures is reported.
  */
 export class PollingLoop {
   readonly #options: PollingLoopOptions;
   #running = false;
   #woken = false;
+  #failing = false;
   #done: Promise<void> | undefined;
   #interrupt: (() => void) | undefined;
 
@@ -59,9 +66,14 @@ export class PollingLoop {
           { loop: this.#options.name, err: error instanceof Error ? error.message : String(error) },
           'polling loop round failed',
         );
+        if (!this.#failing) {
+          this.#failing = true;
+          this.#options.errors?.report(error, { source: 'loop', where: this.#options.name });
+        }
         await this.#wait(this.#options.failureBackoffMs, false);
         continue;
       }
+      this.#failing = false;
       if (handled > 0 || this.#woken) continue;
       await this.#wait(this.#options.idleMs, true);
     }

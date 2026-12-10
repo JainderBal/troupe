@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { beforeEach, describe, expect, it } from 'vitest';
+import type { SuppressionReason } from '../../src/domain/email.js';
 import type {
   EmailRepository,
   EmailSuppressionRepository,
@@ -184,6 +185,48 @@ export function emailContract(name: string, create: () => Promise<EmailHarness>)
       expect(await emails.get(oldest.id)).toBeNull();
       expect(await emails.deleteAll()).toBe(2);
       expect(await emails.listRecent(10)).toEqual([]);
+    });
+
+    it('counts the emails that failed since a time (#59)', async () => {
+      const [early, late, delivered, queued] = [email(), email(), email(), email()];
+      await insert(early, late, delivered, queued);
+      const failed = (finishedAt: Date) =>
+        ({
+          status: 'failed',
+          provider: 'resend',
+          providerMessageId: null,
+          error: 'Resend refused the email (422 validation_error)',
+          finishedAt,
+          scrub: false,
+        }) as const;
+      await emails.finish(early.id, failed(minutes(1)));
+      await emails.finish(late.id, failed(minutes(10)));
+      await emails.finish(delivered.id, {
+        status: 'sent',
+        provider: 'resend',
+        providerMessageId: 'message-1',
+        error: null,
+        finishedAt: minutes(10),
+        scrub: true,
+      });
+
+      expect(await emails.countFailedSince(minutes(1))).toBe(2);
+      expect(await emails.countFailedSince(minutes(2))).toBe(1);
+      expect(await emails.countFailedSince(minutes(11))).toBe(0);
+    });
+
+    it('counts the addresses suppressed for some reasons since a time (#59)', async () => {
+      const suppress = (recipientHash: string, reason: SuppressionReason, minute: number) =>
+        suppressions.suppress({ recipientHash, reason, createdAt: minutes(minute) });
+      await suppress('recipient-1', 'bounced', 0);
+      await suppress('recipient-2', 'complained', 5);
+      await suppress('recipient-3', 'unsubscribed', 5);
+      await suppress('recipient-4', 'bounced', 10);
+
+      expect(await suppressions.countSince(minutes(0), ['bounced', 'complained'])).toBe(3);
+      expect(await suppressions.countSince(minutes(5), ['bounced', 'complained'])).toBe(2);
+      expect(await suppressions.countSince(minutes(5), ['unsubscribed'])).toBe(1);
+      expect(await suppressions.countSince(minutes(0), [])).toBe(0);
     });
 
     it('suppresses an address until it is removed', async () => {

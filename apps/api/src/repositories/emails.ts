@@ -72,6 +72,8 @@ export interface EmailRepository {
   deleteAll(): Promise<number>;
   /** Deletes emails queued before `before`, and returns how many. */
   purgeBefore(before: Date): Promise<number>;
+  /** For the ops status (#59): how many emails failed at `since` or later. */
+  countFailedSince(since: Date): Promise<number>;
 }
 
 export interface EmailSuppression {
@@ -87,4 +89,6 @@ export interface EmailSuppressionRepository {
   suppress(entry: EmailSuppression): Promise<void>;
   /** Removes the recipient, and returns false when it was not suppressed. */
   remove(recipientHash: string): Promise<boolean>;
+  /** For the ops status (#59): how many addresses were suppressed for `reasons` at `since` or later. */
+  countSince(since: Date, reasons: readonly SuppressionReason[]): Promise<number>;
 }

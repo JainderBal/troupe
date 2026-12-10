@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { RecordingErrorReporter } from '../testing/error-reporter.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
 import { PollingLoop } from './polling-loop.js';
 
@@ -13,15 +14,17 @@ describe('PollingLoop', () => {
     options: { idleMs?: number; failureBackoffMs?: number } = {},
   ) {
     const logger = new MemoryLogger();
+    const errors = new RecordingErrorReporter();
     const created = new PollingLoop({
       name: 'test loop',
       run,
       idleMs: options.idleMs ?? 60_000,
       failureBackoffMs: options.failureBackoffMs ?? 60_000,
       logger,
+      errors,
     });
     loops.push(created);
-    return { loop: created, logger };
+    return { loop: created, logger, errors };
   }
 
   it('keeps going while there is work, then waits until woken', async () => {
@@ -90,6 +93,29 @@ describe('PollingLoop', () => {
       loop: 'test loop',
       err: 'database down',
     });
+  });
+
+  it('reports the first failed round of each outage, not every round (#59)', async () => {
+    const outcomes = ['down', 'down', 'ok', 'down'];
+    let rounds = 0;
+    const { loop: polling, errors } = loop(
+      () => {
+        rounds += 1;
+        return outcomes[rounds - 1] === 'down'
+          ? Promise.reject(new Error(`outage at round ${rounds}`))
+          : Promise.resolve(0);
+      },
+      { idleMs: 1, failureBackoffMs: 1 },
+    );
+    polling.start();
+    await expect.poll(() => rounds).toBeGreaterThanOrEqual(4);
+
+    expect(errors.reports.map(({ error, context }) => [(error as Error).message, context])).toEqual(
+      [
+        ['outage at round 1', { source: 'loop', where: 'test loop' }],
+        ['outage at round 4', { source: 'loop', where: 'test loop' }],
+      ],
+    );
   });
 
   it('logs a non-Error failure as text', async () => {

@@ -336,4 +336,16 @@ export class MemoryReconciliationRepository implements ReconciliationRepository 
         .slice(0, limit + 1),
     );
   }
+
+  since(since: Date, limit: number): Promise<Reconciliation[]> {
+    return Promise.resolve(
+      this.#rows
+        .all()
+        .filter((row) => row.createdAt.getTime() >= since.getTime())
+        .sort((a, b) =>
+          newestFirst({ time: b.createdAt, id: b.id }, { time: a.createdAt, id: a.id }),
+        )
+        .slice(0, limit),
+    );
+  }
 }

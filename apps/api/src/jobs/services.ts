@@ -26,6 +26,7 @@ import type { StripeEventService } from '../services/stripe-events.js';
 import type { AccountService } from '../services/account.js';
 import type { ApplicationService } from '../services/applications.js';
 import type { DataExportService } from '../services/data-exports.js';
+import type { OperatorService } from '../services/operator.js';
 
 /** The services job handlers may call. The composition root builds them. */
 export interface JobServices {
@@ -57,4 +58,6 @@ export interface JobServices {
   readonly applications: ApplicationService;
   readonly dataExports: DataExportService;
   readonly account: AccountService;
+  /** Status, alerts and the daily money check (#59). */
+  readonly operator: OperatorService;
 }

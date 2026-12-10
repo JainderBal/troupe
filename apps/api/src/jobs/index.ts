@@ -40,6 +40,7 @@ import {
   dataExportsConsumer,
   deleteIdentityJob,
 } from './privacy.js';
+import { alertJob, moneyCheckJob, watchJob } from './operator.js';
 
 /**
  * Every consumer of domain events. Features add theirs: memberships (#14), activity (#18),
@@ -93,6 +94,9 @@ export function jobsWith(consumers: readonly EventConsumer[]): readonly DefinedJ
     remindSettleUpsJob,
     buildDataExportJob,
     deleteIdentityJob,
+    watchJob,
+    alertJob,
+    moneyCheckJob,
     ...consumers.map(consumerJob),
   ];
 }

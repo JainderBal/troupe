@@ -2,6 +2,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { Clock } from '../../ports/clock.js';
 import type { IdGenerator } from '../../ports/ids.js';
 import type { Logger } from '../../ports/logger.js';
+import type { Telemetry } from '../../ports/telemetry.js';
 import type { AppEnv, HttpSettings } from '../types.js';
 import { clientAddress } from './rate-limit.js';
 
@@ -30,13 +31,15 @@ export function loggedPath(path: string): string {
  * A project page's token in the path, on the page or on applying through it, is logged as
  * `:token`.
  * At debug level a second line shows `X-Forwarded-For` and the client address taken from it, to
- * count the proxies in front of the API (`TRUST_PROXY`) on a new host.
+ * count the proxies in front of the API (`TRUST_PROXY`) on a new host. While traces are on, the
+ * line carries the request's trace id, to find its trace from its log (#59).
  */
 export function requestContext(deps: {
   ids: IdGenerator;
   logger: Logger;
   clock: Clock;
   settings: Pick<HttpSettings, 'trustedProxies'>;
+  telemetry?: Telemetry;
 }): MiddlewareHandler<AppEnv> {
   return async (c, next) => {
     const incoming = c.req.header('x-request-id');
@@ -50,6 +53,7 @@ export function requestContext(deps: {
     await next();
     const userId = c.get('userId');
     const tokenId = c.get('agentTokenId');
+    const traceId = deps.telemetry?.traceId() ?? null;
     logger.info(
       {
         method: c.req.method,
@@ -58,6 +62,7 @@ export function requestContext(deps: {
         durationMs: deps.clock.now().getTime() - started,
         ...(userId === undefined ? {} : { userId }),
         ...(tokenId === undefined ? {} : { tokenId }),
+        ...(traceId === null ? {} : { traceId }),
       },
       'request',
     );

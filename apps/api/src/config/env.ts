@@ -92,6 +92,22 @@ export interface AnthropicConfig {
   readonly model: string;
 }
 
+/** Traces and metrics over OTLP (#59), when an endpoint is set. */
+export interface TelemetryConfig {
+  /** The collector's base URL: traces go to `/v1/traces` under it, metrics to `/v1/metrics`. */
+  readonly endpoint: string;
+  /** Sent with every export, such as the backend's `Authorization`. */
+  readonly headers: Secret | null;
+}
+
+/** Where unexpected errors go and who hears about trouble (#59). */
+export interface OpsConfig {
+  /** Sentry's DSN; null without error tracking. */
+  readonly sentryDsn: Secret | null;
+  /** Who gets alerts and the daily money check; null to only log them. */
+  readonly email: string | null;
+}
+
 /** Shared costs (#42). */
 export interface CostsConfig {
   /** The most one cost is, in cents of its currency (`COST_MAX_CENTS`). */
@@ -118,6 +134,9 @@ export interface Config {
   readonly stripe: StripeConfig | null;
   /** Null without an Anthropic key: the daily brief uses templates. */
   readonly anthropic: AnthropicConfig | null;
+  /** Null without `OTEL_EXPORTER_OTLP_ENDPOINT`: nothing is traced or sent. */
+  readonly telemetry: TelemetryConfig | null;
+  readonly ops: OpsConfig;
   readonly costs: CostsConfig;
   /**
    * The API runs the worker's jobs too (`RUN_WORKER`), for hosts with no worker service, such as
@@ -189,6 +208,30 @@ const postgresUrl = z
 const webhookSecret = z
   .string()
   .regex(/^whsec_\S+$/, { error: 'must be a webhook signing secret (whsec_…)' });
+
+/**
+ * `OTEL_EXPORTER_OTLP_HEADERS`, as OpenTelemetry writes it: `key=value` pairs separated by commas,
+ * such as `Authorization=Basic abc…`. Values may be percent-encoded.
+ */
+const otlpHeaders = z
+  .string()
+  .regex(/^[A-Za-z0-9!#$%&'*+.^_`|~-]+=[^,]+(,\s*[A-Za-z0-9!#$%&'*+.^_`|~-]+=[^,]+)*$/, {
+    error: 'must be key=value pairs separated by commas, such as Authorization=Basic abc',
+  });
+
+/** Sentry's DSN: `https://<key>@<host>/<project id>`, as Sentry's project settings show it. */
+const sentryDsn = z
+  .url({
+    protocol: /^https?$/,
+    error: 'must be a Sentry DSN, such as https://key@o1.ingest.sentry.io/1',
+  })
+  .refine(
+    (value) => {
+      const url = new URL(value);
+      return url.username !== '' && url.password === '' && /\/\d+$/.test(url.pathname);
+    },
+    { error: 'must be a Sentry DSN, such as https://key@o1.ingest.sentry.io/1' },
+  );
 
 /**
  * The JWT public key from the Clerk dashboard, as PEM. In a one-line value `\n` stands for a line
@@ -340,6 +383,12 @@ const VARIABLES = {
     .string()
     .regex(/^[a-z0-9][a-z0-9.-]*$/, { error: 'must be a model id such as claude-opus-5-5' })
     .default('claude-opus-5-5'),
+
+  // Observability (#59): every one is optional, and without them nothing is sent anywhere.
+  OTEL_EXPORTER_OTLP_ENDPOINT: httpUrl.optional(),
+  OTEL_EXPORTER_OTLP_HEADERS: otlpHeaders.optional(),
+  SENTRY_DSN: sentryDsn.optional(),
+  OPS_EMAIL: z.email({ error: 'must be an email address' }).optional(),
 } as const;
 
 /** Every variable Troupe reads, in documentation order. `.env.example` lists each one. */
@@ -413,6 +462,13 @@ function checkProductionGuards(values: Partial<Variables>, derived: Derived, rep
     report('PUBLIC_API_URL', 'is required in production: the public URL of this API');
   } else if (!values.PUBLIC_API_URL.startsWith('https://')) {
     report('PUBLIC_API_URL', 'must use https in production');
+  }
+  // Traces and error reports leave the process: never in the clear (#59).
+  if (values.OTEL_EXPORTER_OTLP_ENDPOINT?.startsWith('http://')) {
+    report('OTEL_EXPORTER_OTLP_ENDPOINT', 'must use https in production');
+  }
+  if (values.SENTRY_DSN?.startsWith('http://')) {
+    report('SENTRY_DSN', 'must use https in production');
   }
   if (derived.dataDriver === 'memory') {
     report('DATA_DRIVER', 'memory is refused in production: data would be lost on restart');
@@ -557,6 +613,13 @@ function toConfig(v: Variables, derived: Derived): Config {
     anthropic: v.ANTHROPIC_API_KEY
       ? { apiKey: new Secret(v.ANTHROPIC_API_KEY), model: v.ANTHROPIC_MODEL }
       : null,
+    telemetry: v.OTEL_EXPORTER_OTLP_ENDPOINT
+      ? {
+          endpoint: v.OTEL_EXPORTER_OTLP_ENDPOINT,
+          headers: secretOrNull(v.OTEL_EXPORTER_OTLP_HEADERS),
+        }
+      : null,
+    ops: { sentryDsn: secretOrNull(v.SENTRY_DSN), email: v.OPS_EMAIL ?? null },
     costs: { maxCents: v.COST_MAX_CENTS },
     runWorker: v.RUN_WORKER,
   };

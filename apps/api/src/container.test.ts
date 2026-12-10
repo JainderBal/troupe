@@ -23,6 +23,10 @@ import { DevIdentityProvider } from './infra/dev-identity.js';
 import { MemoryJobQueue } from './infra/memory-job-queue.js';
 import { startHttpServer } from './http/server.js';
 import { ResendEmailSender } from './infra/resend-email.js';
+import { SentryReporter } from './infra/sentry.js';
+import { OtelTelemetry } from './infra/telemetry.js';
+import { NO_ERROR_REPORTER } from './ports/error-reporter.js';
+import { NO_TELEMETRY } from './ports/telemetry.js';
 import { StripePayments } from './infra/stripe.js';
 import { TemplateBriefWriter } from './infra/template-brief-writer.js';
 import { MemoryUnitOfWork } from './repositories/memory/unit-of-work.js';
@@ -64,6 +68,25 @@ describe('createContainer', () => {
     expect(container.clock.now().getUTCFullYear()).toBe(2027);
     expect(container.ids.next()).toBe('00000000-0000-7000-8000-000000000001');
     expect(container.ids.next()).toBe('00000000-0000-7000-8000-000000000002');
+  });
+
+  it('traces and reports nothing without OTLP or Sentry settings, and both with them (#59)', async () => {
+    const quiet = createContainer(testConfig(), { logger: new MemoryLogger() });
+    expect(quiet.telemetry).toBe(NO_TELEMETRY);
+    expect(quiet.errors).toBe(NO_ERROR_REPORTER);
+    await quiet.close();
+
+    // Port 9 discards: nothing listens there, so nothing is sent anywhere.
+    const watched = createContainer(
+      testConfig({
+        OTEL_EXPORTER_OTLP_ENDPOINT: 'http://127.0.0.1:9',
+        SENTRY_DSN: 'http://public@127.0.0.1:9/1',
+      }),
+      { logger: new MemoryLogger() },
+    );
+    expect(watched.telemetry).toBeInstanceOf(OtelTelemetry);
+    expect(watched.errors).toBeInstanceOf(SentryReporter);
+    await watched.close();
   });
 
   it('builds an app that answers health, readiness and meta requests', async () => {
@@ -111,6 +134,8 @@ describe('createContainer', () => {
         ['cost.sweep', { cron: '53 * * * *', payload: {} }],
         ['payout.sweep', { cron: '47 * * * *', payload: {} }],
         ['settle-up.remind', { cron: '7 * * * *', payload: {} }],
+        ['ops.watch', { cron: '*/5 * * * *', payload: {} }],
+        ['ops.money-check', { cron: '7 5 * * *', payload: {} }],
       ]),
     );
     await queue.enqueue('maintenance.purge-expired', {});

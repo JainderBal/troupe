@@ -370,4 +370,15 @@ export class PostgresReconciliationRepository implements ReconciliationRepositor
       .limit(limit + 1);
     return rows;
   }
+
+  async since(since: Date, limit: number): Promise<Reconciliation[]> {
+    const rows: ReconciliationRow[] = await this.#uow
+      .executor()
+      .select()
+      .from(reconciliations)
+      .where(gte(reconciliations.createdAt, since))
+      .orderBy(asc(reconciliations.createdAt), asc(reconciliations.id))
+      .limit(limit);
+    return rows;
+  }
 }

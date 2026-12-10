@@ -467,6 +467,41 @@ export function costContract(name: string, create: () => Promise<CostHarness>): 
       expect(await harness.costs.pastDeadline(minutes(99), 10)).toEqual([costs[1], costs[2]]);
     });
 
+    it('counts the costs refunding, since the oldest started to (#59)', async () => {
+      expect(await harness.costs.refunding()).toEqual({ count: 0, oldestAt: null });
+      const refunding = (minute: number, since: number): Cost => ({
+        ...funded(proposed({ minute })),
+        status: 'refunding',
+        decidedBy: null,
+        decidedAt: minutes(since),
+        lapseReason: 'deadline_passed',
+        updatedAt: minutes(since),
+      });
+      await run(async () => {
+        for (const cost of [refunding(1, 50), refunding(2, 45), funded(proposed({ minute: 3 }))]) {
+          await harness.costs.insert(cost);
+        }
+      });
+
+      expect(await harness.costs.refunding()).toEqual({ count: 2, oldestAt: minutes(45) });
+    });
+
+    it('counts the costs approved or funding whose deadline is at a time or sooner (#59)', async () => {
+      const costs = [
+        inStatus(proposed({ minute: 1, deadline: minutes(50) }), 'approved'),
+        inStatus(proposed({ minute: 2, deadline: minutes(100) }), 'funding'),
+        inStatus(proposed({ minute: 3, deadline: minutes(101) }), 'funding'),
+        proposed({ minute: 4, deadline: minutes(10) }),
+        funded(proposed({ minute: 5, deadline: minutes(10) })),
+      ];
+      await run(async () => {
+        for (const cost of costs) await harness.costs.insert(cost);
+      });
+
+      expect(await harness.costs.countUnfundedBy(minutes(100))).toBe(2);
+      expect(await harness.costs.countUnfundedBy(minutes(49))).toBe(0);
+    });
+
     it('lists the costs someone buys in a status, across projects, oldest first (#44)', async () => {
       const costs = [
         funded(proposed({ minute: 2 })),

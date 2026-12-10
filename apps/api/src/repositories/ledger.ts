@@ -121,4 +121,6 @@ export interface LedgerRepository {
 export interface ReconciliationRepository {
   insert(reconciliation: Reconciliation): Promise<void>;
   list(projectId: string, query: ReconciliationQuery): Promise<Reconciliation[]>;
+  /** For the daily money check (#59): every project's reconciliations made at `since` or later. */
+  since(since: Date, limit: number): Promise<Reconciliation[]>;
 }

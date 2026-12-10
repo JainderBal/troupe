@@ -148,6 +148,27 @@ export function agentToolCallContract(
       expect(ids(await agentToolCalls.listForToken(studio.id, 10))).toEqual([recent.id]);
     });
 
+    it('counts the calls made since a time by tool, and their errors, the most called first (#59)', async () => {
+      expect(await agentToolCalls.statsSince(at)).toEqual([]);
+      const studio = await token(await user());
+      const failed = { outcome: 'error', errorCode: 'internal_error' } as const;
+      await insert(
+        call(studio, { tool: 'old_tool', createdAt: minutes(-1) }),
+        call(studio, { tool: 'list_tasks' }),
+        call(studio, { tool: 'list_tasks', createdAt: minutes(1), ...failed }),
+        call(studio, { tool: 'list_tasks', createdAt: minutes(2) }),
+        call(studio, { tool: 'start_work', createdAt: minutes(3), ...failed }),
+        call(studio, { tool: 'add_note', createdAt: minutes(3) }),
+      );
+
+      expect(await agentToolCalls.statsSince(at)).toEqual([
+        { tool: 'list_tasks', calls: 3, errors: 1 },
+        { tool: 'add_note', calls: 1, errors: 0 },
+        { tool: 'start_work', calls: 1, errors: 1 },
+      ]);
+      expect(await agentToolCalls.statsSince(minutes(4))).toEqual([]);
+    });
+
     it('goes with its token, whether its person deleted it or its project went', async () => {
       const [ada, grace] = [await user(), await user()];
       const spring = await project(ada);

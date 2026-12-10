@@ -1,4 +1,5 @@
 import type { AgentToolCall } from '../../domain/agent-calls.js';
+import { byCalls, type ToolCallStats } from '../../domain/system-status.js';
 import type { AgentToolCallRepository } from '../agent-tool-calls.js';
 import type { MemoryStore } from './store.js';
 import { MemoryTable } from './table.js';
@@ -42,5 +43,17 @@ export class MemoryAgentToolCallRepository implements AgentToolCallRepository {
       }
     }
     return Promise.resolve(deleted);
+  }
+
+  statsSince(since: Date): Promise<ToolCallStats[]> {
+    const byTool = new Map<string, { calls: number; errors: number }>();
+    for (const call of this.#rows.all()) {
+      if (call.createdAt.getTime() < since.getTime()) continue;
+      const stats = byTool.get(call.tool) ?? { calls: 0, errors: 0 };
+      stats.calls += 1;
+      if (call.outcome === 'error') stats.errors += 1;
+      byTool.set(call.tool, stats);
+    }
+    return Promise.resolve([...byTool].map(([tool, stats]) => ({ tool, ...stats })).sort(byCalls));
   }
 }
