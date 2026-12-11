@@ -157,6 +157,30 @@ describe('parseProfileChanges', () => {
   });
 });
 
+describe('parseProfileChanges: the drawn avatar', () => {
+  it('keeps a picked avatar as its address, and null goes back to the logo', () => {
+    expect(parseProfileChanges({ avatar: { character: 'editor', tone: 2, version: 'm' } })).toEqual(
+      {
+        avatarUrl: 'troupe:avatar/editor/2/m',
+      },
+    );
+    expect(parseProfileChanges({ avatar: null })).toEqual({ avatarUrl: null });
+  });
+
+  it('refuses a character, tone or version that does not exist', () => {
+    for (const avatar of [
+      { character: 'pirate', tone: 0, version: 'f' as const },
+      { character: 'cook', tone: 5, version: 'f' as const },
+      { character: 'cook', tone: 1.5, version: 'f' as const },
+      { character: 'cook', tone: 1, version: 'x' as 'f' },
+    ]) {
+      expect(() => parseProfileChanges({ avatar })).toThrow(
+        expect.objectContaining({ code: 'profile_invalid' }),
+      );
+    }
+  });
+});
+
 describe('canonicalTimezone', () => {
   it.each([
     ['UTC', 'UTC'],

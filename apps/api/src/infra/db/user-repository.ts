@@ -1,3 +1,4 @@
+import { DRAWN_AVATAR_PREFIX } from '../../domain/profiles.js';
 import { and, eq, exists, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { NotFound } from '../../domain/errors.js';
@@ -111,6 +112,8 @@ export class PostgresUserRepository implements UserRepository {
           ...fields,
           // A name the creator chose in Troupe stays.
           displayName: sql`case when ${users.displayNameChosen} then ${users.displayName} else excluded.display_name end`,
+          // So does a drawn avatar the creator picked.
+          avatarUrl: sql`case when ${users.avatarUrl} like ${`${DRAWN_AVATAR_PREFIX}%`} then ${users.avatarUrl} else excluded.avatar_url end`,
           updatedAt: create.at,
           version: sql`${users.version} + 1`,
         },
@@ -160,6 +163,7 @@ export class PostgresUserRepository implements UserRepository {
         .set({
           displayName: user.displayName,
           displayNameChosen: user.displayNameChosen,
+          avatarUrl: user.avatarUrl,
           handle: user.handle,
           bio: user.bio,
           niches: [...user.niches],
