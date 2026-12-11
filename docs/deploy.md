@@ -159,7 +159,7 @@ For Troupe this means:
   ([DESIGN.md §55](DESIGN.md#55-payouts-40)), and set `STRIPE_WEBHOOK_SECRET` to its
   signing secret. Stripe sends backers back to the project's page on the first `WEB_ORIGIN`, and
   to `/pledges` once they pay a pledge whose charge failed; members who pay a share go back to
-  `/contributions`. For members' payout accounts
+  the cost, `/projects/{projectId}/costs/{costId}`. For members' payout accounts
   ([DESIGN.md §48](DESIGN.md#48-payout-accounts-37)), turn on Connect in test mode and fill in
   the platform's profile and branding, which Stripe's onboarding pages show members. Troupe makes
   their accounts with Stripe's Accounts v2, which a new platform must use. Then add a second

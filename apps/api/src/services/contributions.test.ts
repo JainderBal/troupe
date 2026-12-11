@@ -368,8 +368,9 @@ describe('ContributionService', () => {
         amountCents: 10_000,
         currency: 'usd',
         description: 'Share of Studio rental',
-        successUrl: `${TEST_WEB_ORIGIN}/contributions?paid=1`,
-        cancelUrl: `${TEST_WEB_ORIGIN}/contributions`,
+        // Back to the cost, whose task they chipped in from (#151).
+        successUrl: `${TEST_WEB_ORIGIN}/projects/${project.id}/costs/${cost.id}?paid=1`,
+        cancelUrl: `${TEST_WEB_ORIGIN}/projects/${project.id}/costs/${cost.id}`,
         expiresAt: checkout.expiresAt,
         metadata: ids,
         paymentMetadata: ids,
