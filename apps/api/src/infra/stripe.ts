@@ -2,7 +2,13 @@ import Stripe from 'stripe';
 import { z } from 'zod';
 import { ExternalService } from '../domain/errors.js';
 import type { BalanceMove } from '../domain/ledger.js';
-import { type ConnectedAccountState, payoutCountryUnsupported } from '../domain/payout-accounts.js';
+import {
+  type BankPayout,
+  type ConnectedAccountState,
+  type ConnectedBalance,
+  isBankPayoutStatus,
+  payoutCountryUnsupported,
+} from '../domain/payout-accounts.js';
 import type { RequestHeaders } from '../ports/identity.js';
 import type {
   AccountLink,
@@ -340,6 +346,38 @@ export class StripePayments implements Payments {
     return this.#accountLink(accountId, {
       type: 'account_dashboard',
       account_dashboard: { refresh_url: refreshUrl },
+    });
+  }
+
+  /** Stripe's v1 Balance, on the connected account, which accounts made with v2 have too. */
+  async retrieveConnectedBalance(accountId: string): Promise<ConnectedBalance> {
+    const balance = await this.#stripe.balance
+      .retrieve({}, { stripeAccount: accountId })
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    const amounts = (held: readonly { amount: number; currency: string }[]) =>
+      held.map(({ amount, currency }) => ({ currency, amountCents: amount }));
+    return { available: amounts(balance.available), pending: amounts(balance.pending) };
+  }
+
+  async listBankPayouts(accountId: string, limit: number): Promise<BankPayout[]> {
+    const payouts = await this.#stripe.payouts
+      .list({ limit }, { stripeAccount: accountId })
+      .catch((error: unknown) => {
+        throw stripeFailure(error);
+      });
+    return payouts.data.map((payout) => {
+      if (!isBankPayoutStatus(payout.status)) {
+        throw new Error(`Stripe answered with payout ${payout.id} in status ${payout.status}.`);
+      }
+      return {
+        amountCents: payout.amount,
+        currency: payout.currency,
+        status: payout.status,
+        arrivalDate: fromSeconds(payout.arrival_date),
+        createdAt: fromSeconds(payout.created),
+      };
     });
   }
 

@@ -13949,6 +13949,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/payout-account/balance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What your payout account holds
+         * @description Read from Stripe each time (#149): what your account holds, by currency, available to pay out to your bank and pending, and your latest payouts to your bank. Stripe sends what is available to your bank on its own schedule, which your dashboard on Stripe changes. Only you, in the web app (403 `agent_not_allowed`); 404 `payout_account_not_found` until you set one up. Never stored or logged, and `Cache-Control: no-store`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description What it holds. */
+                200: {
+                    headers: {
+                        "Cache-Control": "no-store";
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PayoutBalance"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Conflicts with the current state. */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/payout-account/refresh": {
         parameters: {
             query?: never;
@@ -25353,6 +25447,46 @@ export interface components {
              * @description When it stops working, within minutes; null when Stripe does not say.
              */
             expiresAt: string | null;
+        };
+        /** @description What your payout account holds, as Stripe has it (#149). */
+        PayoutBalance: {
+            /** @description What Stripe can pay out to your bank now, one entry per currency. */
+            available: components["schemas"]["CurrencyAmount"][];
+            /** @description What came in but isn't available yet, one entry per currency. */
+            pending: components["schemas"]["CurrencyAmount"][];
+            /** @description Your latest payouts to your bank, newest first: at most 10. */
+            bankPayouts: components["schemas"]["BankPayout"][];
+        };
+        CurrencyAmount: {
+            /**
+             * @description Lowercase ISO 4217.
+             * @example cad
+             */
+            currency: string;
+            /**
+             * @description In the currency's smallest unit. Below zero when the account owes Stripe.
+             * @example 64000
+             */
+            amountCents: number;
+        };
+        /** @description A payout from your payout account to your bank, which Stripe makes on its own schedule (#149): not one of a project's payouts (#40). */
+        BankPayout: {
+            /** @example 64000 */
+            amountCents: number;
+            /** @example cad */
+            currency: string;
+            /**
+             * @description `pending` until Stripe sends it, `in_transit` on its way to your bank, then `paid`; `failed` when your bank sent it back, or `canceled`.
+             * @enum {string}
+             */
+            status: "pending" | "in_transit" | "paid" | "failed" | "canceled";
+            /**
+             * Format: date-time
+             * @description When your bank should have it, or had it.
+             */
+            arrivalDate: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         /** @description The project's campaign (#97): all or nothing, so backers' cards are charged only if pledges reach the goal by the deadline. Never a backer's email or card. */
         Campaign: {
