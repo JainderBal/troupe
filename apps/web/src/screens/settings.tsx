@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import { Link, NavLink, useParams } from 'react-router';
 import { unwrap } from '../api/errors';
 import { ifMatch } from '../api/project';
@@ -6,17 +6,18 @@ import { useApiMutation, useApiQuery, useMe, useProjects } from '../api/queries'
 import { when } from '../ui/format';
 import { Icon } from '../ui/icon';
 import { sayError } from '../ui/say';
+import { Payouts } from './payouts';
 import { AppHeader, Rail } from './workspace/frame';
 
 const SECTIONS = [
   ['profile', 'Profile', 'user-round'],
   ['claude-code', 'Claude Code', 'square-terminal'],
+  ['payouts', 'Payouts', 'wallet'],
 ] as const;
 
 /** Your settings, in the workspace's frame. Each section has its own address. */
-export function SettingsScreen(props: { readonly extra?: Record<string, () => ReactNode> }) {
+export function SettingsScreen() {
   const { section = 'profile' } = useParams();
-  const extra = props.extra ?? {};
   return (
     <section className="screen app on" id="s-app">
       <AppHeader />
@@ -36,12 +37,6 @@ export function SettingsScreen(props: { readonly extra?: Record<string, () => Re
                 {label}
               </NavLink>
             ))}
-            {Object.keys(extra).map((key) => (
-              <NavLink key={key} to={`/settings/${key}`}>
-                <Icon name="wallet" />
-                {key.charAt(0).toUpperCase() + key.slice(1)}
-              </NavLink>
-            ))}
           </nav>
         </div>
       </aside>
@@ -56,8 +51,8 @@ export function SettingsScreen(props: { readonly extra?: Record<string, () => Re
             <div className="set">
               {section === 'claude-code' ? (
                 <ClaudeCode />
-              ) : extra[section] ? (
-                extra[section]()
+              ) : section === 'payouts' ? (
+                <Payouts />
               ) : (
                 <Profile />
               )}

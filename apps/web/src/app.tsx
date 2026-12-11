@@ -16,6 +16,8 @@ import { Unreachable } from './screens/unreachable';
 import { Workspace } from './screens/workspace/frame';
 import { BoardView } from './screens/workspace/board';
 import { ChatView } from './screens/workspace/chat';
+import { CostsView } from './screens/workspace/costs';
+import { MoneyView } from './screens/workspace/money';
 import { PeopleView } from './screens/workspace/people';
 import { TaskView } from './screens/workspace/task';
 import { TermsView } from './screens/workspace/terms';
@@ -61,6 +63,9 @@ function Boot() {
             <Route path="people" element={<PeopleView />} />
             <Route path="terms" element={<TermsView />} />
             <Route path="tasks/:taskId" element={<TaskView />} />
+            <Route path="costs" element={<CostsView />} />
+            <Route path="costs/:costId" element={<CostsView />} />
+            <Route path="money" element={<MoneyView />} />
           </Route>
           <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
           <Route path="/settings/:section" element={<SettingsScreen />} />

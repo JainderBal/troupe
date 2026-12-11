@@ -158,3 +158,49 @@ export function useAgreement(projectId: string) {
     return unwrap(call);
   });
 }
+
+export function useCosts(projectId: string) {
+  return useApiQuery(['project', projectId, 'costs'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/costs', {
+        params: { path: { projectId }, query: { limit: 50 } },
+      }),
+    ),
+  );
+}
+
+export function useMyContributions() {
+  return useApiQuery(['contributions'], (client) =>
+    unwrap(client.GET('/api/v1/me/contributions', { params: { query: { limit: 50 } } })),
+  );
+}
+
+export function useCampaign(projectId: string) {
+  return useApiQuery(['project', projectId, 'campaign'], async (client) => {
+    const call = client.GET('/api/v1/projects/{projectId}/campaign', path(projectId));
+    if ((await call).response.status === 404) return null;
+    return unwrap(call);
+  });
+}
+
+export function useOffers(projectId: string) {
+  return useApiQuery(['project', projectId, 'offers'], (client) =>
+    unwrap(client.GET('/api/v1/projects/{projectId}/offers', path(projectId))),
+  );
+}
+
+export function usePayouts(projectId: string) {
+  return useApiQuery(['project', projectId, 'payouts'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/payouts', {
+        params: { path: { projectId }, query: { limit: 20 } },
+      }),
+    ),
+  );
+}
+
+export function useMoney(projectId: string) {
+  return useApiQuery(['project', projectId, 'money'], (client) =>
+    unwrap(client.GET('/api/v1/projects/{projectId}/money', path(projectId))),
+  );
+}

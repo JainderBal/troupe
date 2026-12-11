@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { unwrap } from '../api/errors';
 import { signInPath } from '../api/next';
 import { useMyApplications, usePublicPage } from '../api/project';
+import { PageMoney } from './page-money';
 import { useApiMutation, useMe } from '../api/queries';
 import { useSession } from '../api/session';
 import { Avatar } from '../ui/avatar';
@@ -137,6 +138,7 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
           </section>
         </div>
         <aside className="pg-aside" aria-label="Join this project">
+          <PageMoney token={token} page={page} />
           <section className="tix" aria-labelledby="tix-h">
             <div className="tix-head">
               <span id="tix-h">{myApp ? 'Your application' : 'Open roles'}</span>
@@ -239,7 +241,7 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
 
 const STATUS: Readonly<Record<string, string>> = {
   open: 'Sent. The organizers pick the team and answer within a week.',
-  accepted: 'You’re in. Next, agree to your share of the split.',
+  accepted: 'You’re on the team.',
   declined: 'They picked other people this time.',
 };
 

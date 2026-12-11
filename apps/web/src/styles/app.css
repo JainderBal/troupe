@@ -203,3 +203,40 @@ code {
   width: auto;
   max-width: 140px;
 }
+
+/* Money (#163) */
+.ws-goal {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.ws-bar {
+  height: 8px;
+  border-radius: 99px;
+  background: var(--fill-2);
+  overflow: hidden;
+}
+.ws-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+.ws-cost {
+  display: grid;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.ws-spent {
+  width: 120px;
+}
+.ws-offer {
+  padding: 8px 0 0;
+}
+.ws-thanks {
+  border-color: var(--accent);
+}
+.ws-dot-wait {
+  background: var(--warn, #e0a100);
+}

@@ -200,6 +200,8 @@ function Sidebar(props: { readonly project: Project }) {
           {nav(`/projects/${project.id}/board`, 'square-kanban', 'Board', open)}
           {nav(`/projects/${project.id}/people`, 'users', 'People', people)}
           {nav(`/projects/${project.id}/terms`, 'handshake', 'Terms and money')}
+          {nav(`/projects/${project.id}/costs`, 'hand-coins', 'Costs')}
+          {nav(`/projects/${project.id}/money`, 'banknote', 'Money')}
           {page.data?.status === 'open' && page.data.url && (
             <Link to={pagePath(page.data.url)}>
               <Icon name="globe" />
