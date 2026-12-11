@@ -240,3 +240,71 @@ code {
 .ws-dot-wait {
   background: var(--warn, #e0a100);
 }
+
+/* Notifications and credits */
+.nt-bell {
+  position: relative;
+}
+.nt-dot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 99px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+.nt-list {
+  display: grid;
+  gap: 2px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 0;
+  list-style: none;
+}
+.nt {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink);
+  text-align: left;
+}
+.nt:hover {
+  background: var(--fill);
+}
+.nt.unread {
+  background: var(--accent-soft);
+}
+.nt-body {
+  display: grid;
+}
+.nt-body b {
+  font-weight: 500;
+}
+.nt-body small {
+  color: var(--ink-3);
+}
+.nt:not(.unread) b {
+  color: var(--ink-2);
+}
+.cr-head {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  margin-bottom: 18px;
+}
+.cr-h {
+  font-size: 17px;
+  margin-bottom: 8px;
+}

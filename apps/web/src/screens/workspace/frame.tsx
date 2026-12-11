@@ -6,6 +6,7 @@ import { useProjectStream } from '../../api/stream';
 import { useMe, useProjects } from '../../api/queries';
 import { useSession } from '../../api/session';
 import { Avatar, tintOf } from '../../ui/avatar';
+import { Bell } from '../bell';
 import { Icon } from '../../ui/icon';
 import { Mark } from '../../ui/mark';
 import { sayError } from '../../ui/say';
@@ -94,6 +95,7 @@ export function AppHeader(props: {
         troupe
       </Link>
       <div className="ah-end">
+        <Bell />
         <div className="ah-item">
           <button
             className="ah-me"
@@ -116,6 +118,9 @@ export function AppHeader(props: {
             <nav className="menu" aria-label="Your account">
               <Link to="/settings/profile" onClick={() => setOpen(false)}>
                 Profile and settings
+              </Link>
+              <Link to="/credits" onClick={() => setOpen(false)}>
+                Your credits
               </Link>
               <button type="button" onClick={() => void signOut()}>
                 {mode === 'dev' ? 'Switch person' : 'Sign out'}

@@ -24,6 +24,7 @@ export function useProjectStream(projectId: string): void {
       void queryClient.invalidateQueries({ queryKey: ['as', who, 'project', projectId] });
       // What you owe toward a cost is yours, not the project's, but it changes with the project.
       void queryClient.invalidateQueries({ queryKey: ['as', who, 'contributions'] });
+      void queryClient.invalidateQueries({ queryKey: ['as', who, 'notifications'] });
     };
 
     const open = async () => {
