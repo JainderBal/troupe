@@ -521,6 +521,27 @@ describe('PayoutService (#40)', () => {
   });
 
   describe('sending', () => {
+    it("lands each member's cut in their own payout account's balance (#149)", async () => {
+      await enableAll();
+      await pay();
+      await complete();
+      await approveAll();
+      await drain();
+      expect((await latest()).payout.status).toBe('paid');
+
+      for (const [actor, cut] of [
+        [ada, 5_000],
+        [grace, 3_000],
+        [linus, 2_000],
+      ] as const) {
+        expect(await memory.payoutAccounts.balance(actor)).toEqual({
+          available: [{ currency: 'usd', amountCents: cut }],
+          pending: [],
+          bankPayouts: [],
+        });
+      }
+    });
+
     it("holds a member's transfer until their payout account can receive it", async () => {
       await enable(ada);
       await enable(grace);

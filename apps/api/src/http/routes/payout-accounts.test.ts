@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { ExternalService } from '../../domain/errors.js';
 import { createTestApp, type TestAppOptions } from '../../testing/http.js';
 import { signedInAs } from '../../testing/identity.js';
 import { NEW_ACCOUNT_REQUIREMENTS } from '../../testing/payments.js';
@@ -102,6 +103,62 @@ describe('payout account routes', () => {
       url: `https://connect.stripe.test/express/acct_test1?refresh=${encodeURIComponent('https://app.troupe.test/settings/payouts?link=expired')}`,
       expiresAt: projects.payments!.linksExpireAt.toISOString(),
     });
+  });
+
+  it('read what your payout account holds, never kept by a cache (#149)', async () => {
+    const { call, projects, clock } = setup();
+    const balance = `${BASE}/balance`;
+    expect((await problemOf(await call('GET', balance, 'ada'), 404)).code).toBe(
+      'payout_account_not_found',
+    );
+    await call('POST', BASE, 'ada', { country: 'CA' });
+    const stripe = projects.payments!;
+    stripe.completeOnboarding('acct_test1');
+    await call('POST', `${BASE}/refresh`, 'ada');
+    await stripe.createTransfer({
+      destination: 'acct_test1',
+      amountCents: 64_000,
+      currency: 'cad',
+      group: 'payout_1',
+      metadata: {},
+      idempotencyKey: 'transfer-1',
+    });
+    const arrives = new Date(clock.now().getTime() + 2 * 86_400_000);
+    stripe.payOutToBank('acct_test1', {
+      amountCents: 20_000,
+      currency: 'cad',
+      status: 'in_transit',
+      arrivalDate: arrives,
+      createdAt: clock.now(),
+    });
+
+    const read = await call('GET', balance, 'ada');
+
+    expect(read.status).toBe(200);
+    expect(read.headers.get('cache-control')).toBe('no-store');
+    expect(await read.json()).toEqual({
+      available: [{ currency: 'cad', amountCents: 44_000 }],
+      pending: [],
+      bankPayouts: [
+        {
+          amountCents: 20_000,
+          currency: 'cad',
+          status: 'in_transit',
+          arrivalDate: arrives.toISOString(),
+          createdAt: clock.now().toISOString(),
+        },
+      ],
+    });
+    // Another person's account is theirs alone: Grace has none of her own.
+    expect((await problemOf(await call('GET', balance, 'grace'), 404)).code).toBe(
+      'payout_account_not_found',
+    );
+    stripe.failing = new ExternalService(
+      'stripe',
+      'stripe_failed',
+      'Stripe failed: StripeConnectionError.',
+    );
+    expect((await problemOf(await call('GET', balance, 'ada'), 502)).code).toBe('stripe_failed');
   });
 
   it("refuse a country that isn't one, or one Troupe can't pay", async () => {
