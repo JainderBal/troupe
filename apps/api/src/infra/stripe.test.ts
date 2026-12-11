@@ -515,6 +515,8 @@ describe("StripePayments' reads for the ledger", () => {
 interface Call {
   readonly method: string;
   readonly path: string;
+  /** The query string, which reads send their parameters in. */
+  readonly query: URLSearchParams;
   readonly headers: Headers;
   /** Accounts v1's form. */
   readonly form: URLSearchParams;
@@ -534,6 +536,7 @@ function stripeRecording(routes: Record<string, { status?: number; body: unknown
     calls.push({
       method,
       path: url.pathname,
+      query: url.searchParams,
       headers: new Headers(init?.headers),
       form: new URLSearchParams(typeof init?.body === 'string' ? init.body : ''),
       body: typeof init?.body === 'string' ? init.body : '',
@@ -827,7 +830,118 @@ describe("StripePayments' connected accounts", () => {
       'GET /v1/accounts/acct_1Ada',
       (payments) => payments.retrieveConnectedAccount('acct_1Ada'),
     ],
+    [
+      "reading an account's balance",
+      'GET /v1/balance',
+      (payments) => payments.retrieveConnectedBalance('acct_1Ada'),
+    ],
+    [
+      "listing an account's payouts to its bank",
+      'GET /v1/payouts',
+      (payments) => payments.listBankPayouts('acct_1Ada', 10),
+    ],
   ];
+
+  it('reads what the account holds, and its payouts to the bank, on the account itself (#149)', async () => {
+    const { payments, calls } = stripeRecording({
+      'GET /v1/balance': {
+        body: {
+          object: 'balance',
+          livemode: false,
+          available: [{ amount: 64_000, currency: 'cad', source_types: { card: 64_000 } }],
+          pending: [
+            { amount: 1_250, currency: 'cad', source_types: { card: 1_250 } },
+            { amount: -300, currency: 'usd', source_types: { card: -300 } },
+          ],
+        },
+      },
+      'GET /v1/payouts': {
+        body: {
+          object: 'list',
+          url: '/v1/payouts',
+          has_more: false,
+          data: [
+            {
+              id: 'po_1Second',
+              object: 'payout',
+              amount: 20_000,
+              currency: 'cad',
+              status: 'in_transit',
+              arrival_date: AT.getTime() / 1_000 + 2 * 86_400,
+              created: AT.getTime() / 1_000,
+            },
+            {
+              id: 'po_1First',
+              object: 'payout',
+              amount: 9_500,
+              currency: 'cad',
+              status: 'paid',
+              arrival_date: AT.getTime() / 1_000 - 86_400,
+              created: AT.getTime() / 1_000 - 3 * 86_400,
+            },
+          ],
+        },
+      },
+    });
+
+    expect(await payments.retrieveConnectedBalance('acct_1Ada')).toEqual({
+      available: [{ currency: 'cad', amountCents: 64_000 }],
+      pending: [
+        { currency: 'cad', amountCents: 1_250 },
+        { currency: 'usd', amountCents: -300 },
+      ],
+    });
+    expect(await payments.listBankPayouts('acct_1Ada', 10)).toEqual([
+      {
+        amountCents: 20_000,
+        currency: 'cad',
+        status: 'in_transit',
+        arrivalDate: new Date(AT.getTime() + 2 * 86_400_000),
+        createdAt: AT,
+      },
+      {
+        amountCents: 9_500,
+        currency: 'cad',
+        status: 'paid',
+        arrivalDate: new Date(AT.getTime() - 86_400_000),
+        createdAt: new Date(AT.getTime() - 3 * 86_400_000),
+      },
+    ]);
+
+    expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
+      'GET /v1/balance',
+      'GET /v1/payouts',
+    ]);
+    for (const call of calls) expect(call.headers.get('Stripe-Account')).toBe('acct_1Ada');
+    expect(calls[1]?.query.get('limit')).toBe('10');
+  });
+
+  it('refuses a payout in a status Stripe never documented, rather than guess', async () => {
+    const { payments } = stripeRecording({
+      'GET /v1/payouts': {
+        body: {
+          object: 'list',
+          url: '/v1/payouts',
+          has_more: false,
+          data: [
+            {
+              id: 'po_1Odd',
+              object: 'payout',
+              amount: 100,
+              currency: 'cad',
+              status: 'teleported',
+              arrival_date: AT.getTime() / 1_000,
+              created: AT.getTime() / 1_000,
+            },
+          ],
+        },
+      },
+    });
+
+    await expect(payments.listBankPayouts('acct_1Ada', 10)).rejects.toThrow(
+      'Stripe answered with payout po_1Odd in status teleported.',
+    );
+  });
 
   it.each(refusals)(
     "reports a refusal %s as Stripe's failure, with its request but not Stripe's words",

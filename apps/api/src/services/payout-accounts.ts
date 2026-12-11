@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import { Forbidden, InvalidState, NotFound } from '../domain/errors.js';
 import { systemActor } from '../domain/events.js';
 import {
+  BANK_PAYOUTS_SHOWN,
   type ConnectedAccountState,
   parseCountry,
   payeesOf,
   type PayoutAccount,
   payoutAccountChanged,
   payoutAccountFrom,
+  type PayoutBalance,
   payoutCountryUnsupported,
   readyToBePaid,
 } from '../domain/payout-accounts.js';
@@ -218,6 +220,28 @@ export class PayoutAccountService {
       account.stripeAccountId,
       `${settings}?link=expired`,
     );
+  }
+
+  /**
+   * What the person's payout account holds (#149), by currency, available to pay out to their
+   * bank and pending, and its latest payouts to their bank, newest first. Read from Stripe each
+   * time, and never logged or kept. An account still onboarding, or disabled, reads too: Stripe
+   * pays out what is available on its own schedule, once it can.
+   *
+   * @throws Forbidden `agent_not_allowed`
+   * @throws NotFound `payout_account_not_found`
+   * @throws InvalidState `stripe_off` without a Stripe key
+   * @throws ExternalService `stripe_failed`
+   */
+  async balance(actor: Actor): Promise<PayoutBalance> {
+    this.#outsideUnit('balance');
+    const account = await this.#own(actor);
+    const payments = this.#payments();
+    const [held, bankPayouts] = await Promise.all([
+      payments.retrieveConnectedBalance(account.stripeAccountId),
+      payments.listBankPayouts(account.stripeAccountId, BANK_PAYOUTS_SHOWN),
+    ]);
+    return { ...held, bankPayouts };
   }
 
   /**

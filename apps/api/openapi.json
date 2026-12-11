@@ -9704,6 +9704,98 @@
           "expiresAt"
         ]
       },
+      "PayoutBalance": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyAmount"
+            },
+            "description": "What Stripe can pay out to your bank now, one entry per currency."
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyAmount"
+            },
+            "description": "What came in but isn't available yet, one entry per currency."
+          },
+          "bankPayouts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankPayout"
+            },
+            "description": "Your latest payouts to your bank, newest first: at most 10."
+          }
+        },
+        "required": [
+          "available",
+          "pending",
+          "bankPayouts"
+        ],
+        "description": "What your payout account holds, as Stripe has it (#149)."
+      },
+      "CurrencyAmount": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string",
+            "example": "cad",
+            "description": "Lowercase ISO 4217."
+          },
+          "amountCents": {
+            "type": "integer",
+            "example": 64000,
+            "description": "In the currency's smallest unit. Below zero when the account owes Stripe."
+          }
+        },
+        "required": [
+          "currency",
+          "amountCents"
+        ]
+      },
+      "BankPayout": {
+        "type": "object",
+        "properties": {
+          "amountCents": {
+            "type": "integer",
+            "example": 64000
+          },
+          "currency": {
+            "type": "string",
+            "example": "cad"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "in_transit",
+              "paid",
+              "failed",
+              "canceled"
+            ],
+            "description": "`pending` until Stripe sends it, `in_transit` on its way to your bank, then `paid`; `failed` when your bank sent it back, or `canceled`."
+          },
+          "arrivalDate": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When your bank should have it, or had it."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "amountCents",
+          "currency",
+          "status",
+          "arrivalDate",
+          "createdAt"
+        ],
+        "description": "A payout from your payout account to your bank, which Stripe makes on its own schedule (#149): not one of a project's payouts (#40)."
+      },
       "Campaign": {
         "type": "object",
         "properties": {
@@ -31118,6 +31210,98 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/payout-account/balance": {
+      "get": {
+        "tags": [
+          "Payouts"
+        ],
+        "summary": "What your payout account holds",
+        "description": "Read from Stripe each time (#149): what your account holds, by currency, available to pay out to your bank and pending, and your latest payouts to your bank. Stripe sends what is available to your bank on its own schedule, which your dashboard on Stripe changes. Only you, in the web app (403 `agent_not_allowed`); 404 `payout_account_not_found` until you set one up. Never stored or logged, and `Cache-Control: no-store`.",
+        "responses": {
+          "200": {
+            "description": "What it holds.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "no-store"
+                  ]
+                },
+                "required": true
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutBalance"
                 }
               }
             }

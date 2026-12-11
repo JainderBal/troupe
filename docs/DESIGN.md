@@ -3863,7 +3863,8 @@ routes.
 
 Troupe pays each member their cut through a Stripe connected account of their own, their payout
 account. Troupe makes it; the member gives their bank and identity details on Stripe's own pages,
-so Troupe never sees them
+so Troupe never sees them. Stripe pays what the account holds out to their bank on its own, and
+the member reads what it holds in the web app
 ([ADR 0029](adr/0029-payout-accounts-stripe-collects-troupe-keeps-status.md)).
 
 ```mermaid
@@ -3927,6 +3928,17 @@ flowchart TD
   Account Link v2 that expires as well, and sends them to `?link=expired` once it has. Both answer
   `Cache-Control: no-store`, so neither a cache nor an idempotent replay keeps them, and neither
   is logged or stored.
+- **What it holds (#149).** `GET …/balance` reads the account's balance from Stripe each time,
+  on the account itself (`Stripe-Account`): `available`, what Stripe can pay out to the member's
+  bank now, and `pending`, what came in but isn't available yet, each one amount per currency,
+  below zero when the account owes Stripe; and `bankPayouts`, its ten latest payouts to the
+  member's bank, newest first, each with its amount, currency, status (`pending`, `in_transit`,
+  `paid`, `failed` or `canceled`), when it arrives or arrived, and when Stripe made it. These are
+  Stripe's payouts, on the schedule Stripe keeps for the account, which the Express dashboard
+  changes: not Troupe's payouts of a project's money (§55). An account still onboarding, or
+  disabled, reads too. Someone's money is never kept or logged, and the answer is
+  `Cache-Control: no-store`. A payout in a status Stripe never documented fails the read rather
+  than be guessed at.
 - **Reminders.** When terms take effect (`terms.accepted`), the `events.payout-accounts` consumer
   finds the members the agreement pays a share or a fixed amount whose account isn't enabled, and
   records `payout_account.needed` for them, by Troupe on the creator's behalf (`via: system`). It
@@ -3947,6 +3959,7 @@ flowchart TD
 | `POST /api/v1/me/payout-account/onboarding-link` | 201 `{ url, expiresAt }`, `no-store`                                      |
 | `POST /api/v1/me/payout-account/dashboard-link`  | 201 `{ url, expiresAt }`, `no-store`                                      |
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
+| `GET /api/v1/me/payout-account/balance`          | 200 `{ available, pending, bankPayouts }`, read from Stripe, `no-store`   |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
 each account by its person, a key that doesn't cascade (§63); Stripe's id is unique and must look
@@ -3954,15 +3967,19 @@ like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
 property test that reading an account twice changes nothing; `src/infra/stripe.test.ts` the
-account, link and platform calls through a recording client, the v2 requests among them, and
-`src/infra/stripe.docker.test.ts` the v1 reads against stripe-mock, which has no v2 endpoints;
+account, link, platform, balance and bank payout calls through a recording client, the v2
+requests among them and the balance read on the account itself, and
+`src/infra/stripe.docker.test.ts` the v1 reads against stripe-mock, which has no v2 endpoints,
+the balance and payouts among them;
 `test/persistence/payout-accounts.*` both stores, and Postgres's checks;
 `src/services/payout-accounts.test.ts` one account per person even when asked twice at once,
 verified emails only, the countries Troupe or Stripe refuses, a key per request, agents refused,
 fresh links never logged, syncs that tell the
 member, the handler on the Connect endpoint only, reminders for those paid money and not for
-credit or superseded terms, and member lists; `src/jobs/payout-accounts.test.ts` the consumer;
-`src/http/routes/payout-accounts.test.ts` the routes, `no-store` and no replay.
+credit or superseded terms, member lists, and the balance with its latest payouts to the bank;
+`src/services/payouts.test.ts` each member's cut in their balance once sent;
+`src/jobs/payout-accounts.test.ts` the consumer; `src/http/routes/payout-accounts.test.ts` the
+routes, `no-store` and no replay.
 
 ## 49. Backing (#97)
 

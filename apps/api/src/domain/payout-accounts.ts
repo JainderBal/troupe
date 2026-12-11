@@ -50,6 +50,57 @@ export interface ConnectedAccountState {
   readonly disabledReason: string | null;
 }
 
+/** An amount in one currency, as a payout account holds it (#149). */
+export interface CurrencyAmount {
+  /** Lowercase ISO 4217, such as `cad`. */
+  readonly currency: string;
+  /** In the currency's smallest unit. Below zero when the account owes Stripe. */
+  readonly amountCents: number;
+}
+
+/** What a payout account holds, by currency, as Stripe has it (#149). */
+export interface ConnectedBalance {
+  /** What Stripe can pay out to the member's bank now. */
+  readonly available: readonly CurrencyAmount[];
+  /** What came in but isn't available yet. */
+  readonly pending: readonly CurrencyAmount[];
+}
+
+export const BANK_PAYOUT_STATUSES = [
+  'pending',
+  'in_transit',
+  'paid',
+  'failed',
+  'canceled',
+] as const;
+export type BankPayoutStatus = (typeof BANK_PAYOUT_STATUSES)[number];
+
+export function isBankPayoutStatus(value: string): value is BankPayoutStatus {
+  return (BANK_PAYOUT_STATUSES as readonly string[]).includes(value);
+}
+
+/**
+ * A payout from a member's payout account to their bank (#149), which Stripe makes on its own
+ * schedule: not one of Troupe's payouts of a project's money (#40).
+ */
+export interface BankPayout {
+  readonly amountCents: number;
+  readonly currency: string;
+  /** `pending` until Stripe sends it, `in_transit` on its way, then `paid`, `failed` or `canceled`. */
+  readonly status: BankPayoutStatus;
+  /** When the bank should have it, or had it. */
+  readonly arrivalDate: Date;
+  readonly createdAt: Date;
+}
+
+/** How many of a member's latest payouts to their bank their balance shows (#149). */
+export const BANK_PAYOUTS_SHOWN = 10;
+
+/** What a payout account holds, and its latest payouts to the bank, newest first (#149). */
+export interface PayoutBalance extends ConnectedBalance {
+  readonly bankPayouts: readonly BankPayout[];
+}
+
 /** Whether Stripe's reason for disabling an account means nothing can be sent to it. */
 function disables(reason: string | null): boolean {
   return reason !== null && (reason.startsWith('rejected.') || reason === 'platform_paused');

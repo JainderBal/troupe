@@ -1,5 +1,12 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { PAYOUT_ACCOUNT_STATUSES, type PayoutAccount } from '../../domain/payout-accounts.js';
+import {
+  BANK_PAYOUT_STATUSES,
+  BANK_PAYOUTS_SHOWN,
+  type CurrencyAmount,
+  PAYOUT_ACCOUNT_STATUSES,
+  type PayoutAccount,
+  type PayoutBalance,
+} from '../../domain/payout-accounts.js';
 import type { PayoutAccountService } from '../../services/payout-accounts.js';
 import { actorOf } from '../middleware/authentication.js';
 import { problemResponses } from '../schemas.js';
@@ -60,6 +67,52 @@ const AccountLinkSchema = z
     }),
   })
   .openapi('AccountLink');
+
+const CurrencyAmountSchema = z
+  .object({
+    currency: z.string().openapi({ example: 'cad', description: 'Lowercase ISO 4217.' }),
+    amountCents: z.number().int().openapi({
+      example: 64_000,
+      description: "In the currency's smallest unit. Below zero when the account owes Stripe.",
+    }),
+  })
+  .openapi('CurrencyAmount');
+
+const BankPayoutSchema = z
+  .object({
+    amountCents: z.number().int().openapi({ example: 64_000 }),
+    currency: z.string().openapi({ example: 'cad' }),
+    status: z.enum(BANK_PAYOUT_STATUSES).openapi({
+      description:
+        '`pending` until Stripe sends it, `in_transit` on its way to your bank, then `paid`; ' +
+        '`failed` when your bank sent it back, or `canceled`.',
+    }),
+    arrivalDate: z.iso
+      .datetime()
+      .openapi({ description: 'When your bank should have it, or had it.' }),
+    createdAt: z.iso.datetime(),
+  })
+  .openapi('BankPayout', {
+    description:
+      'A payout from your payout account to your bank, which Stripe makes on its own schedule ' +
+      "(#149): not one of a project's payouts (#40).",
+  });
+
+const PayoutBalanceSchema = z
+  .object({
+    available: z.array(CurrencyAmountSchema).openapi({
+      description: 'What Stripe can pay out to your bank now, one entry per currency.',
+    }),
+    pending: z.array(CurrencyAmountSchema).openapi({
+      description: "What came in but isn't available yet, one entry per currency.",
+    }),
+    bankPayouts: z.array(BankPayoutSchema).openapi({
+      description: `Your latest payouts to your bank, newest first: at most ${String(BANK_PAYOUTS_SHOWN)}.`,
+    }),
+  })
+  .openapi('PayoutBalance', {
+    description: 'What your payout account holds, as Stripe has it (#149).',
+  });
 
 const getPayoutAccount = createRoute({
   method: 'get',
@@ -149,6 +202,27 @@ const createDashboardLink = createRoute({
   },
 });
 
+const getPayoutBalance = createRoute({
+  method: 'get',
+  path: '/api/v1/me/payout-account/balance',
+  tags: ['Payouts'],
+  summary: 'What your payout account holds',
+  description:
+    'Read from Stripe each time (#149): what your account holds, by currency, available to pay ' +
+    'out to your bank and pending, and your latest payouts to your bank. Stripe sends what is ' +
+    'available to your bank on its own schedule, which your dashboard on Stripe changes. Only ' +
+    'you, in the web app (403 `agent_not_allowed`); 404 `payout_account_not_found` until you ' +
+    'set one up. Never stored or logged, and `Cache-Control: no-store`.',
+  responses: {
+    200: {
+      description: 'What it holds.',
+      headers: z.object({ 'Cache-Control': z.literal('no-store') }),
+      content: { 'application/json': { schema: PayoutBalanceSchema } },
+    },
+    ...problemResponses(401, 403, 404, 409, 429, 502),
+  },
+});
+
 const refreshPayoutAccount = createRoute({
   method: 'post',
   path: '/api/v1/me/payout-account/refresh',
@@ -177,6 +251,24 @@ function toPayoutAccount(account: PayoutAccount): z.infer<typeof PayoutAccountSc
     disabledReason: account.disabledReason,
     createdAt: account.createdAt.toISOString(),
     updatedAt: account.updatedAt.toISOString(),
+  };
+}
+
+function toAmounts(amounts: readonly CurrencyAmount[]): z.infer<typeof CurrencyAmountSchema>[] {
+  return amounts.map(({ currency, amountCents }) => ({ currency, amountCents }));
+}
+
+function toPayoutBalance(balance: PayoutBalance): z.infer<typeof PayoutBalanceSchema> {
+  return {
+    available: toAmounts(balance.available),
+    pending: toAmounts(balance.pending),
+    bankPayouts: balance.bankPayouts.map((payout) => ({
+      amountCents: payout.amountCents,
+      currency: payout.currency,
+      status: payout.status,
+      arrivalDate: payout.arrivalDate.toISOString(),
+      createdAt: payout.createdAt.toISOString(),
+    })),
   };
 }
 
@@ -211,6 +303,13 @@ export function registerPayoutAccountRoutes(
     const link = await payoutAccounts.dashboardLink(actorOf(c));
     c.header('Cache-Control', 'no-store');
     return c.json(toLink(link), 201);
+  });
+
+  app.openapi(getPayoutBalance, async (c) => {
+    const balance = await payoutAccounts.balance(actorOf(c));
+    // Someone's money: never kept by a cache.
+    c.header('Cache-Control', 'no-store');
+    return c.json(toPayoutBalance(balance), 200);
   });
 
   app.openapi(refreshPayoutAccount, async (c) => {

@@ -236,6 +236,7 @@ describe('PayoutAccountService', () => {
       () => memory.payoutAccounts.onboardingLink(agent(ada)),
       () => memory.payoutAccounts.dashboardLink(agent(ada)),
       () => memory.payoutAccounts.refresh(agent(ada)),
+      () => memory.payoutAccounts.balance(agent(ada)),
     ]) {
       const failure = await attempt().catch((e: unknown) => e);
       expect(failure).toBeInstanceOf(Forbidden);
@@ -301,6 +302,148 @@ describe('PayoutAccountService', () => {
         expiresAt: stripe.linksExpireAt,
       });
       expect(JSON.stringify(logger.entries)).not.toContain('connect.stripe.test');
+    });
+  });
+
+  describe('balance (#149)', () => {
+    const day = 86_400_000;
+    const at = (days: number) => new Date(clock.now().getTime() + days * day);
+
+    /** Troupe sends `amountCents` to `actor`'s account, as a payout's transfer does. */
+    async function sendTo(actor: Actor, amountCents: number): Promise<string> {
+      const account = (await memory.payoutAccounts.get(actor)).stripeAccountId;
+      await stripe.createTransfer({
+        destination: account,
+        amountCents,
+        currency: 'cad',
+        group: `payout_${randomUUID()}`,
+        metadata: {},
+        idempotencyKey: randomUUID(),
+      });
+      return account;
+    }
+
+    it('reads what the account holds, and its latest payouts to the bank, newest first', async () => {
+      await enable(ada);
+      const account = await sendTo(ada, 64_000);
+      stripe.pendingBalances.set(account, [{ currency: 'cad', amountCents: 1_250 }]);
+      stripe.payOutToBank(account, {
+        amountCents: 9_500,
+        currency: 'cad',
+        status: 'paid',
+        arrivalDate: at(-1),
+        createdAt: at(-3),
+      });
+      stripe.payOutToBank(account, {
+        amountCents: 20_000,
+        currency: 'cad',
+        status: 'in_transit',
+        arrivalDate: at(2),
+        createdAt: at(0),
+      });
+      // A payout the bank sent back leaves the money in the account.
+      stripe.payOutToBank(account, {
+        amountCents: 5_000,
+        currency: 'cad',
+        status: 'failed',
+        arrivalDate: at(-5),
+        createdAt: at(-6),
+      });
+
+      expect(await memory.payoutAccounts.balance(ada)).toEqual({
+        available: [{ currency: 'cad', amountCents: 34_500 }],
+        pending: [{ currency: 'cad', amountCents: 1_250 }],
+        bankPayouts: [
+          {
+            amountCents: 20_000,
+            currency: 'cad',
+            status: 'in_transit',
+            arrivalDate: at(2),
+            createdAt: at(0),
+          },
+          {
+            amountCents: 9_500,
+            currency: 'cad',
+            status: 'paid',
+            arrivalDate: at(-1),
+            createdAt: at(-3),
+          },
+          {
+            amountCents: 5_000,
+            currency: 'cad',
+            status: 'failed',
+            arrivalDate: at(-5),
+            createdAt: at(-6),
+          },
+        ],
+      });
+      expect(stripe.calls.slice(-2)).toEqual([
+        `retrieveConnectedBalance ${account}`,
+        `listBankPayouts ${account}`,
+      ]);
+      // Someone's money is never logged.
+      expect(JSON.stringify(logger.entries)).not.toContain('34500');
+    });
+
+    it('shows only the latest ten payouts to the bank', async () => {
+      await enable(ada);
+      const account = await sendTo(ada, 12_000);
+      for (let n = 1; n <= 12; n += 1) {
+        stripe.payOutToBank(account, {
+          amountCents: n * 100,
+          currency: 'cad',
+          status: 'paid',
+          arrivalDate: at(n - 10),
+          createdAt: at(n - 12),
+        });
+      }
+
+      const { available, bankPayouts } = await memory.payoutAccounts.balance(ada);
+
+      expect(available).toEqual([{ currency: 'cad', amountCents: 12_000 - 7_800 }]);
+      expect(bankPayouts.map(({ amountCents }) => amountCents)).toEqual([
+        1_200, 1_100, 1_000, 900, 800, 700, 600, 500, 400, 300,
+      ]);
+    });
+
+    it('reads an account still onboarding, which holds nothing yet', async () => {
+      await memory.payoutAccounts.create(grace, { country: 'CA' });
+
+      expect(await memory.payoutAccounts.balance(grace)).toEqual({
+        available: [],
+        pending: [],
+        bankPayouts: [],
+      });
+    });
+
+    it("is nobody's before they set up an account, and needs payments on", async () => {
+      const missing = await memory.payoutAccounts.balance(grace).catch((e: unknown) => e);
+      expect(missing).toBeInstanceOf(NotFound);
+      expect(missing).toMatchObject({ code: 'payout_account_not_found' });
+      expect(stripe.calls.some((call) => call.startsWith('retrieveConnectedBalance'))).toBe(false);
+
+      const offIdentity = createMemoryIdentity({ clock, ids, logger });
+      const off = createMemoryProjects(offIdentity, { clock, ids, logger }, { payments: null });
+      const result = await offIdentity.identity.authenticate(new Headers(signedInAs('ada')));
+      if (!result.ok) throw new Error('could not sign ada in');
+      await off.unitOfWork.run(() =>
+        off.payoutAccountRepository.insert({
+          userId: result.actor.userId,
+          stripeAccountId: 'acct_test9',
+          country: 'CA',
+          status: 'enabled',
+          transfersActive: true,
+          payoutsEnabled: true,
+          detailsSubmitted: true,
+          requirementsDue: [],
+          disabledReason: null,
+          createdAt: clock.now(),
+          updatedAt: clock.now(),
+        }),
+      );
+      const failure = await off.payoutAccounts.balance(result.actor).catch((e: unknown) => e);
+      expect(failure).toBeInstanceOf(InvalidState);
+      expect(failure).toMatchObject({ code: 'stripe_off' });
     });
   });
 

@@ -1,5 +1,9 @@
 import type { ChargeMoves } from '../domain/ledger.js';
-import type { ConnectedAccountState } from '../domain/payout-accounts.js';
+import type {
+  BankPayout,
+  ConnectedAccountState,
+  ConnectedBalance,
+} from '../domain/payout-accounts.js';
 import type { RequestHeaders } from './identity.js';
 
 /**
@@ -418,6 +422,13 @@ export interface Payments {
    * expired or was used, it sends them to `refreshUrl`, where the app asks for a new one.
    */
   createDashboardLink(accountId: string, refreshUrl: string): Promise<AccountLink>;
+  /** What a connected account holds, by currency (#149). Never log or keep it. */
+  retrieveConnectedBalance(accountId: string): Promise<ConnectedBalance>;
+  /**
+   * A connected account's payouts to its member's bank (#149), newest first, at most `limit`.
+   * Never log or keep them.
+   */
+  listBankPayouts(accountId: string, limit: number): Promise<BankPayout[]>;
   /** Makes a customer on Troupe's own account, for a backer (#97). */
   createCustomer(customer: NewCustomer): Promise<{ readonly id: string }>;
   /** Opens a Checkout in setup mode for a customer: it saves a card, and charges nothing. */

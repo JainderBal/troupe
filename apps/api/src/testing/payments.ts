@@ -1,5 +1,12 @@
 import type { BalanceMove } from '../domain/ledger.js';
-import { type ConnectedAccountState, payoutCountryUnsupported } from '../domain/payout-accounts.js';
+import {
+  type BankPayout,
+  type BankPayoutStatus,
+  type ConnectedAccountState,
+  type ConnectedBalance,
+  type CurrencyAmount,
+  payoutCountryUnsupported,
+} from '../domain/payout-accounts.js';
 import type {
   AccountLink,
   ChargeOutcome,
@@ -221,6 +228,10 @@ export class FakePayments implements Payments {
   readonly lostAnswers = new Set<string>();
   /** Transfers to members' payout accounts (#44, #40), by id, as made. */
   readonly transfers = new Map<string, FakeTransfer>();
+  /** Payouts from connected accounts to their members' banks (#149), by account. */
+  readonly bankPayouts = new Map<string, BankPayout[]>();
+  /** What came in to a connected account but isn't available yet (#149), by account. */
+  readonly pendingBalances = new Map<string, CurrencyAmount[]>();
   /**
    * When set, a transfer from the available balance (#40) fails, as Stripe's does while the
    * money it pays out isn't available yet.
@@ -555,6 +566,75 @@ export class FakePayments implements Payments {
         expiresAt: this.linksExpireAt,
       };
     });
+  }
+
+  /**
+   * What a connected account holds (#149): Troupe's transfers to it, less what was reversed and
+   * what Stripe paid out to the bank, unless that failed or was cancelled; and what a test put in
+   * `pendingBalances`.
+   */
+  retrieveConnectedBalance(accountId: string): Promise<ConnectedBalance> {
+    return Promise.resolve().then(() => {
+      this.#call(`retrieveConnectedBalance ${accountId}`);
+      this.connectedAccount(accountId);
+      const available = new Map<string, number>();
+      const add = (currency: string, cents: number) => {
+        available.set(currency, (available.get(currency) ?? 0) + cents);
+      };
+      for (const transfer of this.transfers.values()) {
+        if (transfer.destination !== accountId) continue;
+        const reversed = transfer.reversals.reduce(
+          (total, { amountCents }) => total + amountCents,
+          0,
+        );
+        add(transfer.currency, transfer.amountCents - reversed);
+      }
+      for (const payout of this.bankPayouts.get(accountId) ?? []) {
+        if (payout.status !== 'failed' && payout.status !== 'canceled') {
+          add(payout.currency, -payout.amountCents);
+        }
+      }
+      return {
+        available: [...available].map(([currency, amountCents]) => ({ currency, amountCents })),
+        pending: [...(this.pendingBalances.get(accountId) ?? [])],
+      };
+    });
+  }
+
+  listBankPayouts(accountId: string, limit: number): Promise<BankPayout[]> {
+    return Promise.resolve().then(() => {
+      this.#call(`listBankPayouts ${accountId}`);
+      this.connectedAccount(accountId);
+      return [...(this.bankPayouts.get(accountId) ?? [])]
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+        .slice(0, limit);
+    });
+  }
+
+  /**
+   * Stripe pays out of a connected account to its member's bank (#149), as it does on its own
+   * schedule: what it pays leaves the account's balance unless it fails or is cancelled.
+   */
+  payOutToBank(
+    accountId: string,
+    payout: {
+      readonly amountCents: number;
+      readonly currency?: string;
+      readonly status?: BankPayoutStatus;
+      readonly arrivalDate: Date;
+      readonly createdAt?: Date;
+    },
+  ): BankPayout {
+    this.connectedAccount(accountId);
+    const made: BankPayout = {
+      amountCents: payout.amountCents,
+      currency: payout.currency ?? 'usd',
+      status: payout.status ?? 'pending',
+      arrivalDate: payout.arrivalDate,
+      createdAt: payout.createdAt ?? this.linksExpireAt,
+    };
+    this.bankPayouts.set(accountId, [...(this.bankPayouts.get(accountId) ?? []), made]);
+    return made;
   }
 
   /** A setup-mode Checkout as the fake has it. */

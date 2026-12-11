@@ -98,6 +98,24 @@ describe('StripePayments against stripe-mock: connected accounts', () => {
     expect(account?.id).toMatch(/^acct_/);
     expect(typeof account?.detailsSubmitted).toBe('boolean');
   });
+
+  it('reads what a connected account holds, and its payouts to the bank (#149)', async () => {
+    const balance = await payments.retrieveConnectedBalance('acct_1Ada');
+    const bankPayouts = await payments.listBankPayouts('acct_1Ada', 10);
+
+    expect(balance.available.length).toBeGreaterThan(0);
+    for (const amount of [...balance.available, ...balance.pending]) {
+      expect(amount.currency).toMatch(/^[a-z]{3}$/);
+      expect(Number.isInteger(amount.amountCents)).toBe(true);
+    }
+    expect(bankPayouts.length).toBeGreaterThan(0);
+    for (const payout of bankPayouts) {
+      expect(Number.isInteger(payout.amountCents)).toBe(true);
+      expect(payout.currency).toMatch(/^[a-z]{3}$/);
+      expect(payout.arrivalDate.getTime()).not.toBeNaN();
+      expect(payout.createdAt.getTime()).not.toBeNaN();
+    }
+  });
 });
 
 describe('StripePayments against stripe-mock: backers (#97)', () => {

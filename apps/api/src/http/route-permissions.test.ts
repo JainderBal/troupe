@@ -417,6 +417,7 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   'POST /api/v1/me/payout-account/onboarding-link': { access: 'signed-in' },
   'POST /api/v1/me/payout-account/dashboard-link': { access: 'signed-in' },
   'POST /api/v1/me/payout-account/refresh': { access: 'signed-in' },
+  'GET /api/v1/me/payout-account/balance': { access: 'signed-in' },
   'GET /api/v1/projects/{projectId}/campaign': { access: 'member' },
   'POST /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
   'PUT /api/v1/projects/{projectId}/campaign': { access: 'owner', body: () => CAMPAIGN },
