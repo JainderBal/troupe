@@ -92,6 +92,8 @@ describe('MoneyService (#41)', () => {
         { label: 'Sales', kind: 'through_troupe' },
         { label: 'AdSense on the shared upload', kind: 'settled_up', receiverId: grace.userId },
       ],
+      // The team turns repaying on, so the page shows costs coming back (#143).
+      costsRepaidFirst: true,
     });
     for (const member of [grace, linus]) {
       await memory.terms.accept(member, project.id, proposal.version);

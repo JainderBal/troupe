@@ -117,7 +117,7 @@ describe('parseTerms', () => {
           receiverId: null,
         },
       ],
-      costsRepaidFirst: true,
+      costsRepaidFirst: false,
       conceptOwnerId: ADA,
       leaverRule: 'keep_approved',
     });
@@ -316,10 +316,10 @@ describe('parseTerms', () => {
   it('keeps the concept owner, a member, and the money flags as given', () => {
     expect(
       parseTerms(
-        input({ conceptOwnerId: GRACE, costsRepaidFirst: false, leaverRule: 'forfeit' }),
+        input({ conceptOwnerId: GRACE, costsRepaidFirst: true, leaverRule: 'forfeit' }),
         rules(),
       ),
-    ).toMatchObject({ conceptOwnerId: GRACE, costsRepaidFirst: false, leaverRule: 'forfeit' });
+    ).toMatchObject({ conceptOwnerId: GRACE, costsRepaidFirst: true, leaverRule: 'forfeit' });
     expect(problems(() => parseTerms(input({ conceptOwnerId: LINUS }), rules()))).toEqual([
       ['conceptOwnerId', 'not_a_member'],
     ]);
@@ -701,7 +701,7 @@ describe('startingTerms', () => {
       ],
       currency: 'usd',
       sources: [defaultSource()],
-      costsRepaidFirst: true,
+      costsRepaidFirst: false,
       conceptOwnerId: ADA,
       leaverRule: 'keep_approved',
     });
