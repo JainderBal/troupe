@@ -14,7 +14,11 @@ describe('main', () => {
       const health = await fetch(`http://127.0.0.1:${port}/healthz`);
       expect(health.status).toBe(200);
       const meta = await fetch(`http://127.0.0.1:${port}/api/v1/meta`);
-      expect(await meta.json()).toEqual({ name: 'troupe-api', apiVersion: 'v1' });
+      expect(await meta.json()).toEqual({
+        name: 'troupe-api',
+        apiVersion: 'v1',
+        signIn: { mode: 'dev' },
+      });
       const signedOut = await fetch(`http://127.0.0.1:${port}/api/v1/me`);
       expect(signedOut.status).toBe(401);
       const me = await fetch(`http://127.0.0.1:${port}/api/v1/me`, {
