@@ -69,6 +69,7 @@ export function offerContract(name: string, create: () => Promise<OfferHarness>)
         priceCents: 4_900,
         thankYouUrl: 'https://example.com/course/welcome',
         sourceKey: null,
+        limit: null,
         currency: null,
         activatedAt: null,
         archivedAt: null,
@@ -135,6 +136,15 @@ export function offerContract(name: string, create: () => Promise<OfferHarness>)
       const bare = draft({ description: null, thankYouUrl: null });
       await run(() => harness.offers.insert(bare));
       expect(await harness.offers.get(bare.id)).toEqual(bare);
+
+      const seats = draft({ limit: 40 });
+      await run(() => harness.offers.insert(seats));
+      expect(await harness.offers.get(seats.id)).toEqual(seats);
+      expect((await harness.offers.list(projectId)).map(({ limit }) => limit)).toEqual([
+        null,
+        null,
+        40,
+      ]);
     });
 
     it("lists a project's offers oldest first, archived ones included, and no one else's", async () => {
@@ -188,6 +198,7 @@ export function offerContract(name: string, create: () => Promise<OfferHarness>)
         description: null,
         priceCents: 5_900,
         thankYouUrl: null,
+        limit: 120,
         version: active.version + 1,
         updatedAt: minutes(2),
       };

@@ -58,6 +58,7 @@ import {
 } from './infra/db/payout-repository.js';
 import { PostgresCampaignRepository } from './infra/db/campaign-repository.js';
 import { PostgresOfferRepository } from './infra/db/offer-repository.js';
+import { PostgresPurchaseRepository } from './infra/db/purchase-repository.js';
 import { PostgresSettleUpRepository } from './infra/db/settle-up-repository.js';
 import { PostgresCreditRepository } from './infra/db/credit-repository.js';
 import { PostgresSecurityEventRepository } from './infra/db/security-event-repository.js';
@@ -157,6 +158,7 @@ import {
 } from './repositories/memory/payouts.js';
 import { MemoryCampaignRepository } from './repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from './repositories/memory/offers.js';
+import { MemoryPurchaseRepository } from './repositories/memory/purchases.js';
 import { MemorySettleUpRepository } from './repositories/memory/settle-ups.js';
 import { MemoryCreditRepository } from './repositories/memory/credits.js';
 import { MemorySecurityEventRepository } from './repositories/memory/security-events.js';
@@ -204,6 +206,7 @@ import type {
 } from './repositories/payouts.js';
 import type { CampaignRepository } from './repositories/campaigns.js';
 import type { OfferRepository } from './repositories/offers.js';
+import type { PurchaseRepository } from './repositories/purchases.js';
 import type { SettleUpRepository } from './repositories/settle-ups.js';
 import type { CreditRepository } from './repositories/credits.js';
 import type { SecurityEventRepository } from './repositories/security-events.js';
@@ -294,7 +297,7 @@ import { OperatorService } from './services/operator.js';
 import { ReconciliationService } from './services/reconciliations.js';
 import { PayoutAccountService, payoutAccountEventHandlers } from './services/payout-accounts.js';
 import { MoneyService } from './services/money.js';
-import { OfferService } from './services/offers.js';
+import { OfferService, offerEventHandlers } from './services/offers.js';
 import { settleUpEventHandlers, SettleUpService } from './services/settle-ups.js';
 import { CreditGranter } from './services/credit-granter.js';
 import { CreditService } from './services/credits.js';
@@ -851,6 +854,13 @@ function createOfferRepository(persistence: Persistence): OfferRepository {
   return new MemoryOfferRepository(persistence.store, persistence.unitOfWork);
 }
 
+function createPurchaseRepository(persistence: Persistence): PurchaseRepository {
+  if (persistence.kind === 'postgres') {
+    return new PostgresPurchaseRepository(persistence.unitOfWork);
+  }
+  return new MemoryPurchaseRepository(persistence.store, persistence.unitOfWork);
+}
+
 function createSettleUpRepository(persistence: Persistence): SettleUpRepository {
   if (persistence.kind === 'postgres') {
     return new PostgresSettleUpRepository(persistence.unitOfWork);
@@ -960,6 +970,7 @@ export function stripeEventHandlers(services: {
   readonly contributions: ContributionService;
   readonly payouts: PayoutService;
   readonly settleUps: SettleUpService;
+  readonly offers: OfferService;
 }): StripeEventHandler[] {
   return [
     ...ledgerEventHandlers(services.ledger),
@@ -969,6 +980,7 @@ export function stripeEventHandlers(services: {
     ...contributionEventHandlers(services.contributions),
     ...payoutEventHandlers(services.payouts),
     ...settleUpEventHandlers(services.settleUps),
+    ...offerEventHandlers(services.offers),
   ];
 }
 
@@ -1296,6 +1308,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
   const agreementRepository = createAgreementRepository(persistence);
   const campaignRepository = createCampaignRepository(persistence);
   const offerRepository = createOfferRepository(persistence);
+  const purchaseRepository = createPurchaseRepository(persistence);
   const settleUpRepository = createSettleUpRepository(persistence);
   const pledgeRepository = createPledgeRepository(persistence);
   const roleRepository = createRoleRepository(persistence);
@@ -1621,6 +1634,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     campaigns: campaignRepository,
     pledges: pledgeRepository,
     offers: offerRepository,
+    purchases: purchaseRepository,
     clock,
   });
   const applications = new ApplicationService({
@@ -1930,6 +1944,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     agreements: agreementRepository,
     terms: termsRepository,
     incomes: incomeRepository,
+    purchases: purchaseRepository,
     payments,
     jobs,
     events,
@@ -1970,6 +1985,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
         contributions,
         payouts,
         settleUps,
+        offers,
       }),
     clock,
     logger,

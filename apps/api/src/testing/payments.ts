@@ -106,6 +106,8 @@ export interface FakePaymentCheckout extends PaymentCheckoutState {
   readonly transferGroup: string | null;
   /** The price it sells (#38); null for one line at its amount. */
   readonly priceId: string | null;
+  /** How many of the price it sells (#147); `amountCents` is what they cost in all. */
+  readonly quantity: number;
 }
 
 /** One of Troupe's products (#38), as last saved. */
@@ -744,6 +746,12 @@ export class FakePayments implements Payments {
           if (price.amountCents !== input.amountCents || price.currency !== input.currency) {
             throw new Error(`The fake's price ${input.priceId} charges another amount.`);
           }
+        } else if (input.quantity !== undefined) {
+          throw new Error('Stripe sells a quantity only of a price.');
+        }
+        const quantity = input.quantity ?? 1;
+        if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10) {
+          throw new Error(`Troupe never sells ${String(quantity)} at once.`);
         }
         const id = this.#next('cs');
         this.paymentCheckouts.set(id, {
@@ -754,7 +762,7 @@ export class FakePayments implements Payments {
           metadata: { ...input.metadata },
           url: `https://checkout.stripe.test/c/pay/${id}`,
           customerId: input.customerId,
-          amountCents: input.amountCents,
+          amountCents: input.amountCents * quantity,
           currency: input.currency,
           description: input.description,
           successUrl: input.successUrl,
@@ -763,6 +771,7 @@ export class FakePayments implements Payments {
           paymentMetadata: { ...input.paymentMetadata },
           transferGroup: input.transferGroup ?? null,
           priceId: input.priceId ?? null,
+          quantity,
         });
         this.#objectKeys.set(input.idempotencyKey, id);
       }
@@ -1107,11 +1116,18 @@ export function paymentEvent(overrides: Partial<PaymentEvent> = {}): PaymentEven
   };
 }
 
-/** Stripe's event about a Checkout (#97), as its webhook sends it: the session's id and mode. */
+/**
+ * Stripe's event about a Checkout (#97), as its webhook sends it: the session's id and mode, and
+ * Troupe's ids on it when given.
+ */
 export function checkoutEvent(
   type: 'checkout.session.completed' | 'checkout.session.expired',
   sessionId: string,
-  options: { readonly id?: string; readonly mode?: string } = {},
+  options: {
+    readonly id?: string;
+    readonly mode?: string;
+    readonly metadata?: Readonly<Record<string, string>>;
+  } = {},
 ): PaymentEvent {
   const event = paymentEvent({ id: options.id ?? `evt_${type}_${sessionId}`, type });
   return {
@@ -1119,7 +1135,12 @@ export function checkoutEvent(
     payload: {
       ...event.payload,
       data: {
-        object: { id: sessionId, object: 'checkout.session', mode: options.mode ?? 'setup' },
+        object: {
+          id: sessionId,
+          object: 'checkout.session',
+          mode: options.mode ?? 'setup',
+          ...(options.metadata === undefined ? {} : { metadata: { ...options.metadata } }),
+        },
       },
     },
   };

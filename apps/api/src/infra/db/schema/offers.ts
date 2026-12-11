@@ -23,6 +23,8 @@ export const offers = pgTable(
     priceCents: bigint({ mode: 'number' }).notNull(),
     thankYouUrl: text(),
     sourceKey: text(),
+    /** The offer's `limit` (#147): `limit` is a keyword in SQL. */
+    saleLimit: integer(),
     currency: text().$type<Currency>(),
     activatedAt: timestamp({ withTimezone: true }),
     archivedAt: timestamp({ withTimezone: true }),
@@ -48,6 +50,7 @@ export const offers = pgTable(
       sql`${table.thankYouUrl} like 'https://%' and char_length(${table.thankYouUrl}) <= 500`,
     ),
     check('offers_source_key_check', sql`char_length(${table.sourceKey}) between 1 and 64`),
+    check('offers_sale_limit_check', sql`${table.saleLimit} between 1 and 100000`),
     check('offers_currency_check', sql`${table.currency} in ('usd', 'cad', 'eur', 'gbp', 'aud')`),
     // Going on sale fixes its currency and its source, and an offer on sale went on sale.
     check(

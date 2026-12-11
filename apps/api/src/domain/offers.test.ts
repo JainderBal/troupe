@@ -5,8 +5,10 @@ import {
   activateOffer,
   type ActivationContext,
   archiveOffer,
+  assertOfferLeft,
   assertRoomForOffer,
   changeOffer,
+  MAX_OFFER_LIMIT,
   MAX_OFFERS,
   MAX_PRICE_CENTS,
   MIN_PRICE_CENTS,
@@ -14,7 +16,9 @@ import {
   newOffer,
   type Offer,
   type OfferInput,
+  offerLeft,
   offerNotFound,
+  offerView,
   pageOffers,
   parseOffer,
   priceKeyOf,
@@ -94,6 +98,16 @@ function synced(offer: Offer): Offer {
   };
 }
 
+/** What `run` threw; it fails the test when it threw nothing. */
+function caught(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('It was not refused.');
+}
+
 function refusal(run: () => unknown): { name: string; code: string } {
   try {
     run();
@@ -128,6 +142,7 @@ describe('parseOffer', () => {
         priceCents: 4_900,
         thankYouUrl: ' https://example.com/course/welcome ',
         sourceKey: SALES.key,
+        limit: 40,
       }),
     ).toEqual({
       title: 'The editing course',
@@ -135,6 +150,7 @@ describe('parseOffer', () => {
       priceCents: 4_900,
       thankYouUrl: 'https://example.com/course/welcome',
       sourceKey: SALES.key,
+      limit: 40,
     });
   });
 
@@ -145,10 +161,11 @@ describe('parseOffer', () => {
       priceCents: 4_900,
       thankYouUrl: null,
       sourceKey: null,
+      limit: null,
     });
-    expect(parseOffer({ ...input, description: null, thankYouUrl: null, sourceKey: null })).toEqual(
-      parseOffer(input),
-    );
+    expect(
+      parseOffer({ ...input, description: null, thankYouUrl: null, sourceKey: null, limit: null }),
+    ).toEqual(parseOffer(input));
     expect(parseOffer({ ...input, sourceKey: DEFAULT_SOURCE_KEY }).sourceKey).toBe(
       DEFAULT_SOURCE_KEY,
     );
@@ -175,6 +192,7 @@ describe('parseOffer', () => {
           priceCents: 99,
           thankYouUrl: 'http://example.com/course',
           sourceKey: 'Course sales',
+          limit: 0,
         }),
       ),
     ).toEqual([
@@ -183,7 +201,14 @@ describe('parseOffer', () => {
       'priceCents: price_invalid',
       'thankYouUrl: url_not_https',
       'sourceKey: source_unknown',
+      'limit: limit_invalid',
     ]);
+    for (const limit of [-1, 2.5, MAX_OFFER_LIMIT + 1, Number.NaN]) {
+      expect(fieldCodes(() => parseOffer({ ...input, limit }))).toEqual(['limit: limit_invalid']);
+    }
+    for (const limit of [1, MAX_OFFER_LIMIT]) {
+      expect(parseOffer({ ...input, limit }).limit).toBe(limit);
+    }
     expect(fieldCodes(() => parseOffer({ ...input, title: 'a'.repeat(121) }))).toEqual([
       'title: title_too_long',
     ]);
@@ -218,6 +243,7 @@ describe('newOffer', () => {
       priceCents: 4_900,
       thankYouUrl: null,
       sourceKey: null,
+      limit: null,
       currency: null,
       activatedAt: null,
       archivedAt: null,
@@ -280,6 +306,15 @@ describe('changeOffer', () => {
       createdAt: now,
       updatedAt: later,
     });
+  });
+
+  it('changes the limit on sale too, and a limit below what sold leaves it sold out (#147)', () => {
+    const offer = onSale();
+    const limited = changeOffer(offer, { limit: 40 }, context);
+    expect(limited).toMatchObject({ status: 'active', limit: 40, version: offer.version + 1 });
+    expect(changeOffer(limited, { limit: 40 }, context)).toBe(limited);
+    expect(changeOffer(limited, { limit: null }, context)).toMatchObject({ limit: null });
+    expect(offerLeft(changeOffer(limited, { limit: 2 }, context), { sold: 5, held: 0 })).toBe(0);
   });
 
   it('gives the same offer back when nothing changes, written as it is stored or not', () => {
@@ -501,16 +536,64 @@ describe('pageOffers', () => {
     const presets = { ...onSale({ title: 'Presets', priceCents: 1_500 }), id: 'presets' };
     const archived = { ...archiveOffer(onSale(), later), id: 'archived' };
     const unpublished = { ...draft(), id: 'draft' };
-    expect(pageOffers([course, archived, unpublished, presets])).toEqual([
+    const tallies = new Map([
+      ['presets', { sold: 30, held: 4 }],
+      ['archived', { sold: 2, held: 0 }],
+    ]);
+    const limited = { ...presets, limit: 40 };
+    expect(pageOffers([course, archived, unpublished, limited], tallies)).toEqual([
       {
         id: offerId,
         title: 'The editing course',
         description: 'Six lessons.',
         priceCents: 4_900,
         currency: 'usd',
+        left: null,
       },
-      { id: 'presets', title: 'Presets', description: null, priceCents: 1_500, currency: 'usd' },
+      {
+        id: 'presets',
+        title: 'Presets',
+        description: null,
+        priceCents: 1_500,
+        currency: 'usd',
+        left: 6,
+      },
     ]);
+  });
+});
+
+describe('what is left of an offer (#147)', () => {
+  const seats = { title: 'A seat at the table', limit: 40 };
+
+  it('takes what sold and what open Checkouts hold off the limit, never below none', () => {
+    expect(offerLeft(seats, { sold: 30, held: 4 })).toBe(6);
+    expect(offerLeft(seats, { sold: 38, held: 4 })).toBe(0);
+    expect(offerLeft({ limit: null }, { sold: 500, held: 9 })).toBeNull();
+    expect(offerView(onSale({ limit: 40 }), { sold: 3, held: 2 })).toMatchObject({
+      status: 'active',
+      limit: 40,
+      sold: 3,
+      left: 35,
+    });
+  });
+
+  it('refuses more than are left, saying how many are', () => {
+    expect(() => assertOfferLeft(seats, { sold: 30, held: 4 }, 6)).not.toThrow();
+    expect(() =>
+      assertOfferLeft({ ...seats, limit: null }, { sold: 9, held: 9 }, 10),
+    ).not.toThrow();
+    const short = caught(() => assertOfferLeft(seats, { sold: 30, held: 4 }, 7));
+    expect(short).toBeInstanceOf(InvalidState);
+    expect(short).toMatchObject({
+      code: 'sold_out',
+      details: { left: 6 },
+      message: 'Only 6 of "A seat at the table" are left.',
+    });
+    expect(caught(() => assertOfferLeft(seats, { sold: 40, held: 0 }, 1))).toMatchObject({
+      code: 'sold_out',
+      details: { left: 0 },
+      message: '"A seat at the table" has sold out.',
+    });
   });
 });
 

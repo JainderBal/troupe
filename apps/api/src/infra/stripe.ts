@@ -505,7 +505,7 @@ export class StripePayments implements Payments {
                     product_data: { name: checkout.description },
                   },
                 }
-              : { quantity: 1, price: checkout.priceId },
+              : { quantity: checkout.quantity ?? 1, price: checkout.priceId },
           ],
           success_url: checkout.successUrl,
           cancel_url: checkout.cancelUrl,

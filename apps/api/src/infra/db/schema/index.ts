@@ -40,6 +40,7 @@ export * from './costs.js';
 export * from './payouts.js';
 export * from './privacy.js';
 export * from './offers.js';
+export * from './purchases.js';
 export * from './settle-ups.js';
 export * from './credits.js';
 export * from './security-events.js';

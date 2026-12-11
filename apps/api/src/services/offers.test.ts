@@ -1,21 +1,23 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Forbidden, InvalidState, NotFound, PreconditionFailed } from '../domain/errors.js';
 import { type Income, paymentMetadata } from '../domain/ledger.js';
-import { MAX_OFFERS, type Offer, type OfferInput } from '../domain/offers.js';
+import { MAX_OFFERS, type Offer, type OfferInput, type OfferView } from '../domain/offers.js';
 import type { Project } from '../domain/projects.js';
 import type { Actor } from '../domain/users.js';
 import { registerJobs } from '../jobs/definition.js';
 import { refundSalesJob, syncOfferJob } from '../jobs/offers.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
+import type { StoredStripeEvent } from '../repositories/stripe-events.js';
 import { checkoutIdOf, pageTokenOf } from '../testing/campaigns.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { stubJobServices } from '../testing/jobs.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
-import { cardFee, FakePayments } from '../testing/payments.js';
+import { cardFee, checkoutEvent, FakePayments } from '../testing/payments.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { TEST_WEB_ORIGIN } from '../testing/web-origin.js';
+import { offerEventHandlers } from './offers.js';
 
 const HOUR = 60 * 60_000;
 const COURSE: OfferInput = {
@@ -128,10 +130,19 @@ describe('OfferService', () => {
       .map(({ actorId, via, audience, payload }) => ({ actorId, via, audience, payload }));
   }
 
-  /** A buyer opens Stripe's Checkout for the offer from the page, through `ref`'s link. */
-  async function buy(offer: Offer, ref?: string | null) {
-    const { checkoutUrl } = await memory.offers.buy(pageToken, { offerId: offer.id, ref });
+  /** A buyer opens Stripe's Checkout for `quantity` of the offer from the page, through `ref`'s link. */
+  async function buy(offer: Offer, ref?: string | null, quantity?: number) {
+    const { checkoutUrl } = await memory.offers.buy(pageToken, {
+      offerId: offer.id,
+      ref,
+      ...(quantity === undefined ? {} : { quantity }),
+    });
     return stripe.paymentCheckout(checkoutIdOf(checkoutUrl));
+  }
+
+  /** The offer as kept, without what the people in the project read of its sales. */
+  function bare({ sold: _sold, left: _left, ...offer }: OfferView): Offer {
+    return offer;
   }
 
   describe('writing offers', () => {
@@ -350,7 +361,7 @@ describe('OfferService', () => {
       expect(stripe.prices.size).toBe(1);
       expect(price).toMatchObject({ productId, currency: 'usd', amountCents: 4_900, metadata });
       expect(await stored(offer)).toEqual({
-        ...active,
+        ...bare(active),
         stripeProductId: productId,
         stripePriceId: price!.id,
         stripePriceCents: 4_900,
@@ -638,8 +649,156 @@ describe('OfferService', () => {
           description: 'Six lessons, one short film.',
           priceCents: 4_900,
           currency: 'usd',
+          left: null,
         },
       ]);
+    });
+  });
+
+  describe('limits and quantities (#147)', () => {
+    /** Stripe's word on a buyer's Checkout, as its webhook brings it, through the handler. */
+    async function settle(
+      type: 'checkout.session.completed' | 'checkout.session.expired',
+      checkout: { readonly id: string; readonly metadata: Readonly<Record<string, string>> },
+      mode = 'payment',
+    ): Promise<void> {
+      const { payload } = checkoutEvent(type, checkout.id, { mode, metadata: checkout.metadata });
+      const event: StoredStripeEvent = {
+        id: `evt_test_${type}_${checkout.id}`,
+        endpoint: 'platform',
+        type,
+        account: null,
+        payload,
+        createdAt: clock.now(),
+        receivedAt: clock.now(),
+        status: 'pending',
+        attempts: 0,
+        lastError: null,
+        processedAt: null,
+      };
+      for (const handler of offerEventHandlers(memory.offers)) {
+        if (handler.types.includes(type)) await handler.handle(event);
+      }
+    }
+
+    async function read(offer: Offer) {
+      return memory.offers.get(ada, project.id, offer.id);
+    }
+
+    it('sells several at once in one Checkout, and the sale is their price together', async () => {
+      const offer = await onSale();
+      const checkout = await buy(offer, null, 2);
+      expect(checkout).toMatchObject({
+        priceId: offer.stripePriceId,
+        quantity: 2,
+        amountCents: 9_800,
+        metadata: { troupe_purchase_id: expect.any(String) as string },
+      });
+      const paymentIntentId = stripe.payCheckout(checkout.id);
+      expect(await memory.ledger.recordPayment(paymentIntentId)).toMatchObject({
+        income: { kind: 'sale', originId: offer.id, amountCents: 9_800 },
+      });
+      // One at a time when the buyer says nothing, and never more than ten.
+      expect((await buy(offer)).quantity).toBe(1);
+      for (const quantity of [0, 11, 1.5]) {
+        await expect(
+          memory.offers.buy(pageToken, { offerId: offer.id, quantity }),
+        ).rejects.toMatchObject({ code: 'purchase_invalid' });
+      }
+    });
+
+    it('holds what open Checkouts sell under the limit, and refuses more than are left', async () => {
+      const offer = await onSale({ ...COURSE, limit: 3 });
+      expect(await read(offer)).toMatchObject({ limit: 3, sold: 0, left: 3 });
+      await buy(offer, null, 2);
+      expect(await read(offer)).toMatchObject({ sold: 0, left: 1 });
+
+      const opened = () => stripe.calls.filter((call) => call.startsWith('createPaymentCheckout'));
+      const before = opened().length;
+      await expect(
+        memory.offers.buy(pageToken, { offerId: offer.id, quantity: 2 }),
+      ).rejects.toMatchObject({ code: 'sold_out', details: { left: 1 } });
+      await buy(offer, null, 1);
+      await expect(memory.offers.buy(pageToken, { offerId: offer.id })).rejects.toMatchObject({
+        code: 'sold_out',
+        details: { left: 0 },
+      });
+      // A refusal asks nothing of Stripe.
+      expect(opened().length).toBe(before + 1);
+
+      const page = await memory.publicPages.view(pageToken, {
+        address: '203.0.113.7',
+        userAgent: 'test',
+        ref: null,
+        userId: null,
+      });
+      expect(page.offers).toMatchObject([{ id: offer.id, left: 0 }]);
+    });
+
+    it('counts a paid Checkout as sold, and gives back what an expired one held', async () => {
+      const offer = await onSale({ ...COURSE, limit: 3 });
+      const paying = await buy(offer, null, 2);
+      const leaving = await buy(offer, null, 1);
+      expect(await read(offer)).toMatchObject({ sold: 0, left: 0 });
+
+      stripe.payCheckout(paying.id);
+      await settle('checkout.session.completed', paying);
+      await stripe.expireCheckoutSession(leaving.id);
+      await settle('checkout.session.expired', leaving);
+      expect(await read(offer)).toMatchObject({ sold: 2, left: 1 });
+      expect(await memory.offers.list(ada, project.id)).toMatchObject([{ sold: 2, left: 1 }]);
+      expect(logger.entries.filter(({ message }) => message === 'purchase settled')).toHaveLength(
+        2,
+      );
+
+      // Stripe's word again changes nothing.
+      await settle('checkout.session.completed', paying);
+      await settle('checkout.session.expired', leaving);
+      expect(await read(offer)).toMatchObject({ sold: 2, left: 1 });
+    });
+
+    it('holds an open Checkout until an hour after it expired, while Stripe says nothing', async () => {
+      const offer = await onSale({ ...COURSE, limit: 1 });
+      await buy(offer);
+      clock.advance({ hours: 2, ms: -1 });
+      await expect(memory.offers.buy(pageToken, { offerId: offer.id })).rejects.toMatchObject({
+        code: 'sold_out',
+      });
+      clock.advance({ ms: 1 });
+      expect(await read(offer)).toMatchObject({ sold: 0, left: 1 });
+      await expect(buy(offer)).resolves.toMatchObject({ status: 'open' });
+    });
+
+    it('gives back at once what a Checkout Stripe never made held', async () => {
+      const offer = await onSale({ ...COURSE, limit: 2 });
+      stripe.failing = new Error('Stripe is down.');
+      await expect(buy(offer, null, 2)).rejects.toThrow('Stripe is down.');
+      stripe.failing = null;
+      expect(await read(offer)).toMatchObject({ sold: 0, left: 2 });
+      await expect(buy(offer, null, 2)).resolves.toMatchObject({ quantity: 2 });
+    });
+
+    it("settles only from a purchase's own Checkout, and leaves other Checkouts alone", async () => {
+      const offer = await onSale({ ...COURSE, limit: 2 });
+      const first = await buy(offer);
+      const second = await buy(offer);
+      stripe.payCheckout(second.id);
+      // An event that names one purchase with another's Checkout settles nothing.
+      await memory.offers.syncPurchase(first.metadata.troupe_purchase_id!, second.id);
+      expect(await read(offer)).toMatchObject({ sold: 0, left: 0 });
+      expect(logger.entries).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          message: 'purchase not settled: the Checkout is not its own',
+        }),
+      );
+
+      // Setup-mode Checkouts are pledges', and Checkouts with no purchase are someone else's.
+      stripe.calls.length = 0;
+      await settle('checkout.session.completed', { id: second.id, metadata: {} });
+      await settle('checkout.session.completed', second, 'setup');
+      expect(stripe.calls).toEqual([]);
+      expect(await read(offer)).toMatchObject({ sold: 0 });
     });
   });
 

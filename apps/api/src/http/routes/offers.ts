@@ -3,11 +3,13 @@ import type { MiddlewareHandler } from 'hono';
 import { SUPPORTED_CURRENCIES } from '../../domain/money.js';
 import {
   MAX_OFFER_DESCRIPTION_LENGTH,
+  MAX_OFFER_LIMIT,
   MAX_OFFER_TITLE_LENGTH,
   MAX_OFFERS,
-  type Offer,
   OFFER_STATUSES,
+  type OfferView,
 } from '../../domain/offers.js';
+import { MAX_PURCHASE_QUANTITY } from '../../domain/purchases.js';
 import type { OfferService } from '../../services/offers.js';
 import { actorOf } from '../middleware/authentication.js';
 import { PUBLIC } from '../openapi.js';
@@ -52,6 +54,17 @@ const sourceKey = z
       "The key of the agreement's source that sales count under, one paid through Troupe. " +
       'Leave it null when the agreement has one such source: going on sale takes it.',
   });
+const limit = z
+  .number()
+  .int()
+  .nullable()
+  .openapi({
+    description:
+      'How many can sell in all, such as the seats at a dinner or the copies printed: from 1 to ' +
+      `${MAX_OFFER_LIMIT.toLocaleString('en-US')}. Null for no limit. It can go below what ` +
+      'sold, which leaves nothing to buy.',
+    example: 40,
+  });
 
 const OfferSchema = z
   .object({
@@ -73,6 +86,21 @@ const OfferSchema = z
       }),
     thankYouUrl: z.string().nullable(),
     sourceKey: z.string().nullable(),
+    limit: z.number().int().nullable().openapi({
+      description: 'How many can sell in all; null for no limit.',
+    }),
+    sold: z.number().int().openapi({
+      description: 'How many were paid for, in all. A refund gives none back.',
+    }),
+    left: z
+      .number()
+      .int()
+      .nullable()
+      .openapi({
+        description:
+          "How many are left to buy: the limit, less what sold and what buyers' open Checkouts " +
+          'hold. Null without a limit.',
+      }),
     activatedAt: z.iso.datetime().nullable().openapi({
       description: 'When it last went on sale; null for a draft that never has.',
     }),
@@ -105,6 +133,7 @@ const NewOfferSchema = z
     priceCents,
     thankYouUrl: thankYouUrl.optional(),
     sourceKey: sourceKey.optional(),
+    limit: limit.optional(),
   })
   .openapi('NewOffer');
 
@@ -115,6 +144,7 @@ const OfferChangesSchema = z
     priceCents: priceCents.optional(),
     thankYouUrl: thankYouUrl.optional(),
     sourceKey: sourceKey.optional(),
+    limit: limit.optional(),
   })
   .refine((changes) => Object.keys(changes).length > 0, {
     message: 'Send at least one field to change.',
@@ -124,6 +154,14 @@ const OfferChangesSchema = z
 const PurchaseSchema = z
   .strictObject({
     offerId: z.uuid().openapi({ description: 'An offer on sale on the page.' }),
+    quantity: z
+      .number()
+      .int()
+      .optional()
+      .openapi({
+        description: `How many to buy, from 1 to ${String(MAX_PURCHASE_QUANTITY)}; 1 when left out.`,
+        example: 2,
+      }),
     ref: z
       .string()
       .nullable()
@@ -169,8 +207,9 @@ const listOffers = createRoute({
   tags: ['Sales'],
   summary: 'List the offers',
   description:
-    'Everyone who works in the project reads its offers, oldest first, archived ones included. ' +
-    'Members still joining get 403. What each sold is income (`GET …/income?kind=sale`).',
+    'Everyone who works in the project reads its offers, oldest first, archived ones included, ' +
+    'each with how many sold and how many are left. Members still joining get 403. What the ' +
+    'sales brought in is income (`GET …/income?kind=sale`).',
   request: { params: ProjectParamsSchema },
   responses: {
     200: {
@@ -200,8 +239,8 @@ const createOffer = createRoute({
   tags: ['Sales'],
   summary: 'Write an offer',
   description:
-    'Owners only, in the web app. It starts as a draft, which can be written before the project ' +
-    'is done; it goes on sale once it is. Every rule broken is reported at once (422 ' +
+    'Owners only, in the web app. It starts as a draft, which goes on sale once an owner puts ' +
+    'it there, before the project is done or after. Every rule broken is reported at once (422 ' +
     `\`offer_invalid\`). A project has at most ${String(MAX_OFFERS)} offers, archived ones ` +
     'included (409 `too_many_offers`), and a cancelled one takes none (409 ' +
     '`project_cancelled`). Send an Idempotency-Key so a retry does not add it twice.',
@@ -221,9 +260,9 @@ const updateOffer = createRoute({
   tags: ['Sales'],
   summary: 'Change an offer',
   description:
-    'Owners only, in the web app, as of the version in If-Match. Its words, price and landing ' +
-    'link change at any time, on sale too: new Checkouts take them, and a new price is a new ' +
-    'price in Stripe. Its source changes only while it is off sale (409 `offer_on_sale`). ' +
+    'Owners only, in the web app, as of the version in If-Match. Its words, price, landing link ' +
+    'and limit change at any time, on sale too: new Checkouts take them, and a new price is a ' +
+    'new price in Stripe. Its source changes only while it is off sale (409 `offer_on_sale`). ' +
     'Every rule broken is reported at once (422 `offer_invalid`).',
   request: {
     params: OfferParamsSchema,
@@ -282,10 +321,13 @@ const buyOffer = createRoute({
   summary: 'Buy an offer',
   description:
     "For anyone with the page's link, no sign-in needed. It answers with Stripe's Checkout, " +
-    'where the buyer gives an email and pays: Troupe never sees the card. An offer that is not ' +
-    'on sale on the page is 404 `offer_not_found`; a link that opens no page, `page_not_found`. ' +
-    'The sale is credited to the member whose ref code the link carried. Each address can buy a ' +
-    'few times an hour.',
+    'where the buyer gives an email and pays for `quantity` of the offer at its price: Troupe ' +
+    'never sees the card. An offer that is not on sale on the page is 404 `offer_not_found`; a ' +
+    'link that opens no page, `page_not_found`. A quantity that is not from 1 to ' +
+    `${String(MAX_PURCHASE_QUANTITY)} is 422 \`purchase_invalid\`. When fewer are left under ` +
+    "the offer's limit, it is 409 `sold_out`, its `details.left` saying how many: a Checkout holds " +
+    'what it sells until it is paid, or until a while after it expires. The sale is credited to ' +
+    'the member whose ref code the link carried. Each address can buy a few times an hour.',
   security: PUBLIC,
   request: {
     params: PageParamsSchema,
@@ -296,7 +338,7 @@ const buyOffer = createRoute({
       description: 'Where to send the buyer.',
       content: { 'application/json': { schema: PurchaseCheckoutSchema } },
     },
-    ...problemResponses(400, 404, 409, 429, 502),
+    ...problemResponses(400, 404, 409, 422, 429, 502),
   },
 });
 
@@ -304,7 +346,7 @@ function iso(at: Date | null): string | null {
   return at?.toISOString() ?? null;
 }
 
-function toOffer(offer: Offer): z.infer<typeof OfferSchema> {
+function toOffer(offer: OfferView): z.infer<typeof OfferSchema> {
   return {
     id: offer.id,
     projectId: offer.projectId,
@@ -315,6 +357,9 @@ function toOffer(offer: Offer): z.infer<typeof OfferSchema> {
     currency: offer.currency,
     thankYouUrl: offer.thankYouUrl,
     sourceKey: offer.sourceKey,
+    limit: offer.limit,
+    sold: offer.sold,
+    left: offer.left,
     activatedAt: iso(offer.activatedAt),
     archivedAt: iso(offer.archivedAt),
     createdBy: offer.createdBy,

@@ -127,6 +127,9 @@ describe('offer routes', () => {
       currency: null,
       thankYouUrl: null,
       sourceKey: null,
+      limit: null,
+      sold: 0,
+      left: null,
       activatedAt: null,
       archivedAt: null,
       createdBy: ada.userId,
@@ -263,6 +266,7 @@ describe('offer routes', () => {
         description: null,
         priceCents: 4_900,
         currency: 'usd',
+        left: null,
       },
     ]);
     const unknown = await buy({ offerId: '00000000-0000-7000-8000-00000000dead' });
@@ -276,6 +280,77 @@ describe('offer routes', () => {
       body: JSON.stringify({ offerId: offer.id }),
     });
     expect(await problemOf(nowhere, 404)).toMatchObject({ code: 'page_not_found' });
+  });
+
+  it("sell several at once up to the offer's limit, saying how many are left (#147)", async () => {
+    const { call, buy, projects, offersPath, app, token } = await setup({
+      purchaseRateLimit: { limit: 20, windowMs: 60 * 60_000 },
+    });
+    const created = await call('ada', 'POST', offersPath, {
+      title: 'A seat at the table',
+      priceCents: 4_900,
+      limit: 5,
+    });
+    const draft = (await created.json()) as OfferJson;
+    expect(draft).toMatchObject({ limit: 5, sold: 0, left: 5 });
+    const { id } = draft;
+    const tooFew = await call(
+      'ada',
+      'PATCH',
+      `${offersPath}/${id}`,
+      { limit: 0 },
+      {
+        'If-Match': '"1"',
+      },
+    );
+    expect(await problemOf(tooFew, 422)).toMatchObject({
+      code: 'offer_invalid',
+      errors: [expect.objectContaining({ path: 'limit', code: 'limit_invalid' })],
+    });
+    const changed = await call(
+      'ada',
+      'PATCH',
+      `${offersPath}/${id}`,
+      { limit: 3 },
+      {
+        'If-Match': '"1"',
+      },
+    );
+    expect(await changed.json()).toMatchObject({ limit: 3, left: 3, version: 2 });
+    const activated = await call('ada', 'POST', `${offersPath}/${id}/activate`, undefined, {
+      'If-Match': '"2"',
+    });
+    expect(activated.status).toBe(200);
+
+    const bought = await buy({ offerId: id, quantity: 2 });
+    expect(bought.status).toBe(201);
+    const { checkoutUrl } = (await bought.json()) as { checkoutUrl: string };
+    expect(projects.payments!.paymentCheckout(checkoutIdOf(checkoutUrl))).toMatchObject({
+      quantity: 2,
+      amountCents: 9_800,
+    });
+
+    const soldOut = await buy({ offerId: id, quantity: 2 });
+    expect(pageHeaders(soldOut)).toEqual(PAGE_HEADERS);
+    expect(await problemOf(soldOut, 409)).toMatchObject({
+      code: 'sold_out',
+      details: { left: 1 },
+      detail: 'Only 1 of "A seat at the table" is left.',
+    });
+    expect(await problemOf(await buy({ offerId: id, quantity: 11 }), 422)).toMatchObject({
+      code: 'purchase_invalid',
+      errors: [expect.objectContaining({ path: 'quantity', code: 'quantity_invalid' })],
+    });
+    // Not a whole number is no request at all.
+    for (const quantity of ['2', 1.5, null]) {
+      const malformed = await buy({ offerId: id, quantity });
+      expect((await problemOf(malformed, 400)).code).toBe('invalid_request');
+    }
+
+    const read = await call('ada', 'GET', `${offersPath}/${id}`);
+    expect(await read.json()).toMatchObject({ limit: 3, sold: 0, left: 1 });
+    const page = await app.request(`/api/v1/public/pages/${token}`);
+    expect(((await page.json()) as { offers: unknown[] }).offers).toMatchObject([{ id, left: 1 }]);
   });
 
   it("limit how many purchases one address starts, with the page's headers on the 429", async () => {

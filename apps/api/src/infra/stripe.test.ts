@@ -1872,4 +1872,41 @@ describe("StripePayments' offers (#38)", () => {
       'payment_intent_data[metadata][troupe_income_kind]': 'sale',
     });
   });
+
+  it('sells several of the price on its one line when the buyer buys several (#147)', async () => {
+    const { payments, calls } = stripeRecording({
+      'POST /v1/checkout/sessions': {
+        body: {
+          id: 'cs_test_seats',
+          object: 'checkout.session',
+          url: 'https://checkout.stripe.com/c/pay/cs_test_seats',
+          expires_at: AT.getTime() / 1_000 + 3_600,
+        },
+      },
+    });
+
+    await payments.createPaymentCheckout({
+      customerId: null,
+      amountCents: 4_900,
+      currency: 'cad',
+      description: 'A seat at the table, from Six Kitchens, One Night',
+      priceId: 'price_1Seat',
+      quantity: 3,
+      successUrl: 'https://app.example.com/p/token?bought=s1',
+      cancelUrl: 'https://app.example.com/p/token',
+      expiresAt: seconds(3_600),
+      metadata: { ...metadata, troupe_purchase_id: 'p1' },
+      paymentMetadata: { troupe_income_kind: 'sale' },
+      idempotencyKey: 'purchase:p1:checkout',
+    });
+
+    const form = Object.fromEntries(calls[0]?.form ?? []);
+    expect(Object.keys(form).filter((key) => key.startsWith('line_items[1]'))).toEqual([]);
+    expect(form).toMatchObject({
+      'line_items[0][quantity]': '3',
+      'line_items[0][price]': 'price_1Seat',
+      'metadata[troupe_purchase_id]': 'p1',
+    });
+    expect(calls[0]?.headers.get('Idempotency-Key')).toBe('purchase:p1:checkout');
+  });
 });

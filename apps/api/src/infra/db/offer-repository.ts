@@ -4,6 +4,12 @@ import type { OfferRepository } from '../../repositories/offers.js';
 import { offers } from './schema/offers.js';
 import type { PostgresUnitOfWork } from './unit-of-work.js';
 
+type OfferRow = typeof offers.$inferSelect;
+
+function toOffer({ saleLimit, ...row }: OfferRow): Offer {
+  return { ...row, limit: saleLimit };
+}
+
 /** Offers in Postgres. */
 export class PostgresOfferRepository implements OfferRepository {
   readonly #uow: PostgresUnitOfWork;
@@ -15,20 +21,24 @@ export class PostgresOfferRepository implements OfferRepository {
   async get(offerId: string, options: { forUpdate?: boolean } = {}): Promise<Offer | null> {
     const query = this.#uow.executor().select().from(offers).where(eq(offers.id, offerId));
     const [row] = options.forUpdate === true ? await query.for('update') : await query;
-    return row ?? null;
+    return row === undefined ? null : toOffer(row);
   }
 
   async list(projectId: string): Promise<Offer[]> {
-    return this.#uow
+    const rows = await this.#uow
       .executor()
       .select()
       .from(offers)
       .where(eq(offers.projectId, projectId))
       .orderBy(asc(offers.createdAt), asc(offers.id));
+    return rows.map(toOffer);
   }
 
-  async insert(offer: Offer): Promise<void> {
-    await this.#uow.transaction('OfferRepository.insert').insert(offers).values(offer);
+  async insert({ limit, ...offer }: Offer): Promise<void> {
+    await this.#uow
+      .transaction('OfferRepository.insert')
+      .insert(offers)
+      .values({ ...offer, saleLimit: limit });
   }
 
   async update(offer: Offer): Promise<void> {
@@ -42,6 +52,7 @@ export class PostgresOfferRepository implements OfferRepository {
         priceCents: offer.priceCents,
         thankYouUrl: offer.thankYouUrl,
         sourceKey: offer.sourceKey,
+        saleLimit: offer.limit,
         currency: offer.currency,
         activatedAt: offer.activatedAt,
         archivedAt: offer.archivedAt,

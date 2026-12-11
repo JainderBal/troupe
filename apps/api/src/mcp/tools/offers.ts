@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import type { Offer } from '../../domain/offers.js';
+import type { OfferView } from '../../domain/offers.js';
 import { type AgentTool, defineTool, type McpServices } from '../registry.js';
 import { untrusted } from '../untrusted.js';
 
 /** An offer as the tool shows it. What the owners wrote, the landing link too, comes marked. */
-function offerSummary(offer: Offer) {
+function offerSummary(offer: OfferView) {
   return {
     id: offer.id,
     status: offer.status,
@@ -12,6 +12,9 @@ function offerSummary(offer: Offer) {
     description: untrusted(offer.description),
     priceCents: offer.priceCents,
     currency: offer.currency,
+    limit: offer.limit,
+    sold: offer.sold,
+    left: offer.left,
     sourceKey: offer.sourceKey,
     thankYouUrl: untrusted(offer.thankYouUrl),
     activatedAt: offer.activatedAt?.toISOString() ?? null,
@@ -28,7 +31,8 @@ export function offerTools({ offers }: McpServices): AgentTool[] {
       title: 'List what the project sells',
       description:
         'Lists what the project sells from its page, such as tickets, merch or the finished ' +
-        'thing, oldest first: each offer with its title, description and price in cents. ' +
+        'thing, oldest first: each offer with its title, description, price in cents, and how ' +
+        'many sold and are left of its limit (null without one). ' +
         'A draft is not on sale yet, an active offer is on the page for anyone with its link, ' +
         'and an archived one was taken off it. Buyers pay on the page, and each sale counts for ' +
         'the member whose link brought them, so to help your person sell, read their link with ' +
