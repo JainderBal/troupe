@@ -23,8 +23,8 @@ import { waitingTools } from './waiting.js';
 export function agentTools(services: McpServices): readonly AgentTool[] {
   const tools = [
     ...accountTools(services),
-    ...waitingTools(services),
     ...projectTools(services),
+    ...waitingTools(services),
     ...roleTools(services),
     ...applicationTools(services),
     ...kitTools(services),

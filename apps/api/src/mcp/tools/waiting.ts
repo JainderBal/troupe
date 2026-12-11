@@ -87,7 +87,7 @@ export function waitingTools({ notifications, chat, tasks }: McpServices): Agent
             at: n.createdAt.toISOString(),
           };
           if (n.type === 'mentioned') {
-            let words: string | null = null;
+            let words: string | null;
             try {
               const { message } = await chat.message(
                 actor,

@@ -99,6 +99,8 @@ const REACHED: readonly string[] = [
   'BriefService.latest',
   'CampaignService.get',
   'ChatService.channels',
+  // One message that mentioned the person, for what's waiting (#188).
+  'ChatService.message',
   'ChatService.messages',
   'ChatService.post',
   'CheckService.findings',
@@ -117,6 +119,8 @@ const REACHED: readonly string[] = [
   'SettleUpService.list',
   'NoteService.add',
   'NoteService.list',
+  // What waits for the person (#188): read only, it marks nothing read.
+  'NotificationService.waiting',
   'ProfileService.creator',
   'ProfileService.me',
   'ProjectContextService.context',
@@ -128,6 +132,7 @@ const REACHED: readonly string[] = [
   'SubmissionService.list',
   // Tasks proposed from chat (#29), which people accept or reject.
   'TaskProposalService.propose',
+  'TaskService.get',
   'TaskService.listMine',
 ];
 

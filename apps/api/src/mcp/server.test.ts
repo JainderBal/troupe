@@ -30,6 +30,7 @@ describe.each(ERAS)('the MCP endpoint, %s era', (era) => {
       'whoami',
       'list_projects',
       'get_project_context',
+      'whats_waiting',
       'list_roles',
       'list_applications',
       'get_application',
@@ -66,6 +67,7 @@ describe.each(ERAS)('the MCP endpoint, %s era', (era) => {
     ]);
     const reads = [
       'whoami',
+      'whats_waiting',
       'list_projects',
       'get_project_context',
       'list_roles',
