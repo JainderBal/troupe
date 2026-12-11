@@ -7305,7 +7305,7 @@
           "deliverables"
         ]
       },
-      "TaskProposalPage": {
+      "TaskProposalsMade": {
         "type": "object",
         "properties": {
           "items": {
@@ -7313,17 +7313,10 @@
             "items": {
               "$ref": "#/components/schemas/TaskProposalListing"
             }
-          },
-          "nextCursor": {
-            "type": [
-              "string",
-              "null"
-            ]
           }
         },
         "required": [
-          "items",
-          "nextCursor"
+          "items"
         ]
       },
       "TaskProposalListing": {
@@ -7476,6 +7469,98 @@
           "taskId",
           "rejectReason",
           "version"
+        ]
+      },
+      "TaskProposalsRequest": {
+        "type": "object",
+        "properties": {
+          "proposals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NewTaskProposal"
+            },
+            "minItems": 1,
+            "maxItems": 10
+          }
+        },
+        "required": [
+          "proposals"
+        ],
+        "additionalProperties": false
+      },
+      "NewTaskProposal": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Up to 200 characters, on one line.",
+            "example": "Cut the trailer"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Markdown, up to 20000 characters; null removes it."
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "work",
+              "ops"
+            ]
+          },
+          "suggestedAssigneeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who should do it: a member of the project (422 `task_proposal_invalid`)."
+          },
+          "dueDate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "example": "2026-04-30",
+            "description": "In the project's time zone."
+          },
+          "sourceMessageIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 20,
+            "description": "The messages it comes from, in the project's channel or a task's thread, such as the one someone picked \"Make a task from this\" on. A lane's are private, so they cannot be named."
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "TaskProposalPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TaskProposalListing"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
         ]
       },
       "AcceptedTaskProposal": {
@@ -28583,12 +28668,122 @@
       }
     },
     "/api/v1/projects/{projectId}/task-proposals": {
+      "post": {
+        "tags": [
+          "Task proposals"
+        ],
+        "summary": "Propose tasks",
+        "description": "Suggests up to 10 tasks at once, all or none, such as from the group chat: they wait there for a member to accept them onto the board or reject them. Any member proposes, and so does their Claude Code (`propose_tasks`). Each comes back with the open tasks of the same title it may repeat. A member joining the project cannot yet (403).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "projectId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskProposalsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The proposals, pending.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskProposalsMade"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request does not match the API contract.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in, or the session is not valid.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Signed in, but not allowed to do this.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found, or not visible to the caller.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "An upstream service failed.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
       "get": {
         "tags": [
           "Task proposals"
         ],
         "summary": "A project's task proposals",
-        "description": "Tasks members' own Claude Code proposed, usually from the chat, newest first. Pending ones wait for a member to accept or reject them, and come with the open tasks they may repeat.",
+        "description": "Tasks members or their own Claude Code proposed, usually from the chat, newest first. Pending ones wait for a member to accept or reject them, and come with the open tasks they may repeat.",
         "parameters": [
           {
             "schema": {

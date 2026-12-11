@@ -7,6 +7,7 @@ import { when } from '../../ui/format';
 import { Icon } from '../../ui/icon';
 import { Prose } from '../../ui/prose';
 import { sayError } from '../../ui/say';
+import { ProposeTaskCard, type TaskSeed, titleFrom } from './proposals';
 
 /** A channel's messages, oldest first, with a composer. Posts by someone's Claude Code say so. */
 export function Feed(props: {
@@ -16,10 +17,13 @@ export function Feed(props: {
   readonly empty: string;
   /** Shown after the messages, above the composer: the group chat's proposed tasks. */
   readonly after?: ReactNode;
+  /** The group chat: `/task`, and "Make a task from this" on each message, propose tasks. */
+  readonly proposeTasks?: boolean;
 }) {
   const { projectId, channelId } = props;
   const messages = useMessages(projectId, channelId);
   const [text, setText] = useState('');
+  const [seed, setSeed] = useState<TaskSeed | null>(null);
   const end = useRef<HTMLDivElement>(null);
   const post = useApiMutation(
     (client, body: string) =>
@@ -37,11 +41,17 @@ export function Feed(props: {
 
   useEffect(() => {
     end.current?.scrollIntoView({ block: 'end' });
-  }, [items.length]);
+  }, [items.length, seed]);
 
+  const command = props.proposeTasks ? /^\/task\b\s*/i.exec(text) : null;
   const send = () => {
     const body = text.trim();
     if (!body || !channelId) return;
+    if (command) {
+      setSeed({ title: text.slice(command[0].length).trim() });
+      setText('');
+      return;
+    }
     post.mutate(body, { onSuccess: () => setText('') });
   };
 
@@ -77,11 +87,36 @@ export function Feed(props: {
                   </div>
                   <Prose className="msg-t ws-msg" text={m.body ?? ''} />
                 </div>
+                {props.proposeTasks && m.body && (
+                  <button
+                    className="ibtn ws-maketask"
+                    type="button"
+                    title="Make a task from this"
+                    aria-label="Make a task from this"
+                    onClick={() =>
+                      setSeed({
+                        title: titleFrom(m.body ?? ''),
+                        description: m.body ?? undefined,
+                        sourceMessageIds: [m.id],
+                      })
+                    }
+                  >
+                    <Icon name="list-checks" />
+                  </button>
+                )}
               </div>
             );
           })}
           {messages.isSuccess && items.length === 0 && <div className="empty">{props.empty}</div>}
           {props.after}
+          {seed && (
+            <ProposeTaskCard
+              key={JSON.stringify(seed)}
+              projectId={projectId}
+              seed={seed}
+              done={() => setSeed(null)}
+            />
+          )}
           <div ref={end} />
         </div>
       </div>
@@ -105,6 +140,20 @@ export function Feed(props: {
             }
           }}
         />
+        {props.proposeTasks && text.startsWith('/') && (
+          <div className="ws-slash" role="note">
+            {command ? (
+              <>
+                <b>/task</b> Press Enter to propose “{text.slice(command[0].length).trim() || '…'}”
+                as a task. You’ll pick who and when.
+              </>
+            ) : (
+              <>
+                <b>/task</b> what needs doing, like <code>/task @jay cut the trailer</code>
+              </>
+            )}
+          </div>
+        )}
         <div className="comp-row">
           {post.isError && (
             <span className="help ws-err">
@@ -118,8 +167,8 @@ export function Feed(props: {
           <button
             className="send"
             type="submit"
-            aria-label="Send"
             disabled={!text.trim() || post.isPending}
+            aria-label={command ? 'Propose a task' : 'Send'}
           >
             <Icon name="arrow-up" />
           </button>

@@ -17,6 +17,7 @@ import type { MoneyService } from '../services/money.js';
 import type { OfferService } from '../services/offers.js';
 import type { SettleUpService } from '../services/settle-ups.js';
 import type { NoteService } from '../services/notes.js';
+import type { NotificationService } from '../services/notifications.js';
 import type { ProfileService } from '../services/profiles.js';
 import type { ProjectContextService } from '../services/project-context.js';
 import type { ProjectService } from '../services/projects.js';
@@ -44,6 +45,8 @@ export interface McpServices {
   /** The money page (#41): read only. */
   readonly money: MoneyService;
   readonly notes: NoteService;
+  /** What waits for the person (#188): read only, and it marks nothing read. */
+  readonly notifications: NotificationService;
   /** What a project sells from its page (#38, #144): read only. */
   readonly offers: OfferService;
   /** What receivers of settled-up sources declared (#100): read only. */

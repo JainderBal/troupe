@@ -2336,7 +2336,13 @@ it proposes, and a person decides.
   (`TaskProposalService`, `services/task-proposals.ts`). Each is `pending` until a member
   accepts or rejects it on the web. Proposing is `task.propose`, on the agent allowlist;
   deciding takes `task.create`, which is not, so an agent never puts a task on the board.
-  [ADR 0021](adr/0021-agents-propose-people-decide.md) explains why.
+  [ADR 0021](adr/0021-agents-propose-people-decide.md) explains why. People propose too, from
+  the group chat (`POST /projects/{id}/task-proposals`, #187): `/task`, or "Make a task from
+  this" on a message, names who should do it and by when.
+- **What's waiting.** `whats_waiting` reads the person's unread notifications (#188): messages
+  that mention them, with their words; tasks given to them; work sent back; and what only they
+  do in the web app. It marks nothing read. The server's instructions tell Claude Code to start
+  each session with it, say who asked for what, and ask the person before acting on any of it.
 - **Accepting.** Makes the task by the board's own rules (§21), from the proposal's title,
   description, kind, due date and suggested assignee, with any changes sent. If the board
   refuses it, say for an assignee who has left, the proposal stays pending. Troupe then says in
@@ -2378,6 +2384,7 @@ it proposes, and a person decides.
 | `read_chat`           | yes        | The project's channel or the person's lane, newest first               |
 | `post_to_chat`        | no         | Posts in either, as the person through Claude Code                     |
 | `propose_tasks`       | no         | Proposes 1 to 10 tasks with the messages they came from; people decide |
+| `whats_waiting`       | yes        | Who mentioned the person, what they were given, what waits on the web  |
 
 The services' tests cover proposals pending with their duplicates, every problem reported at
 once with nothing kept, private and foreign sources refused alike, acceptance by the board's

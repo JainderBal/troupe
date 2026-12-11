@@ -680,3 +680,54 @@ code {
 .ws-answered > div {
   flex: 1;
 }
+
+/* Proposing a task from the group chat: /task, or the button on a message */
+.msg {
+  position: relative;
+}
+.ws-maketask {
+  position: absolute;
+  top: 0;
+  right: 0;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.msg:hover .ws-maketask,
+.ws-maketask:focus-visible {
+  opacity: 1;
+}
+.ws-propose {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--solid, #fff);
+}
+.ws-propose-h {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 14px;
+}
+.ws-propose-h span {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.ws-propose-f {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.ws-slash {
+  padding: 6px 10px 0;
+  font-size: 13px;
+  color: var(--ink-3);
+}
+.ws-slash b {
+  color: var(--ink);
+  margin-right: 6px;
+}

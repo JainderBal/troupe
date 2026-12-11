@@ -2178,6 +2178,7 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
       kits,
       money,
       notes,
+      notifications,
       offers,
       profiles,
       projectContext,

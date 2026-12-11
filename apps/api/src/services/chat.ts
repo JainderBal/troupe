@@ -212,6 +212,26 @@ export class ChatService {
   }
 
   /**
+   * One message of a channel the actor sees, such as one that mentioned them. A deleted one comes
+   * back deleted, without its words.
+   *
+   * @throws NotFound `channel_not_found`, `message_not_found`
+   */
+  async message(
+    actor: Actor,
+    projectId: string,
+    channelId: string,
+    messageId: string,
+  ): Promise<MessageView> {
+    const { authz, chat } = this.#deps;
+    await authz.require(actor, projectId, 'workspace.read');
+    const channel = await this.#channel(actor, projectId, channelId);
+    const message = await chat.getMessage(channel.id, messageId);
+    if (message === null) throw messageNotFound();
+    return this.#view(message);
+  }
+
+  /**
    * Posts a message in a channel the actor sees. It mentions the members it names by handle who
    * see the channel too; other handles stay plain text. It may carry ready files and links of the
    * project, with or without words.

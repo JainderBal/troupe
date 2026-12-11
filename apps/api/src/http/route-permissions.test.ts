@@ -257,6 +257,10 @@ const EXPECTATIONS: Readonly<Record<string, Expectation>> = {
   },
   'DELETE /api/v1/projects/{projectId}/tasks/{taskId}/checklist/{itemId}': { access: 'member' },
   'GET /api/v1/projects/{projectId}/task-proposals': { access: 'member' },
+  'POST /api/v1/projects/{projectId}/task-proposals': {
+    access: 'member',
+    body: () => ({ proposals: [{ title: 'Matrix proposal' }] }),
+  },
   'POST /api/v1/projects/{projectId}/task-proposals/{proposalId}/accept': { access: 'member' },
   'POST /api/v1/projects/{projectId}/task-proposals/{proposalId}/reject': { access: 'member' },
   'GET /api/v1/projects/{projectId}/tasks/{taskId}/notes': { access: 'member' },
