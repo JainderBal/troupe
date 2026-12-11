@@ -165,9 +165,8 @@ export const POLICY = {
   'payout.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'payout.propose': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   'payout.respond': { owner: 'yes', member: 'yes', joining: 'no', kind: 'ledger' },
-  // Offers (#38): everyone who works in the project reads them; owners write them, put them on
-  // sale once the project is done, and take them off the page. Agents read them, and never change
-  // one.
+  // Offers (#38, #144): everyone who works in the project reads them; owners write them, put them
+  // on sale while the page is open, and take them off it. Agents read them, and never change one.
   'offer.read': { owner: 'yes', member: 'yes', joining: 'no', kind: 'read' },
   'offer.edit': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },
   'offer.activate': { owner: 'yes', member: 'no', joining: 'no', kind: 'ledger' },

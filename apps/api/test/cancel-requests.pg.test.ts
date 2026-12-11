@@ -22,6 +22,7 @@ import { PostgresTermsRepository } from '../src/infra/db/terms-repository.js';
 import { PostgresUnitOfWork } from '../src/infra/db/unit-of-work.js';
 import { PostgresUserRepository } from '../src/infra/db/user-repository.js';
 import { MemoryJobQueue } from '../src/infra/memory-job-queue.js';
+import { refundSalesJob } from '../src/jobs/offers.js';
 import { UuidV7Generator } from '../src/infra/uuid-v7.js';
 import { Authz } from '../src/services/authz.js';
 import { CancelRequestLapser } from '../src/services/cancel-request-lapser.js';
@@ -108,6 +109,7 @@ async function asked() {
       events,
       clock,
     }),
+    jobs: new MemoryJobQueue({ clock, ids, logger: silentLogger, queues: [refundSalesJob] }),
     warnings: new PostgresShipByWarningRepository(unitOfWork),
     proposals: new ProposalCanceller({
       terms: new PostgresTermsRepository(unitOfWork),

@@ -33,6 +33,7 @@ import type { StoredStripeEvent } from '../repositories/stripe-events.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
+import { REFUND_SALES_QUEUE } from './offers.js';
 import type { StripeEventHandler } from './stripe-events.js';
 
 /** The job that reads a payment's fee once Stripe has settled it. */
@@ -330,6 +331,14 @@ export class LedgerService {
         LEDGER_FEE_QUEUE,
         { chargeId: charge.id },
         { key: `ledger-fee:${charge.id}`, startAfter: new Date(now.getTime() + FEE_FIRST_LOOK_MS) },
+      );
+    }
+    if (isNew && next.kind === 'sale' && project.status === 'cancelled') {
+      // A Checkout opened before the project was cancelled was paid after: it goes back too (#144).
+      await jobs.enqueue(
+        REFUND_SALES_QUEUE,
+        { projectId: next.projectId },
+        { key: `sales-refund:${next.projectId}:${next.id}` },
       );
     }
     // Troupe records it on behalf of the project's organizer.

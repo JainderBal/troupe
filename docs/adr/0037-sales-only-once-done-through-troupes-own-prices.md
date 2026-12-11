@@ -2,6 +2,9 @@
 
 - Status: accepted
 - Issue: #38
+- Amended by: [0044](0044-selling-any-time-the-page-is-open-refunded-on-cancel.md), which puts
+  offers on sale any time the page is open, holds the terms while they are, and refunds a
+  cancelled project's sales (#144)
 
 ## Context
 

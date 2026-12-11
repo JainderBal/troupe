@@ -1,18 +1,18 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Forbidden, InvalidState, NotFound, PreconditionFailed } from '../domain/errors.js';
-import { paymentMetadata } from '../domain/ledger.js';
+import { type Income, paymentMetadata } from '../domain/ledger.js';
 import { MAX_OFFERS, type Offer, type OfferInput } from '../domain/offers.js';
 import type { Project } from '../domain/projects.js';
 import type { Actor } from '../domain/users.js';
 import { registerJobs } from '../jobs/definition.js';
-import { syncOfferJob } from '../jobs/offers.js';
+import { refundSalesJob, syncOfferJob } from '../jobs/offers.js';
 import type { OutboxEvent } from '../repositories/outbox.js';
 import { checkoutIdOf, pageTokenOf } from '../testing/campaigns.js';
 import { FixedClock } from '../testing/fixed-clock.js';
 import { createMemoryIdentity, type MemoryIdentity, signedInAs } from '../testing/identity.js';
 import { stubJobServices } from '../testing/jobs.js';
 import { MemoryLogger } from '../testing/memory-logger.js';
-import { FakePayments } from '../testing/payments.js';
+import { cardFee, FakePayments } from '../testing/payments.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { TEST_WEB_ORIGIN } from '../testing/web-origin.js';
@@ -60,7 +60,12 @@ describe('OfferService', () => {
     graceCode = (await memory.membershipRepository.get(project.id, grace.userId))!.refCode;
     await registerJobs(
       memory.offerJobs,
-      [syncOfferJob],
+      [syncOfferJob, refundSalesJob],
+      stubJobServices({ offers: memory.offers }),
+    );
+    await registerJobs(
+      memory.ledgerJobs,
+      [refundSalesJob],
       stubJobServices({ offers: memory.offers }),
     );
     stripe.calls.length = 0;
@@ -105,9 +110,8 @@ describe('OfferService', () => {
     return memory.offers.create(ada, project.id, input);
   }
 
-  /** Ada writes the course and puts it on sale in the done project; the job makes it in Stripe. */
+  /** Ada writes the course and puts it on sale while the project is under way; the job makes it in Stripe. */
   async function onSale(input: OfferInput = COURSE): Promise<Offer> {
-    if ((await memory.projectRepository.get(project.id))?.status !== 'done') await complete();
     const written = await draft(input);
     await memory.offers.activate(ada, project.id, written.id, written.version);
     expect(await memory.offerJobs.drain()).toMatchObject({ completed: 1, failed: 0 });
@@ -243,16 +247,70 @@ describe('OfferService', () => {
   });
 
   describe('going on sale', () => {
-    it('waits for the project to be done', async () => {
+    it('goes on sale while the project is under way, as an owner only (#144)', async () => {
       const offer = await draft();
-      const early = memory.offers.activate(ada, project.id, offer.id, offer.version);
-      await expect(early).rejects.toBeInstanceOf(InvalidState);
-      await expect(early).rejects.toMatchObject({ code: 'project_not_done' });
       for (const actor of [grace, agent(ada)]) {
         await expect(
           memory.offers.activate(actor, project.id, offer.id, offer.version),
         ).rejects.toBeInstanceOf(Forbidden);
       }
+      expect((await memory.projectRepository.get(project.id))?.status).toBe('active');
+      const active = await memory.offers.activate(ada, project.id, offer.id, offer.version);
+      expect(active).toMatchObject({ status: 'active', sourceKey: salesKey, currency: 'usd' });
+    });
+
+    it('waits for an open terms proposal that would drop its source to be settled', async () => {
+      const offer = await draft();
+      await memory.terms.propose(ada, project.id, {
+        deliverables: [],
+        split: [
+          { userId: ada.userId, bps: 5_000 },
+          { userId: grace.userId, bps: 5_000 },
+        ],
+        sources: [{ label: 'Course sales, kept', kind: 'kept' }],
+      });
+      await expect(
+        memory.offers.activate(ada, project.id, offer.id, offer.version),
+      ).rejects.toMatchObject({ code: 'open_terms_conflict' });
+    });
+
+    it('holds later terms to its currency and source while it is on sale', async () => {
+      const offer = await onSale();
+      const split = [
+        { userId: ada.userId, bps: 5_000 },
+        { userId: grace.userId, bps: 5_000 },
+      ];
+      const agreed = (await memory.agreementRepository.current(project.id))!;
+      const kept = agreed.sources.map(({ key, label, kind, receiverId }) => ({
+        key,
+        label,
+        kind,
+        receiverId,
+      }));
+      const inEuros = { deliverables: [], split, sources: kept, currency: 'eur' };
+      const basedOnVersion = agreed.proposalVersion;
+      await expect(
+        memory.terms.propose(ada, project.id, { ...inEuros, basedOnVersion }),
+      ).rejects.toMatchObject({
+        code: 'terms_invalid',
+        fieldErrors: [expect.objectContaining({ path: 'currency', code: 'currency_locked' })],
+      });
+      await expect(
+        memory.terms.propose(ada, project.id, {
+          deliverables: [],
+          split,
+          sources: [{ label: 'Course sales, kept', kind: 'kept' }],
+        }),
+      ).rejects.toMatchObject({
+        code: 'terms_invalid',
+        fieldErrors: [expect.objectContaining({ path: 'sources', code: 'source_locked' })],
+      });
+
+      // Off the page, the terms are free to move again.
+      await memory.offers.archive(ada, project.id, offer.id, offer.version);
+      await expect(
+        memory.terms.propose(ada, project.id, { ...inEuros, basedOnVersion }),
+      ).resolves.toMatchObject({ currency: 'eur' });
     });
 
     it("goes on sale under the terms' source in their currency, and makes its product and price in Stripe once", async () => {
@@ -582,6 +640,111 @@ describe('OfferService', () => {
           currency: 'usd',
         },
       ]);
+    });
+  });
+
+  describe('giving sales back when the project is cancelled (#144)', () => {
+    const FEE = cardFee(COURSE.priceCents);
+
+    /** A buyer pays for `offer`, and the ledger records it: its fee settled unless `feeCents` is null. */
+    async function sale(offer: Offer, feeCents?: number | null): Promise<Income> {
+      const checkout = await buy(offer);
+      const paymentIntentId = stripe.payCheckout(
+        checkout.id,
+        feeCents === undefined ? {} : { feeCents },
+      );
+      await memory.ledger.recordPayment(paymentIntentId);
+      return (await memory.incomeRepository.byPaymentIntent(paymentIntentId))!;
+    }
+
+    /** The team cancels the project, as a cancel request does (#99), queueing the refund. */
+    async function cancel(): Promise<void> {
+      const current = (await memory.projectRepository.get(project.id))!;
+      await memory.unitOfWork.run(async () => {
+        await memory.projectRepository.update({
+          ...current,
+          status: 'cancelled',
+          cancelledAt: clock.now(),
+        });
+        await memory.offerJobs.enqueue(
+          'sales.refund',
+          { projectId: project.id },
+          { key: `sales-refund:${project.id}` },
+        );
+      });
+    }
+
+    async function refunded(income: Income): Promise<number> {
+      return (await stripe.retrieveCharge(income.chargeId))!.refundedCents;
+    }
+
+    it("gives every sale back, less Stripe's fee, and only once the project is cancelled", async () => {
+      const offer = await onSale();
+      const sales = [await sale(offer), await sale(offer)];
+      await memory.offers.refundSales(project.id);
+      expect(stripe.calls.filter((call) => call.startsWith('refundPayment'))).toEqual([]);
+
+      await cancel();
+      expect(await memory.offerJobs.drain()).toMatchObject({ completed: 1, failed: 0 });
+      for (const income of sales) {
+        expect(await refunded(income)).toBe(COURSE.priceCents - FEE);
+      }
+      expect(logger.entries).toContainEqual(
+        expect.objectContaining({
+          message: 'sales refunded',
+          fields: expect.objectContaining({ refunded: 2, waiting: 0 }) as unknown,
+        }),
+      );
+
+      // Given back once, however often it runs.
+      await memory.offers.refundSales(project.id);
+      for (const income of sales) {
+        expect((await stripe.retrieveCharge(income.chargeId))!.refunds).toHaveLength(1);
+      }
+    });
+
+    it("waits for the ledger to record a sale's fee, and gives the rest back meanwhile", async () => {
+      const offer = await onSale();
+      const settled = await sale(offer);
+      const pending = await sale(offer, null);
+      await cancel();
+      await expect(memory.offers.refundSales(project.id)).rejects.toThrow(/wait for the ledger/);
+      expect(await refunded(settled)).toBe(COURSE.priceCents - FEE);
+      expect(await refunded(pending)).toBe(0);
+
+      stripe.settle(pending.chargeId, FEE);
+      await memory.ledger.syncCharge(pending.chargeId);
+      await memory.offers.refundSales(project.id);
+      expect(await refunded(pending)).toBe(COURSE.priceCents - FEE);
+      expect((await stripe.retrieveCharge(settled.chargeId))!.refunds).toHaveLength(1);
+    });
+
+    it('leaves a disputed payment to the bank', async () => {
+      const disputed = await sale(await onSale());
+      stripe.dispute(disputed.chargeId);
+      await memory.ledger.syncCharge(disputed.chargeId);
+      await cancel();
+      await memory.offers.refundSales(project.id);
+      expect(await refunded(disputed)).toBe(0);
+      expect(logger.entries).toContainEqual(
+        expect.objectContaining({
+          level: 'warn',
+          message: 'sale not refunded: its payment is disputed',
+        }),
+      );
+    });
+
+    it('gives back a sale paid after the project was cancelled, through a Checkout opened before', async () => {
+      const offer = await onSale();
+      const checkout = await buy(offer);
+      await cancel();
+      await memory.offerJobs.drain();
+
+      const paymentIntentId = stripe.payCheckout(checkout.id);
+      await memory.ledger.recordPayment(paymentIntentId);
+      expect(await memory.ledgerJobs.drain()).toMatchObject({ completed: 1, failed: 0 });
+      const income = (await memory.incomeRepository.byPaymentIntent(paymentIntentId))!;
+      expect(await refunded(income)).toBe(COURSE.priceCents - FEE);
     });
   });
 });

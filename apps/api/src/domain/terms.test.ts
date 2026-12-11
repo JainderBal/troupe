@@ -15,6 +15,8 @@ import {
   MAX_SOURCES,
   parseTerms,
   PROPOSAL_STATUSES,
+  type SalesLock,
+  salesLockBreaks,
   type SourceInput,
   type SplitLineInput,
   startingTerms,
@@ -420,6 +422,54 @@ describe('the lock a launched campaign puts on the terms', () => {
       );
     expect(terms('2026-04-20').releaseDate).toBe('2026-04-20');
     expect(problems(() => terms(null))).toEqual([['releaseDate', 'release_date_locked']]);
+  });
+});
+
+describe('the lock the offers on sale put on the terms (#144)', () => {
+  const sales = { key: 'sales', label: 'Ticket sales', kind: 'through_troupe' as const };
+  const tickets = { key: 'tickets', label: 'Door tickets', kind: 'through_troupe' as const };
+  const salesLock: SalesLock = { currency: 'usd', sourceKeys: ['sales', 'tickets'] };
+  const knownSourceKeys = new Set(['backing', 'sales', 'tickets']);
+  const held = (overrides: Partial<TermsInput>, lock: SalesLock | null = salesLock) =>
+    parseTerms(
+      input({ currency: 'usd', sources: [sales, tickets], ...overrides }),
+      rules({ knownSourceKeys, salesLock: lock }),
+    );
+
+  it('keeps terms in its currency that keep every source on sale paid through Troupe', () => {
+    expect(held({}).sources.map(({ key }) => key)).toEqual(['sales', 'tickets']);
+    expect(salesLockBreaks({ currency: 'usd', sources: held({}).sources }, salesLock)).toEqual([]);
+  });
+
+  it('refuses another currency, and dropping a source on sale or paying it another way', () => {
+    expect(problems(() => held({ currency: 'eur' }))).toEqual([['currency', 'currency_locked']]);
+    expect(problems(() => held({ sources: [sales] }))).toEqual([['sources', 'source_locked']]);
+    expect(problems(() => held({ sources: [sales, { ...tickets, kind: 'kept' }] }))).toEqual([
+      ['sources', 'source_locked'],
+    ]);
+  });
+
+  it('says one thing of a field a campaign and an offer both hold', () => {
+    const backing = { key: 'backing', label: 'Backing', kind: 'through_troupe' as const };
+    const both = rules({
+      knownSourceKeys,
+      lock: { currency: 'usd', sourceKey: 'backing', releaseDate: false },
+      salesLock: { currency: 'usd', sourceKeys: ['sales'] },
+    });
+    const terms = (overrides: Partial<TermsInput>) =>
+      parseTerms(input({ currency: 'usd', sources: [backing, sales], ...overrides }), both);
+    expect(problems(() => terms({ currency: 'eur' }))).toEqual([['currency', 'currency_locked']]);
+    expect(problems(() => terms({ sources: [] }))).toEqual([['sources', 'source_locked']]);
+  });
+
+  it("says nothing of the lock's currency for one Troupe doesn't take", () => {
+    expect(problems(() => held({ currency: 'jpy' }))).toEqual([
+      ['currency', 'unsupported_currency'],
+    ]);
+  });
+
+  it('holds nothing with nothing on sale', () => {
+    expect(held({ currency: 'eur', sources: [] }, null).currency).toBe('eur');
   });
 });
 

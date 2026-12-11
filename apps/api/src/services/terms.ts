@@ -20,11 +20,13 @@ import {
 } from '../domain/terms.js';
 import { campaignLock } from '../domain/campaigns.js';
 import type { EventActor } from '../domain/events.js';
+import { salesLock } from '../domain/offers.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
 import type { CampaignRepository } from '../repositories/campaigns.js';
+import type { OfferRepository } from '../repositories/offers.js';
 import type { MembershipRepository } from '../repositories/projects.js';
 import type { RoleRepository } from '../repositories/roles.js';
 import type { TermsRepository } from '../repositories/terms.js';
@@ -45,6 +47,8 @@ export interface TermsServiceDeps {
   readonly agreements: AgreementRecorder;
   /** A launched campaign holds new terms to its currency and its source (#97). */
   readonly campaigns: CampaignRepository;
+  /** So do the offers on sale, to theirs (#144). */
+  readonly offers: Pick<OfferRepository, 'list'>;
   readonly ids: IdGenerator;
   readonly clock: Clock;
   readonly logger: Logger;
@@ -124,6 +128,7 @@ export class TermsService {
         newKey: () => ids.next(),
         defaultConceptOwnerId: conceptOwner(project.createdBy, memberIds, actor.userId),
         lock: campaignLock(await this.#deps.campaigns.byProject(projectId)),
+        salesLock: salesLock(await this.#deps.offers.list(projectId)),
       });
 
       const now = clock.now();

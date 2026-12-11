@@ -44,7 +44,7 @@ export interface McpServices {
   /** The money page (#41): read only. */
   readonly money: MoneyService;
   readonly notes: NoteService;
-  /** What a done project sells (#38): read only. */
+  /** What a project sells from its page (#38, #144): read only. */
   readonly offers: OfferService;
   /** What receivers of settled-up sources declared (#100): read only. */
   readonly settleUps: SettleUpService;

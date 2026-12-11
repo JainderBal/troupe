@@ -3489,7 +3489,7 @@
           "updatedAt",
           "version"
         ],
-        "description": "Something a done project sells from its page (#38). Each sale is income of its source, credited to the member whose link brought the buyer, and split at the next payout. Buyers' details stay with the income, for owners."
+        "description": "Something a project sells from its page (#38, #144): a ticket, a product, the finished thing. Each sale is income of its source, credited to the member whose link brought the buyer, and split at the next payout. If the project is cancelled, every sale is given back, less Stripe's fee. Buyers' details stay with the income, for owners."
       },
       "NewOffer": {
         "type": "object",
@@ -19526,7 +19526,7 @@
           "Terms"
         ],
         "summary": "Propose terms, or counter the open proposal",
-        "description": "Creates the next version, which the proposer accepts at once. One proposal is open at a time: to counter it, name it in `basedOnVersion`; it is then superseded. Web app only.",
+        "description": "Creates the next version, which the proposer accepts at once. One proposal is open at a time: to counter it, name it in `basedOnVersion`; it is then superseded. Web app only. What people already paid for holds the terms: once a campaign launches, they keep its currency, sources and release date, and while an offer is on sale, its currency and its source paid through Troupe (#144). Terms that change one fail with 422 `terms_invalid`, its field errors `currency_locked`, `source_locked` or `release_date_locked`.",
         "parameters": [
           {
             "schema": {
@@ -21804,7 +21804,7 @@
           "Sales"
         ],
         "summary": "Put an offer on sale",
-        "description": "Owners only, in the web app, as of the version in If-Match: a draft, or an archived offer again. It takes a done project (409 `project_not_done`: what is sold is the finished thing, and backing is for what is not finished yet) whose agreement lists a source paid through Troupe (409 `sales_not_agreed`, or `sales_source_unclear` when several are and the offer names none). It takes the agreement's currency. Troupe then makes its product and price in Stripe. Without a Stripe key, 409 `stripe_off`.",
+        "description": "Owners only, in the web app, as of the version in If-Match: a draft, or an archived offer again, any time before the project is cancelled (409 `project_cancelled`). It takes an agreement that lists a source paid through Troupe (409 `sales_not_agreed`, or `sales_source_unclear` when several are and the offer names none), and the agreement's currency: an offer that sold in another one before refuses (409 `currency_changed`), and so does a terms proposal still open that would change the currency or stop paying the offer's source through Troupe (409 `open_terms_conflict`). While it is on sale, new terms keep both (422 `currency_locked` or `source_locked`). Troupe then makes its product and price in Stripe. Without a Stripe key, 409 `stripe_off`.",
         "parameters": [
           {
             "schema": {

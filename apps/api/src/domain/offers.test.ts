@@ -18,6 +18,7 @@ import {
   pageOffers,
   parseOffer,
   priceKeyOf,
+  salesLock,
   stripeProductIdOf,
 } from './offers.js';
 import type { ProjectStatus } from './projects.js';
@@ -64,11 +65,15 @@ function draft(changes: Partial<OfferInput> = {}): Offer {
   );
 }
 
-/** A done project whose agreement, in dollars, keeps each member's channels and sells a course. */
+/**
+ * A done project whose agreement, in dollars, keeps each member's channels and sells a course,
+ * with no terms proposal open.
+ */
 function done(changes: Partial<ActivationContext> = {}): ActivationContext {
   return {
     projectStatus: 'done',
     agreement: { currency: 'usd', sources: [KEPT, SALES] },
+    openTerms: null,
     at: later,
     ...changes,
   };
@@ -375,19 +380,19 @@ describe('activateOffer', () => {
     });
   });
 
-  it('waits for the project to be done, and refuses a cancelled one', () => {
-    const codes = (['forming', 'active', 'cancelled'] as const).map(
-      (projectStatus) => refusal(() => activateOffer(draft(), done({ projectStatus }))).code,
-    );
-    expect(codes).toEqual(['project_not_done', 'project_not_done', 'project_cancelled']);
+  it('goes on sale before the project is done or after, and never in a cancelled one (#144)', () => {
+    for (const projectStatus of ['forming', 'active', 'done'] as const) {
+      expect(activateOffer(draft(), done({ projectStatus })).status).toBe('active');
+    }
+    expect(refusal(() => activateOffer(draft(), done({ projectStatus: 'cancelled' })))).toEqual({
+      name: 'InvalidState',
+      code: 'project_cancelled',
+    });
   });
 
   it('puts an archived offer on sale again in the currency it first took', () => {
     const archived = archiveOffer(onSale(), later);
-    const again = activateOffer(
-      archived,
-      done({ agreement: { currency: 'eur', sources: [SALES] }, at: new Date('2026-12-12') }),
-    );
+    const again = activateOffer(archived, done({ at: new Date('2026-12-12') }));
     expect(again).toMatchObject({
       status: 'active',
       currency: 'usd',
@@ -397,10 +402,50 @@ describe('activateOffer', () => {
     });
   });
 
+  it('refuses to sell in another currency once the terms moved to one', () => {
+    const archived = archiveOffer(onSale(), later);
+    const agreement = { currency: 'eur' as const, sources: [SALES] };
+    expect(refusal(() => activateOffer(archived, done({ agreement })))).toEqual({
+      name: 'InvalidState',
+      code: 'currency_changed',
+    });
+  });
+
+  it('waits for an open proposal that would move its currency or its source to be settled', () => {
+    const conflicting = [
+      { currency: 'eur' as const, sources: [KEPT, SALES] },
+      { currency: 'usd' as const, sources: [KEPT] },
+      { currency: 'usd' as const, sources: [KEPT, { ...SALES, kind: 'kept' as const }] },
+    ];
+    for (const openTerms of conflicting) {
+      expect(refusal(() => activateOffer(draft(), done({ openTerms })))).toEqual({
+        name: 'InvalidState',
+        code: 'open_terms_conflict',
+      });
+    }
+    const keeping = { currency: 'usd' as const, sources: [SALES, TICKETS] };
+    expect(activateOffer(draft(), done({ openTerms: keeping })).status).toBe('active');
+  });
+
   it('refuses an offer on sale already', () => {
     expect(refusal(() => activateOffer(onSale(), done()))).toEqual({
       name: 'InvalidState',
       code: 'offer_on_sale',
+    });
+  });
+});
+
+describe('salesLock', () => {
+  it('holds the terms to the currency and sources of what is on sale, and to nothing else', () => {
+    expect(salesLock([])).toBeNull();
+    expect(salesLock([draft(), archiveOffer(onSale(), later)])).toBeNull();
+    const tickets = activateOffer(draft({ sourceKey: TICKETS.key }), {
+      ...done(),
+      agreement: { currency: 'usd', sources: [KEPT, SALES, TICKETS] },
+    });
+    expect(salesLock([onSale(), onSale(), tickets, draft()])).toEqual({
+      currency: 'usd',
+      sourceKeys: [SALES.key, TICKETS.key],
     });
   });
 });
@@ -519,6 +564,7 @@ describe('an offer through any changes', () => {
               offer = activateOffer(offer, {
                 projectStatus: next.projectStatus,
                 agreement: { currency: index % 2 === 0 ? 'usd' : 'eur', sources },
+                openTerms: null,
                 at,
               });
             } else if (next.kind === 'archive') {

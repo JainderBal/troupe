@@ -718,6 +718,14 @@ describe('CancelRequestService', () => {
         }),
       );
       expect(page).toBeInstanceOf(NotFound);
+      // Its sales go back to the buyers too, by a job (#144).
+      expect(memory.offerJobs.jobs).toContainEqual(
+        expect.objectContaining({
+          name: 'sales.refund',
+          payload: { projectId: project.id },
+          key: `sales-refund:${project.id}`,
+        }),
+      );
     });
 
     it('cancels the shared costs not yet released, as nothing more is made (#42)', async () => {

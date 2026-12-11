@@ -2,22 +2,28 @@ import { type FieldError, InvalidState, NotFound, Validation } from './errors.js
 import { isUuid } from './ids.js';
 import type { Currency } from './money.js';
 import { type ProjectStatus, projectEndedError } from './projects.js';
-import { DEFAULT_SOURCE_KEY, type RevenueSource, type Terms } from './terms.js';
+import {
+  DEFAULT_SOURCE_KEY,
+  type RevenueSource,
+  type SalesLock,
+  salesLockBreaks,
+  type Terms,
+} from './terms.js';
 import { cleanLine, cleanText, textLength } from './text.js';
 import { checkWebUrl } from './urls.js';
 
 /**
- * Selling the finished thing (#38). Once a project is done, its owners put what it made on sale
- * from its page: a course, a preset pack, a zine, tickets. An offer is a `draft` until an owner
- * puts it on sale (`active`), and `archived` once taken off the page, until it goes on sale
- * again. Buyers pay its price on Stripe's Checkout, and each sale is income of the source of the
- * terms the offer names (#95), credited to the member whose link brought the buyer (#52), and
- * split at the next payout (#40).
+ * Selling from the project's page (#38, #144). While the page is open, its owners put things on
+ * sale: tickets to the event, pre-orders, merch, or the finished thing once it is out. An offer
+ * is a `draft` until an owner puts it on sale (`active`), and `archived` once taken off the page,
+ * until it goes on sale again. Buyers pay its price on Stripe's Checkout, and each sale is income
+ * of the source of the terms the offer names (#95), credited to the member whose link brought
+ * the buyer (#52), and split at the next payout (#40).
  *
- * Offers go on sale only in a done project. What is sold is the finished thing, and backing (#97)
- * is how fans pay for what isn't finished yet. A done project's terms no longer change, and it is
- * never cancelled (#99), so nothing can change an offer's currency or source under it, and no
- * sale is ever owed back because its project was cancelled.
+ * Offers go on sale once the team has agreed a source paid through Troupe, before the project is
+ * done or after. While one is on sale, the terms keep its currency and its source (`salesLock`),
+ * so nothing changes under a buyer. Buyers' money, like backers' (#97), is never spent before a
+ * payout, so a project cancelled before it ships (#99) gives every sale back, less Stripe's fee.
  */
 export const OFFER_STATUSES = ['draft', 'active', 'archived'] as const;
 export type OfferStatus = (typeof OFFER_STATUSES)[number];
@@ -255,40 +261,63 @@ export function changeOffer(offer: Offer, patch: OfferPatch, context: OfferConte
 export interface ActivationContext extends OfferContext {
   /** The agreement in force; null before the team agreed terms. */
   readonly agreement: Pick<Terms, 'currency' | 'sources'> | null;
+  /** The terms proposal still open, if any, which mustn't undo what going on sale holds. */
+  readonly openTerms: Pick<Terms, 'currency' | 'sources'> | null;
 }
 
 /**
- * The offer, on sale: from a draft, or again once archived. It takes a done project whose
- * agreement lists a source paid through Troupe: the one the offer names, or the agreement's only
- * one when it names none. Its currency is the agreement's, fixed the first time.
+ * The offer, on sale: from a draft, or again once archived, before the project is done or after.
+ * It takes an agreement that lists a source paid through Troupe: the one the offer names, or the
+ * agreement's only one when it names none. Its currency is the agreement's, fixed the first time.
  *
- * @throws InvalidState `offer_on_sale`, `project_cancelled`, `project_not_done`,
- *   `sales_not_agreed` or `sales_source_unclear`
+ * @throws InvalidState `offer_on_sale`, `project_cancelled`, `sales_not_agreed`,
+ *   `sales_source_unclear`, `currency_changed` or `open_terms_conflict`
  */
 export function activateOffer(offer: Offer, context: ActivationContext): Offer {
   if (offer.status === 'active') {
     throw new InvalidState('offer_on_sale', 'The offer is on sale already.');
   }
   assertNotCancelled(context.projectStatus);
-  if (context.projectStatus !== 'done') {
+  const source = salesSource(context.agreement, offer.sourceKey);
+  // `salesSource` found a source, so there is an agreement.
+  const currency = context.agreement!.currency;
+  if (offer.currency !== null && offer.currency !== currency) {
     throw new InvalidState(
-      'project_not_done',
-      'Offers go on sale once the project is done: what is sold is the finished thing. ' +
-        'Complete the project first; backing is for what is not finished yet.',
+      'currency_changed',
+      `This offer sold in ${offer.currency.toUpperCase()}, and the terms are in ` +
+        `${currency.toUpperCase()} now. Write a new offer to sell in ${currency.toUpperCase()}.`,
     );
   }
-  const source = salesSource(context.agreement, offer.sourceKey);
+  const holds: SalesLock = { currency, sourceKeys: [source.key] };
+  if (context.openTerms !== null && salesLockBreaks(context.openTerms, holds).length > 0) {
+    throw new InvalidState(
+      'open_terms_conflict',
+      'The terms proposal still open changes the currency or the source this offer sells under. ' +
+        'Settle it first, then put the offer on sale.',
+    );
+  }
   return {
     ...offer,
     status: 'active',
     sourceKey: source.key,
-    // `salesSource` found a source, so there is an agreement.
-    currency: offer.currency ?? context.agreement!.currency,
+    currency,
     activatedAt: context.at,
     archivedAt: null,
     version: offer.version + 1,
     updatedAt: context.at,
   };
+}
+
+/**
+ * What the offers on sale hold every later version of the terms to (#144): their currency, and
+ * their sources, paid through Troupe. None while nothing is on sale.
+ */
+export function salesLock(offers: readonly Offer[]): SalesLock | null {
+  const onSale = offers.filter(({ status }) => status === 'active');
+  const currency = onSale.find((offer) => offer.currency !== null)?.currency ?? null;
+  if (currency === null) return null;
+  const keys = onSale.flatMap(({ sourceKey }) => (sourceKey === null ? [] : [sourceKey]));
+  return { currency, sourceKeys: [...new Set(keys)] };
 }
 
 /** The agreement's source paid through Troupe that sales count under. */

@@ -20,15 +20,15 @@ function offerSummary(offer: Offer) {
   };
 }
 
-/** What a done project sells (#38), which members' Claude Code may read and never change. */
+/** What a project sells from its page (#38, #144), which members' Claude Code may read and never change. */
 export function offerTools({ offers }: McpServices): AgentTool[] {
   return [
     defineTool({
       name: 'list_offers',
       title: 'List what the project sells',
       description:
-        'Lists what the project sells from its page once it is done, such as a course or a ' +
-        'preset pack, oldest first: each offer with its title, description and price in cents. ' +
+        'Lists what the project sells from its page, such as tickets, merch or the finished ' +
+        'thing, oldest first: each offer with its title, description and price in cents. ' +
         'A draft is not on sale yet, an active offer is on the page for anyone with its link, ' +
         'and an archived one was taken off it. Buyers pay on the page, and each sale counts for ' +
         'the member whose link brought them, so to help your person sell, read their link with ' +

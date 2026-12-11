@@ -88,9 +88,10 @@ const OfferSchema = z
   })
   .openapi('Offer', {
     description:
-      'Something a done project sells from its page (#38). Each sale is income of its source, ' +
-      "credited to the member whose link brought the buyer, and split at the next payout. Buyers' " +
-      'details stay with the income, for owners.',
+      'Something a project sells from its page (#38, #144): a ticket, a product, the finished ' +
+      'thing. Each sale is income of its source, credited to the member whose link brought the ' +
+      'buyer, and split at the next payout. If the project is cancelled, every sale is given ' +
+      "back, less Stripe's fee. Buyers' details stay with the income, for owners.",
   });
 
 const OfferListSchema = z
@@ -242,11 +243,14 @@ const activateOffer = createRoute({
   summary: 'Put an offer on sale',
   description:
     'Owners only, in the web app, as of the version in If-Match: a draft, or an archived offer ' +
-    'again. It takes a done project (409 `project_not_done`: what is sold is the finished thing, ' +
-    'and backing is for what is not finished yet) whose agreement lists a source paid through ' +
-    'Troupe (409 `sales_not_agreed`, or `sales_source_unclear` when several are and the offer ' +
-    "names none). It takes the agreement's currency. Troupe then makes its product and price in " +
-    'Stripe. Without a Stripe key, 409 `stripe_off`.',
+    'again, any time before the project is cancelled (409 `project_cancelled`). It takes an ' +
+    'agreement that lists a source paid through Troupe (409 `sales_not_agreed`, or ' +
+    "`sales_source_unclear` when several are and the offer names none), and the agreement's " +
+    'currency: an offer that sold in another one before refuses (409 `currency_changed`), and ' +
+    'so does a terms proposal still open that would change the currency or stop paying the ' +
+    "offer's source through Troupe (409 `open_terms_conflict`). While it is on sale, new terms " +
+    'keep both (422 `currency_locked` or `source_locked`). Troupe then makes its product and ' +
+    'price in Stripe. Without a Stripe key, 409 `stripe_off`.',
   request: { params: OfferParamsSchema, headers: IfMatchHeaderSchema },
   responses: {
     200: offerResponse('The offer, on sale.'),
@@ -321,8 +325,8 @@ function toOffer(offer: Offer): z.infer<typeof OfferSchema> {
 }
 
 /**
- * What a done project sells (#38): its offers, for the people in it, and buying one from the
- * project page.
+ * What a project sells from its page (#38, #144): its offers, for the people in it, and buying
+ * one from the project page.
  *
  * @param purchaseLimit counts purchases per address, on top of the page's own limit
  */
