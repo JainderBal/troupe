@@ -19,9 +19,21 @@ is in [docs/direction.md](docs/direction.md). A team can:
 
 ## Status
 
-The backend is being built one feature per pull request. The roadmap is in the
-[milestones](../../milestones) and [issues](../../issues). The web app in `apps/web` is being built
-on the typed client in `packages/client`, one screen at a time.
+The API is built, one feature per pull request. The roadmap is in the
+[milestones](../../milestones) and [issues](../../issues). The web app in `apps/web` runs the whole
+workflow on the typed client in `packages/client`:
+
+- onboarding with drawn avatars;
+- pitching and the project page;
+- applying and picking a team;
+- agreeing the split;
+- group chat, the board and task threads;
+- connecting Claude Code;
+- costs, backing, selling and payouts;
+- notifications and credits.
+
+Not built in the web app yet: Claude Code on the web, deliveries and reviews, and the release kit.
+Deploying is on hold.
 
 ## Guides
 
@@ -146,6 +158,44 @@ The web app needs no keys of its own. It asks the API how people sign in
 
 For an API somewhere else, set `VITE_API_URL` in `apps/web/.env.local`. The address must be in
 that API's `WEB_ORIGIN`.
+
+## Try the whole app
+
+With the API and the web app running (memory data and development sign-in are enough):
+
+1. Open http://localhost:5173 and sign in as any name, such as `maya`. Onboarding asks for a
+   handle and an avatar.
+2. Pitch a project, add a role, and open its page. Copy the link.
+3. In a second window (a private window, or another tab), sign in as someone else, such as `rio`.
+   Open the link and apply.
+4. Back as `maya`: under People, add them to the team. Under Terms and money, propose the split.
+   As `rio`, agree to it; then `maya` starts the work.
+5. Add tasks on the Board, talk in the group chat and task threads, and connect Claude Code from
+   Settings. [The guide](docs/creator-guide-claude-code.md) has the rest.
+
+Everything with money needs Stripe in test mode:
+
+- Put a `sk_test_` key in `.env` as `STRIPE_SECRET_KEY`. Live keys are refused.
+- Run the Stripe CLI to forward webhooks. It prints one signing secret: set it as both
+  `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`, then restart the API.
+
+  ```bash
+  stripe listen \
+    --events payment_intent.succeeded,payment_intent.payment_failed,charge.refunded,charge.refund.updated,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,transfer.created,transfer.updated,transfer.reversed,account.updated \
+    --forward-to localhost:4000/api/webhooks/stripe \
+    --forward-connect-to localhost:4000/api/webhooks/stripe/connect
+  ```
+
+- Each person sets up payouts under Settings → Payouts (Canada for now) and fills in Stripe's test
+  form.
+- Pay on Checkout with Stripe's test card `4000 0000 0000 0077`, whose money is available at once.
+
+From there, use:
+
+- Costs, to propose, approve and chip in;
+- Money, to set up and launch backing, sell tickets, mark the project done, and propose and
+  approve the payout;
+- the project page, to back the project and buy.
 
 ## Repository layout
 
