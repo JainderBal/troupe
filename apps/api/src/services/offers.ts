@@ -1,6 +1,7 @@
+import { refundableCents } from '../domain/collection.js';
 import { InvalidState } from '../domain/errors.js';
 import { isUuid } from '../domain/ids.js';
-import { paymentMetadata } from '../domain/ledger.js';
+import { type Income, PAYMENT_METADATA, paymentMetadata } from '../domain/ledger.js';
 import { parseRefCode } from '../domain/memberships.js';
 import {
   activateOffer,
@@ -26,14 +27,22 @@ import type { JobQueue } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import type { Payments } from '../ports/payments.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
+import type { IncomeRepository } from '../repositories/ledger.js';
 import type { OfferRepository } from '../repositories/offers.js';
 import type { MembershipRepository, ProjectRepository } from '../repositories/projects.js';
+import type { TermsRepository } from '../repositories/terms.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import type { Authz } from './authz.js';
 import type { EventRecorder } from './events.js';
 
 /** The job that makes, or brings in line, an offer's product and price in Stripe. */
 export const SYNC_OFFER_QUEUE = 'offer.sync';
+
+/** The job that refunds a cancelled project's sales, less Stripe's fee (#144). */
+export const REFUND_SALES_QUEUE = 'sales.refund';
+
+/** How many sales the refund reads from the ledger at a time. */
+const SALES_PAGE = 100;
 
 /** The metadata Troupe puts on an offer's product, price and Checkouts in Stripe. */
 const OFFER_METADATA = { projectId: 'troupe_project_id', offerId: 'troupe_offer_id' } as const;
@@ -48,6 +57,10 @@ export interface OfferServiceDeps {
   readonly memberships: MembershipRepository;
   /** The agreement in force, whose source and currency going on sale takes (#95). */
   readonly agreements: AgreementRepository;
+  /** The terms proposal still open, which mustn't undo what going on sale holds (#144). */
+  readonly terms: Pick<TermsRepository, 'getOpen'>;
+  /** The ledger's record of each sale (#39), which a cancelled project gives back (#144). */
+  readonly incomes: Pick<IncomeRepository, 'list'>;
   /** Null without a Stripe key: then nothing goes on sale, as nobody could pay. */
   readonly payments: Payments | null;
   readonly jobs: Pick<JobQueue, 'enqueue'>;
@@ -76,11 +89,12 @@ function stripeOff(): InvalidState {
 type OfferEvent = 'offer.created' | 'offer.updated' | 'offer.activated' | 'offer.archived';
 
 /**
- * Selling the finished thing (#38). Owners write a done project's offers and put them on sale;
- * everyone who works in it reads them. A job makes each offer's product and price in Stripe, and
- * buyers pay through Stripe's Checkout from the project page, through a member's link or none.
- * The payment carries Troupe's tags, so the ledger records it as income of the offer's source
- * with the link's ref code (#39), and the next payout splits it (#40).
+ * Selling from the project's page (#38, #144). Owners write a project's offers and put them on
+ * sale while its page is open; everyone who works in it reads them. A job makes each offer's
+ * product and price in Stripe, and buyers pay through Stripe's Checkout from the project page,
+ * through a member's link or none. The payment carries Troupe's tags, so the ledger records it as
+ * income of the offer's source with the link's ref code (#39), and the next payout splits it
+ * (#40). A project cancelled before it ships gives every sale back, less Stripe's fee.
  */
 export class OfferService {
   readonly #deps: OfferServiceDeps;
@@ -188,16 +202,16 @@ export class OfferService {
   }
 
   /**
-   * Puts an offer on sale, as an owner, as of the version in If-Match: a draft, or one archived.
-   * It takes a done project whose agreement lists a source paid through Troupe, and a Stripe key.
-   * A job then makes its product and price in Stripe; a buyer who comes first has them made at
-   * once.
+   * Puts an offer on sale, as an owner, as of the version in If-Match: a draft, or one archived,
+   * before the project is done or after. It takes an agreement that lists a source paid through
+   * Troupe, and a Stripe key. A job then makes its product and price in Stripe; a buyer who comes
+   * first has them made at once.
    *
    * @throws Forbidden `not_allowed` for anyone but an owner, `agent_not_allowed` for an agent
    * @throws NotFound `offer_not_found`
    * @throws PreconditionFailed `stale_version`
-   * @throws InvalidState `stripe_off`, `offer_on_sale`, `project_cancelled`, `project_not_done`,
-   *   `sales_not_agreed` or `sales_source_unclear`
+   * @throws InvalidState `stripe_off`, `offer_on_sale`, `project_cancelled`, `sales_not_agreed`,
+   *   `sales_source_unclear`, `currency_changed` or `open_terms_conflict`
    */
   async activate(
     actor: Actor,
@@ -205,15 +219,20 @@ export class OfferService {
     offerId: string,
     expectedVersion: number,
   ): Promise<Offer> {
-    const { unitOfWork, authz, offers, agreements, clock, logger } = this.#deps;
+    const { unitOfWork, authz, offers, agreements, terms, clock, logger } = this.#deps;
     const offer = await unitOfWork.run(async () => {
       const { project } = await authz.require(actor, projectId, 'offer.activate');
       const current = await this.#offerOf(projectId, offerId, true);
       assertVersion(current.version, expectedVersion, 'offer');
       this.#payments();
+      const [agreement, openTerms] = await Promise.all([
+        agreements.current(projectId),
+        terms.getOpen(projectId),
+      ]);
       const active = activateOffer(current, {
         projectStatus: project.status,
-        agreement: await agreements.current(projectId),
+        agreement,
+        openTerms,
         at: clock.now(),
       });
       await offers.update(active);
@@ -366,6 +385,82 @@ export class OfferService {
       'sale checkout opened',
     );
     return { checkoutUrl: checkout.url };
+  }
+
+  /**
+   * Gives back every sale of a cancelled project (#144): what each buyer paid, less the share of
+   * it Stripe kept as its fee, less anything already given back. Troupe never pays Stripe's fees.
+   * The fee comes from the ledger's record of the payment (#39), so a sale whose fee the ledger
+   * hasn't recorded waits, and the job runs again for it; a disputed payment is the bank's to
+   * settle, so it is left alone. Safe to run again: each refund's key names the sale and its
+   * amount, and Stripe never gives back more than is left of a payment. A project that isn't
+   * cancelled gives nothing back.
+   *
+   * @throws while the ledger hasn't recorded the fee of a sale still owed, so that it runs again
+   */
+  async refundSales(projectId: string): Promise<void> {
+    this.#outsideUnit('refundSales');
+    const { projects, payments, logger } = this.#deps;
+    const project = await projects.get(projectId);
+    if (project?.status !== 'cancelled' || payments === null) return;
+    let refunded = 0;
+    const waiting: string[] = [];
+    for await (const income of this.#sales(projectId)) {
+      if (income.disputeStatus !== null) {
+        logger.warn(
+          { projectId, incomeId: income.id },
+          'sale not refunded: its payment is disputed',
+        );
+        continue;
+      }
+      if (income.settlement === null) {
+        waiting.push(income.id);
+        continue;
+      }
+      const amountCents = refundableCents({
+        amountCents: income.amountCents,
+        refundedCents: income.refundedCents,
+        grossCents: income.settlement.grossCents,
+        feeCents: income.settlement.feeCents,
+      });
+      if (amountCents === 0) continue;
+      await payments.refundPayment({
+        paymentIntentId: income.paymentIntentId,
+        amountCents,
+        metadata: {
+          [PAYMENT_METADATA.projectId]: projectId,
+          [PAYMENT_METADATA.originId]: income.originId ?? '',
+        },
+        idempotencyKey: `sale:${income.id}:refund:${String(amountCents)}`,
+      });
+      refunded += 1;
+    }
+    logger.info({ projectId, refunded, waiting: waiting.length }, 'sales refunded');
+    if (waiting.length > 0) {
+      throw new Error(
+        `${String(waiting.length)} sales of project ${projectId} wait for the ledger to record ` +
+          'what Stripe kept of them.',
+      );
+    }
+  }
+
+  /** Every sale of the project in the ledger, a page at a time, newest first. */
+  async *#sales(projectId: string): AsyncGenerator<Income> {
+    let before: Income | undefined;
+    for (;;) {
+      const page = await this.#deps.incomes.list(projectId, {
+        from: null,
+        to: null,
+        kind: 'sale',
+        sourceKey: null,
+        refCode: null,
+        before: before === undefined ? null : { createdAt: before.paidAt, id: before.id },
+        limit: SALES_PAGE,
+      });
+      yield* page;
+      if (page.length < SALES_PAGE) return;
+      before = page.at(-1);
+    }
   }
 
   async #record(type: OfferEvent, actor: Actor, offer: Offer): Promise<void> {

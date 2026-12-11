@@ -194,6 +194,8 @@ export interface TermsRules {
   readonly defaultConceptOwnerId: string;
   /** What a launched campaign holds the terms to (#97); none before one launches. */
   readonly lock?: TermsLock | null;
+  /** What the offers on sale hold the terms to (#144); none while nothing is on sale. */
+  readonly salesLock?: SalesLock | null;
 }
 
 /**
@@ -238,6 +240,45 @@ export function lockBreaks(
       message:
         'Backers were promised a release date, and are refunded if the project has not shipped ' +
         '90 days after it, so the terms keep one.',
+    });
+  }
+  return errors;
+}
+
+/**
+ * What the offers on sale (#38) hold every later version of the terms to (#144): buyers pay in
+ * their currency, and each offer's sales count under its source, which stays one paid through
+ * Troupe. Taking the offers off the page lifts it.
+ */
+export interface SalesLock {
+  readonly currency: Currency;
+  readonly sourceKeys: readonly string[];
+}
+
+/** How terms break what the offers on sale hold them to, as field errors: none if they keep it. */
+export function salesLockBreaks(
+  terms: Pick<Terms, 'currency' | 'sources'>,
+  lock: SalesLock,
+): FieldError[] {
+  const errors: FieldError[] = [];
+  if (terms.currency !== lock.currency) {
+    errors.push({
+      path: 'currency',
+      code: 'currency_locked',
+      message:
+        `Buyers pay for what is on sale in ${lock.currency.toUpperCase()}, so the terms keep it. ` +
+        'Take the offers off the page first.',
+    });
+  }
+  const kept = (key: string) =>
+    terms.sources.find((source) => source.key === key)?.kind === 'through_troupe';
+  if (!lock.sourceKeys.every(kept)) {
+    errors.push({
+      path: 'sources',
+      code: 'source_locked',
+      message:
+        'An offer on sale counts its sales under one of the sources paid through Troupe, so the ' +
+        'terms keep it, paid through Troupe. Take the offer off the page first.',
     });
   }
   return errors;
@@ -304,12 +345,21 @@ export function parseTerms(input: TermsInput, rules: TermsRules): Terms {
   const split = parseSplit(input.split, members, errors);
   const currency = parseTermsCurrency(input.currency, errors);
   const sources = parseSources(input.sources, members, rules, errors);
-  if (rules.lock !== undefined && rules.lock !== null) {
-    // A currency that isn't supported has its own error already.
-    const currencyChecked = !errors.some(({ path }) => path === 'currency');
-    for (const error of lockBreaks({ currency, sources, releaseDate }, rules.lock)) {
-      if (error.path !== 'currency' || currencyChecked) errors.push(error);
-    }
+  // A currency that isn't supported has its own error already.
+  const currencyChecked = !errors.some(({ path }) => path === 'currency');
+  const breaks = [
+    ...(rules.lock === undefined || rules.lock === null
+      ? []
+      : lockBreaks({ currency, sources, releaseDate }, rules.lock)),
+    ...(rules.salesLock === undefined || rules.salesLock === null
+      ? []
+      : salesLockBreaks({ currency, sources }, rules.salesLock)),
+  ];
+  for (const error of breaks) {
+    if (error.path === 'currency' && !currencyChecked) continue;
+    // A campaign and an offer can hold the same field: one error says it.
+    if (errors.some(({ path, code }) => path === error.path && code === error.code)) continue;
+    errors.push(error);
   }
   const conceptOwnerId = input.conceptOwnerId ?? rules.defaultConceptOwnerId;
   if (!members.has(conceptOwnerId)) {

@@ -187,7 +187,7 @@ export interface HttpDeps {
   readonly payouts: PayoutService;
   /** The money page (#41): worked out from the ledger, payouts and costs, never stored. */
   readonly money: MoneyService;
-  /** What a done project sells (#38), and buying it from the project page. */
+  /** What a project sells from its page (#38, #144), and buying it there. */
   readonly offers: OfferService;
   /** What receivers of settled-up sources declare and pay in (#100). */
   readonly settleUps: SettleUpService;

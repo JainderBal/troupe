@@ -6,7 +6,7 @@ import { projects } from './projects.js';
 import { users } from './users.js';
 
 /**
- * Offers (#38): what a done project sells from its page. They go with their project, which is
+ * Offers (#38, #144): what a project sells from its page. They go with their project, which is
  * only deleted while forming; people are anonymized, never deleted, so the key to users doesn't
  * cascade.
  */

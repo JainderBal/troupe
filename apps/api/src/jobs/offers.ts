@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { SYNC_OFFER_QUEUE } from '../services/offers.js';
+import { REFUND_SALES_QUEUE, SYNC_OFFER_QUEUE } from '../services/offers.js';
 import { defineJob } from './definition.js';
 
 /**
@@ -16,5 +16,21 @@ export const syncOfferJob = defineJob({
   payload: z.object({ offerId: z.uuid() }),
   run: async ({ offerId }, _job, { offers }) => {
     await offers.sync(offerId);
+  },
+});
+
+/**
+ * Gives back every sale of a cancelled project, less Stripe's fee (`OfferService.refundSales`,
+ * #144). It waits for the ledger to record each payment's fee, trying again a minute later, then
+ * two, doubling for ten attempts in all; a sale refunded already is never refunded twice.
+ */
+export const refundSalesJob = defineJob({
+  name: REFUND_SALES_QUEUE,
+  attempts: 10,
+  retryDelaySeconds: 60,
+  timeoutSeconds: 300,
+  payload: z.object({ projectId: z.uuid() }),
+  run: async ({ projectId }, _job, { offers }) => {
+    await offers.refundSales(projectId);
   },
 });

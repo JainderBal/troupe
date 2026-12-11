@@ -36,7 +36,7 @@ import { CostHistory } from '../services/cost-history.js';
 import { CostLapser } from '../services/cost-lapser.js';
 import { CostReleaseService } from '../services/cost-releases.js';
 import { reverseTransferJob, sendPayoutJob } from '../jobs/payouts.js';
-import { syncOfferJob } from '../jobs/offers.js';
+import { refundSalesJob, syncOfferJob } from '../jobs/offers.js';
 import { buildDataExportJob, deleteIdentityJob } from '../jobs/privacy.js';
 import {
   MemoryPayoutRepository,
@@ -264,6 +264,7 @@ export function createMemoryProjects(
     memberships: membershipRepository,
     roles: roleRepository,
     campaigns: campaignRepository,
+    offers: offerRepository,
     authz,
     events,
     agreements: new AgreementRecorder({
@@ -663,7 +664,12 @@ export function createMemoryProjects(
     }
   }
   const payments = options.payments === undefined ? new FakePayments() : options.payments;
-  const ledgerJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [recordFeeJob] });
+  // The ledger's jobs: a fee to record, and a sale paid after its project was cancelled (#144).
+  const ledgerJobs = new MemoryJobQueue({
+    ...deps,
+    unitOfWork,
+    queues: [recordFeeJob, refundSalesJob],
+  });
   const ledger = new LedgerService({
     unitOfWork,
     authz,
@@ -745,6 +751,13 @@ export function createMemoryProjects(
     events,
     ...deps,
   });
+  // Offers' jobs (#38, #144): a test registers their handlers to run them. Cancelling a project
+  // queues the refund of its sales here.
+  const offerJobs = new MemoryJobQueue({
+    ...deps,
+    unitOfWork,
+    queues: [syncOfferJob, refundSalesJob],
+  });
   const cancelRequests = new CancelRequestService({
     unitOfWork,
     authz,
@@ -755,6 +768,7 @@ export function createMemoryProjects(
     cancelRequests: cancelRequestRepository,
     lapser: cancelLapser,
     costs: costLapser,
+    jobs: offerJobs,
     warnings: shipByWarningRepository,
     proposals,
     events,
@@ -846,8 +860,6 @@ export function createMemoryProjects(
     settleUps: settleUpRepository,
     previews: payouts,
   });
-  // Offers' job (#38): a test registers its handler to run it.
-  const offerJobs = new MemoryJobQueue({ ...deps, unitOfWork, queues: [syncOfferJob] });
   const offers = new OfferService({
     unitOfWork,
     authz,
@@ -855,6 +867,8 @@ export function createMemoryProjects(
     projects: projectRepository,
     memberships: membershipRepository,
     agreements: agreementRepository,
+    terms: termsRepository,
+    incomes: incomeRepository,
     payments,
     jobs: offerJobs,
     events,

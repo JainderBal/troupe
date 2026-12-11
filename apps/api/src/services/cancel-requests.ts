@@ -26,6 +26,7 @@ import { localTime } from '../domain/timezones.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
+import type { JobQueue } from '../ports/jobs.js';
 import type { Logger } from '../ports/logger.js';
 import type { AgreementRepository } from '../repositories/agreements.js';
 import type { CampaignRepository } from '../repositories/campaigns.js';
@@ -41,6 +42,7 @@ import { assertWebActor, type Authz } from './authz.js';
 import type { CancelRequestLapser } from './cancel-request-lapser.js';
 import type { CostLapser } from './cost-lapser.js';
 import type { EventRecorder, NewEvent } from './events.js';
+import { REFUND_SALES_QUEUE } from './offers.js';
 import type { ProposalCanceller } from './terms.js';
 
 /** How many projects the 90-day rule reads at a time. */
@@ -82,6 +84,8 @@ export interface CancelRequestServiceDeps {
   readonly lapser: CancelRequestLapser;
   /** Cancels the shared costs not yet released (#42): nothing more is made. */
   readonly costs: Pick<CostLapser, 'lapse'>;
+  /** Queues the refund of the project's sales once it is cancelled (#144). */
+  readonly jobs: Pick<JobQueue, 'enqueue'>;
   readonly warnings: ShipByWarningRepository;
   readonly proposals: ProposalCanceller;
   readonly ids: IdGenerator;
@@ -444,8 +448,8 @@ export class CancelRequestService {
    * Cancels the project and its campaign, in the caller's unit, under both locks: the request
    * that did it is kept as approved, or, when the 90-day rule did, the one open lapses. The page
    * closes, an open terms proposal is cancelled and so is every shared cost not yet released
-   * (#42): the project is read-only from now on. The
-   * collection sweep settles the campaign next, at once.
+   * (#42): the project is read-only from now on. The collection sweep settles the campaign next,
+   * at once, and a job gives every sale back (#144).
    */
   async #cancel(
     project: Project,
@@ -455,7 +459,8 @@ export class CancelRequestService {
     at: Date,
     shipBy: string | null = null,
   ): Promise<void> {
-    const { projects, campaigns, cancelRequests, lapser, costs, proposals, events } = this.#deps;
+    const { projects, campaigns, cancelRequests, lapser, costs, proposals, jobs, events } =
+      this.#deps;
     const page = project.pageStatus === 'open' ? closePage(project, at) : {};
     await projects.update({ ...transition(project, 'cancel', at), ...page });
     await campaigns.update(projectCancelledCampaign(campaign, request?.decidedBy ?? null, at));
@@ -463,6 +468,12 @@ export class CancelRequestService {
     if (request === null) await lapser.lapseOpen(project.id, actor, 'project_cancelled');
     else await cancelRequests.update(request);
     await costs.lapse(project.id, actor, 'project_cancelled');
+    // Buyers' money was never spent either: every sale goes back, less Stripe's fee (#144).
+    await jobs.enqueue(
+      REFUND_SALES_QUEUE,
+      { projectId: project.id },
+      { key: `sales-refund:${project.id}` },
+    );
     const recorded: NewEvent[] = [
       {
         type: 'project.cancelled',

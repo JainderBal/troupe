@@ -29,7 +29,7 @@ export interface PublicPageServiceDeps {
   /** The live campaign (#97), and what its pledges add up to. */
   readonly campaigns: CampaignRepository;
   readonly pledges: PledgeRepository;
-  /** What a done project sells (#38). */
+  /** What the project sells from its page (#38, #144). */
   readonly offers: OfferRepository;
   readonly clock: Clock;
 }
