@@ -123,6 +123,19 @@ export function parseCountry(value: string): string {
 }
 
 /**
+ * Troupe can't pay someone in `country`: Stripe can't transfer there from Troupe's account, or
+ * won't make an account there that only receives transfers.
+ */
+export function payoutCountryUnsupported(country: string): Validation {
+  return new Validation(
+    'country_unsupported',
+    `Stripe can't send money to ${country} from Troupe's account, so Troupe can't pay you there ` +
+      'yet.',
+    [{ path: 'country', message: `Payouts to ${country} aren't supported.` }],
+  );
+}
+
+/**
  * Whether a member's line in the split pays them money, so they need a payout account: a share or
  * a fixed amount. A role that pays credit only doesn't.
  */

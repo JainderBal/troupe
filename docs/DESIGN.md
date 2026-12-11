@@ -3721,13 +3721,19 @@ flowchart TD
   disputes, and the payments of the last few days (§47); for payout accounts Troupe's own
   account, members' accounts and their links (§48); and for backers a customer, a setup-mode
   Checkout read back with its card, and taking a card off (§49). Each feature adds the calls it
-  needs, with a contract test against stripe-mock. A failed call is 502 `stripe_failed`, naming
-  only Stripe's error type and code: Stripe's message can quote part of the key.
+  needs, with a contract test against stripe-mock where it answers: it has no Accounts v2 endpoints
+  (§48). A failed call is 502 `stripe_failed`, naming Stripe's error type, code and request id,
+  which finds the call in Stripe's request logs, and the API logs it. Never Stripe's message: it
+  can quote part of the key.
 
-Locally, the Stripe CLI forwards test-mode events from both kinds of endpoint to the API:
+Locally, the Stripe CLI forwards test-mode events from both kinds of endpoint to the API. It needs
+the events named (CLI 1.56 and later): the ones the API handles, which the deploy guide lists by
+endpoint.
 
 ```bash
-stripe listen --forward-to localhost:4000/api/webhooks/stripe \
+stripe listen \
+  --events payment_intent.succeeded,payment_intent.payment_failed,charge.refunded,charge.refund.updated,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,transfer.created,transfer.updated,transfer.reversed,account.updated \
+  --forward-to localhost:4000/api/webhooks/stripe \
   --forward-connect-to localhost:4000/api/webhooks/stripe/connect
 ```
 
@@ -3875,17 +3881,22 @@ flowchart TD
 - **One per person.** A member makes their payout account once, in the country they live in,
   which Stripe can't change later. Asked again, Troupe answers 200 with the account they have,
   whatever country they give. The account is the person's, so every project pays them through
-  it. Stripe's idempotency key is `payout-account:<user id>`, so two requests at once make one
-  account; the table keeps one row per person and one person per account.
-- **What Stripe makes.** An account Stripe collects everything for on its own pages, with the
-  Express dashboard, Troupe paying Stripe's fees and bearing its losses (Stripe's `controller`
-  properties, which replace the Express type), able only to receive transfers. A member in
-  another country than Troupe's account accepts Stripe's recipient service agreement, as
-  transfers across borders need. Stripe gets the member's email only once it is verified, and
-  the account carries `troupe_user_id` in its metadata.
+  it. Stripe's idempotency key is `payout-account:<user id>:<digest of country and email>`, so
+  two requests at once make one account, and one after a refusal, or with another email, is a new
+  request; the table keeps one row per person and one person per account.
+- **What Stripe makes.** An account made with Stripe's Accounts v2
+  ([ADR 0043](adr/0043-payout-accounts-made-with-accounts-v2-read-through-v1.md)): the
+  `recipient` configuration, able only to receive transfers (`stripe_balance.stripe_transfers`),
+  with the Express dashboard, Stripe collecting everything on its own pages, and Troupe paying
+  Stripe's fees and bearing its losses (`defaults.responsibilities`). Stripe needs the member's
+  email, which it writes to, so only a verified one will do (403 `email_unverified`, as for
+  invitations). The account carries `troupe_user_id` in its metadata. Troupe reads it with v1,
+  which Stripe documents for v2 accounts, in the shape the statuses come from.
 - **Where Troupe can pay.** The country is a two-letter code (422 `invalid_country`), and one
   Troupe's account can transfer to: its own, or one of Stripe's `supported_transfer_countries`
-  for it, read once per process (422 `country_unsupported`).
+  for it, read once per process (422 `country_unsupported`). Stripe can still refuse to make the
+  account: abroad, it makes a recipient only if it takes card payments too, which members never
+  do. That is 422 `country_unsupported` as well.
 - **Statuses.** From what Stripe says of the account:
 
 | Status       | When                                                                        |
@@ -3900,17 +3911,18 @@ flowchart TD
   Stripe's field names, sorted) and why it is disabled. Never a bank or identity detail, and
   never a link. A check keeps an account `enabled` only while transfers to it are active.
 - **Kept current.** Stripe sends `account.updated` to the Connect endpoint (§46) when an account
-  changes. Its handler reads the account from Stripe again, so events twice or out of order
+  changes, v1's event, which accounts made with v2 still send. Its handler reads the account from Stripe again, so events twice or out of order
   change nothing, and in one unit locks the row, saves what changed and records
   `payout_account.updated` for the member (`via: system`), with the status before and after.
   `POST …/refresh` does the same at once, for when the webhook is late, such as just after
   onboarding. An account Troupe doesn't keep is passed over.
 - **Links, never kept.** `POST …/onboarding-link` makes a fresh link to Stripe's onboarding each
-  time, since Stripe's links work once and expire within minutes. Stripe sends the member back to
-  the web app's `/settings/payouts`, with `?link=expired` when the link had expired, where the app
-  asks for a new one. A disabled account has nothing left to set up (409
-  `payout_account_disabled`). `POST …/dashboard-link` signs the member in to their Express
-  dashboard on Stripe once the account is enabled (409 `payout_account_not_enabled`). Both answer
+  time, with Account Links v2, since Stripe's links work once and expire within minutes. Stripe
+  sends the member back to the web app's `/settings/payouts`, with `?link=expired` when the link
+  had expired, where the app asks for a new one. A disabled account has nothing left to set up
+  (409 `payout_account_disabled`). `POST …/dashboard-link` signs the member in to their Express
+  dashboard on Stripe once the account is enabled (409 `payout_account_not_enabled`), with an
+  Account Link v2 that expires as well, and sends them to `?link=expired` once it has. Both answer
   `Cache-Control: no-store`, so neither a cache nor an idempotent replay keeps them, and neither
   is logged or stored.
 - **Reminders.** When terms take effect (`terms.accepted`), the `events.payout-accounts` consumer
@@ -3931,7 +3943,7 @@ flowchart TD
 | `GET /api/v1/me/payout-account`                  | Your account; 404 `payout_account_not_found` until you make one           |
 | `POST /api/v1/me/payout-account`                 | `{ "country": "CA" }`: 201 with the new account, 200 with the one you had |
 | `POST /api/v1/me/payout-account/onboarding-link` | 201 `{ url, expiresAt }`, `no-store`                                      |
-| `POST /api/v1/me/payout-account/dashboard-link`  | 201 `{ url, expiresAt: null }`, `no-store`                                |
+| `POST /api/v1/me/payout-account/dashboard-link`  | 201 `{ url, expiresAt }`, `no-store`                                      |
 | `POST /api/v1/me/payout-account/refresh`         | 200: your account, read from Stripe again                                 |
 
 A failed call to Stripe is 502 `stripe_failed` on each. `payout_accounts` (migration 0044) keys
@@ -3939,11 +3951,13 @@ each account by its person, a key that doesn't cascade (§63); Stripe's id is un
 like one, the country is two capital letters, and the status one of the four.
 
 Tests: `src/domain/payout-accounts.test.ts` the status table, reading Stripe's account, and a
-property test that reading an account twice changes nothing; `src/infra/stripe.test.ts` and
-`src/infra/stripe.docker.test.ts` the account, link and platform calls, through a recording client
-and against stripe-mock; `test/persistence/payout-accounts.*` both stores, and Postgres's checks;
+property test that reading an account twice changes nothing; `src/infra/stripe.test.ts` the
+account, link and platform calls through a recording client, the v2 requests among them, and
+`src/infra/stripe.docker.test.ts` the v1 reads against stripe-mock, which has no v2 endpoints;
+`test/persistence/payout-accounts.*` both stores, and Postgres's checks;
 `src/services/payout-accounts.test.ts` one account per person even when asked twice at once,
-verified emails only, the countries, agents refused, fresh links never logged, syncs that tell the
+verified emails only, the countries Troupe or Stripe refuses, a key per request, agents refused,
+fresh links never logged, syncs that tell the
 member, the handler on the Connect endpoint only, reminders for those paid money and not for
 credit or superseded terms, and member lists; `src/jobs/payout-accounts.test.ts` the consumer;
 `src/http/routes/payout-accounts.test.ts` the routes, `no-store` and no replay.
@@ -5947,3 +5961,4 @@ Postgres what the status reads.
 | [0040](adr/0040-security-log-per-person-built-from-events.md)                 | A security log per person, built from events               |
 | [0041](adr/0041-accounts-deleted-here-first-exports-kept-in-postgres.md)      | Accounts deleted here first, exports kept in Postgres      |
 | [0042](adr/0042-observability-opt-in-errors-sent-without-an-sdk.md)           | Observability opt-in; errors sent without an SDK           |
+| [0043](adr/0043-payout-accounts-made-with-accounts-v2-read-through-v1.md)     | Payout accounts made with Accounts v2, read through v1     |

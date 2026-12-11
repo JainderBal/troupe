@@ -161,11 +161,12 @@ For Troupe this means:
   to `/pledges` once they pay a pledge whose charge failed; members who pay a share go back to
   `/contributions`. For members' payout accounts
   ([DESIGN.md §48](DESIGN.md#48-payout-accounts-37)), turn on Connect in test mode and fill in
-  the platform's profile and branding, which Stripe's onboarding pages show members. Then add a
-  second endpoint, for events on connected accounts, at
+  the platform's profile and branding, which Stripe's onboarding pages show members. Troupe makes
+  their accounts with Stripe's Accounts v2, which a new platform must use. Then add a second
+  endpoint, for events on connected accounts (snapshot events, not thin ones), at
   `https://troupe-api.onrender.com/api/webhooks/stripe/connect`, listening to `account.updated`,
-  and set `STRIPE_CONNECT_WEBHOOK_SECRET` to its signing secret; until then the API warns at start
-  that it is missing. Stripe sends members back to `/settings/payouts` on the first `WEB_ORIGIN`.
+  which accounts made with v2 still send, and set `STRIPE_CONNECT_WEBHOOK_SECRET` to its signing
+  secret; until then the API warns at start that it is missing. Stripe sends members back to `/settings/payouts` on the first `WEB_ORIGIN`.
   Releasing a shared cost's money to its buyer
   ([DESIGN.md §54](DESIGN.md#54-releasing-or-refunding-costs-44)) transfers it to these accounts,
   and needs no other event.

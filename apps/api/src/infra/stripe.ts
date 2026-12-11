@@ -2,7 +2,7 @@ import Stripe from 'stripe';
 import { z } from 'zod';
 import { ExternalService } from '../domain/errors.js';
 import type { BalanceMove } from '../domain/ledger.js';
-import type { ConnectedAccountState } from '../domain/payout-accounts.js';
+import { type ConnectedAccountState, payoutCountryUnsupported } from '../domain/payout-accounts.js';
 import type { RequestHeaders } from '../ports/identity.js';
 import type {
   AccountLink,
@@ -279,30 +279,47 @@ export class StripePayments implements Payments {
     };
   }
 
+  /**
+   * Stripe makes new connected accounts only with Accounts v2, and reads them through v1 too, in
+   * the shape Troupe's statuses come from: so the account is made with v2, then read with v1.
+   */
   async createConnectedAccount(account: NewConnectedAccount): Promise<ConnectedAccountState> {
-    const created = await this.#stripe.accounts
+    const created = await this.#stripe.v2.core.accounts
       .create(
         {
-          country: account.country,
-          ...(account.email === null ? {} : { email: account.email }),
+          contact_email: account.email,
+          identity: { country: account.country },
           // What Stripe called an Express account: Stripe collects what it needs on its own
-          // pages, and the member gets its Express dashboard.
-          controller: {
-            stripe_dashboard: { type: 'express' },
-            requirement_collection: 'stripe',
-            fees: { payer: 'application' },
-            losses: { payments: 'application' },
+          // pages, the member gets its Express dashboard, and Troupe pays Stripe's fees and
+          // bears losses, as that dashboard needs.
+          dashboard: 'express',
+          defaults: {
+            responsibilities: { fees_collector: 'application', losses_collector: 'application' },
           },
-          capabilities: { transfers: { requested: true } },
-          ...(account.crossBorder ? { tos_acceptance: { service_agreement: 'recipient' } } : {}),
+          // Able only to receive Troupe's transfers.
+          configuration: {
+            recipient: {
+              capabilities: { stripe_balance: { stripe_transfers: { requested: true } } },
+            },
+          },
           metadata: { troupe_user_id: account.userId },
         },
         { idempotencyKey: account.idempotencyKey },
       )
       .catch((error: unknown) => {
+        // Where Stripe won't make an account only to receive transfers, as abroad: it would
+        // take card payments as well, which members never do.
+        if (
+          error instanceof Stripe.errors.StripeError &&
+          error.code === 'capability_not_available_without_other_capability'
+        ) {
+          throw payoutCountryUnsupported(account.country);
+        }
         throw stripeFailure(error);
       });
-    return connectedAccountState(created);
+    const state = await this.retrieveConnectedAccount(created.id);
+    if (state === null) throw new Error(`Stripe made account ${created.id}, then had no such one.`);
+    return state;
   }
 
   async retrieveConnectedAccount(accountId: string): Promise<ConnectedAccountState | null> {
@@ -310,25 +327,32 @@ export class StripePayments implements Payments {
     return account === null ? null : connectedAccountState(account);
   }
 
+  /** With Account Links v2, which Stripe documents for accounts made with v2. */
   async createOnboardingLink(accountId: string, urls: OnboardingUrls): Promise<AccountLink> {
-    const link = await this.#stripe.accountLinks
-      .create({
-        account: accountId,
-        type: 'account_onboarding',
-        return_url: urls.returnUrl,
-        refresh_url: urls.refreshUrl,
-      })
+    return this.#accountLink(accountId, {
+      type: 'account_onboarding',
+      account_onboarding: { return_url: urls.returnUrl, refresh_url: urls.refreshUrl },
+    });
+  }
+
+  /** An Account Link v2 to the Express dashboard, which replaces v1's login links. */
+  async createDashboardLink(accountId: string, refreshUrl: string): Promise<AccountLink> {
+    return this.#accountLink(accountId, {
+      type: 'account_dashboard',
+      account_dashboard: { refresh_url: refreshUrl },
+    });
+  }
+
+  async #accountLink(
+    accountId: string,
+    useCase: Stripe.V2.Core.AccountLinkCreateParams.UseCase,
+  ): Promise<AccountLink> {
+    const link = await this.#stripe.v2.core.accountLinks
+      .create({ account: accountId, use_case: useCase })
       .catch((error: unknown) => {
         throw stripeFailure(error);
       });
-    return { url: link.url, expiresAt: fromSeconds(link.expires_at) };
-  }
-
-  async createDashboardLink(accountId: string): Promise<AccountLink> {
-    const link = await this.#stripe.accounts.createLoginLink(accountId).catch((error: unknown) => {
-      throw stripeFailure(error);
-    });
-    return { url: link.url, expiresAt: null };
+    return { url: link.url, expiresAt: new Date(link.expires_at) };
   }
 
   async createCustomer(customer: NewCustomer): Promise<{ readonly id: string }> {
@@ -741,13 +765,19 @@ function connectedAccountState(account: Stripe.Account): ConnectedAccountState {
 const MAX_LISTED = 1_000;
 
 /**
- * Stripe's failure as Troupe reports it: an `ExternalService` error naming only its type and
- * code, since Stripe's message can quote the end of the key.
+ * Stripe's failure as Troupe reports it: an `ExternalService` error naming its type, its code and
+ * the request's id, which finds the rest in Stripe's request logs. Never Stripe's message: it can
+ * quote the end of the key, or another member's ids.
  */
 export function stripeFailure(error: unknown): unknown {
   if (!(error instanceof Stripe.errors.StripeError)) return error;
   const code = error.code === undefined ? '' : ` (${error.code})`;
-  return new ExternalService('stripe', 'stripe_failed', `Stripe failed: ${error.type}${code}.`);
+  const request = error.requestId === undefined ? '' : `, request ${error.requestId}`;
+  return new ExternalService(
+    'stripe',
+    'stripe_failed',
+    `Stripe failed: ${error.type}${code}${request}.`,
+  );
 }
 
 /** Stripe's answer, or null when it has no such object. Any other failure throws. */

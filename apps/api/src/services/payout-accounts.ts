@@ -1,4 +1,5 @@
-import { InvalidState, NotFound, Validation } from '../domain/errors.js';
+import { createHash } from 'node:crypto';
+import { Forbidden, InvalidState, NotFound } from '../domain/errors.js';
 import { systemActor } from '../domain/events.js';
 import {
   type ConnectedAccountState,
@@ -7,6 +8,7 @@ import {
   type PayoutAccount,
   payoutAccountChanged,
   payoutAccountFrom,
+  payoutCountryUnsupported,
   readyToBePaid,
 } from '../domain/payout-accounts.js';
 import type { Actor } from '../domain/users.js';
@@ -63,6 +65,16 @@ function payoutAccountNotFound(): NotFound {
 }
 
 /**
+ * Stripe's idempotency key for making `userId`'s account in `country`, for `email`. The same
+ * request gets the same key, so asking twice at once makes one account. Another request gets
+ * another key: Stripe refuses a key again with other parameters, for 30 days.
+ */
+export function payoutAccountKey(userId: string, country: string, email: string): string {
+  const request = createHash('sha256').update(`${country}\n${email}`).digest('hex').slice(0, 16);
+  return `payout-account:${userId}:${request}`;
+}
+
+/**
  * Members' payout accounts (#37): the Stripe connected accounts Troupe pays them through. Troupe
  * makes the account; the member gives their bank and identity details on Stripe's own pages, and
  * Stripe tells Troupe how the account stands. Only the person whose account it is can make or
@@ -107,9 +119,9 @@ export class PayoutAccountService {
    * Makes the person's payout account in `country`, where they live. Asked again, it gives back
    * the account they have, whatever the country: Stripe can't move an account to another one.
    *
-   * @throws Forbidden `agent_not_allowed`
-   * @throws Validation `invalid_country`, or `country_unsupported` where Troupe's Stripe account
-   *   can't send money
+   * @throws Forbidden `agent_not_allowed`, or `email_unverified` until the person verified their
+   *   email: Stripe writes to it about their account
+   * @throws Validation `invalid_country`, or `country_unsupported` where Stripe can't pay them
    * @throws InvalidState `stripe_off` without a Stripe key
    * @throws ExternalService `stripe_failed`
    */
@@ -121,30 +133,27 @@ export class PayoutAccountService {
     const existing = await payoutAccounts.get(actor.userId);
     if (existing !== null) return { account: existing, created: false };
     const payments = this.#payments();
-    const platform = await payments.platformAccount();
-    if (!platform.transferCountries.includes(country)) {
-      throw new Validation(
-        'country_unsupported',
-        `Stripe can't send money to ${country} from Troupe's account, so Troupe can't pay you ` +
-          'there yet.',
-        [{ path: 'country', message: `Payouts to ${country} aren't supported.` }],
-      );
-    }
     const user = await users.get(actor.userId);
     if (user === null) throw new Error(`User ${actor.userId} is signed in but not stored.`);
+    if (user.email === null || !user.emailVerified) {
+      throw new Forbidden(
+        'email_unverified',
+        'Verify your email address first: Stripe writes to it about your payout account.',
+      );
+    }
+    const platform = await payments.platformAccount();
+    if (!platform.transferCountries.includes(country)) throw payoutCountryUnsupported(country);
     const state = await payments.createConnectedAccount({
       country,
-      // Only an address the person proved is theirs: Stripe's pages start from it.
-      email: user.emailVerified ? user.email : null,
+      email: user.email,
       userId: actor.userId,
-      crossBorder: country !== platform.country,
-      // The same person always gets the same account, however often they ask at once.
-      idempotencyKey: `payout-account:${actor.userId}`,
+      idempotencyKey: payoutAccountKey(actor.userId, country, user.email),
     });
     return unitOfWork.run(async () => {
       const account = payoutAccountFrom(actor.userId, state, clock.now());
       if (!(await payoutAccounts.insert(account))) {
-        // Another request made it first, with the same key, so with the same account.
+        // Another request made it first: with the same key, the same account. One asked
+        // differently at the same moment made another, which stays unused.
         const kept = await payoutAccounts.get(actor.userId);
         if (kept === null) throw new Error(`The payout account of ${actor.userId} went missing.`);
         return { account: kept, created: false };
@@ -204,7 +213,11 @@ export class PayoutAccountService {
         "Your payout account's dashboard opens once Stripe has enabled it.",
       );
     }
-    return this.#payments().createDashboardLink(account.stripeAccountId);
+    const settings = payoutSettingsUrl(this.#deps.webUrl);
+    return this.#payments().createDashboardLink(
+      account.stripeAccountId,
+      `${settings}?link=expired`,
+    );
   }
 
   /**

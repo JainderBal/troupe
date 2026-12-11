@@ -99,13 +99,15 @@ describe('payout account routes', () => {
     expect(dashboard.status).toBe(201);
     expect(dashboard.headers.get('cache-control')).toBe('no-store');
     expect(await dashboard.json()).toEqual({
-      url: 'https://connect.stripe.test/express/acct_test1',
-      expiresAt: null,
+      url: `https://connect.stripe.test/express/acct_test1?refresh=${encodeURIComponent('https://app.troupe.test/settings/payouts?link=expired')}`,
+      expiresAt: projects.payments!.linksExpireAt.toISOString(),
     });
   });
 
   it("refuse a country that isn't one, or one Troupe can't pay", async () => {
-    const { call } = setup();
+    const { call, projects } = setup();
+    // Stripe can transfer there, but won't make an account there that only receives.
+    projects.payments!.refusedCountries.add('GB');
 
     expect((await problemOf(await call('POST', BASE, 'ada', {}), 400)).code).toBe(
       'invalid_request',
@@ -113,11 +115,13 @@ describe('payout account routes', () => {
     expect(
       (await problemOf(await call('POST', BASE, 'ada', { country: 'Canada' }), 422)).code,
     ).toBe('invalid_country');
-    const unsupported = await problemOf(await call('POST', BASE, 'ada', { country: 'JP' }), 422);
-    expect(unsupported).toMatchObject({
-      code: 'country_unsupported',
-      errors: [expect.objectContaining({ path: 'country' })],
-    });
+    for (const country of ['JP', 'GB']) {
+      const unsupported = await problemOf(await call('POST', BASE, 'ada', { country }), 422);
+      expect(unsupported).toMatchObject({
+        code: 'country_unsupported',
+        errors: [expect.objectContaining({ path: 'country' })],
+      });
+    }
     expect((await call('GET', BASE, 'ada')).status).toBe(404);
   });
 
