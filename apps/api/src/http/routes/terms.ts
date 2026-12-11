@@ -333,7 +333,11 @@ const createProposal = createRoute({
   summary: 'Propose terms, or counter the open proposal',
   description:
     'Creates the next version, which the proposer accepts at once. One proposal is open at a ' +
-    'time: to counter it, name it in `basedOnVersion`; it is then superseded. Web app only.',
+    'time: to counter it, name it in `basedOnVersion`; it is then superseded. Web app only. ' +
+    'What people already paid for holds the terms: once a campaign launches, they keep its ' +
+    'currency, sources and release date, and while an offer is on sale, its currency and its ' +
+    'source paid through Troupe (#144). Terms that change one fail with 422 `terms_invalid`, ' +
+    'its field errors `currency_locked`, `source_locked` or `release_date_locked`.',
   request: {
     params: ProjectParamsSchema,
     body: { required: true, content: { 'application/json': { schema: NewProposalSchema } } },
