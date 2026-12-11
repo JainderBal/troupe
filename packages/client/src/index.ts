@@ -45,6 +45,23 @@ export function bearerTokenMiddleware(
   };
 }
 
+/**
+ * The header development sign-in reads: the name of a development user, such as `ada`. The API
+ * honours it only with `AUTH_MODE=dev`, never in production; `GET /api/v1/meta` says which.
+ */
+export const DEV_USER_HEADER = 'X-Dev-User';
+
+/** Signs each request in as the development user `getName` returns, while it returns one. */
+export function devUserMiddleware(getName: () => string | null | undefined): Middleware {
+  return {
+    onRequest({ request }) {
+      const name = getName();
+      if (name) request.headers.set(DEV_USER_HEADER, name);
+      return request;
+    },
+  };
+}
+
 export function createTroupeClient(options: TroupeClientOptions): TroupeClient {
   const client = createClient<paths>({
     baseUrl: options.baseUrl,

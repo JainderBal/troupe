@@ -20,8 +20,8 @@ is in [docs/direction.md](docs/direction.md). A team can:
 ## Status
 
 The backend is being built one feature per pull request. The roadmap is in the
-[milestones](../../milestones) and [issues](../../issues). Jainder builds the React UI on top of
-the typed client in `packages/client`.
+[milestones](../../milestones) and [issues](../../issues). The web app in `apps/web` is being built
+on the typed client in `packages/client`, one screen at a time.
 
 ## Guides
 
@@ -126,13 +126,35 @@ To use the project, sign in as `maya`, `theo`, `ana`, `kofi`, `jonah`, `lucia`, 
 `ines`. Maya owns the project. The seed never makes payout accounts: each person sets up theirs
 in onboarding.
 
+## Run the web app locally
+
+The web app runs on http://localhost:5173, which the API allows by default. Start the API first,
+then the web app in another terminal.
+
+```bash
+corepack pnpm dev:web
+```
+
+The web app needs no keys of its own. It asks the API how people sign in
+(`GET /api/v1/meta`) and follows that:
+
+- **Development sign-in** (the default): a person switcher. You type any name, such as `maya`, and
+  you're that person. Names you've used are kept as buttons, and each tab can be someone else, so
+  two windows can show two people side by side.
+- **`AUTH_MODE=clerk`:** Troupe's own sign-in, with Google, Apple or a code by email, on the Clerk
+  instance the API uses. It takes Clerk's publishable key from the API, never the secret key.
+
+For an API somewhere else, set `VITE_API_URL` in `apps/web/.env.local`. The address must be in
+that API's `WEB_ORIGIN`.
+
 ## Repository layout
 
-| Path              | What it is                                                     |
-| ----------------- | -------------------------------------------------------------- |
-| `apps/api`        | The backend: HTTP API, MCP endpoint and background worker.     |
-| `packages/client` | The typed API client for the web app (generated from OpenAPI). |
-| `docs`            | Design doc, decision records, security review and guides.      |
+| Path              | What it is                                                      |
+| ----------------- | --------------------------------------------------------------- |
+| `apps/api`        | The backend: HTTP API, MCP endpoint and background worker.      |
+| `apps/web`        | The web app: React on Vite, with Troupe's look from the design. |
+| `packages/client` | The typed API client for the web app (generated from OpenAPI).  |
+| `docs`            | Design doc, decision records, security review and guides.       |
 
 ## Contributing
 
