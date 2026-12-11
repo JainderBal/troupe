@@ -107,7 +107,7 @@ async function setup(settings: Partial<HttpSettings> = {}) {
 
 describe('offer routes', () => {
   it('let owners write an offer, change it as of its version, put it on sale and take it off', async () => {
-    const { call, offersPath, project, ada, projects, clock } = await setup();
+    const { call, offersPath, project, ada, clock } = await setup();
 
     const created = await call('ada', 'POST', offersPath, {
       title: '  The editing course ',
@@ -161,9 +161,7 @@ describe('offer routes', () => {
       version: 2,
     });
 
-    const early = await call('ada', 'POST', `${path}/activate`, undefined, { 'If-Match': '"2"' });
-    expect(await problemOf(early, 409)).toMatchObject({ code: 'project_not_done' });
-    await projects.lifecycle.complete(ada, project.id);
+    // On sale while the project is under way (#144).
     const activated = await call('ada', 'POST', `${path}/activate`, undefined, {
       'If-Match': '"2"',
     });
