@@ -314,7 +314,7 @@ describe('ClerkIdentityProvider', () => {
   });
 
   describe('fetchUser', () => {
-    it("maps the user's primary email, names and uploaded picture, sending the secret key", async () => {
+    it("maps the user's primary email and names, without Clerk's picture, sending the secret key", async () => {
       const key = secretKey();
       clerk.users.set('user_ada', clerkUser('user_ada'));
 
@@ -325,7 +325,7 @@ describe('ClerkIdentityProvider', () => {
         firstName: 'Ada',
         lastName: 'Lovelace',
         username: 'ada',
-        avatarUrl: 'https://img.clerk.test/ada.png',
+        avatarUrl: null,
         updatedAt: new Date(CLERK_UPDATED_AT),
       });
       expect(clerk.seen).toEqual([{ path: '/v1/users/user_ada', authorization: `Bearer ${key}` }]);

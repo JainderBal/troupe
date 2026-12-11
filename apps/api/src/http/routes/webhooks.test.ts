@@ -73,7 +73,7 @@ describe('POST /api/webhooks/clerk', () => {
     expect(await profile.json()).toMatchObject({
       email: 'ada@example.com',
       displayName: 'Ada Lovelace',
-      avatarUrl: 'https://img.clerk.test/ada.png',
+      avatarUrl: null,
     });
   });
 

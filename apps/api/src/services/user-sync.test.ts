@@ -144,6 +144,16 @@ describe('UserSyncService', () => {
     expect(await failing.user('user_ada')).not.toBeNull();
   });
 
+  it('keeps a drawn avatar the person picked when Clerk sends an update', async () => {
+    await ctx.deliver(updated(CLERK_UPDATED_AT));
+    const user = (await ctx.user('user_ada')) as User;
+    await ctx.users.saveProfile({ ...user, avatarUrl: 'troupe:avatar/cook/2/m' });
+
+    await ctx.deliver(updated(CLERK_UPDATED_AT + 1000, {}, 'msg_later'));
+
+    expect(await ctx.user('user_ada')).toMatchObject({ avatarUrl: 'troupe:avatar/cook/2/m' });
+  });
+
   it('anonymizes a deleted user, records user.deleted and refuses their sign-in', async () => {
     ctx.provider.signIn('user_ada', { email: 'ada@example.com', firstName: 'Ada' });
     const before = await ctx.identity.authenticate(new Headers());
