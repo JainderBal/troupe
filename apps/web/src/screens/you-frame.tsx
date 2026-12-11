@@ -26,6 +26,10 @@ export function YouFrame(props: {
               <Icon name="bell" />
               Notifications
             </NavLink>
+            <NavLink to="/invitations">
+              <Icon name="mail" />
+              Invitations
+            </NavLink>
             <NavLink to="/credits">
               <Icon name="award" />
               Your credits

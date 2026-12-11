@@ -1,7 +1,7 @@
 import type { components } from '@troupe/client';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { unwrap } from '../api/errors';
 import { publicClient, useMe } from '../api/queries';
 import { money, when } from '../ui/format';
@@ -156,16 +156,9 @@ function Back(props: {
 
 function Buy(props: { readonly token: string; readonly offers: PublicPage['offers'] }) {
   const [search] = useSearchParams();
-  const buy = useMutation({
-    mutationFn: (offerId: string) =>
-      unwrap(
-        publicClient.POST('/api/v1/public/pages/{token}/checkout', {
-          params: { path: { token: props.token } },
-          body: { offerId, quantity: 1, ref: search.get('ref') },
-        }),
-      ),
-    onSuccess: (r) => window.location.assign(r.checkoutUrl),
-  });
+  const ref = search.get('ref');
+  const shop = (offerId: string) =>
+    `/p/${props.token}/shop?offer=${offerId}${ref ? `&ref=${encodeURIComponent(ref)}` : ''}`;
   return (
     <section className="tix pg-buy" aria-labelledby="buy-h">
       <div className="tix-head">
@@ -179,17 +172,15 @@ function Buy(props: { readonly token: string; readonly offers: PublicPage['offer
               <b>{o.title}</b>
               {o.left !== null && <small className="muted"> {o.left} left</small>}
             </span>
-            <button
-              className="btn line sm"
-              type="button"
-              disabled={buy.isPending || o.left === 0}
-              onClick={() => buy.mutate(o.id)}
-            >
-              {o.left === 0 ? 'Sold out' : `Buy, ${money(o.priceCents, o.currency)}`}
-            </button>
+            {o.left === 0 ? (
+              <span className="muted">Sold out</span>
+            ) : (
+              <Link className="btn line sm" to={shop(o.id)}>
+                Buy, {money(o.priceCents, o.currency)}
+              </Link>
+            )}
           </div>
         ))}
-        {buy.isError && <p className="help ws-err">{sayError(buy.error)}</p>}
         <p className="tix-foot">
           Every sale is split between the team, the way they agreed. If the project is cancelled,
           you get your money back, less Stripe’s fee.

@@ -35,7 +35,8 @@ export function TermsView() {
   const agreement = useAgreement(project.id);
   const proposals = useProposals(project.id);
   const open = proposals.data?.items.find((p) => p.status === 'open');
-  const proposing = !open && !agreement.data && can('terms.propose');
+  const [changing, setChanging] = useState(false);
+  const proposing = !open && (changing || !agreement.data) && can('terms.propose');
   const draft = useTermsDraft(project.id, proposing);
   const members = useMembers(project.id);
   const name = (id: string) =>
@@ -69,44 +70,7 @@ export function TermsView() {
       </header>
       <div className="feed">
         <div className="sp-wrap">
-          {agreement.data ? (
-            <>
-              <div className="sp-agree">
-                <span className="sp-avs">
-                  {agreement.data.acceptedBy.map((a) => (
-                    <span className="sp-a ok" key={a.userId}>
-                      <Avatar id={a.userId} />
-                    </span>
-                  ))}
-                </span>
-                <span className="sp-count">Everyone agreed</span>
-              </div>
-              {project.status === 'forming' && (
-                <section className="sp-mine">
-                  <b>Ready to start</b>
-                  <p>
-                    Starting opens the board and tasks. The split above is what everyone signed up
-                    for.
-                  </p>
-                  {can('project.activate') ? (
-                    <button
-                      className="btn accent"
-                      type="button"
-                      disabled={start.isPending}
-                      onClick={() => start.mutate(undefined)}
-                    >
-                      Start the work
-                    </button>
-                  ) : (
-                    <p className="muted">An owner starts the work.</p>
-                  )}
-                  {start.isError && <p className="help ws-err">{sayError(start.error)}</p>}
-                </section>
-              )}
-              <Split lines={agreement.data.split} currency={agreement.data.currency} name={name} />
-              <Dates release={agreement.data.releaseDate} end={agreement.data.endDate} />
-            </>
-          ) : open ? (
+          {open ? (
             <>
               <div className="sp-agree">
                 <span className="sp-avs">
@@ -152,8 +116,59 @@ export function TermsView() {
               />
               <Dates release={open.releaseDate} end={open.endDate} />
             </>
-          ) : draft.data ? (
-            <Propose projectId={project.id} draft={draft.data} name={name} />
+          ) : proposing && draft.data ? (
+            <Propose
+              projectId={project.id}
+              draft={draft.data}
+              name={name}
+              basedOn={agreement.data?.version}
+              current={agreement.data ?? undefined}
+              onDone={() => setChanging(false)}
+            />
+          ) : agreement.data ? (
+            <>
+              <div className="sp-agree">
+                <span className="sp-avs">
+                  {agreement.data.acceptedBy.map((a) => (
+                    <span className="sp-a ok" key={a.userId}>
+                      <Avatar id={a.userId} />
+                    </span>
+                  ))}
+                </span>
+                <span className="sp-count">Everyone agreed</span>
+              </div>
+              {project.status === 'forming' && (
+                <section className="sp-mine">
+                  <b>Ready to start</b>
+                  <p>
+                    Starting opens the board and tasks. The split above is what everyone signed up
+                    for.
+                  </p>
+                  {can('project.activate') ? (
+                    <button
+                      className="btn accent"
+                      type="button"
+                      disabled={start.isPending}
+                      onClick={() => start.mutate(undefined)}
+                    >
+                      Start the work
+                    </button>
+                  ) : (
+                    <p className="muted">An owner starts the work.</p>
+                  )}
+                  {start.isError && <p className="help ws-err">{sayError(start.error)}</p>}
+                </section>
+              )}
+              <Split lines={agreement.data.split} currency={agreement.data.currency} name={name} />
+              <Dates release={agreement.data.releaseDate} end={agreement.data.endDate} />
+              {can('terms.propose') && project.status !== 'done' && (
+                <div className="sp-acts">
+                  <button className="btn ghost sm" type="button" onClick={() => setChanging(true)}>
+                    Change the split
+                  </button>
+                </div>
+              )}
+            </>
           ) : (
             <p className="muted">The owners propose the split once the team is picked.</p>
           )}
@@ -233,11 +248,16 @@ function Propose(props: {
   readonly projectId: string;
   readonly draft: Draft;
   readonly name: (id: string) => string;
+  readonly basedOn?: number;
+  readonly current?: { readonly releaseDate: string | null; readonly endDate: string | null };
+  readonly onDone?: () => void;
 }) {
   const { draft } = props;
   const [split, setSplit] = useState<SplitLine[]>(draft.split);
-  const [release, setRelease] = useState(() => draft.releaseDate ?? inTwoWeeks());
-  const [end, setEnd] = useState(() => draft.endDate ?? inTwoWeeks());
+  const [release, setRelease] = useState(
+    () => props.current?.releaseDate ?? draft.releaseDate ?? inTwoWeeks(),
+  );
+  const [end, setEnd] = useState(() => props.current?.endDate ?? draft.endDate ?? inTwoWeeks());
   const [currency, setCurrency] = useState<string>(
     draft.currency === 'usd' ? 'cad' : draft.currency,
   );
@@ -260,6 +280,7 @@ function Propose(props: {
             currency,
             sources,
             startDate: draft.startDate ?? undefined,
+            ...(props.basedOn ? { basedOnVersion: props.basedOn } : {}),
             releaseDate: release || undefined,
             endDate: end || undefined,
           },
@@ -394,10 +415,15 @@ function Propose(props: {
         className="btn accent"
         type="button"
         disabled={total !== 10000 || propose.isPending}
-        onClick={() => propose.mutate(undefined)}
+        onClick={() => propose.mutate(undefined, { onSuccess: () => props.onDone?.() })}
       >
-        Propose the split
+        {props.basedOn ? 'Propose the new split' : 'Propose the split'}
       </button>
+      {props.basedOn && (
+        <button className="btn ghost" type="button" onClick={() => props.onDone?.()}>
+          Keep the current split
+        </button>
+      )}
     </>
   );
 }
