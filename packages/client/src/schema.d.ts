@@ -22347,7 +22347,7 @@ export interface components {
             currency: "usd" | "cad" | "eur" | "gbp" | "aud";
             /** @description Every way the project makes money. */
             sources: components["schemas"]["RevenueSource"][];
-            /** @description Whether approved costs are repaid before fixed amounts and shares. */
+            /** @description Whether approved costs are repaid before fixed amounts and shares. Off unless the team turns it on: what a member chips in for a cost never changes their cut. */
             costsRepaidFirst: boolean;
             /**
              * Format: uuid
@@ -22465,7 +22465,7 @@ export interface components {
             currency: "usd" | "cad" | "eur" | "gbp" | "aud";
             /** @description Every way the project makes money. */
             sources: components["schemas"]["RevenueSource"][];
-            /** @description Whether approved costs are repaid before fixed amounts and shares. */
+            /** @description Whether approved costs are repaid before fixed amounts and shares. Off unless the team turns it on: what a member chips in for a cost never changes their cut. */
             costsRepaidFirst: boolean;
             /**
              * Format: uuid
@@ -22570,7 +22570,7 @@ export interface components {
                  */
                 receiverId?: string | null;
             }[];
-            /** @description Default true. */
+            /** @description Default false. */
             costsRepaidFirst?: boolean;
             /**
              * Format: uuid
@@ -24198,7 +24198,7 @@ export interface components {
             currency: "usd" | "cad" | "eur" | "gbp" | "aud";
             /** @description Every way the project makes money. */
             sources: components["schemas"]["RevenueSource"][];
-            /** @description Whether approved costs are repaid before fixed amounts and shares. */
+            /** @description Whether approved costs are repaid before fixed amounts and shares. Off unless the team turns it on: what a member chips in for a cost never changes their cut. */
             costsRepaidFirst: boolean;
             /**
              * Format: uuid

@@ -3046,15 +3046,15 @@ The terms say how the money works before anyone starts: what each member is paid
 currency, where the money comes from and what happens to it at the end. Nothing moves money yet.
 Payouts (#40), backing and settling up will read these terms, so what was agreed is what is paid.
 
-| Field              | Rule                                                                                   |
-| ------------------ | -------------------------------------------------------------------------------------- |
-| `split`            | Every member once, with their pay (below)                                              |
-| `currency`         | `usd`, `cad`, `eur`, `gbp` or `aud`, for every amount (ADR 0002); `usd` when left out  |
-| `releaseDate`      | The day everyone releases their part; not before `startDate`; optional                 |
-| `sources`          | Where the money comes from, up to 20 (below); one kept source when left out            |
-| `costsRepaidFirst` | Approved costs are repaid to whoever paid them before anyone's cut; true when left out |
-| `conceptOwnerId`   | Whose idea the project is, should it end without shipping (below)                      |
-| `leaverRule`       | What a member who leaves keeps: `keep_approved` (the default) or `forfeit` (below)     |
+| Field              | Rule                                                                                    |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| `split`            | Every member once, with their pay (below)                                               |
+| `currency`         | `usd`, `cad`, `eur`, `gbp` or `aud`, for every amount (ADR 0002); `usd` when left out   |
+| `releaseDate`      | The day everyone releases their part; not before `startDate`; optional                  |
+| `sources`          | Where the money comes from, up to 20 (below); one kept source when left out             |
+| `costsRepaidFirst` | Approved costs are repaid to whoever paid them before anyone's cut; false when left out |
+| `conceptOwnerId`   | Whose idea the project is, should it end without shipping (below)                       |
+| `leaverRule`       | What a member who leaves keeps: `keep_approved` (the default) or `forfeit` (below)      |
 
 ### What a member is paid
 

@@ -96,10 +96,10 @@ there before putting weeks in.
   travel, a venue) go through shared costs: each cost has its own split between members, every
   member approves it, and one member can cover a whole cost.
 - **When it ships:** every member approves the payout by hand. Troupe's server then pays it in
-  this order: Stripe's fees, then approved costs repaid to whoever paid them (the default; a team
-  can turn it off), then fixed amounts, then shares. Shares are earned by delivering: a member
-  whose part wasn't delivered and approved isn't paid, and their share goes to whoever finished
-  that part.
+  this order: Stripe's fees, then fixed amounts, then shares. What a member chips in for a cost
+  never changes their cut, so costs aren't repaid unless the team's terms turn that on (#143).
+  Shares are earned by delivering: a member whose part wasn't delivered and approved isn't paid,
+  and their share goes to whoever finished that part.
 - **After release:** later income is split the same way.
 - **If it never ships:** backers get their money back, because it was never spent. That happens
   when every member agrees to cancel, or automatically once the project is 90 days past its agreed
@@ -218,7 +218,7 @@ What follows from it:
 | M6: pitch and team                                           | —                                                              | New: privacy, the pitch with its video link, roles that say what they pay, the unlisted page, applications with a video link, joining, money terms, applicant review by the organizer's Claude Code, and the pitch kit |
 | M7: deliveries and reviews                                   | Planned as M6                                                  | Kept: an approved delivery earns the member's share                                                                                                                                                                    |
 | M8: money                                                    | Planned as M7                                                  | All-or-nothing backing, one ledger for every source of income, payouts at ship that every member approves, sales and settle-ups                                                                                        |
-| M9: shared costs                                             | Planned as M8                                                  | Kept: members pay costs, never the backing, and are repaid first at the end                                                                                                                                            |
+| M9: shared costs                                             | Planned as M8                                                  | Kept: members pay costs, never the backing, and aren't repaid unless the terms say so                                                                                                                                  |
 | M10: credits                                                 | —                                                              | New: credits on profiles                                                                                                                                                                                               |
 | M11: production readiness                                    | Planned as M12                                                 | Kept                                                                                                                                                                                                                   |
 | Events, content pipeline, lead magnets                       | Planned as M9–M11                                              | Dropped for now. A live show may become a kind of project later                                                                                                                                                        |

@@ -1609,7 +1609,7 @@
           },
           "costsRepaidFirst": {
             "type": "boolean",
-            "description": "Whether approved costs are repaid before fixed amounts and shares."
+            "description": "Whether approved costs are repaid before fixed amounts and shares. Off unless the team turns it on: what a member chips in for a cost never changes their cut."
           },
           "conceptOwnerId": {
             "type": "string",
@@ -1906,7 +1906,7 @@
           },
           "costsRepaidFirst": {
             "type": "boolean",
-            "description": "Whether approved costs are repaid before fixed amounts and shares."
+            "description": "Whether approved costs are repaid before fixed amounts and shares. Off unless the team turns it on: what a member chips in for a cost never changes their cut."
           },
           "conceptOwnerId": {
             "type": "string",
@@ -2187,7 +2187,7 @@
           },
           "costsRepaidFirst": {
             "type": "boolean",
-            "description": "Default true."
+            "description": "Default false."
           },
           "conceptOwnerId": {
             "type": "string",
@@ -6460,7 +6460,7 @@
           },
           "costsRepaidFirst": {
             "type": "boolean",
-            "description": "Whether approved costs are repaid before fixed amounts and shares."
+            "description": "Whether approved costs are repaid before fixed amounts and shares. Off unless the team turns it on: what a member chips in for a cost never changes their cut."
           },
           "conceptOwnerId": {
             "type": "string",

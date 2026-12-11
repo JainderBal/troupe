@@ -98,7 +98,7 @@ describe('agreement routes', () => {
           receiverId: null,
         },
       ],
-      costsRepaidFirst: true,
+      costsRepaidFirst: false,
       conceptOwnerId: ada,
       leaverRule: 'keep_approved',
       acceptedBy: [

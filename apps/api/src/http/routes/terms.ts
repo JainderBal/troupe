@@ -97,7 +97,9 @@ export const termsFields = {
   }),
   sources: z.array(SourceSchema).openapi({ description: 'Every way the project makes money.' }),
   costsRepaidFirst: z.boolean().openapi({
-    description: 'Whether approved costs are repaid before fixed amounts and shares.',
+    description:
+      'Whether approved costs are repaid before fixed amounts and shares. Off unless the team ' +
+      'turns it on: what a member chips in for a cost never changes their cut.',
   }),
   conceptOwnerId: z.uuid().openapi({
     description: 'Whose idea the project is, should it end without shipping.',
@@ -214,7 +216,7 @@ const NewProposalSchema = z
           `At most ${MAX_SOURCES}. Default: one \`kept\` source, each member's own channels. ` +
           'Send the sources of the version you answer, with their keys, to keep them.',
       }),
-    costsRepaidFirst: z.boolean().optional().openapi({ description: 'Default true.' }),
+    costsRepaidFirst: z.boolean().optional().openapi({ description: 'Default false.' }),
     conceptOwnerId: z.uuid().optional().openapi({
       description: "A member. Default: the project's creator, if still in it, else you.",
     }),
