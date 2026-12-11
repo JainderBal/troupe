@@ -15,6 +15,8 @@ import { SignInScreen } from './screens/sign-in';
 import { Unreachable } from './screens/unreachable';
 import { Workspace } from './screens/workspace/frame';
 import { BoardView } from './screens/workspace/board';
+import { CreditsScreen } from './screens/credits';
+import { NotificationsScreen } from './screens/notifications';
 import { ChatView } from './screens/workspace/chat';
 import { CostsView } from './screens/workspace/costs';
 import { MoneyView } from './screens/workspace/money';
@@ -69,6 +71,8 @@ function Boot() {
           </Route>
           <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
           <Route path="/settings/:section" element={<SettingsScreen />} />
+          <Route path="/notifications" element={<NotificationsScreen />} />
+          <Route path="/credits" element={<CreditsScreen />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
