@@ -43,7 +43,7 @@ export function PublicPageScreen() {
   );
 }
 
-function PageBar() {
+export function PageBar() {
   const { who } = useSession();
   const me = useMe();
   return (
@@ -94,6 +94,15 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
       </header>
       <div className="pg-grid">
         <div className="pg-main">
+          {!page.pitchVideoUrl && (
+            <div className="novid">
+              <b>The pitch video is on its way</b>
+              <span>
+                {page.owners[0]?.displayName ?? 'The organizer'} is adding it soon. You can read the
+                story and apply now.
+              </span>
+            </div>
+          )}
           {page.pitchVideoUrl && (
             <a className="ws-pitch" href={page.pitchVideoUrl} target="_blank" rel="noreferrer">
               <span className="ws-play">

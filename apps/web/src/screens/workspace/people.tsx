@@ -15,6 +15,7 @@ import { Avatar } from '../../ui/avatar';
 import { videoPlatform } from '../../ui/prose';
 import { sayError } from '../../ui/say';
 import { useWorkspace } from './frame';
+import { TeamInvites } from './invites';
 
 type Application = components['schemas']['ApplicationReview'];
 
@@ -65,6 +66,14 @@ export function PeopleView() {
                   />
                 ))
               )}
+            </section>
+          )}
+          {(can('invite.create') || can('invite.suggest')) && (
+            <section className="ws-sec" aria-labelledby="invite-h">
+              <div className="lbl">
+                <h2 id="invite-h">Invite someone</h2>
+              </div>
+              <TeamInvites projectId={project.id} canSend={can('invite.create')} />
             </section>
           )}
           <section className="ws-sec" aria-labelledby="members-h">
