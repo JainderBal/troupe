@@ -180,7 +180,7 @@ function ApplicationCard(props: {
   return (
     <article className="ws-app">
       <div className="member">
-        <Avatar id={a.applicant.userId} />
+        <Avatar id={a.applicant.userId} url={a.applicant.avatarUrl} />
         <div>
           <b>{a.applicant.displayName}</b>
           <span>
