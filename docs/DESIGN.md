@@ -3101,6 +3101,8 @@ deliverable's does (§18). The default source, "Each member's own channels" (kep
 - **Held by a campaign.** While the project's campaign is live (§49), new terms keep its
   currency (`currency_locked`) and the source it counts pledges under, still paid through Troupe
   (`source_locked`).
+- **Held by what is on sale.** While an offer is on sale (§57), new terms keep its currency and
+  its source, still paid through Troupe, with the same codes. A field both hold is reported once.
 
 ### Where a proposal starts
 
@@ -4276,8 +4278,9 @@ notifications' and the page's own tests what charging adds to them.
 
 A project whose campaign collected is cancelled only when everyone who works in it agrees, by
 hand, or by Troupe when it hasn't shipped 90 days after its release date. Either way every backer
-gets back what they paid, less the fee Stripe kept, and the project becomes read-only
-([ADR 0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md)).
+and every buyer gets back what they paid, less the fee Stripe kept, and the project becomes
+read-only ([ADR 0032](adr/0032-funded-projects-cancelled-by-everyone-or-the-90-day-rule.md),
+[ADR 0044](adr/0044-selling-any-time-the-page-is-open-refunded-on-cancel.md)).
 
 ```mermaid
 flowchart TD
@@ -4291,6 +4294,7 @@ flowchart TD
   rule -->|the day it said| cancelled
   cancelled --> sweep["campaign.sweep settles the campaign as cancelled"]
   sweep --> refunds["paid pledges refunded, less Stripe's fee; the others let go"]
+  cancelled --> sales["sales.refund gives every sale back, less Stripe's fee (§57)"]
 ```
 
 ### Asking, by hand
@@ -4323,9 +4327,10 @@ flowchart TD
   `cancelled` (`cancelledAt`) and its page closed; the campaign is `cancelled`, `endedBy` the
   member whose approval was the last, and unsettled again (`settledAt` null); an open terms
   proposal is cancelled (`terms.cancelled`, reason `project_cancelled`), and so is every shared
-  cost not yet released (`cost.cancelled`, §52); and the request is `approved`, `decidedBy` that
-  member. Two last approvals at once take turns on the project's
-  lock, so the project is cancelled once. Nothing in the unit calls Stripe.
+  cost not yet released (`cost.cancelled`, §52); the refund of its sales is queued
+  (`sales.refund`, §57); and the request is `approved`, `decidedBy` that member. Two last
+  approvals at once take turns on the project's lock, so the project is cancelled once. Nothing in
+  the unit calls Stripe.
 - **Read-only.** A cancelled project still reads, to everyone who worked in it and in its ledger,
   and changes no more: its details, its terms, its tasks, completing it and asking again are 409
   `project_cancelled`. Its page is 404, as a closed page is (§37).
@@ -5147,13 +5152,16 @@ the one proposed next, a range, access and earnings; `src/http/routes/money.test
 the file's headers, ranges, access and agent tokens; `src/mcp/tools/money.test.ts` the tool; and
 the policy's, the MCP server's and the route matrix's own tests.
 
-## 57. Selling after release (#38)
+## 57. Selling from the page (#38, #144)
 
-Once a project is done, its owners sell what it made from its page: a course, a preset pack, a
-zine, tickets. Buyers pay on Stripe's Checkout, through the link of the member who shared it or
-none. Each sale is income of a source of the terms paid through Troupe (§40), recorded by the
-ledger (§47) with that member's ref code, and split at the next payout (§55)
-([ADR 0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md)).
+While a project's page is open, its owners sell from it: tickets to the event, pre-orders, merch,
+or what it made once it is out, such as a course, a preset pack or a zine. Buyers pay on Stripe's
+Checkout, through the link of the member who shared it or none. Each sale is income of a source of
+the terms paid through Troupe (§40), recorded by the ledger (§47) with that member's ref code, and
+split at the next payout (§55). If the project is cancelled (§51), every sale goes back to its
+buyer, less Stripe's fee
+([ADR 0037](adr/0037-sales-only-once-done-through-troupes-own-prices.md),
+[ADR 0044](adr/0044-selling-any-time-the-page-is-open-refunded-on-cancel.md)).
 
 ```mermaid
 sequenceDiagram
@@ -5164,7 +5172,7 @@ sequenceDiagram
   participant Worker as Troupe worker
   participant Stripe
   Ada->>API: POST …/offers, a draft, any time
-  Ada->>API: POST …/offers/{offerId}/activate, once the project is done
+  Ada->>API: POST …/offers/{offerId}/activate, any time before it is cancelled
   API-->>Worker: offer.sync, once the unit commits
   Worker->>Stripe: save product troupe_offer_…, make a price for what it charges
   Buyer->>API: POST /api/v1/public/pages/{token}/checkout, offerId and ref
@@ -5183,15 +5191,20 @@ sequenceDiagram
   sales count under (none means the agreement's only one paid through Troupe). Every rule broken
   is reported at once (422 `offer_invalid`). A project has at most 50, archived ones included (409
   `too_many_offers`).
-- **Draft, active, archived.** Owners write drafts before the project is done or after, but not
-  once it is cancelled (409 `project_cancelled`). An offer goes on sale (`active`) only in a done
-  project (409 `project_not_done`): what is sold is the finished thing, and backing (§49) pays for
-  what isn't finished yet. A done project is never cancelled (§51) and its terms no longer change,
-  so nothing moves an offer's currency or source under it, and no sale is owed back because its
-  project was cancelled. Going on sale takes a source paid through Troupe (409 `sales_not_agreed`;
+- **Draft, active, archived.** Owners write drafts before the project is done or after, and put
+  them on sale (`active`) at any time too, but neither once it is cancelled (409
+  `project_cancelled`). Going on sale takes a source paid through Troupe (409 `sales_not_agreed`;
   `sales_source_unclear` when there are several and the offer names none) and the agreement's
-  currency, fixed the first time. Archiving takes an offer off the page (409 `offer_archived` when
-  it is already); it can go on sale again.
+  currency, fixed the first time: an offer that sold in another currency before refuses (409
+  `currency_changed`), and a new offer sells in the new one. A terms proposal still open that
+  would change the currency or stop paying the offer's source through Troupe refuses it too (409
+  `open_terms_conflict`), since accepting it would undo what the sale holds the terms to.
+  Archiving takes an offer off the page (409 `offer_archived` when it is already); it can go on
+  sale again.
+- **The terms keep it.** While an offer is on sale, new terms keep its currency
+  (`currency_locked`) and its source, still paid through Troupe (`source_locked`), in the 422
+  `terms_invalid` (§40): buyers paid in that currency, and their money is split under that
+  source. Taking every offer off the page frees them again.
 - **Changes.** Its words, price and landing link change at any time, on sale too, as of the
   version in If-Match (412 `stale_version`): new Checkouts take them. Its source changes only off
   sale (409 `offer_on_sale`). The same fields again change nothing.
@@ -5201,6 +5214,25 @@ sequenceDiagram
   the landing link marked untrusted. Someone still joining reads none (403 `not_allowed`).
   `offer.edit`, `offer.activate` and `offer.archive` are of the `ledger` kind (§15), so they go on
   in a done project; the service refuses a cancelled one itself.
+
+### If the project is cancelled
+
+- **Every sale goes back.** Cancelling a project (§51) queues `sales.refund` in the same unit. The
+  job reads the project's sales from the ledger, a hundred at a time, and refunds each what its
+  buyer paid, less the share Stripe kept as its fee and anything given back already (the same
+  `refundableCents` as a pledge's, §49): Troupe never pays Stripe's fees. Each refund's key names
+  the sale and its amount, and Stripe never gives back more than is left of a payment, so the job
+  runs again safely.
+- **What waits, and what doesn't.** A sale whose fee the ledger hasn't recorded yet waits: the job
+  refunds the rest, then fails so that it runs again, up to ten times, a minute apart, then
+  doubling. A disputed payment is the bank's to settle, so it is left alone, with a warning in the
+  log. A project that isn't cancelled gives nothing back.
+- **Paid after.** A Checkout opened before the project was cancelled may still be paid within the
+  hour it stays open. When the ledger records a sale of a cancelled project, it queues the refund
+  again, for that sale (`sales-refund:{projectId}:{incomeId}`).
+- **Nothing was spent.** A project is cancelled only before anyone was paid out of it (§51), and
+  payouts wait for a done project (§55), which is never cancelled: buyers' money is still in
+  Troupe's balance when it goes back. The ledger records each refund from Stripe's webhook (§47).
 
 ### In Stripe
 
@@ -5261,9 +5293,11 @@ that keeps any run of changes consistent; `test/persistence/offers.*` the store 
 Postgres, its checks and its cascade; `src/services/offers.test.ts` writing, going on sale, the
 product and price made once when Stripe's answers are lost, a new price for new buyers, a change
 racing the job, buying through a member's link into the ledger, refs that are no member's, the job
-beaten by a buyer, what isn't on sale, archiving and the page; `src/http/routes/offers.test.ts` the
+beaten by a buyer, what isn't on sale, archiving and the page, the terms an offer on sale holds,
+and the refunds of a cancelled project, fees waited for, disputes left alone and a sale paid after
+it was cancelled; `src/http/routes/offers.test.ts` the
 routes, versions, the Checkout's headers and the purchase limit; `src/mcp/tools/offers.test.ts`
-`list_offers`; `src/jobs/offers.test.ts` the job; `src/infra/stripe.test.ts` and
+`list_offers`; `src/jobs/offers.test.ts` the jobs; `src/infra/stripe.test.ts` and
 `src/infra/stripe.docker.test.ts` the product, the price and a Checkout that sells a price; and the
 policy's, the MCP server's and the route matrix's own tests.
 
@@ -5962,3 +5996,4 @@ Postgres what the status reads.
 | [0041](adr/0041-accounts-deleted-here-first-exports-kept-in-postgres.md)      | Accounts deleted here first, exports kept in Postgres      |
 | [0042](adr/0042-observability-opt-in-errors-sent-without-an-sdk.md)           | Observability opt-in; errors sent without an SDK           |
 | [0043](adr/0043-payout-accounts-made-with-accounts-v2-read-through-v1.md)     | Payout accounts made with Accounts v2, read through v1     |
+| [0044](adr/0044-selling-any-time-the-page-is-open-refunded-on-cancel.md)      | Selling any time the page is open, refunded on cancel      |
