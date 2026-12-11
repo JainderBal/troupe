@@ -90,6 +90,7 @@ describe('offers in Postgres', () => {
       readonly priceCents?: number;
       readonly thankYouUrl?: string | null;
       readonly sourceKey?: string | null;
+      readonly saleLimit?: number | null;
       readonly currency?: string | null;
       readonly activated?: boolean;
       readonly archived?: boolean;
@@ -116,11 +117,12 @@ describe('offers in Postgres', () => {
       return sql`
         insert into offers
           (id, project_id, status, title, description, price_cents, thank_you_url, source_key,
-           currency, activated_at, archived_at, stripe_product_id, stripe_price_id,
+           sale_limit, currency, activated_at, archived_at, stripe_product_id, stripe_price_id,
            stripe_price_cents, synced_version, version, created_by, created_at, updated_at)
         values (${id}, ${projectId}, ${row.status ?? 'draft'}, ${row.title ?? 'The editing course'},
                 ${row.description ?? null}, ${row.priceCents ?? 4_900}, ${row.thankYouUrl ?? null},
-                ${row.sourceKey ?? null}, ${row.currency ?? null}, ${row.activated ? at : null},
+                ${row.sourceKey ?? null}, ${row.saleLimit ?? null}, ${row.currency ?? null},
+                ${row.activated ? at : null},
                 ${row.archived ? at : null}, ${field('productId')}, ${field('priceId')},
                 ${field('stripePriceCents')}, ${field('syncedVersion')}, ${row.version ?? 1},
                 ${owner}, ${at}, ${row.updatedAt ?? at})`;
@@ -139,6 +141,8 @@ describe('offers in Postgres', () => {
       { thankYouUrl: `https://example.com/${'x'.repeat(481)}` },
       { sourceKey: '' },
       { sourceKey: 'x'.repeat(65) },
+      { saleLimit: 0 },
+      { saleLimit: 100_001 },
       // A draft never on sale has no currency, and going on sale takes one and a source;
       { currency: 'usd' },
       { activated: true },
@@ -166,6 +170,8 @@ describe('offers in Postgres', () => {
     for (const kept of [
       {},
       { description: 'Six lessons.', thankYouUrl: 'https://example.com/thanks' },
+      { saleLimit: 1 },
+      { saleLimit: 100_000 },
       { status: 'archived', archived: true },
       { ...sold, synced: true },
       { ...sold, status: 'archived', archived: true, synced: true, version: 3 },
