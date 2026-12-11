@@ -3701,11 +3701,11 @@ flowchart TD
   `payment_intent.succeeded`, `charge.refunded`, `charge.refund.updated`,
   `charge.dispute.created`, `charge.dispute.updated`, `charge.dispute.closed`,
   `charge.dispute.funds_withdrawn` and `charge.dispute.funds_reinstated`, for the ledger, and to
-  `checkout.session.completed` and `checkout.session.expired`, for pledges (§49) and shares of
-  costs (§53), with `checkout.session.async_payment_succeeded` for shares, and to
-  `transfer.created`, `transfer.updated` and `transfer.reversed`, for payouts (§55). The Connect
-  endpoint listens to `account.updated`, for payout accounts (§48). An event of any other type
-  is stored and ignored.
+  `checkout.session.completed` and `checkout.session.expired`, for pledges (§49), shares of
+  costs (§53) and purchases (§57), with `checkout.session.async_payment_succeeded` for shares,
+  and to `transfer.created`, `transfer.updated` and `transfer.reversed`, for payouts (§55). The
+  Connect endpoint listens to `account.updated`, for payout accounts (§48). An event of any other
+  type is stored and ignored.
 - **Replays.** `corepack pnpm stripe:replay <evt_…> [--account acct_…]` runs an event's handlers
   again, whatever its status, and prints how it ended; `node dist/stripe-replay.js` does the same
   on a host. An event Troupe doesn't have is read back from Stripe, from the platform or the
@@ -5152,10 +5152,11 @@ the one proposed next, a range, access and earnings; `src/http/routes/money.test
 the file's headers, ranges, access and agent tokens; `src/mcp/tools/money.test.ts` the tool; and
 the policy's, the MCP server's and the route matrix's own tests.
 
-## 57. Selling from the page (#38, #144)
+## 57. Selling from the page (#38, #144, #147)
 
 While a project's page is open, its owners sell from it: tickets to the event, pre-orders, merch,
-or what it made once it is out, such as a course, a preset pack or a zine. Buyers pay on Stripe's
+or what it made once it is out, such as a course, a preset pack or a zine. An offer can have a
+limit, such as the seats at a dinner, and a buyer can buy several at once. Buyers pay on Stripe's
 Checkout, through the link of the member who shared it or none. Each sale is income of a source of
 the terms paid through Troupe (§40), recorded by the ledger (§47) with that member's ref code, and
 split at the next payout (§55). If the project is cancelled (§51), every sale goes back to its
@@ -5175,22 +5176,23 @@ sequenceDiagram
   Ada->>API: POST …/offers/{offerId}/activate, any time before it is cancelled
   API-->>Worker: offer.sync, once the unit commits
   Worker->>Stripe: save product troupe_offer_…, make a price for what it charges
-  Buyer->>API: POST /api/v1/public/pages/{token}/checkout, offerId and ref
-  API->>Stripe: a Checkout in payment mode for the offer's price, with Troupe's tag
+  Buyer->>API: POST /api/v1/public/pages/{token}/checkout, offerId, quantity and ref
+  Note over API: a purchase holds the quantity, if the offer's limit leaves it
+  API->>Stripe: a Checkout in payment mode for the quantity of the offer's price, with Troupe's tag
   API-->>Buyer: checkoutUrl
   Buyer->>Stripe: email and card
-  Stripe-->>API: payment_intent.succeeded (§46)
-  Note over API: the ledger records a sale under the offer's source, with the ref code (§47)
+  Stripe-->>API: checkout.session.completed, and payment_intent.succeeded (§46)
+  Note over API: the purchase is sold; the ledger records the sale under the offer's source, with the ref code (§47)
 ```
 
 ### Offers
 
 - **What an offer is.** A title of 1 to 120 characters on one line, a description of up to 2,000
   (empty is none), a price from 1 to 10,000 units of the currency in whole cents, an https link to
-  land on once paid (none sends buyers back to the page), and the key of the terms' source its
-  sales count under (none means the agreement's only one paid through Troupe). Every rule broken
-  is reported at once (422 `offer_invalid`). A project has at most 50, archived ones included (409
-  `too_many_offers`).
+  land on once paid (none sends buyers back to the page), the key of the terms' source its sales
+  count under (none means the agreement's only one paid through Troupe), and how many can sell in
+  all, from 1 to 100,000, or no limit. Every rule broken is reported at once (422
+  `offer_invalid`). A project has at most 50, archived ones included (409 `too_many_offers`).
 - **Draft, active, archived.** Owners write drafts before the project is done or after, and put
   them on sale (`active`) at any time too, but neither once it is cancelled (409
   `project_cancelled`). Going on sale takes a source paid through Troupe (409 `sales_not_agreed`;
@@ -5205,15 +5207,40 @@ sequenceDiagram
   (`currency_locked`) and its source, still paid through Troupe (`source_locked`), in the 422
   `terms_invalid` (§40): buyers paid in that currency, and their money is split under that
   source. Taking every offer off the page frees them again.
-- **Changes.** Its words, price and landing link change at any time, on sale too, as of the
-  version in If-Match (412 `stale_version`): new Checkouts take them. Its source changes only off
-  sale (409 `offer_on_sale`). The same fields again change nothing.
+- **Changes.** Its words, price, landing link and limit change at any time, on sale too, as of
+  the version in If-Match (412 `stale_version`): new Checkouts take them. Its source changes only
+  off sale (409 `offer_on_sale`). The same fields again change nothing.
 - **Who.** Owners write offers, put them on sale and take them off, in the web app only (403
   `agent_not_allowed`). Everyone who works in the project reads them (`offer.read`), in the web
   app or through their own Claude Code with `list_offers` (§29), read only, the owners' texts and
   the landing link marked untrusted. Someone still joining reads none (403 `not_allowed`).
   `offer.edit`, `offer.activate` and `offer.archive` are of the `ledger` kind (§15), so they go on
   in a done project; the service refuses a cancelled one itself.
+
+### Limits and quantities (#147)
+
+- **Several at once.** A buyer buys 1 to 10 in one Checkout (`quantity`, 1 when left out; 422
+  `purchase_invalid` for any other whole number), on one line at the offer's price: the sale is
+  their price together, one payment and one income in the ledger.
+- **Places held.** Each Checkout a buyer opens is a purchase. It holds what it sells while its
+  Checkout is open, and until an hour after that ends, in case Stripe's word comes late; once paid,
+  it counts as sold. Asking for more than the limit leaves is 409 `sold_out`, its `details.left`
+  saying how many are, checked in a unit that locks the offer, before Stripe is called, so two
+  buyers never take the last place. A Checkout Stripe never made gives back what it held at once.
+  One paid whose word comes after its hold ran out still counts as sold, so in that rare case an
+  offer can go past its limit.
+- **Settled from Stripe's word.** At the platform endpoint (§46), `checkout.session.completed` and
+  `checkout.session.expired` for a payment-mode Checkout that names a purchase
+  (`troupe_purchase_id`) settle it: Troupe reads the Checkout back from Stripe, checks that it is
+  the purchase's own, and makes it sold once paid, or gives back what it held once expired. A
+  purchase settles once; Stripe's word again changes nothing. Checkouts are card only, so a
+  completed one is paid.
+- **What sold stays sold.** A refund, a dispute or a cancelled project gives no place back: the
+  limit counts what was paid for. Owners can lower a limit below what sold, which leaves nothing
+  to buy, or raise it to sell more.
+- **What shows.** Everyone who works in the project reads each offer's `limit`, `sold` (paid for,
+  in all) and `left` (the limit, less what sold and what open Checkouts hold; null without a
+  limit), in the web app and through `list_offers`. The page shows `left` for each offer on sale.
 
 ### If the project is cancelled
 
@@ -5246,11 +5273,12 @@ sequenceDiagram
   that version (`OfferRepository.recordSync`), so an owner's change while Stripe answered queues
   its own sync. The job runs up to ten times, a minute apart, then doubling. A buyer who comes
   before it has them made at once.
-- **The Checkout.** `POST /api/v1/public/pages/{token}/checkout` takes `offerId` and the link's
-  `ref`, with no sign-in. The page must be open (404 `page_not_found`) and the offer on sale on it
-  (404 `offer_not_found` for a draft, an archived offer, another project's or none). Troupe opens
-  Stripe's Checkout in payment mode for the offer's price, with no customer: Stripe asks the buyer
-  for an email, and Troupe never sees the card. It expires within the hour. The payment carries
+- **The Checkout.** `POST /api/v1/public/pages/{token}/checkout` takes `offerId`, `quantity` and
+  the link's `ref`, with no sign-in. The page must be open (404 `page_not_found`) and the offer on
+  sale on it (404 `offer_not_found` for a draft, an archived offer, another project's or none).
+  Troupe opens Stripe's Checkout in payment mode for the quantity of the offer's price, with no
+  customer: Stripe asks the buyer for an email, and Troupe never sees the card. It expires within
+  the hour, and names its purchase and offer in its metadata. The payment carries
   Troupe's tag (§47): `sale`, the offer's source, the offer as `troupe_origin_id`, and the ref code
   when it is a current member's; any other is dropped, as on the page (§37). Buyers land on the
   offer's link once they have paid, or back on the page with `?bought={offerId}`; cancelling goes
@@ -5264,7 +5292,7 @@ sequenceDiagram
   payout splits it (§55). A Checkout opened before its offer was archived still takes its payment
   within the hour it stays open, and that sale counts like any other.
 - **On the page.** The public page (§37) lists the offers on sale, oldest first, with their id,
-  title, description, price and currency.
+  title, description, price, currency and how many are left (null without a limit).
 
 | Endpoint                                                      | Who              | Does                                    |
 | ------------------------------------------------------------- | ---------------- | --------------------------------------- |
@@ -5288,18 +5316,30 @@ product and price made together, the product under Troupe's id, the price an id 
 charging a price in range, for a version the offer has had. Its project's key cascades, through
 the index; its writer's doesn't (§63).
 
-Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, and a property
-that keeps any run of changes consistent; `test/persistence/offers.*` the store on memory and
-Postgres, its checks and its cascade; `src/services/offers.test.ts` writing, going on sale, the
+Migration `0058_purchases` adds the offer's limit, as `sale_limit` (`limit` is a keyword in SQL),
+from 1 to 100,000, and `purchases`: each with its project, offer, quantity (1 to 10), status
+(`open`, `paid` or `expired`), Stripe's Checkout, when that expires and when it was paid. Checks
+keep the quantity and status in range, the Checkout an id of Stripe's, a paid purchase paid
+through its Checkout and exactly when it says when, and its times in order. It goes with its offer
+and project, through an index leading with its project then its offer, which the tally reads, and
+one on its offer. No buyer's details: those stay with the sale's income (§47).
+
+Tests: `src/domain/offers.test.ts` the rules, going on sale, archiving and syncing, what is left of
+a limit, and a property that keeps any run of changes consistent; `src/domain/purchases.test.ts` a
+purchase's life and what it holds; `test/persistence/offers.*` and `test/persistence/purchases.*`
+the stores on memory and Postgres, the tally, their checks and their cascades;
+`src/services/offers.test.ts` writing, going on sale, the
 product and price made once when Stripe's answers are lost, a new price for new buyers, a change
 racing the job, buying through a member's link into the ledger, refs that are no member's, the job
 beaten by a buyer, what isn't on sale, archiving and the page, the terms an offer on sale holds,
-and the refunds of a cancelled project, fees waited for, disputes left alone and a sale paid after
-it was cancelled; `src/http/routes/offers.test.ts` the
-routes, versions, the Checkout's headers and the purchase limit; `src/mcp/tools/offers.test.ts`
-`list_offers`; `src/jobs/offers.test.ts` the jobs; `src/infra/stripe.test.ts` and
-`src/infra/stripe.docker.test.ts` the product, the price and a Checkout that sells a price; and the
-policy's, the MCP server's and the route matrix's own tests.
+the refunds of a cancelled project, fees waited for, disputes left alone and a sale paid after
+it was cancelled, and several bought at once, places held and refused, given back by an expired or
+never-made Checkout, and settled only from a purchase's own; `src/http/routes/offers.test.ts` the
+routes, versions, the Checkout's headers, limits and quantities, and the purchase limit;
+`src/mcp/tools/offers.test.ts` `list_offers`; `src/jobs/offers.test.ts` the jobs;
+`src/infra/stripe.test.ts` and `src/infra/stripe.docker.test.ts` the product, the price and a
+Checkout that sells one or several of a price; and the policy's, the MCP server's and the route
+matrix's own tests.
 
 ## 58. Settling up (#100)
 
