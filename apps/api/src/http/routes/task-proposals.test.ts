@@ -115,6 +115,36 @@ describe('task proposal routes', () => {
     ]);
   });
 
+  it('let a member propose from the chat, naming who and when', async () => {
+    const { call, proposals, projectId, grace } = await setup();
+    const made = await call('POST', proposals, 'ada', {
+      proposals: [{ title: 'Cut the trailer', suggestedAssigneeId: grace, dueDate: '2026-02-20' }],
+    });
+    expect(made.status).toBe(201);
+    const { items } = (await made.json()) as {
+      items: { proposal: ProposalBody & Record<string, unknown>; duplicates: [] }[];
+    };
+    expect(items).toHaveLength(1);
+    expect(items[0]!.proposal).toMatchObject({
+      projectId,
+      title: 'Cut the trailer',
+      suggestedAssigneeId: grace,
+      dueDate: '2026-02-20',
+      status: 'pending',
+      via: 'web',
+    });
+    expect(items[0]!.duplicates).toEqual([]);
+
+    const stranger = await call('POST', proposals, 'ada', {
+      proposals: [{ title: 'Book the bus', suggestedAssigneeId: projectId }],
+    });
+    expect((await problemOf(stranger, 422)).code).toBe('task_proposal_invalid');
+    const empty = await call('POST', proposals, 'ada', { proposals: [] });
+    expect(empty.status).toBe(400);
+    const outsider = await call('POST', proposals, 'linus', { proposals: [{ title: 'x' }] });
+    expect(outsider.status).toBe(404);
+  });
+
   it('answer with problems for what cannot be done', async () => {
     const { call, propose, proposals } = await setup();
     const [trailer] = await propose('Cut the trailer');

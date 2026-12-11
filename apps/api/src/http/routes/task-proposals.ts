@@ -1,6 +1,8 @@
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import {
+  MAX_PROPOSALS_AT_ONCE,
   MAX_REJECT_REASON_LENGTH,
+  MAX_SOURCE_MESSAGES,
   TASK_PROPOSAL_STATUSES,
   type TaskProposal,
 } from '../../domain/task-proposals.js';
@@ -88,6 +90,37 @@ const TaskProposalAcceptanceSchema = z
       'defaults. It goes last in To do.',
   });
 
+const NewTaskProposalSchema = z
+  .strictObject({
+    title: taskTitleSchema,
+    description: taskFieldSchemas.description.optional(),
+    kind: taskFieldSchemas.kind.optional(),
+    suggestedAssigneeId: z.uuid().nullable().optional().openapi({
+      description: 'Who should do it: a member of the project (422 `task_proposal_invalid`).',
+    }),
+    dueDate: IsoDate.nullable().optional().openapi({ description: "In the project's time zone." }),
+    sourceMessageIds: z
+      .array(z.uuid())
+      .max(MAX_SOURCE_MESSAGES)
+      .optional()
+      .openapi({
+        description:
+          "The messages it comes from, in the project's channel or a task's thread, such as the " +
+          'one someone picked "Make a task from this" on. A lane\'s are private, so they cannot be named.',
+      }),
+  })
+  .openapi('NewTaskProposal');
+
+const TaskProposalsRequestSchema = z
+  .strictObject({
+    proposals: z.array(NewTaskProposalSchema).min(1).max(MAX_PROPOSALS_AT_ONCE),
+  })
+  .openapi('TaskProposalsRequest');
+
+const TaskProposalsMadeSchema = z
+  .object({ items: z.array(TaskProposalListingSchema) })
+  .openapi('TaskProposalsMade');
+
 const TaskProposalRejectionSchema = z
   .strictObject({
     reason: z
@@ -120,13 +153,39 @@ const DECIDING =
   'Any member decides, on the web: Claude Code only proposes (403 `agent_not_allowed`). A ' +
   'proposal is decided once (409 `task_proposal_decided`).';
 
+const proposeTasks = createRoute({
+  method: 'post',
+  path: '/api/v1/projects/{projectId}/task-proposals',
+  tags: ['Task proposals'],
+  summary: 'Propose tasks',
+  description:
+    `Suggests up to ${String(MAX_PROPOSALS_AT_ONCE)} tasks at once, all or none, such as from the ` +
+    'group chat: they wait there for a member to accept them onto the board or reject them. Any ' +
+    'member proposes, and so does their Claude Code (`propose_tasks`). Each comes back with the ' +
+    'open tasks of the same title it may repeat. A member joining the project cannot yet (403).',
+  request: {
+    params: ProjectParamsSchema,
+    body: {
+      required: true,
+      content: { 'application/json': { schema: TaskProposalsRequestSchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: 'The proposals, pending.',
+      content: { 'application/json': { schema: TaskProposalsMadeSchema } },
+    },
+    ...problemResponses(400, 401, 403, 404, 422, 429, 502),
+  },
+});
+
 const listTaskProposals = createRoute({
   method: 'get',
   path: '/api/v1/projects/{projectId}/task-proposals',
   tags: ['Task proposals'],
   summary: "A project's task proposals",
   description:
-    "Tasks members' own Claude Code proposed, usually from the chat, newest first. Pending ones " +
+    'Tasks members or their own Claude Code proposed, usually from the chat, newest first. Pending ones ' +
     'wait for a member to accept or reject them, and come with the open tasks they may repeat.',
   request: { params: ProjectParamsSchema, query: ProposalsQuerySchema },
   responses: {
@@ -202,6 +261,12 @@ export function registerTaskProposalRoutes(
   app: OpenAPIHono<AppEnv>,
   proposals: TaskProposalService,
 ): void {
+  app.openapi(proposeTasks, async (c) => {
+    const { projectId } = c.req.valid('param');
+    const views = await proposals.propose(actorOf(c), projectId, c.req.valid('json').proposals);
+    return c.json({ items: views.map(toListing) }, 201);
+  });
+
   app.openapi(listTaskProposals, async (c) => {
     const { projectId } = c.req.valid('param');
     const page = await proposals.list(actorOf(c), projectId, c.req.valid('query'));

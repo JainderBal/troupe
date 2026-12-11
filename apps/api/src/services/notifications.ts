@@ -27,7 +27,7 @@ import {
 } from '../domain/pagination.js';
 import type { Project } from '../domain/projects.js';
 import { monthInWords } from '../domain/settle-ups.js';
-import type { Actor, User } from '../domain/users.js';
+import { type Actor, reaches, type User } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { IdGenerator } from '../ports/ids.js';
 import type { Logger } from '../ports/logger.js';
@@ -103,6 +103,9 @@ export interface Delivery {
   /** Notifications deleted, for someone who left a project or deleted their account. */
   readonly forgotten: number;
 }
+
+/** The most unread notifications one look at what's waiting reads. */
+const WAITING_LIMIT = 50;
 
 const NOTHING: Delivery = { notified: 0, emailed: 0, forgotten: 0 };
 
@@ -196,6 +199,27 @@ export class NotificationService {
     });
     return toPage(await this.#views(rows), page.limit, ({ notification }) =>
       timeCursor(notification),
+    );
+  }
+
+  /**
+   * What waits for the actor: their unread notifications, newest first, for their Claude Code to
+   * start a session with. Reading them changes nothing: they stay unread on the web. A token
+   * limited to one project (#26) hears of that project only, and so does asking for one.
+   */
+  async waiting(actor: Actor, projectId: string | null = null): Promise<NotificationView[]> {
+    const rows = await this.#deps.notifications.list(actor.userId, {
+      unreadOnly: true,
+      before: null,
+      limit: WAITING_LIMIT,
+    });
+    return this.#views(
+      rows.filter(
+        (row) =>
+          row.projectId !== null &&
+          reaches(actor, row.projectId) &&
+          (projectId === null || row.projectId === projectId),
+      ),
     );
   }
 

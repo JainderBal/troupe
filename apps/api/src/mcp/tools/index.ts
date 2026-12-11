@@ -17,11 +17,13 @@ import { reviewTools } from './reviews.js';
 import { roleTools } from './roles.js';
 import { submissionTools } from './submissions.js';
 import { taskTools } from './tasks.js';
+import { waitingTools } from './waiting.js';
 
 /** Every tool the MCP endpoint offers, in the order agents see them. */
 export function agentTools(services: McpServices): readonly AgentTool[] {
   const tools = [
     ...accountTools(services),
+    ...waitingTools(services),
     ...projectTools(services),
     ...roleTools(services),
     ...applicationTools(services),

@@ -11542,7 +11542,7 @@ export interface paths {
         };
         /**
          * A project's task proposals
-         * @description Tasks members' own Claude Code proposed, usually from the chat, newest first. Pending ones wait for a member to accept or reject them, and come with the open tasks they may repeat.
+         * @description Tasks members or their own Claude Code proposed, usually from the chat, newest first. Pending ones wait for a member to accept or reject them, and come with the open tasks they may repeat.
          */
         get: {
             parameters: {
@@ -11637,7 +11637,99 @@ export interface paths {
             };
         };
         put?: never;
-        post?: never;
+        /**
+         * Propose tasks
+         * @description Suggests up to 10 tasks at once, all or none, such as from the group chat: they wait there for a member to accept them onto the board or reject them. Any member proposes, and so does their Claude Code (`propose_tasks`). Each comes back with the open tasks of the same title it may repeat. A member joining the project cannot yet (403).
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["TaskProposalsRequest"];
+                };
+            };
+            responses: {
+                /** @description The proposals, pending. */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["TaskProposalsMade"];
+                    };
+                };
+                /** @description The request does not match the API contract. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not signed in, or the session is not valid. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Signed in, but not allowed to do this. */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Not found, or not visible to the caller. */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description Too many requests. */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+                /** @description An upstream service failed. */
+                502: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
+            };
+        };
         delete?: never;
         options?: never;
         head?: never;
@@ -24634,9 +24726,8 @@ export interface components {
                 tasks: components["schemas"]["Task"][];
             }[];
         };
-        TaskProposalPage: {
+        TaskProposalsMade: {
             items: components["schemas"]["TaskProposalListing"][];
-            nextCursor: string | null;
         };
         TaskProposalListing: {
             proposal: components["schemas"]["TaskProposal"];
@@ -24696,6 +24787,37 @@ export interface components {
             /** @description Why it was rejected, if said. */
             rejectReason: string | null;
             version: number;
+        };
+        TaskProposalsRequest: {
+            proposals: components["schemas"]["NewTaskProposal"][];
+        };
+        NewTaskProposal: {
+            /**
+             * @description Up to 200 characters, on one line.
+             * @example Cut the trailer
+             */
+            title: string;
+            /** @description Markdown, up to 20000 characters; null removes it. */
+            description?: string | null;
+            /** @enum {string} */
+            kind?: "work" | "ops";
+            /**
+             * Format: uuid
+             * @description Who should do it: a member of the project (422 `task_proposal_invalid`).
+             */
+            suggestedAssigneeId?: string | null;
+            /**
+             * Format: date
+             * @description In the project's time zone.
+             * @example 2026-04-30
+             */
+            dueDate?: string | null;
+            /** @description The messages it comes from, in the project's channel or a task's thread, such as the one someone picked "Make a task from this" on. A lane's are private, so they cannot be named. */
+            sourceMessageIds?: string[];
+        };
+        TaskProposalPage: {
+            items: components["schemas"]["TaskProposalListing"][];
+            nextCursor: string | null;
         };
         AcceptedTaskProposal: {
             proposal: components["schemas"]["TaskProposal"];
