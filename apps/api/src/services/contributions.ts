@@ -210,13 +210,15 @@ export class ContributionService {
       [CONTRIBUTION_METADATA.contributionId]: reserved.id,
       [CONTRIBUTION_METADATA.costId]: cost.id,
     };
+    // Back to the cost, whose task the member chipped in from (#151).
+    const costPage = `${webUrl}/projects/${cost.projectId}/costs/${cost.id}`;
     const opened = await payments.createPaymentCheckout({
       customerId: null,
       amountCents: reserved.amountCents,
       currency: reserved.currency,
       description: `Share of ${cost.purpose}`,
-      successUrl: `${webUrl}/contributions?paid=1`,
-      cancelUrl: `${webUrl}/contributions`,
+      successUrl: `${costPage}?paid=1`,
+      cancelUrl: costPage,
       expiresAt: checkoutExpiresAt(cost, clock.now()),
       metadata: ids,
       paymentMetadata: ids,
