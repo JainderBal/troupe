@@ -1,7 +1,15 @@
 import type { components } from '@troupe/client';
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router';
-import { pagePath, useMembers, usePitchPage, useProject, useTasks } from '../../api/project';
+import {
+  useApplications,
+  useMembers,
+  usePermissions,
+  useProject,
+  useTaskProposals,
+  useTasks,
+} from '../../api/project';
+import { shortDate } from '../../ui/format';
 import { useProjectStream } from '../../api/stream';
 import { useMe, useProjects } from '../../api/queries';
 import { useSession } from '../../api/session';
@@ -166,8 +174,12 @@ export function Rail(props: { readonly current?: string }) {
 function Sidebar(props: { readonly project: Project }) {
   const { project } = props;
   const members = useMembers(project.id);
-  const page = usePitchPage(project.id);
   const tasks = useTasks(project.id);
+  const permissions = usePermissions(project.id);
+  const canReview = permissions.data?.actions.some((a) => a === 'application.read') ?? false;
+  const applications = useApplications(project.id, canReview);
+  const waiting = applications.data?.items.filter((a) => a.status === 'open').length;
+  const proposed = useTaskProposals(project.id).data?.items.length;
   const me = useMe();
   const people = members.data?.items.length;
   const mine = (tasks.data?.items ?? []).filter(
@@ -201,18 +213,25 @@ function Sidebar(props: { readonly project: Project }) {
       </div>
       <div className="side-scroll">
         <nav className="nav" aria-label="This project">
-          {nav(`/projects/${project.id}/chat`, 'message-circle', 'Group chat')}
+          {nav(
+            `/projects/${project.id}/chat`,
+            'message-circle',
+            'Group chat',
+            proposed || undefined,
+          )}
           {nav(`/projects/${project.id}/board`, 'square-kanban', 'Board', open)}
           {nav(`/projects/${project.id}/people`, 'users', 'People', people)}
           {nav(`/projects/${project.id}/terms`, 'handshake', 'Terms and money')}
           {nav(`/projects/${project.id}/costs`, 'hand-coins', 'Costs')}
           {nav(`/projects/${project.id}/money`, 'banknote', 'Money')}
-          {page.data?.status === 'open' && page.data.url && (
-            <Link to={pagePath(page.data.url)}>
-              <Icon name="globe" />
-              Project page
-            </Link>
-          )}
+          {nav(`/projects/${project.id}/page`, 'globe', 'Project page')}
+          {canReview &&
+            nav(
+              `/projects/${project.id}/applications`,
+              'inbox',
+              'Applications',
+              waiting || undefined,
+            )}
         </nav>
         <div className="side-sec">
           My tasks{mine.length > 0 && <span className="count">{mine.length}</span>}
@@ -222,7 +241,7 @@ function Sidebar(props: { readonly project: Project }) {
             <NavLink key={t.id} to={`/projects/${project.id}/tasks/${t.id}`}>
               <span className="tt">
                 {t.ref} {t.title}
-                <small>{t.dueDate ? `Due ${t.dueDate}` : 'No due date'}</small>
+                <small>{t.dueDate ? `Due ${shortDate(t.dueDate)}` : 'No due date'}</small>
               </span>
             </NavLink>
           ))}

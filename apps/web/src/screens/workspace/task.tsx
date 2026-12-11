@@ -9,8 +9,10 @@ import { shortDate, when } from '../../ui/format';
 import { Icon } from '../../ui/icon';
 import { sayError } from '../../ui/say';
 import { STATUS } from './board';
+import { TaskCosts } from './costs';
 import { Feed } from './feed';
 import { useWorkspace } from './frame';
+import { copyText } from '../../ui/copy';
 
 /** One task: its thread, where people and their Claude Code post, and how to work on it. */
 export function TaskView() {
@@ -133,6 +135,7 @@ export function TaskView() {
                 channelId={channel.data?.id}
                 placeholder={`Message ${t.ref}`}
                 empty="No messages yet. Everyone in the project can post here, and so can their Claude Code."
+                after={<TaskCosts projectId={project.id} taskId={taskId} />}
               />
             ) : tab === 'cc' ? (
               <ClaudeCodeTab projectId={project.id} taskId={taskId} />
@@ -188,9 +191,7 @@ function ClaudeCodeTab(props: { readonly projectId: string; readonly taskId: str
             <button
               className="btn xs"
               type="button"
-              onClick={() =>
-                void navigator.clipboard.writeText(command.data.command).then(() => setCopied(true))
-              }
+              onClick={() => void copyText(command.data.command).then(setCopied)}
             >
               {copied ? 'Copied' : 'Copy'}
             </button>

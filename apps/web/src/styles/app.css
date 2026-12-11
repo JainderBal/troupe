@@ -123,6 +123,16 @@ code {
   background: var(--bg);
 }
 .ws-answer {
+  display: grid;
+  gap: 2px;
+}
+.ws-answer b {
+  font-size: 13px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.ws-answer p {
+  margin: 0;
   white-space: pre-wrap;
   color: var(--ink-2);
 }
@@ -178,8 +188,32 @@ code {
 .ws-newtask > .inp {
   width: auto;
 }
-.ws-msg {
-  white-space: pre-wrap;
+.prose.ws-msg {
+  gap: 6px;
+  font-size: inherit;
+  line-height: inherit;
+}
+.ws-msg > * {
+  margin: 0;
+}
+.ws-msg h3 {
+  font-size: 14px;
+  margin-top: 10px;
+}
+.ws-msg ul,
+.ws-msg ol {
+  padding-left: 20px;
+}
+.prose code {
+  font-family: ui-monospace, monospace;
+  font-size: 0.92em;
+  background: var(--bg-2, #f2f3f5);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+.prose a {
+  color: inherit;
+  text-decoration: underline;
 }
 .ws-tkbody {
   display: flex;
@@ -602,4 +636,47 @@ code {
   border-radius: 50%;
   background: #22a06b;
   vertical-align: middle;
+}
+
+/* Proposed tasks in the group chat, and a task's costs in its thread */
+.ws-props {
+  margin: 12px 0;
+}
+.ws-prop {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 1px solid var(--line);
+}
+.prose.ws-prop-d {
+  gap: 4px;
+  line-height: 1.45;
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink-2, inherit);
+}
+.ws-prop-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.ws-prop-pick .inp {
+  width: auto;
+  min-width: 140px;
+}
+.ws-taskcosts {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+.ws-answered {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 0;
+}
+.ws-answered > div {
+  flex: 1;
 }

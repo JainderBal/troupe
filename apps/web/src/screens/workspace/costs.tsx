@@ -81,6 +81,20 @@ export function CostsView() {
   );
 }
 
+/** The costs proposed on one task, in its thread, so people approve and chip in where they talk. */
+export function TaskCosts(props: { readonly projectId: string; readonly taskId: string }) {
+  const costs = useCosts(props.projectId);
+  const mine = (costs.data?.items ?? []).filter((c) => c.taskId === props.taskId);
+  if (mine.length === 0) return null;
+  return (
+    <div className="ws-taskcosts">
+      {mine.map((c) => (
+        <CostCard key={c.id} projectId={props.projectId} cost={c} />
+      ))}
+    </div>
+  );
+}
+
 function CostCard(props: { readonly projectId: string; readonly cost: Cost }) {
   const { cost: c, projectId } = props;
   const me = useMe();

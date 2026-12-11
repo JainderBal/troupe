@@ -123,7 +123,14 @@ function NewTask(props: { readonly projectId: string }) {
       className="ws-newtask"
       onSubmit={(e) => {
         e.preventDefault();
-        if (title.trim()) add.mutate(undefined, { onSuccess: () => setTitle('') });
+        if (title.trim())
+          add.mutate(undefined, {
+            onSuccess: () => {
+              setTitle('');
+              setAssignee('');
+              setDue('');
+            },
+          });
       }}
     >
       <input

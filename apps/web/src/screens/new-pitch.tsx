@@ -10,6 +10,7 @@ import { adultsOnly, payText } from '../ui/pay';
 import { videoPlatform } from '../ui/prose';
 import { sayError } from '../ui/say';
 import { TeamInvites } from './workspace/invites';
+import { copyText } from '../ui/copy';
 
 type Project = components['schemas']['Project'];
 type Role = components['schemas']['Role'];
@@ -311,7 +312,7 @@ function RoleRow(props: { readonly projectId: string; readonly role: Role }) {
               {role.inPerson ? `In person${role.location ? `, ${role.location}` : ''}` : 'Remote'}
             </span>
             {adultsOnly(role) && <span className="chip">18+</span>}
-            {role.videoRequired && <span className="chip">Video answer</span>}
+
             <span className="chip">
               {role.slots} {role.slots === 1 ? 'person' : 'people'}
             </span>
@@ -341,8 +342,9 @@ function RoleForm(props: { readonly projectId: string; readonly done: () => void
   const [inPerson, setInPerson] = useState(false);
   const [location, setLocation] = useState('');
   const [adults, setAdults] = useState(false);
-  const [videoRequired, setVideoRequired] = useState(true);
-  const [questions, setQuestions] = useState<string[]>([]);
+  // Every application brings a video of the person's work and a note on why they fit (#184).
+  const videoRequired = true;
+  const [questions, setQuestions] = useState<string[]>([FIT_QUESTION]);
   const [problem, setProblem] = useState('');
 
   const add = useApiMutation(
@@ -523,17 +525,13 @@ function RoleForm(props: { readonly projectId: string; readonly done: () => void
             </span>
             {sw(forced || adults, setAdults, '18 and over only', forced)}
           </div>
-          <div>
-            <span className="grow">
-              <b>Ask for a video</b>
-              <span>Applicants send a video link with their answers</span>
-            </span>
-            {sw(videoRequired, setVideoRequired, 'Ask for a video')}
-          </div>
         </div>
         <div className="field">
           <span className="lbl">
             Questions for applicants <span className="count">{questions.length} / 5</span>
+          </span>
+          <span className="help">
+            Everyone sends a link to a video of their work, and answers these.
           </span>
           {questions.map((q, i) => (
             <div className="q" key={i}>
@@ -662,7 +660,7 @@ function OpenStep(props: { readonly project: Project; readonly hasStory: boolean
               <button
                 className="btn sm accent"
                 type="button"
-                onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
+                onClick={() => void copyText(url).then(setCopied)}
               >
                 {copied ? 'Copied' : 'Copy'}
               </button>
@@ -681,3 +679,6 @@ function OpenStep(props: { readonly project: Project; readonly hasStory: boolean
     </Panel>
   );
 }
+
+/** The note every application starts with: why this person fits the role. */
+const FIT_QUESTION = 'Why are you a good fit for this role?';

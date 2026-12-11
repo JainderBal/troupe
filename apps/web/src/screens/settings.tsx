@@ -11,6 +11,7 @@ import { AvatarPicker } from '../ui/avatar-picker';
 import { Payouts } from './payouts';
 import { AppHeader, Rail } from './workspace/frame';
 import { NotificationSettings } from './notification-settings';
+import { copyText } from '../ui/copy';
 
 const SECTIONS = [
   ['profile', 'Profile', 'user-round'],
@@ -261,9 +262,7 @@ export function ClaudeCode() {
                 <button
                   className="btn xs"
                   type="button"
-                  onClick={() =>
-                    void navigator.clipboard.writeText(command).then(() => setCopied(true))
-                  }
+                  onClick={() => void copyText(command).then(setCopied)}
                 >
                   {copied ? 'Copied' : 'Copy'}
                 </button>

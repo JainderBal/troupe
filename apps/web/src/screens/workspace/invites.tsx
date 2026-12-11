@@ -3,6 +3,7 @@ import { unwrap } from '../../api/errors';
 import { useApiMutation, useApiQuery } from '../../api/queries';
 import { Avatar } from '../../ui/avatar';
 import { sayError } from '../../ui/say';
+import { copyText } from '../../ui/copy';
 
 const SAID = {
   suggested: 'Suggested, waiting for an owner',
@@ -92,7 +93,7 @@ export function TeamInvites(props: { readonly projectId: string; readonly canSen
                 className="btn xs ghost"
                 type="button"
                 onClick={() => {
-                  void navigator.clipboard.writeText(links[i.id]!);
+                  void copyText(links[i.id]!);
                   setCopied(i.id);
                 }}
               >
