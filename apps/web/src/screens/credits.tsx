@@ -1,7 +1,7 @@
 import { unwrap } from '../api/errors';
 import { useApiQuery, useMe } from '../api/queries';
 import { Avatar } from '../ui/avatar';
-import { count } from '../ui/format';
+import { count, day } from '../ui/format';
 import { YouFrame } from './you-frame';
 
 /** Your credits: every project you shipped with a team, and the role you played. */
@@ -37,7 +37,7 @@ export function CreditsScreen() {
                 <small className="muted">{c.roleTitle}</small>
               </span>
               <small className="muted">
-                Released {c.releasedOn}
+                Released {day(c.releasedOn)}
                 {c.backers > 0 && `, ${count(c.backers, 'backer', 'backers')}`}
                 {c.buyers > 0 && `, ${count(c.buyers, 'buyer', 'buyers')}`}
               </small>

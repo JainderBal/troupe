@@ -61,3 +61,15 @@ export function when(iso: string, now = new Date()): string {
   const sameDay = at.toDateString() === now.toDateString();
   return sameDay ? CLOCK.format(at) : `${DAY_OF.format(at)}, ${CLOCK.format(at)}`;
 }
+
+/** A calendar date from the API (`2026-12-25`) as "Dec 25, 2026", without moving it across time zones. */
+export function day(date: string): string {
+  const [y, m, d] = date.split('-').map(Number);
+  if (!y || !m || !d) return date;
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}

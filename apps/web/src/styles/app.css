@@ -320,3 +320,10 @@ code {
   max-width: none;
   margin-bottom: 18px;
 }
+.ob-cc-set .set-sec > h2 {
+  display: none;
+}
+.ob-cc-set .set-row {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}

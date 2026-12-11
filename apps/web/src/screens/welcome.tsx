@@ -24,6 +24,7 @@ const DONE: readonly [RegExp, string][] = [
   [/^\/p\//, 'Back to the project page'],
   [/^\/new/, 'Pitch your project'],
   [/^\/invitations/, 'Accept the invite'],
+  [/^\/projects\//, 'Open the project'],
 ];
 
 /** The first sign-in: your name and handle, your drawn avatar, and (on a team) your Claude Code. */
