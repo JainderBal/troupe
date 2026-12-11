@@ -25,6 +25,8 @@ import { PeopleView } from './screens/workspace/people';
 import { TaskView } from './screens/workspace/task';
 import { TermsView } from './screens/workspace/terms';
 import { SettingsScreen } from './screens/settings';
+import { InvitationsScreen } from './screens/invitations';
+import { ShopScreen } from './screens/shop';
 
 export function App() {
   const [queryClient] = useState(makeQueryClient);
@@ -56,6 +58,7 @@ function Boot() {
           element={signIn.mode === 'clerk' ? <SsoCallback /> : <Navigate to="/" replace />}
         />
         <Route path="/p/:token" element={<PublicPageScreen />} />
+        <Route path="/p/:token/shop" element={<ShopScreen />} />
         <Route element={<SignedIn />}>
           <Route index element={<HomeScreen />} />
           <Route path="/new" element={<NewPitch />} />
@@ -75,6 +78,8 @@ function Boot() {
           <Route path="/notifications" element={<NotificationsScreen />} />
           <Route path="/welcome" element={<WelcomeScreen />} />
           <Route path="/credits" element={<CreditsScreen />} />
+          <Route path="/invitations" element={<InvitationsScreen />} />
+          <Route path="/invitations/claim" element={<InvitationsScreen />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
