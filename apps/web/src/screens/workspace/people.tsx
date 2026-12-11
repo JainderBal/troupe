@@ -1,0 +1,234 @@
+import type { components } from '@troupe/client';
+import { useState } from 'react';
+import { Link } from 'react-router';
+import { unwrap } from '../../api/errors';
+import {
+  pagePath,
+  useApplications,
+  useMembers,
+  usePermissions,
+  usePitchPage,
+} from '../../api/project';
+import { useApiMutation } from '../../api/queries';
+import { Avatar } from '../../ui/avatar';
+import { videoPlatform } from '../../ui/prose';
+import { sayError } from '../../ui/say';
+import { useWorkspace } from './frame';
+
+type Application = components['schemas']['ApplicationReview'];
+
+const ROLE = { owner: 'Owner', member: 'Member', joining: 'Joining' } as const;
+
+/** Everyone in the project, the page's link, and the applications waiting for an answer. */
+export function PeopleView() {
+  const { project } = useWorkspace();
+  const members = useMembers(project.id);
+  const permissions = usePermissions(project.id);
+  const can = (action: string) => permissions.data?.actions.some((a) => a === action) ?? false;
+  const applications = useApplications(project.id, can('application.read'));
+  const waiting = applications.data?.items.filter((a) => a.status === 'open') ?? [];
+
+  return (
+    <div className="view on" data-view="people">
+      <header className="vhead">
+        <div className="grow">
+          <h1>People</h1>
+        </div>
+        <span className="vcount">{members.data?.items.length ?? ''}</span>
+      </header>
+      <div className="feed">
+        <div className="pp ws-pp">
+          {can('page.open') && <PageLink projectId={project.id} />}
+          {can('application.read') && (
+            <section className="ws-sec" aria-labelledby="apps-h">
+              <div className="lbl">
+                <h2 id="apps-h">Applications</h2>
+                <span className="count">{waiting.length} waiting</span>
+              </div>
+              {waiting.length === 0 ? (
+                <div className="empty">
+                  <b>No applications yet</b>
+                  <span>Each one shows up here. Share your page’s link to bring people in.</span>
+                </div>
+              ) : (
+                waiting.map((a) => (
+                  <ApplicationCard
+                    key={a.id}
+                    projectId={project.id}
+                    application={a}
+                    canDecide={can('application.decide')}
+                  />
+                ))
+              )}
+            </section>
+          )}
+          <section className="ws-sec" aria-labelledby="members-h">
+            <div className="lbl">
+              <h2 id="members-h">In the project</h2>
+            </div>
+            {members.data?.items.map((m) => (
+              <div className="member" key={m.id}>
+                <Avatar id={m.userId} />
+                <div>
+                  <b>{m.displayName}</b>
+                  <span>
+                    {ROLE[m.role]}
+                    {m.handle ? `, @${m.handle}` : ''}
+                  </span>
+                </div>
+                <span className="end">
+                  {m.payoutReady === true
+                    ? 'Payouts set up'
+                    : m.payoutReady === false
+                      ? 'No payout account yet'
+                      : ''}
+                </span>
+              </div>
+            ))}
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function PageLink(props: { readonly projectId: string }) {
+  const page = usePitchPage(props.projectId);
+  const [copied, setCopied] = useState(false);
+  const open = useApiMutation(
+    (client) =>
+      unwrap(
+        client.POST('/api/v1/projects/{projectId}/page/open', {
+          params: { path: { projectId: props.projectId } },
+        }),
+      ),
+    [['project', props.projectId]],
+  );
+  if (!page.data) return null;
+  if (page.data.status !== 'open' || !page.data.url) {
+    return (
+      <section className="ws-sec">
+        <div className="lbl">
+          <h2>Project page</h2>
+        </div>
+        <p className="muted">
+          Nobody can see the page until you open it. After that, only people with the link can.
+        </p>
+        <button
+          className="btn accent sm"
+          type="button"
+          disabled={open.isPending}
+          onClick={() => open.mutate(undefined)}
+        >
+          Open the page
+        </button>
+        {open.isError && <p className="help ws-err">{sayError(open.error)}</p>}
+      </section>
+    );
+  }
+  const url = page.data.url;
+  return (
+    <section className="ws-sec">
+      <div className="field">
+        <span className="lbl">Your page is open. Anyone with this link can see it:</span>
+        <div className="linkbox">
+          <code>{url.replace(/^https?:\/\//, '')}</code>
+          <button
+            className="btn sm accent"
+            type="button"
+            onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      </div>
+      <Link className="btn sm ghost" to={pagePath(url)}>
+        See the page
+      </Link>
+    </section>
+  );
+}
+
+function ApplicationCard(props: {
+  readonly projectId: string;
+  readonly application: Application;
+  readonly canDecide: boolean;
+}) {
+  const { application: a, projectId } = props;
+  const refresh = [['project', projectId]] as const;
+  const accept = useApiMutation(
+    (client) =>
+      unwrap(
+        client.POST('/api/v1/projects/{projectId}/applications/{applicationId}/accept', {
+          params: { path: { projectId, applicationId: a.id } },
+        }),
+      ),
+    refresh,
+  );
+  const decline = useApiMutation(
+    (client) =>
+      unwrap(
+        client.POST('/api/v1/projects/{projectId}/applications/{applicationId}/decline', {
+          params: { path: { projectId, applicationId: a.id } },
+          body: {},
+        }),
+      ),
+    refresh,
+  );
+  const busy = accept.isPending || decline.isPending;
+  const failed = accept.error ?? decline.error;
+  return (
+    <article className="ws-app">
+      <div className="member">
+        <Avatar id={a.applicant.userId} />
+        <div>
+          <b>{a.applicant.displayName}</b>
+          <span>
+            {a.role.title}
+            {a.referrer ? `, through ${a.referrer.displayName}’s link` : ''}
+          </span>
+        </div>
+      </div>
+      {a.videoUrl && (
+        <a className="ws-video" href={a.videoUrl} target="_blank" rel="noreferrer">
+          Watch their video{videoPlatform(a.videoUrl) ? ` on ${videoPlatform(a.videoUrl)}` : ''}
+        </a>
+      )}
+      {a.answers.map((answer, i) => (
+        <p className="ws-answer" key={i}>
+          {answer}
+        </p>
+      ))}
+      {a.sampleLinks.length > 0 && (
+        <div className="summary">
+          {a.sampleLinks.map((link) => (
+            <a className="chip" key={link} href={link} target="_blank" rel="noreferrer">
+              {link.replace(/^https:\/\/(www\.)?/, '').slice(0, 36)}
+            </a>
+          ))}
+        </div>
+      )}
+      {props.canDecide && (
+        <div className="summary">
+          <button
+            className="btn accent sm"
+            type="button"
+            disabled={busy}
+            onClick={() => accept.mutate(undefined)}
+          >
+            Add to the team
+          </button>
+          <button
+            className="btn ghost sm"
+            type="button"
+            disabled={busy}
+            onClick={() => decline.mutate(undefined)}
+          >
+            Not this time
+          </button>
+        </div>
+      )}
+      {failed && <p className="help ws-err">{sayError(failed)}</p>}
+    </article>
+  );
+}

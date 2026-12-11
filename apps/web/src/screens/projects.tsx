@@ -1,5 +1,5 @@
 import type { components } from '@troupe/client';
-import { Link } from 'react-router';
+import { Link, Navigate } from 'react-router';
 import { ApiError } from '../api/errors';
 import { useMe, useProjects } from '../api/queries';
 import { useSession } from '../api/session';
@@ -20,7 +20,15 @@ const ROLE: Readonly<Record<Project['role'], string>> = {
   joining: 'Joining',
 };
 
-/** The first signed-in screen: the projects you're in. */
+/** Where `/` goes: your first project's workspace, or this list when you're in none yet. */
+export function HomeScreen() {
+  const projects = useProjects();
+  const first = projects.data?.items[0];
+  if (first) return <Navigate to={`/projects/${first.id}`} replace />;
+  return <ProjectsScreen />;
+}
+
+/** The projects you're in, and a way to pitch one. */
 export function ProjectsScreen() {
   const { mode, signOut } = useSession();
   const me = useMe();
@@ -55,6 +63,9 @@ export function ProjectsScreen() {
           <div className="empty">
             <b>No projects yet</b>
             <span>Pitch one, or open a project page someone sent you and apply.</span>
+            <Link className="btn accent sm" to="/new">
+              Pitch a project
+            </Link>
           </div>
         ) : (
           <ul className="home-list">

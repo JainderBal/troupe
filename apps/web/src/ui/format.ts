@@ -46,3 +46,8 @@ export function longDate(day: string, today: string): string {
   const days = Math.round((at - utcDay(today)) / DAY);
   return days === 0 ? `Today, ${base}` : days === 1 ? `Tomorrow, ${base}` : base;
 }
+
+/** `1 spot`, `3 spots`. */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
+}
