@@ -474,3 +474,28 @@ code {
   margin: 0;
   color: var(--ink-2);
 }
+
+/* Invitations */
+.inv {
+  display: grid;
+  gap: 8px;
+}
+.inv-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.inv-card span {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.inv-acts {
+  display: flex;
+  gap: 8px;
+}

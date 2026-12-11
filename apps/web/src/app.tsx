@@ -25,6 +25,7 @@ import { PeopleView } from './screens/workspace/people';
 import { TaskView } from './screens/workspace/task';
 import { TermsView } from './screens/workspace/terms';
 import { SettingsScreen } from './screens/settings';
+import { InvitationsScreen } from './screens/invitations';
 
 export function App() {
   const [queryClient] = useState(makeQueryClient);
@@ -75,6 +76,8 @@ function Boot() {
           <Route path="/notifications" element={<NotificationsScreen />} />
           <Route path="/welcome" element={<WelcomeScreen />} />
           <Route path="/credits" element={<CreditsScreen />} />
+          <Route path="/invitations" element={<InvitationsScreen />} />
+          <Route path="/invitations/claim" element={<InvitationsScreen />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

@@ -9,12 +9,13 @@ import { Icon } from '../ui/icon';
 import { adultsOnly, payText } from '../ui/pay';
 import { videoPlatform } from '../ui/prose';
 import { sayError } from '../ui/say';
+import { TeamInvites } from './workspace/invites';
 
 type Project = components['schemas']['Project'];
 type Role = components['schemas']['Role'];
 type PayInput = components['schemas']['NewRole']['pay'];
 
-const STEPS = ['Overview', 'Story', 'Roles', 'Open the page'] as const;
+const STEPS = ['Overview', 'Story', 'Roles', 'Team', 'Open the page'] as const;
 const PROMPTS = ['What we’ll make', 'Who we need', 'When it happens', 'How the money works'];
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -68,7 +69,13 @@ export function NewPitch() {
   };
 
   const done = (i: number) =>
-    i === 0 ? !!title.trim() : i === 1 ? !!story.trim() && !!project : i === 2 ? !!project : false;
+    i === 0
+      ? !!title.trim()
+      : i === 1
+        ? !!story.trim() && !!project
+        : i === 2 || i === 3
+          ? !!project
+          : false;
 
   return (
     <section className="screen on" id="s-new">
@@ -177,7 +184,15 @@ export function NewPitch() {
             </Panel>
           )}
           {step === 2 && project && <RolesStep projectId={project.id} />}
-          {step === 3 && project && <OpenStep project={project} hasStory={!!story.trim()} />}
+          {step === 3 && project && (
+            <Panel
+              title="Team"
+              lead="Already know who you want? Invite them by handle, or by email if they aren’t on Troupe yet. Everyone else applies from the page."
+            >
+              <TeamInvites projectId={project.id} canSend />
+            </Panel>
+          )}
+          {step === 4 && project && <OpenStep project={project} hasStory={!!story.trim()} />}
           {problem && <p className="help ws-err">{problem}</p>}
           {save.isError && <p className="help ws-err">{sayError(save.error)}</p>}
           <div className="np-foot">
