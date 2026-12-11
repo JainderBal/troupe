@@ -14,7 +14,11 @@ import { FakePayments, NEW_ACCOUNT_REQUIREMENTS } from '../testing/payments.js';
 import { addMember, createMemoryProjects, type MemoryProjects } from '../testing/projects.js';
 import { SequentialIds } from '../testing/sequential-ids.js';
 import { TEST_WEB_ORIGIN } from '../testing/web-origin.js';
-import { payoutAccountEventHandlers, payoutSettingsUrl } from './payout-accounts.js';
+import {
+  payoutAccountEventHandlers,
+  payoutAccountKey,
+  payoutSettingsUrl,
+} from './payout-accounts.js';
 
 /** Stripe as the fake has it, keeping where each onboarding link sends the member. */
 class RecordingPayments extends FakePayments {
@@ -96,12 +100,11 @@ describe('PayoutAccountService', () => {
         createdAt: clock.now(),
         updatedAt: clock.now(),
       });
-      const user = await identity.users.get(ada.userId);
+      const email = (await identity.users.get(ada.userId))?.email ?? '';
       expect(stripe.connectedAccount('acct_test1')).toMatchObject({
         userId: ada.userId,
-        email: user?.email,
-        // Troupe's account is in the US: Ada agrees to be paid only, as Stripe asks abroad.
-        crossBorder: true,
+        email,
+        idempotencyKey: payoutAccountKey(ada.userId, 'CA', email),
       });
       expect(await memory.payoutAccounts.get(ada)).toEqual(account);
       expect(events('payout_account.created')).toEqual([
@@ -137,7 +140,7 @@ describe('PayoutAccountService', () => {
       expect(events('payout_account.created')).toHaveLength(1);
     });
 
-    it('gives Stripe only an address the member proved is theirs', async () => {
+    it('needs an address the member proved is theirs, which Stripe writes to', async () => {
       const userId = randomUUID();
       await identity.users.provision({
         id: userId,
@@ -151,15 +154,13 @@ describe('PayoutAccountService', () => {
         createdAt: clock.now(),
       });
 
-      const { account } = await memory.payoutAccounts.create(
-        { userId, via: 'web' },
-        { country: 'US' },
-      );
+      const failure = await memory.payoutAccounts
+        .create({ userId, via: 'web' }, { country: 'US' })
+        .catch((e: unknown) => e);
 
-      expect(stripe.connectedAccount(account.stripeAccountId)).toMatchObject({
-        email: null,
-        crossBorder: false,
-      });
+      expect(failure).toBeInstanceOf(Forbidden);
+      expect(failure).toMatchObject({ code: 'email_unverified' });
+      expect(stripe.calls).toEqual([]);
     });
 
     it("refuses a country Troupe's account can't pay, or one that isn't a country", async () => {
@@ -178,6 +179,36 @@ describe('PayoutAccountService', () => {
       expect(invalid).toMatchObject({ code: 'invalid_country' });
       expect(stripe.calls.some((call) => call.startsWith('createConnectedAccount'))).toBe(false);
       await expect(memory.payoutAccounts.get(ada)).rejects.toBeInstanceOf(NotFound);
+    });
+
+    it("refuses a country Stripe won't make the account in, and makes it in another", async () => {
+      stripe.refusedCountries.add('GB');
+
+      const refused = await memory.payoutAccounts
+        .create(ada, { country: 'GB' })
+        .catch((e: unknown) => e);
+      const { created } = await memory.payoutAccounts.create(ada, { country: 'CA' });
+
+      expect(refused).toBeInstanceOf(Validation);
+      expect(refused).toMatchObject({
+        code: 'country_unsupported',
+        fieldErrors: [expect.objectContaining({ path: 'country' })],
+      });
+      expect(created).toBe(true);
+      expect(stripe.calls.filter((call) => call.startsWith('createConnectedAccount'))).toEqual([
+        'createConnectedAccount GB',
+        'createConnectedAccount CA',
+      ]);
+    });
+
+    it('keys each request to Stripe by what it asks, so a changed one is a new request', () => {
+      const key = payoutAccountKey(ada.userId, 'CA', 'ada@example.com');
+
+      expect(key).toMatch(new RegExp(`^payout-account:${ada.userId}:[0-9a-f]{16}$`));
+      expect(payoutAccountKey(ada.userId, 'CA', 'ada@example.com')).toBe(key);
+      expect(payoutAccountKey(ada.userId, 'US', 'ada@example.com')).not.toBe(key);
+      expect(payoutAccountKey(ada.userId, 'CA', 'ada@example.org')).not.toBe(key);
+      expect(payoutAccountKey(grace.userId, 'CA', 'ada@example.com')).not.toBe(key);
     });
 
     it('needs payments on', async () => {
@@ -263,8 +294,11 @@ describe('PayoutAccountService', () => {
       await memory.payoutAccounts.refresh(ada);
 
       expect(await memory.payoutAccounts.dashboardLink(ada)).toEqual({
-        url: `https://connect.stripe.test/express/${account.stripeAccountId}`,
-        expiresAt: null,
+        // Once it expired, Stripe sends them back to the settings for a new one.
+        url:
+          `https://connect.stripe.test/express/${account.stripeAccountId}` +
+          `?refresh=${encodeURIComponent(`${settings}?link=expired`)}`,
+        expiresAt: stripe.linksExpireAt,
       });
       expect(JSON.stringify(logger.entries)).not.toContain('connect.stripe.test');
     });
@@ -321,9 +355,8 @@ describe('PayoutAccountService', () => {
     it("passes over an account that isn't Troupe's, or that Stripe doesn't have", async () => {
       const other = await stripe.createConnectedAccount({
         country: 'US',
-        email: null,
+        email: 'someone@example.com',
         userId: randomUUID(),
-        crossBorder: false,
         idempotencyKey: 'elsewhere',
       });
 

@@ -30835,7 +30835,7 @@
           "Payouts"
         ],
         "summary": "Set up your payout account",
-        "description": "Makes your Stripe connected account in the country you live in, to be paid through. Then finish it on Stripe's pages, through an onboarding link. Asked again, it answers 200 with the account you have. 422 `country_unsupported` where Troupe can't send money; 409 `stripe_off` when payments are off; 502 when Stripe fails. Never for an agent.",
+        "description": "Makes your Stripe connected account in the country you live in, to be paid through. Then finish it on Stripe's pages, through an onboarding link. Asked again, it answers 200 with the account you have. 403 `email_unverified` until your email is verified: Stripe writes to it about your account. 422 `country_unsupported` where Stripe can't pay you from Troupe's account; 409 `stripe_off` when payments are off; 502 when Stripe fails. Never for an agent.",
         "requestBody": {
           "required": true,
           "content": {
@@ -31038,7 +31038,7 @@
           "Payouts"
         ],
         "summary": "A link to your account's dashboard on Stripe",
-        "description": "Signs you in to your Express dashboard on Stripe, where you see what you were paid and change your bank details. Once the account is enabled: 409 `payout_account_not_enabled` before. Never stored or logged, and `Cache-Control: no-store`.",
+        "description": "Signs you in to your Express dashboard on Stripe, where you see what you were paid and change your bank details. It works once and expires within minutes; an expired one sends you back to the app's payout settings with `?link=expired`. Once the account is enabled: 409 `payout_account_not_enabled` before. Never stored or logged, and `Cache-Control: no-store`.",
         "responses": {
           "201": {
             "description": "The link.",

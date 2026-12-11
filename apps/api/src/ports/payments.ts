@@ -114,15 +114,10 @@ export interface PlatformAccount {
 export interface NewConnectedAccount {
   /** ISO 3166-1 alpha-2, uppercase: where the member lives. */
   readonly country: string;
-  /** Filled in on the provider's pages, where the member can change it; null to ask there. */
-  readonly email: string | null;
+  /** Where the provider writes to the member about their account: one they proved is theirs. */
+  readonly email: string;
   /** Kept in the account's metadata, to tell whose it is. */
   readonly userId: string;
-  /**
-   * A member in another country than Troupe's account takes Stripe's recipient service agreement,
-   * which lets them receive transfers there but not take payments.
-   */
-  readonly crossBorder: boolean;
   /** The same key makes the same account, so a retry never makes a second one. */
   readonly idempotencyKey: string;
 }
@@ -404,14 +399,20 @@ export interface Payments {
   /**
    * Makes a connected account that Troupe can transfer money to, onboarded on the provider's own
    * pages, with its Express dashboard.
+   *
+   * @throws Validation `country_unsupported` when the provider won't make one in that country
+   * that only receives transfers
    */
   createConnectedAccount(account: NewConnectedAccount): Promise<ConnectedAccountState>;
   /** Reads a connected account; null when the provider has none by that id. */
   retrieveConnectedAccount(accountId: string): Promise<ConnectedAccountState | null>;
   /** A link to the provider's onboarding for a connected account. Never log or keep it. */
   createOnboardingLink(accountId: string, urls: OnboardingUrls): Promise<AccountLink>;
-  /** A link that signs the member in to their account's dashboard. Never log or keep it. */
-  createDashboardLink(accountId: string): Promise<AccountLink>;
+  /**
+   * A link that signs the member in to their account's dashboard. Never log or keep it. Once it
+   * expired or was used, it sends them to `refreshUrl`, where the app asks for a new one.
+   */
+  createDashboardLink(accountId: string, refreshUrl: string): Promise<AccountLink>;
   /** Makes a customer on Troupe's own account, for a backer (#97). */
   createCustomer(customer: NewCustomer): Promise<{ readonly id: string }>;
   /** Opens a Checkout in setup mode for a customer: it saves a card, and charges nothing. */

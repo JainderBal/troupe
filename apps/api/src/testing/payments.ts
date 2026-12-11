@@ -1,5 +1,5 @@
 import type { BalanceMove } from '../domain/ledger.js';
-import type { ConnectedAccountState } from '../domain/payout-accounts.js';
+import { type ConnectedAccountState, payoutCountryUnsupported } from '../domain/payout-accounts.js';
 import type {
   AccountLink,
   ChargeOutcome,
@@ -127,8 +127,8 @@ export interface FakePrice {
 /** A connected account as the fake keeps it: Stripe's state, and what it was made with. */
 export interface FakeConnectedAccount extends ConnectedAccountState {
   readonly userId: string;
-  readonly email: string | null;
-  readonly crossBorder: boolean;
+  readonly email: string;
+  readonly idempotencyKey: string;
 }
 
 /** A customer the fake made for a backer (#97), with what it was made with. */
@@ -176,6 +176,11 @@ export class FakePayments implements Payments {
   failing: Error | null = null;
   /** Troupe's own account: in the US, and able to pay members in these countries. */
   platform: PlatformAccount = { country: 'US', transferCountries: ['US', 'CA', 'GB', 'FR', 'MX'] };
+  /**
+   * Countries Stripe can transfer to but won't make an account in that only receives transfers,
+   * as for members abroad on Accounts v2: making one there is `country_unsupported`.
+   */
+  readonly refusedCountries = new Set<string>();
   /** When the links it hands out expire. */
   linksExpireAt = new Date('2026-12-09T10:05:00.000Z');
   readonly #payments = new Map<string, Omit<PaymentRecord, 'charge'> & { chargeId: string }>();
@@ -492,6 +497,7 @@ export class FakePayments implements Payments {
   createConnectedAccount(input: NewConnectedAccount): Promise<ConnectedAccountState> {
     return Promise.resolve().then(() => {
       this.#call(`createConnectedAccount ${input.country}`);
+      if (this.refusedCountries.has(input.country)) throw payoutCountryUnsupported(input.country);
       // As Stripe does with an idempotency key it has seen: the first answer, again.
       const made = this.#accountKeys.get(input.idempotencyKey);
       if (made !== undefined) return state(this.connectedAccount(made));
@@ -507,7 +513,7 @@ export class FakePayments implements Payments {
         disabledReason: 'requirements.past_due',
         userId: input.userId,
         email: input.email,
-        crossBorder: input.crossBorder,
+        idempotencyKey: input.idempotencyKey,
       });
       this.#accountKeys.set(input.idempotencyKey, id);
       return state(this.connectedAccount(id));
@@ -534,14 +540,18 @@ export class FakePayments implements Payments {
     });
   }
 
-  createDashboardLink(accountId: string): Promise<AccountLink> {
+  createDashboardLink(accountId: string, refreshUrl: string): Promise<AccountLink> {
     return Promise.resolve().then(() => {
       this.#call(`createDashboardLink ${accountId}`);
       // Stripe refuses a dashboard to an account that hasn't finished onboarding.
       if (!this.connectedAccount(accountId).detailsSubmitted) {
         throw new Error(`Account ${accountId} hasn't finished onboarding.`);
       }
-      return { url: `https://connect.stripe.test/express/${accountId}`, expiresAt: null };
+      const refresh = encodeURIComponent(refreshUrl);
+      return {
+        url: `https://connect.stripe.test/express/${accountId}?refresh=${refresh}`,
+        expiresAt: this.linksExpireAt,
+      };
     });
   }
 

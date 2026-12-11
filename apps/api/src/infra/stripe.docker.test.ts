@@ -81,10 +81,9 @@ describe('StripePayments against stripe-mock', () => {
   });
 });
 
+// Members' accounts and their links are made with Stripe's Accounts v2, which stripe-mock doesn't
+// answer: those calls are tested through a recording HTTP client and checked against a sandbox.
 describe('StripePayments against stripe-mock: connected accounts', () => {
-  const ada = '00000000-0000-7000-8000-000000000001';
-  const settings = 'https://app.example.com/settings/payouts';
-
   it("reads where Troupe's account can send money", async () => {
     const platform = await payments.platformAccount();
 
@@ -93,41 +92,11 @@ describe('StripePayments against stripe-mock: connected accounts', () => {
     expect(platform.transferCountries.every((code) => /^[A-Z]{2}$/.test(code))).toBe(true);
   });
 
-  it.each([true, false])(
-    "makes a member's account Stripe takes, abroad: %s",
-    async (crossBorder) => {
-      const account = await payments.createConnectedAccount({
-        country: crossBorder ? 'CA' : 'US',
-        email: 'ada@example.com',
-        userId: ada,
-        crossBorder,
-        idempotencyKey: `payout-account:${ada}:${String(crossBorder)}`,
-      });
-
-      expect(account.id).toMatch(/^acct_/);
-      expect(account.country).toMatch(/^[A-Za-z]{2}$/);
-      expect(Array.isArray(account.requirementsDue)).toBe(true);
-    },
-  );
-
   it('reads a connected account', async () => {
     const account = await payments.retrieveConnectedAccount('acct_1Ada');
 
     expect(account?.id).toMatch(/^acct_/);
     expect(typeof account?.detailsSubmitted).toBe('boolean');
-  });
-
-  it('makes onboarding and dashboard links', async () => {
-    const onboarding = await payments.createOnboardingLink('acct_1Ada', {
-      returnUrl: settings,
-      refreshUrl: `${settings}?link=expired`,
-    });
-    const dashboard = await payments.createDashboardLink('acct_1Ada');
-
-    expect(new URL(onboarding.url).protocol).toBe('https:');
-    expect(onboarding.expiresAt).toBeInstanceOf(Date);
-    expect(new URL(dashboard.url).protocol).toBe('https:');
-    expect(dashboard.expiresAt).toBeNull();
   });
 });
 
