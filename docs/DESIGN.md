@@ -6069,3 +6069,59 @@ Postgres what the status reads.
 | [0042](adr/0042-observability-opt-in-errors-sent-without-an-sdk.md)           | Observability opt-in; errors sent without an SDK           |
 | [0043](adr/0043-payout-accounts-made-with-accounts-v2-read-through-v1.md)     | Payout accounts made with Accounts v2, read through v1     |
 | [0044](adr/0044-selling-any-time-the-page-is-open-refunded-on-cancel.md)      | Selling any time the page is open, refunded on cancel      |
+
+## 65. The web app (#157)
+
+`apps/web` is React on Vite, on port 5173. It talks to the API only through `@troupe/client`,
+with TanStack Query for reads. It holds no keys and needs only the API's address
+(`VITE_API_URL`, by default `http://localhost:4000`).
+
+### Signing in
+
+The web app starts by reading `GET /api/v1/meta` (§12) and signs people in the way it says:
+
+- **Development sign-in:** a person switcher. Each request carries `X-Dev-User` with this tab's
+  person.
+  - The person is kept in `sessionStorage`, so each tab can be someone else.
+  - A new tab starts as the person picked last.
+  - Names used before are kept in `localStorage` (24 at most) and shown as buttons.
+- **Clerk:** `ClerkProvider` starts with the publishable key from meta. The sign-in screen is
+  Troupe's own, built on Clerk's hooks (`useSignIn`, `useSignUp`):
+  - **Google or Apple:** `signIn.sso`. Clerk sends people back to `/sso-callback`, where
+    `HandleSSOCallback` finishes the sign-in, or the new account.
+  - **An email code:** the code goes out with `signIn.emailCode.sendCode`. When that address has no
+    account (`form_identifier_not_found`), the same step makes one: `signUp.create` sends the
+    code, and verifying it creates the account. There is no separate sign-up screen.
+  - **After sign-in:** each request carries the session's token as a Bearer token.
+
+Signed-out visitors to a signed-in page go to `/sign-in?next=<path>`, then come back. `next` is
+only ever a path on this site (`safeNext`), so a link can't send anyone elsewhere after they sign
+in.
+
+### One person's data stays theirs
+
+- **Cache keys:** every signed-in read's key starts with who is signed in
+  (`['as', who, …]`). One person's answers never show for another, and switching back is
+  immediate.
+- **Remounting:** everything below the session remounts when the person changes, so nothing
+  typed for one person carries over.
+- **Signing out** clears the cache.
+- **Retries:** reads that fail for a reason that could pass (no answer, 5xx or 429) are retried
+  twice. Refusals are not.
+
+### The look
+
+- **Styles:** the prototype's stylesheet is carried over whole as `src/styles/prototype.css`.
+  Screens use its classes and copy, and `src/styles/app.css` holds what only the web app needs.
+- **Icons:** the prototype's Lucide icons are one `Icon` component.
+
+### Tests
+
+`src/**/*.test.ts` covers:
+
+- the person switcher's store;
+- which credentials go on a request in each mode (`src/api/clients.test.ts`);
+- `safeNext`;
+- problem handling and retries;
+- Clerk's failure wording;
+- money and date formatting.
