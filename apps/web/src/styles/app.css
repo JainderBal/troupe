@@ -161,3 +161,45 @@ code {
   display: grid;
   gap: 14px;
 }
+
+/* Working together (#161) */
+.ws-note {
+  padding: 12px 20px 0;
+}
+.ws-newtask {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 20px;
+}
+.ws-newtask > .inp:first-child {
+  flex: 1 1 260px;
+}
+.ws-newtask > .inp {
+  width: auto;
+}
+.ws-msg {
+  white-space: pre-wrap;
+}
+.ws-tkbody {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.ws-cc {
+  margin: 24px auto;
+  max-width: 560px;
+}
+.ws-desc {
+  margin-top: 16px;
+  color: var(--ink-2);
+  white-space: pre-wrap;
+}
+.ws-split {
+  display: flex;
+  gap: 6px;
+}
+.ws-split .inp {
+  width: auto;
+  max-width: 140px;
+}

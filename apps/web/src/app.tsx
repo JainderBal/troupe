@@ -14,7 +14,12 @@ import { PublicPageScreen } from './screens/public-page';
 import { SignInScreen } from './screens/sign-in';
 import { Unreachable } from './screens/unreachable';
 import { Workspace } from './screens/workspace/frame';
+import { BoardView } from './screens/workspace/board';
+import { ChatView } from './screens/workspace/chat';
 import { PeopleView } from './screens/workspace/people';
+import { TaskView } from './screens/workspace/task';
+import { TermsView } from './screens/workspace/terms';
+import { SettingsScreen } from './screens/settings';
 
 export function App() {
   const [queryClient] = useState(makeQueryClient);
@@ -50,9 +55,15 @@ function Boot() {
           <Route index element={<HomeScreen />} />
           <Route path="/new" element={<NewPitch />} />
           <Route path="/projects/:projectId" element={<Workspace />}>
-            <Route index element={<Navigate to="people" replace />} />
+            <Route index element={<Navigate to="chat" replace />} />
+            <Route path="chat" element={<ChatView />} />
+            <Route path="board" element={<BoardView />} />
             <Route path="people" element={<PeopleView />} />
+            <Route path="terms" element={<TermsView />} />
+            <Route path="tasks/:taskId" element={<TaskView />} />
           </Route>
+          <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
+          <Route path="/settings/:section" element={<SettingsScreen />} />
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>

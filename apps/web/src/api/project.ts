@@ -77,3 +77,84 @@ export function pagePath(url: string): string {
 
 /** `If-Match` for a resource at `version`. */
 export const ifMatch = (version: number) => ({ 'if-match': `"${version}"` });
+
+export function useTasks(projectId: string) {
+  return useApiQuery(['project', projectId, 'tasks'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/tasks', {
+        params: { path: { projectId }, query: { limit: 100 } },
+      }),
+    ),
+  );
+}
+
+export function useTask(projectId: string, taskId: string) {
+  return useApiQuery(['project', projectId, 'task', taskId], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/tasks/{taskId}', {
+        params: { path: { projectId, taskId } },
+      }),
+    ),
+  );
+}
+
+export function useTaskCommand(projectId: string, taskId: string) {
+  return useApiQuery(['project', projectId, 'task', taskId, 'command'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/tasks/{taskId}/claude-code-command', {
+        params: { path: { projectId, taskId } },
+      }),
+    ),
+  );
+}
+
+/** The group chat (no task) or a task's thread. Listing a task's channel opens it. */
+export function useChannel(projectId: string, taskId?: string) {
+  return useApiQuery(['project', projectId, 'channels', taskId ?? 'project'], async (client) => {
+    const list = await unwrap(
+      client.GET('/api/v1/projects/{projectId}/channels', {
+        params: { path: { projectId }, query: taskId ? { taskId } : {} },
+      }),
+    );
+    return list.items.find((c) => (taskId ? c.taskId === taskId : c.kind === 'project')) ?? null;
+  });
+}
+
+export function useMessages(projectId: string, channelId: string | undefined) {
+  return useApiQuery(['project', projectId, 'messages', channelId], async (client) =>
+    channelId
+      ? unwrap(
+          client.GET('/api/v1/projects/{projectId}/channels/{channelId}/messages', {
+            params: { path: { projectId, channelId }, query: { limit: 100 } },
+          }),
+        )
+      : { items: [], nextCursor: null },
+  );
+}
+
+export function useTermsDraft(projectId: string, enabled: boolean) {
+  return useApiQuery(['project', projectId, 'terms-draft', enabled], (client) =>
+    enabled
+      ? unwrap(client.GET('/api/v1/projects/{projectId}/terms/draft', path(projectId)))
+      : Promise.resolve(null),
+  );
+}
+
+export function useProposals(projectId: string) {
+  return useApiQuery(['project', projectId, 'proposals'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/terms/proposals', {
+        params: { path: { projectId }, query: { limit: 20 } },
+      }),
+    ),
+  );
+}
+
+/** The agreement in force, or null before everyone has agreed to one. */
+export function useAgreement(projectId: string) {
+  return useApiQuery(['project', projectId, 'agreement'], async (client) => {
+    const call = client.GET('/api/v1/projects/{projectId}/agreements/current', path(projectId));
+    if ((await call).response.status === 404) return null;
+    return unwrap(call);
+  });
+}

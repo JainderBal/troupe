@@ -51,3 +51,13 @@ export function longDate(day: string, today: string): string {
 export function count(n: number, one: string, many = `${one}s`): string {
   return `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
 }
+
+const CLOCK = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+const DAY_OF = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' });
+
+/** When something happened: `4:05 PM` today, `Dec 9, 4:05 PM` before. */
+export function when(iso: string, now = new Date()): string {
+  const at = new Date(iso);
+  const sameDay = at.toDateString() === now.toDateString();
+  return sameDay ? CLOCK.format(at) : `${DAY_OF.format(at)}, ${CLOCK.format(at)}`;
+}
