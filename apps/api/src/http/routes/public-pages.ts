@@ -98,6 +98,11 @@ const PageOfferSchema = z
       .int()
       .openapi({ description: 'What it costs, in cents.', example: 4900 }),
     currency: z.enum(SUPPORTED_CURRENCIES).openapi({ example: 'usd' }),
+    left: z.number().int().nullable().openapi({
+      description:
+        'How many are left to buy (#147): 0 once sold out. Null for an offer without a limit.',
+      example: 12,
+    }),
   })
   .openapi('PageOffer', {
     description:

@@ -35,6 +35,8 @@ export const MIN_PRICE_CENTS = 100;
 export const MAX_PRICE_CENTS = 1_000_000;
 /** A project has at most this many offers, archived ones included. */
 export const MAX_OFFERS = 50;
+/** An offer with a limit sells from 1 to this many in all (#147), as a reward takes backers. */
+export const MAX_OFFER_LIMIT = 100_000;
 /**
  * How long a buyer's Checkout stays open: well over the 30 minutes Stripe asks for at least, so
  * that neither clocks nor the call's own time take it under.
@@ -51,6 +53,11 @@ export interface Offer {
   readonly priceCents: number;
   /** Where buyers land once they have paid, such as the course's page; null for the project page. */
   readonly thankYouUrl: string | null;
+  /**
+   * How many can sell in all (#147), such as the seats at a dinner or the copies printed; null
+   * for no limit.
+   */
+  readonly limit: number | null;
   /**
    * The revenue source (#95) its sales count under, one paid through Troupe. Owners name it, or
    * leave it null for the agreement's only one, which going on sale fills in.
@@ -82,6 +89,7 @@ export interface OfferInput {
   readonly priceCents: number;
   readonly thankYouUrl?: string | null;
   readonly sourceKey?: string | null;
+  readonly limit?: number | null;
 }
 
 export type OfferPatch = Partial<OfferInput>;
@@ -89,7 +97,7 @@ export type OfferPatch = Partial<OfferInput>;
 /** An offer's fields, checked. */
 export type OfferFields = Pick<
   Offer,
-  'title' | 'description' | 'priceCents' | 'thankYouUrl' | 'sourceKey'
+  'title' | 'description' | 'priceCents' | 'thankYouUrl' | 'sourceKey' | 'limit'
 >;
 
 export function offerNotFound(): NotFound {
@@ -109,7 +117,7 @@ function units(cents: number): string {
 /**
  * Checks an offer's fields, every rule at once: a title of 1 to 120 characters on one line, a
  * description of at most 2,000 (an empty one is none), a price from 1 to 10,000 units of the
- * currency, an https link to land on, and a source's key.
+ * currency, an https link to land on, a source's key, and a limit from 1 to 100,000.
  *
  * @throws Validation `offer_invalid`
  */
@@ -155,6 +163,14 @@ export function parseOffer(input: OfferInput): OfferFields {
       message: 'Name a revenue source of the terms by its key.',
     });
   }
+  const limit = input.limit ?? null;
+  if (limit !== null && !(Number.isInteger(limit) && limit >= 1 && limit <= MAX_OFFER_LIMIT)) {
+    errors.push({
+      path: 'limit',
+      code: 'limit_invalid',
+      message: `An offer's limit is from 1 to ${MAX_OFFER_LIMIT.toLocaleString('en-US')}.`,
+    });
+  }
   if (errors.length > 0) {
     const message = errors.length === 1 ? errors[0]!.message : 'Some offer fields are not valid.';
     throw new Validation('offer_invalid', message, errors);
@@ -165,6 +181,7 @@ export function parseOffer(input: OfferInput): OfferFields {
     priceCents: input.priceCents,
     thankYouUrl,
     sourceKey,
+    limit,
   };
 }
 
@@ -223,9 +240,10 @@ export function newOffer(
 }
 
 /**
- * The offer with `patch` applied; the same offer when it changes nothing. Its price and words
- * change while it is on sale too: new Checkouts take them. Its source changes only while it is
- * off sale, as going on sale checks it against the agreement.
+ * The offer with `patch` applied; the same offer when it changes nothing. Its price, words and
+ * limit change while it is on sale too: new Checkouts take them, and a limit below what sold
+ * leaves nothing to buy. Its source changes only while it is off sale, as going on sale checks it
+ * against the agreement.
  *
  * @throws InvalidState `project_cancelled`, or `offer_on_sale` for a new source while on sale
  * @throws Validation `offer_invalid`
@@ -238,13 +256,15 @@ export function changeOffer(offer: Offer, patch: OfferPatch, context: OfferConte
     priceCents: patch.priceCents ?? offer.priceCents,
     thankYouUrl: patch.thankYouUrl === undefined ? offer.thankYouUrl : patch.thankYouUrl,
     sourceKey: patch.sourceKey === undefined ? offer.sourceKey : patch.sourceKey,
+    limit: patch.limit === undefined ? offer.limit : patch.limit,
   });
   if (
     fields.title === offer.title &&
     fields.description === offer.description &&
     fields.priceCents === offer.priceCents &&
     fields.thankYouUrl === offer.thankYouUrl &&
-    fields.sourceKey === offer.sourceKey
+    fields.sourceKey === offer.sourceKey &&
+    fields.limit === offer.limit
   ) {
     return offer;
   }
@@ -400,6 +420,55 @@ export function priceKeyOf(offer: Pick<Offer, 'id' | 'currency' | 'priceCents'>)
   return `offer:${offer.id}:price:${offer.currency ?? 'none'}:${String(offer.priceCents)}`;
 }
 
+/**
+ * What an offer sold, and what open Checkouts hold of it (#147), in how many each bought. A
+ * Checkout holds what it sells until it is paid, or until a while after it expires.
+ */
+export interface OfferTally {
+  readonly sold: number;
+  readonly held: number;
+}
+
+export const NO_TALLY: OfferTally = { sold: 0, held: 0 };
+
+/** What's left of an offer's limit; null for one without a limit, never below none. */
+export function offerLeft(offer: Pick<Offer, 'limit'>, tally: OfferTally): number | null {
+  return offer.limit === null ? null : Math.max(0, offer.limit - tally.sold - tally.held);
+}
+
+/**
+ * Whether `quantity` more fit under the offer's limit.
+ *
+ * @throws InvalidState `sold_out`, with how many are left in its details
+ */
+export function assertOfferLeft(
+  offer: Pick<Offer, 'title' | 'limit'>,
+  tally: OfferTally,
+  quantity: number,
+): void {
+  const left = offerLeft(offer, tally);
+  if (left === null || quantity <= left) return;
+  throw new InvalidState(
+    'sold_out',
+    left === 0
+      ? `"${offer.title}" has sold out.`
+      : `Only ${String(left)} of "${offer.title}" ${left === 1 ? 'is' : 'are'} left.`,
+    { details: { left } },
+  );
+}
+
+/** An offer as the people in the project read it (#147): what sold, and what is left. */
+export interface OfferView extends Offer {
+  /** How many were paid for. A refund gives none back. */
+  readonly sold: number;
+  /** How many are left to sell; null without a limit. */
+  readonly left: number | null;
+}
+
+export function offerView(offer: Offer, tally: OfferTally): OfferView {
+  return { ...offer, sold: tally.sold, left: offerLeft(offer, tally) };
+}
+
 /** What the project page shows of an offer on sale (#92). */
 export interface PageOffer {
   readonly id: string;
@@ -407,17 +476,27 @@ export interface PageOffer {
   readonly description: string | null;
   readonly priceCents: number;
   readonly currency: Currency;
+  /** How many are left to buy (#147); null without a limit. */
+  readonly left: number | null;
 }
 
-/** The page's offers: those on sale, oldest first. */
-export function pageOffers(offers: readonly Offer[]): PageOffer[] {
+/**
+ * The page's offers: those on sale, oldest first.
+ *
+ * @param tallies what each offer sold and what open Checkouts hold of it, by its id
+ */
+export function pageOffers(
+  offers: readonly Offer[],
+  tallies: ReadonlyMap<string, OfferTally>,
+): PageOffer[] {
   return offers
     .filter((offer) => offer.status === 'active' && offer.currency !== null)
-    .map(({ id, title, description, priceCents, currency }) => ({
-      id,
-      title,
-      description,
-      priceCents,
-      currency: currency!,
+    .map((offer) => ({
+      id: offer.id,
+      title: offer.title,
+      description: offer.description,
+      priceCents: offer.priceCents,
+      currency: offer.currency!,
+      left: offerLeft(offer, tallies.get(offer.id) ?? NO_TALLY),
     }));
 }

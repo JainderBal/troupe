@@ -3127,6 +3127,14 @@
               "aud"
             ],
             "example": "usd"
+          },
+          "left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many are left to buy (#147): 0 once sold out. Null for an offer without a limit.",
+            "example": 12
           }
         },
         "required": [
@@ -3134,7 +3142,8 @@
           "title",
           "description",
           "priceCents",
-          "currency"
+          "currency",
+          "left"
         ],
         "description": "Something the project sells once done (#38), as the page shows it. Buying it opens Stripe's Checkout: `POST /api/v1/public/pages/{token}/checkout`."
       },
@@ -3439,6 +3448,24 @@
               "null"
             ]
           },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many can sell in all; null for no limit."
+          },
+          "sold": {
+            "type": "integer",
+            "description": "How many were paid for, in all. A refund gives none back."
+          },
+          "left": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many are left to buy: the limit, less what sold and what buyers' open Checkouts hold. Null without a limit."
+          },
           "activatedAt": {
             "type": [
               "string",
@@ -3482,6 +3509,9 @@
           "currency",
           "thankYouUrl",
           "sourceKey",
+          "limit",
+          "sold",
+          "left",
           "activatedAt",
           "archivedAt",
           "createdBy",
@@ -3525,6 +3555,14 @@
               "null"
             ],
             "description": "The key of the agreement's source that sales count under, one paid through Troupe. Leave it null when the agreement has one such source: going on sale takes it."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many can sell in all, such as the seats at a dinner or the copies printed: from 1 to 100,000. Null for no limit. It can go below what sold, which leaves nothing to buy.",
+            "example": 40
           }
         },
         "required": [
@@ -3567,6 +3605,14 @@
               "null"
             ],
             "description": "The key of the agreement's source that sales count under, one paid through Troupe. Leave it null when the agreement has one such source: going on sale takes it."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many can sell in all, such as the seats at a dinner or the copies printed: from 1 to 100,000. Null for no limit. It can go below what sold, which leaves nothing to buy.",
+            "example": 40
           }
         },
         "additionalProperties": false,
@@ -3592,6 +3638,11 @@
             "type": "string",
             "format": "uuid",
             "description": "An offer on sale on the page."
+          },
+          "quantity": {
+            "type": "integer",
+            "description": "How many to buy, from 1 to 10; 1 when left out.",
+            "example": 2
           },
           "ref": {
             "type": [
@@ -22149,6 +22200,16 @@
           },
           "409": {
             "description": "Conflicts with the current state.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Breaks a domain rule.",
             "content": {
               "application/problem+json": {
                 "schema": {

@@ -243,6 +243,11 @@ export interface NewPaymentCheckout {
    * name. Left out, the one line is `description`, at `amountCents`.
    */
   readonly priceId?: string;
+  /**
+   * How many of the price it sells (#147), from 1 to 10; 1 when left out. `amountCents` is what
+   * one costs, so the payer pays `quantity` times it. Only with `priceId`.
+   */
+  readonly quantity?: number;
   readonly idempotencyKey: string;
 }
 

@@ -6077,6 +6077,15 @@ export interface paths {
                         "application/problem+json": components["schemas"]["Problem"];
                     };
                 };
+                /** @description Breaks a domain rule. */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/problem+json": components["schemas"]["Problem"];
+                    };
+                };
                 /** @description Too many requests. */
                 429: {
                     headers: {
@@ -22879,6 +22888,11 @@ export interface components {
              * @enum {string}
              */
             currency: "usd" | "cad" | "eur" | "gbp" | "aud";
+            /**
+             * @description How many are left to buy (#147): 0 once sold out. Null for an offer without a limit.
+             * @example 12
+             */
+            left: number | null;
         };
         PledgeCheckout: {
             /**
@@ -22997,6 +23011,12 @@ export interface components {
             currency: "usd" | "cad" | "eur" | "gbp" | "aud" | null;
             thankYouUrl: string | null;
             sourceKey: string | null;
+            /** @description How many can sell in all; null for no limit. */
+            limit: number | null;
+            /** @description How many were paid for, in all. A refund gives none back. */
+            sold: number;
+            /** @description How many are left to buy: the limit, less what sold and what buyers' open Checkouts hold. Null without a limit. */
+            left: number | null;
             /**
              * Format: date-time
              * @description When it last went on sale; null for a draft that never has.
@@ -23036,6 +23056,11 @@ export interface components {
             thankYouUrl?: string | null;
             /** @description The key of the agreement's source that sales count under, one paid through Troupe. Leave it null when the agreement has one such source: going on sale takes it. */
             sourceKey?: string | null;
+            /**
+             * @description How many can sell in all, such as the seats at a dinner or the copies printed: from 1 to 100,000. Null for no limit. It can go below what sold, which leaves nothing to buy.
+             * @example 40
+             */
+            limit?: number | null;
         };
         /** @description Fields left out stay as they are. */
         OfferChanges: {
@@ -23058,6 +23083,11 @@ export interface components {
             thankYouUrl?: string | null;
             /** @description The key of the agreement's source that sales count under, one paid through Troupe. Leave it null when the agreement has one such source: going on sale takes it. */
             sourceKey?: string | null;
+            /**
+             * @description How many can sell in all, such as the seats at a dinner or the copies printed: from 1 to 100,000. Null for no limit. It can go below what sold, which leaves nothing to buy.
+             * @example 40
+             */
+            limit?: number | null;
         };
         PurchaseCheckout: {
             /**
@@ -23072,6 +23102,11 @@ export interface components {
              * @description An offer on sale on the page.
              */
             offerId: string;
+            /**
+             * @description How many to buy, from 1 to 10; 1 when left out.
+             * @example 2
+             */
+            quantity?: number;
             /** @description The ref code from the page's link (#52): the member it is credited to. One that isn't a member's counts as nobody's. */
             ref?: string | null;
         };

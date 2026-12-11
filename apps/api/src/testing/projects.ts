@@ -13,6 +13,7 @@ import {
 import { MemoryPayoutAccountRepository } from '../repositories/memory/payout-accounts.js';
 import { MemoryCampaignRepository } from '../repositories/memory/campaigns.js';
 import { MemoryOfferRepository } from '../repositories/memory/offers.js';
+import { MemoryPurchaseRepository } from '../repositories/memory/purchases.js';
 import { MemorySettleUpRepository } from '../repositories/memory/settle-ups.js';
 import { MemoryCreditRepository } from '../repositories/memory/credits.js';
 import { MemorySecurityEventRepository } from '../repositories/memory/security-events.js';
@@ -190,6 +191,7 @@ export function createMemoryProjects(
   const campaignRepository = new MemoryCampaignRepository(store, unitOfWork);
   const pledgeRepository = new MemoryPledgeRepository(store, unitOfWork);
   const offerRepository = new MemoryOfferRepository(store, unitOfWork);
+  const purchaseRepository = new MemoryPurchaseRepository(store, unitOfWork);
   const settleUpRepository = new MemorySettleUpRepository(store, unitOfWork);
   const creditRepository = new MemoryCreditRepository(store, unitOfWork);
   const securityEventRepository = new MemorySecurityEventRepository(store, unitOfWork);
@@ -349,6 +351,7 @@ export function createMemoryProjects(
     campaigns: campaignRepository,
     pledges: pledgeRepository,
     offers: offerRepository,
+    purchases: purchaseRepository,
     clock: deps.clock,
   });
   const taskSubmissions = new TaskSubmissions({
@@ -869,6 +872,7 @@ export function createMemoryProjects(
     agreements: agreementRepository,
     terms: termsRepository,
     incomes: incomeRepository,
+    purchases: purchaseRepository,
     payments,
     jobs: offerJobs,
     events,
@@ -1054,6 +1058,7 @@ export function createMemoryProjects(
     money,
     offers,
     offerRepository,
+    purchaseRepository,
     offerJobs,
     settleUps,
     settleUpRepository,

@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import type { Offer } from '../../domain/offers.js';
+import type { OfferView } from '../../domain/offers.js';
 import { type AgentTool, defineTool, type McpServices } from '../registry.js';
 import { untrusted } from '../untrusted.js';
 
 /** An offer as the tool shows it. What the owners wrote, the landing link too, comes marked. */
-function offerSummary(offer: Offer) {
+function offerSummary(offer: OfferView) {
   return {
     id: offer.id,
     status: offer.status,
@@ -12,6 +12,9 @@ function offerSummary(offer: Offer) {
     description: untrusted(offer.description),
     priceCents: offer.priceCents,
     currency: offer.currency,
+    limit: offer.limit,
+    sold: offer.sold,
+    left: offer.left,
     sourceKey: offer.sourceKey,
     thankYouUrl: untrusted(offer.thankYouUrl),
     activatedAt: offer.activatedAt?.toISOString() ?? null,
