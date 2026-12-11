@@ -20,8 +20,11 @@ export function useProjectStream(projectId: string): void {
     let last: string | null = null;
     let stopped = false;
 
-    const refresh = () =>
+    const refresh = () => {
       void queryClient.invalidateQueries({ queryKey: ['as', who, 'project', projectId] });
+      // What you owe toward a cost is yours, not the project's, but it changes with the project.
+      void queryClient.invalidateQueries({ queryKey: ['as', who, 'contributions'] });
+    };
 
     const open = async () => {
       try {
