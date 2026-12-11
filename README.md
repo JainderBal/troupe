@@ -173,6 +173,54 @@ With the API and the web app running (memory data and development sign-in are en
 5. Add tasks on the Board, talk in the group chat and task threads, and connect Claude Code from
    Settings. [The guide](docs/creator-guide-claude-code.md) has the rest.
 
+### How the money works
+
+Troupe never holds anyone's card or bank details. Stripe does: Checkout takes payments, and each
+person's own Stripe account receives their pay.
+
+- **Everyone gets their own Stripe account.** Under Settings → Payouts, each person makes a Stripe
+  account in their own name and fills in Stripe's form (ID and bank) on Stripe's page. Stripe pays
+  their balance out to their bank on its own. Payouts are in Canada for now.
+- **The terms say where money comes from, and who gets what.** Everyone agrees to the split before
+  any work starts. A split can have:
+  - a share (a percentage);
+  - a fixed amount;
+  - a credit only, with no money.
+
+  Each source of money is one of three kinds:
+  - **through Troupe:** backing, sales and tickets, paid into Troupe and split there;
+  - **kept:** what each person's own part earns on their own channels, such as ad revenue. Troupe
+    never touches it.
+  - **settled up:** money that lands with one person (a shared upload, a brand deal), who pays it in
+    to be split.
+
+- **Money comes in through the project page.**
+  - Backing is all or nothing: backers are charged only if the goal is met by the deadline.
+  - Tickets and products sell any time the page is open.
+  - Both pay through Stripe Checkout, and the money stays in Troupe's Stripe account, kept apart in
+    the project's own ledger. The Money page shows it as the project's account.
+- **Costs are shared, and approved by hand.**
+  1. Someone proposes a purchase for a task they created, such as a music licence. Their Claude
+     Code can propose one too.
+  2. Everyone approves it.
+  3. Each person chips in their part through Checkout.
+  4. The money goes to the person buying, who posts the receipt.
+
+  What you chip in is separate from your cut.
+
+- **Payouts follow the agreed split, and everyone approves them.**
+  1. Once the project is done, an owner proposes a payout. Its statement pays Stripe's fees first,
+     then each fixed amount, then the shares.
+  2. Every member approves it.
+  3. Troupe sends each cut to that person's Stripe account. A cut for someone who hasn't set up
+     payouts yet is held until they do.
+- **If a project is cancelled,** backers and buyers get their money back, less Stripe's fee. That
+  works because nothing they paid is spent before the payout.
+- **Nothing moves without a person.** Claude Code can read the money, propose a cost and remind
+  people. It can't approve, pay or move anything.
+
+### Turn on the money locally
+
 Everything with money needs Stripe in test mode:
 
 - Put a `sk_test_` key in `.env` as `STRIPE_SECRET_KEY`. Live keys are refused.
