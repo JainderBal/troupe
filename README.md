@@ -94,6 +94,38 @@ The API listens on http://localhost:4000. The reference docs are at
 http://localhost:4000/api/docs, and `GET /healthz` and `GET /readyz` answer the hosting platform's
 probes. Every variable is described in `.env.example` and in `docs/DESIGN.md`.
 
+### The demo project
+
+The demo seed builds "Six Kitchens, One Night", the project the launch video films (#153). It
+makes:
+
+- eight people;
+- the project's roles;
+- the agreed split;
+- a board up to T-21;
+- a live campaign;
+- tickets on sale.
+
+It goes through the API as each person would, so the API must run with development sign-in, and
+with Stripe's test key for the campaign and the tickets.
+
+```bash
+corepack pnpm seed:demo
+```
+
+How it runs:
+
+- **Run again.** Each step looks at what is there first, so a second run changes nothing, and
+  one that stopped part way carries on.
+- **`--until terms`** stops with the terms waiting on Theo alone, so his Agree can be filmed. Run
+  the seed again without it to finish.
+- **`--campaign-days`** sets how long the campaign runs: 3 days by default.
+- **`--api`** points the seed at another API.
+
+To use the project, sign in as `maya`, `theo`, `ana`, `kofi`, `jonah`, `lucia`, `priya` or
+`ines`. Maya owns the project. The seed never makes payout accounts: each person sets up theirs
+in onboarding.
+
 ## Run the web app locally
 
 The web app runs on http://localhost:5173, which the API allows by default. Start the API first,

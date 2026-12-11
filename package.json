@@ -27,6 +27,7 @@
     "gen": "cd apps/api && node --run gen",
     "db:migrate": "cd apps/api && node --run db:migrate",
     "stripe:replay": "cd apps/api && node --run stripe:replay --",
+    "seed:demo": "cd apps/api && node --run seed:demo --",
     "ops:status": "cd apps/api && node --run ops -- status",
     "ops:retry-job": "cd apps/api && node --run ops -- retry-job",
     "ops:replay-event": "cd apps/api && node --run ops -- replay-event",
