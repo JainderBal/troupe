@@ -4617,8 +4617,9 @@ flowchart TD
   and its payment carry `troupe_contribution_id` and `troupe_cost_id`, and the payment the transfer
   group `cost_<id>`, for the release to pay the buyer from (§54). It lasts 24 hours and never past the cost's
   deadline, but at least 31 minutes, a minute over the least Stripe allows. Stripe sends the
-  member back to `/contributions?paid=1` on the first `WEB_ORIGIN`, or `/contributions` when they
-  go back.
+  member back to the cost they chipped in for, `/projects/{projectId}/costs/{costId}?paid=1` on
+  the first `WEB_ORIGIN`, or without `?paid=1` when they go back (#151): the web app opens its
+  task there.
 - **What can't be paid.** A paid share is 409 `contribution_paid`, and one whose Checkout
   completed while Stripe confirms the payment is 409 `contribution_processing`. A share no longer
   asked for, or whose cost isn't `funding`, is 409 `contribution_closed`; one past the cost's
