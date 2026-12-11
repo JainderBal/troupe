@@ -1,6 +1,6 @@
 import type { components } from '@troupe/client';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { unwrap } from '../../api/errors';
 import {
   pagePath,
@@ -8,8 +8,9 @@ import {
   useMembers,
   usePermissions,
   usePitchPage,
+  useRoles,
 } from '../../api/project';
-import { useApiMutation } from '../../api/queries';
+import { useApiMutation, useApiQuery, useMe } from '../../api/queries';
 import { Avatar } from '../../ui/avatar';
 import { videoPlatform } from '../../ui/prose';
 import { sayError } from '../../ui/say';
@@ -27,6 +28,10 @@ export function PeopleView() {
   const can = (action: string) => permissions.data?.actions.some((a) => a === action) ?? false;
   const applications = useApplications(project.id, can('application.read'));
   const waiting = applications.data?.items.filter((a) => a.status === 'open') ?? [];
+  const roles = useRoles(project.id);
+  const me = useMe();
+  const roleTitle = (roleId: string | null) =>
+    roles.data?.items.find((r) => r.id === roleId)?.title;
 
   return (
     <div className="view on" data-view="people">
@@ -66,29 +71,115 @@ export function PeopleView() {
             <div className="lbl">
               <h2 id="members-h">In the project</h2>
             </div>
-            {members.data?.items.map((m) => (
-              <div className="member" key={m.id}>
-                <Avatar id={m.userId} />
-                <div>
+            <div className="cast">
+              {members.data?.items.map((m) => (
+                <div className="cast-card" key={m.id}>
+                  <Avatar id={m.userId} url={m.avatarUrl} size="lg" />
                   <b>{m.displayName}</b>
                   <span>
-                    {ROLE[m.role]}
-                    {m.handle ? `, @${m.handle}` : ''}
+                    {roleTitle(m.roleId) ?? ROLE[m.role]}
+                    {m.handle ? ` · @${m.handle}` : ''}
                   </span>
+                  <small className="muted">
+                    {m.payoutReady === true
+                      ? 'Payouts set up'
+                      : m.payoutReady === false
+                        ? 'No payout account yet'
+                        : ROLE[m.role]}
+                  </small>
                 </div>
-                <span className="end">
-                  {m.payoutReady === true
-                    ? 'Payouts set up'
-                    : m.payoutReady === false
-                      ? 'No payout account yet'
-                      : ''}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </section>
+          {me.data && <Mine projectId={project.id} title={project.title} />}
         </div>
       </div>
     </div>
+  );
+}
+
+/** Your own place in the project: show yourself on the page, or leave. */
+function Mine(props: { readonly projectId: string; readonly title: string }) {
+  const { projectId } = props;
+  const navigate = useNavigate();
+  const mine = useApiQuery(['project', projectId, 'members', 'me'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/members/me', { params: { path: { projectId } } }),
+    ),
+  );
+  const show = useApiMutation(
+    (client, showOnPage: boolean) =>
+      unwrap(
+        client.PATCH('/api/v1/projects/{projectId}/members/me', {
+          params: { path: { projectId } },
+          body: { showOnPage },
+        }),
+      ),
+    [['project', projectId]],
+  );
+  const [leaving, setLeaving] = useState(false);
+  const [typed, setTyped] = useState('');
+  const leave = useApiMutation(
+    (client) =>
+      unwrap(
+        client.POST('/api/v1/projects/{projectId}/leave', { params: { path: { projectId } } }),
+      ),
+    [['projects']],
+  );
+  if (!mine.data) return null;
+  return (
+    <section className="ws-sec" aria-labelledby="mine-h">
+      <div className="lbl">
+        <h2 id="mine-h">You</h2>
+      </div>
+      <label className="pp-toggle">
+        <input
+          type="checkbox"
+          checked={mine.data.showOnPage}
+          disabled={show.isPending}
+          onChange={(e) => show.mutate(e.target.checked)}
+        />
+        Show me on the project page
+      </label>
+      {!leaving ? (
+        <button className="linkish" type="button" onClick={() => setLeaving(true)}>
+          Leave the project
+        </button>
+      ) : (
+        <div className="pp-leave">
+          <b>Leave {props.title}?</b>
+          <p>
+            You lose access to the chat, the board and the files. If you’re the last owner, make
+            someone else an owner first. Type the project’s name to confirm.
+          </p>
+          <input
+            className="inp"
+            aria-label="The project's name"
+            placeholder={props.title}
+            value={typed}
+            onChange={(e) => setTyped(e.target.value)}
+          />
+          <div className="cf-row">
+            <button className="btn ghost" type="button" onClick={() => setLeaving(false)}>
+              Stay
+            </button>
+            <button
+              className="btn danger"
+              type="button"
+              disabled={typed.trim() !== props.title || leave.isPending}
+              onClick={() =>
+                leave.mutate(undefined, { onSuccess: () => void navigate('/projects') })
+              }
+            >
+              Leave the project
+            </button>
+          </div>
+        </div>
+      )}
+      {(show.error ?? leave.error) && (
+        <p className="help ws-err">{sayError(show.error ?? leave.error)}</p>
+      )}
+    </section>
   );
 }
 
