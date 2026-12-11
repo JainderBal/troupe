@@ -2,6 +2,8 @@
 
 - Status: accepted
 - Issue: #37
+- Amended by: [0043](0043-payout-accounts-made-with-accounts-v2-read-through-v1.md), which makes
+  the accounts with Stripe's Accounts v2
 
 ## Context
 
