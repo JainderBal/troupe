@@ -19,11 +19,13 @@
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=../../.env scripts/migrate.ts",
     "stripe:replay": "tsx --env-file-if-exists=../../.env src/stripe-replay.ts",
+    "seed:demo": "tsx scripts/seed-demo.ts",
     "ops": "tsx --env-file-if-exists=../../.env src/ops.ts"
   },
   "devDependencies": {
     "@modelcontextprotocol/client": "^2.4.0",
     "@testcontainers/postgresql": "^12.2.2",
+    "@troupe/client": "workspace:*",
     "@types/node": "^24.19.4",
     "@types/pg": "^8.23.1",
     "@vitest/coverage-v8": "^5.1.2",
