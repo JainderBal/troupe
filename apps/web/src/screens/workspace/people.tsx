@@ -339,6 +339,9 @@ function ApplicationCard(props: {
   readonly application: Application;
   readonly canDecide: boolean;
 }) {
+  const roles = useRoles(props.projectId);
+  const questions =
+    roles.data?.items.find((r) => r.id === props.application.role.id)?.questions ?? [];
   const { application: a, projectId } = props;
   const refresh = [['project', projectId]] as const;
   const accept = useApiMutation(
@@ -376,13 +379,15 @@ function ApplicationCard(props: {
       </div>
       {a.videoUrl && (
         <a className="ws-video" href={a.videoUrl} target="_blank" rel="noreferrer">
-          Watch their video{videoPlatform(a.videoUrl) ? ` on ${videoPlatform(a.videoUrl)}` : ''}
+          Watch a video of their work
+          {videoPlatform(a.videoUrl) ? ` on ${videoPlatform(a.videoUrl)}` : ''}
         </a>
       )}
       {a.answers.map((answer, i) => (
-        <p className="ws-answer" key={i}>
-          {answer}
-        </p>
+        <div className="ws-answer" key={i}>
+          {questions[i] && <b>{questions[i]}</b>}
+          <p>{answer}</p>
+        </div>
       ))}
       {a.sampleLinks.length > 0 && (
         <div className="summary">

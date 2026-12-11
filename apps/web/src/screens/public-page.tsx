@@ -210,7 +210,6 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
                                 : 'Remote'}
                             </span>
                             {adultsOnly(r) && <span className="chip">18+</span>}
-                            {r.videoRequired && <span className="chip">Video answer</span>}
                           </span>
                         </span>
                         <span className="opt-pay">{payText(r.pay)}</span>
@@ -331,8 +330,8 @@ function ApplySheet(props: {
   );
 
   const submit = () => {
-    if (role.videoRequired && !/^https:\/\/\S+\.\S+/.test(video.trim())) {
-      return setProblem('Add the link to your video. It starts with https://');
+    if (!/^https:\/\/\S+\.\S+/.test(video.trim())) {
+      return setProblem('Add a link to a video of your work. It starts with https://');
     }
     if (answers.some((a) => !a.trim())) return setProblem('Answer each question.');
     if (adults && !adult) return setProblem('This role is for people 18 or older.');
@@ -371,21 +370,19 @@ function ApplySheet(props: {
             <Icon name="x" />
           </button>
         </div>
-        {role.videoRequired && (
-          <div className="field">
-            <label htmlFor="a-video">Your video: why you’re in, and what you’d do</label>
-            <input
-              className="inp"
-              id="a-video"
-              type="url"
-              inputMode="url"
-              placeholder="A TikTok, Instagram or YouTube link"
-              autoComplete="off"
-              value={video}
-              onChange={(e) => setVideo(e.target.value)}
-            />
-          </div>
-        )}
+        <div className="field">
+          <label htmlFor="a-video">A video of your work</label>
+          <input
+            className="inp"
+            id="a-video"
+            type="url"
+            inputMode="url"
+            placeholder="A YouTube, TikTok or Instagram link"
+            autoComplete="off"
+            value={video}
+            onChange={(e) => setVideo(e.target.value)}
+          />
+        </div>
         {role.questions.map((q, i) => (
           <div className="field" key={i}>
             <label htmlFor={`a-q${i}`}>

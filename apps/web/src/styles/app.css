@@ -123,6 +123,16 @@ code {
   background: var(--bg);
 }
 .ws-answer {
+  display: grid;
+  gap: 2px;
+}
+.ws-answer b {
+  font-size: 13px;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+.ws-answer p {
+  margin: 0;
   white-space: pre-wrap;
   color: var(--ink-2);
 }
