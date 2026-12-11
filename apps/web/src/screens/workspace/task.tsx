@@ -1,0 +1,169 @@
+import { useState } from 'react';
+import { Link, useParams } from 'react-router';
+import { unwrap } from '../../api/errors';
+import { ifMatch, useChannel, useMembers, useTask, useTaskCommand } from '../../api/project';
+import { useApiMutation } from '../../api/queries';
+import { Avatar } from '../../ui/avatar';
+import { shortDate } from '../../ui/format';
+import { Icon } from '../../ui/icon';
+import { sayError } from '../../ui/say';
+import { STATUS } from './board';
+import { Feed } from './feed';
+import { useWorkspace } from './frame';
+
+/** One task: its thread, where people and their Claude Code post, and how to work on it. */
+export function TaskView() {
+  const { project } = useWorkspace();
+  const { taskId = '' } = useParams();
+  const task = useTask(project.id, taskId);
+  const channel = useChannel(project.id, taskId);
+  const members = useMembers(project.id);
+  const [tab, setTab] = useState<'thread' | 'cc'>('thread');
+  const move = useApiMutation(
+    (client, status: keyof typeof STATUS) =>
+      unwrap(
+        client.PATCH('/api/v1/projects/{projectId}/tasks/{taskId}', {
+          params: {
+            path: { projectId: project.id, taskId },
+            header: ifMatch(task.data?.version ?? 0),
+          },
+          body: { status },
+        }),
+      ),
+    [['project', project.id]],
+  );
+
+  if (!task.data) {
+    return (
+      <div className="view tk on">
+        <div className="empty ws-state">
+          {task.isError ? <b>{sayError(task.error)}</b> : <span className="muted">Loading…</span>}
+        </div>
+      </div>
+    );
+  }
+  const t = task.data;
+  const who = members.data?.items.find((m) => m.userId === t.assigneeId);
+
+  return (
+    <div className="view tk on" data-view="task">
+      <header className="tk-h">
+        <Link className="ibtn" to={`/projects/${project.id}/board`} aria-label="Back to the board">
+          <Icon name="arrow-left" />
+        </Link>
+        <nav className="crumbs" aria-label="Breadcrumb">
+          <Link to={`/projects/${project.id}/board`}>Board</Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">{t.ref}</span>
+        </nav>
+        <span className="grow" />
+      </header>
+      <div className="tk-grid">
+        <div className="tk-main">
+          <div className="tk-top">
+            <div className="th-title">
+              <h1>{t.title}</h1>
+            </div>
+            <div className="tk-props">
+              <span className="tk-prop">{STATUS[t.status]}</span>
+              <span className="tk-prop">
+                {t.dueDate ? `Due ${shortDate(t.dueDate)}` : 'No due date'}
+              </span>
+              <span className="tk-prop">
+                {who ? (
+                  <>
+                    <Avatar id={who.userId} size="xs" />
+                    {who.displayName}
+                  </>
+                ) : (
+                  'Nobody yet'
+                )}
+              </span>
+            </div>
+          </div>
+          <div className="tabs" role="tablist" aria-label={t.ref}>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'thread'}
+              onClick={() => setTab('thread')}
+            >
+              Thread
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'cc'}
+              onClick={() => setTab('cc')}
+            >
+              Claude Code
+            </button>
+          </div>
+          <div className="tk-body chatty ws-tkbody" role="tabpanel">
+            {tab === 'thread' ? (
+              <Feed
+                projectId={project.id}
+                channelId={channel.data?.id}
+                placeholder={`Message ${t.ref}`}
+                empty="No messages yet. Everyone in the project can post here, and so can their Claude Code."
+              />
+            ) : (
+              <ClaudeCodeTab projectId={project.id} taskId={taskId} />
+            )}
+          </div>
+        </div>
+        <aside className="tk-side" aria-label="Details">
+          <div className="field">
+            <label htmlFor="tk-status">Status</label>
+            <select
+              className="inp"
+              id="tk-status"
+              value={t.status}
+              disabled={move.isPending}
+              onChange={(e) => move.mutate(e.target.value as keyof typeof STATUS)}
+            >
+              {(Object.keys(STATUS) as (keyof typeof STATUS)[]).map((s) => (
+                <option key={s} value={s}>
+                  {STATUS[s]}
+                </option>
+              ))}
+            </select>
+            {move.isError && <p className="help ws-err">{sayError(move.error)}</p>}
+          </div>
+          {t.description && <p className="ws-desc">{t.description}</p>}
+        </aside>
+      </div>
+    </div>
+  );
+}
+
+function ClaudeCodeTab(props: { readonly projectId: string; readonly taskId: string }) {
+  const command = useTaskCommand(props.projectId, props.taskId);
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="empty ws-cc">
+      <b>Work on this in Claude Code</b>
+      <span>
+        Start yours in a terminal, in the folder with your files. What it posts shows up in the
+        thread as it works, marked via Claude Code.
+      </span>
+      {command.data && (
+        <div className="cmd cmd-wide">
+          <code>{command.data.command}</code>
+          <button
+            className="btn xs"
+            type="button"
+            onClick={() =>
+              void navigator.clipboard.writeText(command.data.command).then(() => setCopied(true))
+            }
+          >
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+      )}
+      <span className="small muted">
+        Connect your Claude Code once, in <Link to="/settings">Settings</Link>.
+      </span>
+    </div>
+  );
+}

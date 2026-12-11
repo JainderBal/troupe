@@ -1,7 +1,8 @@
 import type { components } from '@troupe/client';
 import { useState } from 'react';
 import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router';
-import { useMembers, usePitchPage, useProject, pagePath } from '../../api/project';
+import { pagePath, useMembers, usePitchPage, useProject, useTasks } from '../../api/project';
+import { useProjectStream } from '../../api/stream';
 import { useMe, useProjects } from '../../api/queries';
 import { useSession } from '../../api/session';
 import { Avatar, tintOf } from '../../ui/avatar';
@@ -32,6 +33,7 @@ export function Workspace() {
   const { projectId = '' } = useParams();
   const project = useProject(projectId);
   const [drawer, setDrawer] = useState(false);
+  useProjectStream(projectId);
 
   return (
     <section className={`screen app on${drawer ? ' drawer' : ''}`} id="s-app">
@@ -69,7 +71,10 @@ export function Workspace() {
   );
 }
 
-function AppHeader(props: { readonly drawer: boolean; readonly toggleDrawer: () => void }) {
+export function AppHeader(props: {
+  readonly drawer?: boolean;
+  readonly toggleDrawer?: () => void;
+}) {
   const { mode, signOut, who } = useSession();
   const me = useMe();
   const [open, setOpen] = useState(false);
@@ -79,7 +84,7 @@ function AppHeader(props: { readonly drawer: boolean; readonly toggleDrawer: () 
         className="ibtn ah-menu"
         type="button"
         aria-label="Projects and pages"
-        aria-expanded={props.drawer}
+        aria-expanded={props.drawer ?? false}
         onClick={props.toggleDrawer}
       >
         <Icon name="menu" />
@@ -109,7 +114,7 @@ function AppHeader(props: { readonly drawer: boolean; readonly toggleDrawer: () 
               </span>
             </div>
             <nav className="menu" aria-label="Your account">
-              <Link to="/settings" onClick={() => setOpen(false)}>
+              <Link to="/settings/profile" onClick={() => setOpen(false)}>
                 Profile and settings
               </Link>
               <button type="button" onClick={() => void signOut()}>
@@ -157,7 +162,13 @@ function Sidebar(props: { readonly project: Project }) {
   const { project } = props;
   const members = useMembers(project.id);
   const page = usePitchPage(project.id);
+  const tasks = useTasks(project.id);
+  const me = useMe();
   const people = members.data?.items.length;
+  const mine = (tasks.data?.items ?? []).filter(
+    (t) => t.assigneeId === me.data?.id && t.status !== 'done',
+  );
+  const open = tasks.data?.items.filter((t) => t.status !== 'done').length;
   const nav = (
     to: string,
     icon: Parameters<typeof Icon>[0]['name'],
@@ -185,7 +196,10 @@ function Sidebar(props: { readonly project: Project }) {
       </div>
       <div className="side-scroll">
         <nav className="nav" aria-label="This project">
+          {nav(`/projects/${project.id}/chat`, 'message-circle', 'Group chat')}
+          {nav(`/projects/${project.id}/board`, 'square-kanban', 'Board', open)}
           {nav(`/projects/${project.id}/people`, 'users', 'People', people)}
+          {nav(`/projects/${project.id}/terms`, 'handshake', 'Terms and money')}
           {page.data?.status === 'open' && page.data.url && (
             <Link to={pagePath(page.data.url)}>
               <Icon name="globe" />
@@ -193,6 +207,22 @@ function Sidebar(props: { readonly project: Project }) {
             </Link>
           )}
         </nav>
+        <div className="side-sec">
+          My tasks{mine.length > 0 && <span className="count">{mine.length}</span>}
+        </div>
+        <nav className="nav threads" aria-label="My tasks">
+          {mine.map((t) => (
+            <NavLink key={t.id} to={`/projects/${project.id}/tasks/${t.id}`}>
+              <span className="tt">
+                {t.ref} {t.title}
+                <small>{t.dueDate ? `Due ${t.dueDate}` : 'No due date'}</small>
+              </span>
+            </NavLink>
+          ))}
+        </nav>
+        {mine.length === 0 && (
+          <p className="side-hint">If a task gets assigned to you, it will show up here.</p>
+        )}
       </div>
     </aside>
   );
