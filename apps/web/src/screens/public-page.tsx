@@ -108,7 +108,7 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
           <div className="org">
             {page.owners.map((o) => (
               <span className="ws-org" key={o.displayName}>
-                <Avatar id={o.displayName} />
+                <Avatar id={o.displayName} url={o.avatarUrl} />
                 Pitched by <b>{o.displayName}</b>
               </span>
             ))}
@@ -125,7 +125,7 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
             <ul className="team">
               {team.map((p, i) => (
                 <li key={i}>
-                  <Avatar id={p.displayName} size="lg" />
+                  <Avatar id={p.displayName} url={p.avatarUrl} size="lg" />
                   <div className="nm">
                     <div className="nm-t">
                       <b>{p.displayName}</b>

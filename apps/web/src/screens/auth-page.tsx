@@ -3,7 +3,11 @@ import { Link } from 'react-router';
 import { Mark } from '../ui/mark';
 
 /** The sign-in pages: the top bar with the logo, and one narrow column, as in onboarding. */
-export function AuthPage(props: { readonly children: ReactNode; readonly aside?: ReactNode }) {
+export function AuthPage(props: {
+  readonly children: ReactNode;
+  readonly aside?: ReactNode;
+  readonly wide?: boolean;
+}) {
   return (
     <section className="screen on" id="s-welcome">
       <div className="pg-bar">
@@ -16,7 +20,7 @@ export function AuthPage(props: { readonly children: ReactNode; readonly aside?:
           {props.aside}
         </nav>
       </div>
-      <main className="ob">{props.children}</main>
+      <main className={props.wide ? 'ob wide' : 'ob'}>{props.children}</main>
     </section>
   );
 }

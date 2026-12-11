@@ -2,7 +2,7 @@ import { HandleSSOCallback, useSignIn, useSignUp } from '@clerk/react';
 import { type FormEvent, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { type ClerkFailure, hasCode, sayFailure } from '../api/clerk-failures';
-import { safeNext, signInPath } from '../api/next';
+import { safeNext, signInPath, whyYouCame } from '../api/next';
 import { AuthPage } from './auth-page';
 
 /** Where a finished sign-in goes, as Clerk asks: its decorated URL may be on another host. */
@@ -182,8 +182,8 @@ export function ClerkSignIn(props: { readonly next: string }) {
   return (
     <>
       <header className="ob-head">
-        <h1 id="ob-h">Sign in to Troupe</h1>
-        <p className="ob-lead">Then you’re back where you were going.</p>
+        <h1 id="ob-h">{whyYouCame(next).title}</h1>
+        <p className="ob-lead">{whyYouCame(next).lead}</p>
       </header>
       <div className="ob-auth">
         <p className="ob-ask">New to Troupe? The same buttons make your account.</p>

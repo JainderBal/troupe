@@ -2,7 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { useState } from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes, useLocation } from 'react-router';
 import { signInPath } from './api/next';
-import { makeQueryClient, useMeta } from './api/queries';
+import { makeQueryClient, useMe, useMeta } from './api/queries';
 import { SessionProvider, useSession } from './api/session';
 import { API_URL } from './env';
 import { Splash } from './screens/auth-page';
@@ -12,6 +12,7 @@ import { NewPitch } from './screens/new-pitch';
 import { HomeScreen } from './screens/projects';
 import { PublicPageScreen } from './screens/public-page';
 import { SignInScreen } from './screens/sign-in';
+import { WelcomeScreen } from './screens/welcome';
 import { Unreachable } from './screens/unreachable';
 import { Workspace } from './screens/workspace/frame';
 import { BoardView } from './screens/workspace/board';
@@ -72,6 +73,7 @@ function Boot() {
           <Route path="/settings" element={<Navigate to="/settings/profile" replace />} />
           <Route path="/settings/:section" element={<SettingsScreen />} />
           <Route path="/notifications" element={<NotificationsScreen />} />
+          <Route path="/welcome" element={<WelcomeScreen />} />
           <Route path="/credits" element={<CreditsScreen />} />
         </Route>
         <Route path="*" element={<NotFound />} />
@@ -87,6 +89,22 @@ function SignedIn() {
   if (who === undefined) return <Splash />;
   if (who === null) {
     return <Navigate to={signInPath(`${location.pathname}${location.search}`)} replace />;
+  }
+  return <Onboarded />;
+}
+
+/** Someone new (no handle yet) goes through onboarding first, then on to where they were going. */
+function Onboarded() {
+  const me = useMe();
+  const location = useLocation();
+  if (!me.data) return me.isError ? <Outlet /> : <Splash />;
+  if (!me.data.handle && location.pathname !== '/welcome') {
+    return (
+      <Navigate
+        to={`/welcome?next=${encodeURIComponent(`${location.pathname}${location.search}`)}`}
+        replace
+      />
+    );
   }
   return <Outlet />;
 }

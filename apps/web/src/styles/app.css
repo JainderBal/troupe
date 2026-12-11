@@ -308,3 +308,22 @@ code {
   font-size: 17px;
   margin-bottom: 8px;
 }
+
+/* Onboarding and the avatar picker */
+.set-avatar .ob-grid {
+  margin-top: 12px;
+}
+.set-avatar .ob-me {
+  margin-bottom: 12px;
+}
+.ob-cc-set {
+  max-width: none;
+  margin-bottom: 18px;
+}
+.ob-cc-set .set-sec > h2 {
+  display: none;
+}
+.ob-cc-set .set-row {
+  grid-template-columns: 1fr;
+  gap: 8px;
+}

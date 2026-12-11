@@ -151,7 +151,10 @@ export function NotificationsScreen() {
                   void navigate(d.to);
                 }}
               >
-                <Avatar id={n.actor?.userId ?? n.project?.id ?? n.id} />
+                <Avatar
+                  id={n.actor?.userId ?? n.project?.id ?? n.id}
+                  url={n.actor?.avatarUrl ?? null}
+                />
                 <span className="nt-body">
                   <b>{d.text}</b>
                   <small>

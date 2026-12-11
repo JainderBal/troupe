@@ -1,9 +1,8 @@
 import type { components } from '@troupe/client';
 import { Link, Navigate } from 'react-router';
+import { AppHeader } from './workspace/frame';
 import { ApiError } from '../api/errors';
-import { useMe, useProjects } from '../api/queries';
-import { useSession } from '../api/session';
-import { Mark } from '../ui/mark';
+import { useProjects } from '../api/queries';
 
 type Project = components['schemas']['Project'];
 
@@ -30,25 +29,11 @@ export function HomeScreen() {
 
 /** The projects you're in, and a way to pitch one. */
 export function ProjectsScreen() {
-  const { mode, signOut } = useSession();
-  const me = useMe();
   const projects = useProjects();
 
   return (
     <div className="home">
-      <div className="pg-bar">
-        <nav className="pg-nav" aria-label="Troupe">
-          <Link className="brand" to="/">
-            <Mark />
-            troupe
-          </Link>
-          <span className="grow" />
-          {me.data && <span className="ob-who">{me.data.displayName}</span>}
-          <button className="btn line sm" type="button" onClick={() => void signOut()}>
-            {mode === 'dev' ? 'Switch person' : 'Sign out'}
-          </button>
-        </nav>
-      </div>
+      <AppHeader />
       <main className="home-main">
         <h1>Your projects</h1>
         {projects.isPending ? (

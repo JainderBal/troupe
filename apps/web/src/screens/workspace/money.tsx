@@ -47,6 +47,7 @@ export function MoneyView() {
             projectId={project.id}
             currency={currency}
             canPropose={can('payout.propose')}
+            done={project.status === 'done'}
           />
         </div>
       </div>
@@ -384,8 +385,12 @@ function PayoutsSection(props: {
   readonly projectId: string;
   readonly currency: string;
   readonly canPropose: boolean;
+  readonly done: boolean;
 }) {
   const payouts = usePayouts(props.projectId);
+  const summary = useMoney(props.projectId);
+  const held =
+    summary.data?.currencies.find((c) => c.currency === props.currency)?.held.totalCents ?? 0;
   const members = useMembers(props.projectId);
   const me = useMe();
   const name = (id: string) =>
@@ -418,7 +423,11 @@ function PayoutsSection(props: {
       <h2>Payouts</h2>
       {items.length === 0 && (
         <p className="sp-note">
-          Once the project ships, an owner proposes a payout, and everyone approves it.
+          {!props.done
+            ? 'Once the project ships, an owner proposes a payout, and everyone approves it.'
+            : held > 0
+              ? `${money(held, props.currency)} is held for the team. An owner proposes the payout, and everyone approves it.`
+              : 'Nothing to pay out yet. Money comes in from backing and sales on the page.'}
         </p>
       )}
       {items.map((p) => (
@@ -467,7 +476,7 @@ function PayoutsSection(props: {
           )}
         </div>
       ))}
-      {props.canPropose && (
+      {props.canPropose && props.done && held > 0 && (
         <button
           className="btn line sm"
           type="button"

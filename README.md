@@ -19,9 +19,21 @@ is in [docs/direction.md](docs/direction.md). A team can:
 
 ## Status
 
-The backend is being built one feature per pull request. The roadmap is in the
-[milestones](../../milestones) and [issues](../../issues). The web app in `apps/web` is being built
-on the typed client in `packages/client`, one screen at a time.
+The API is built, one feature per pull request. The roadmap is in the
+[milestones](../../milestones) and [issues](../../issues). The web app in `apps/web` runs the whole
+workflow on the typed client in `packages/client`:
+
+- onboarding with drawn avatars;
+- pitching and the project page;
+- applying and picking a team;
+- agreeing the split;
+- group chat, the board and task threads;
+- connecting Claude Code;
+- costs, backing, selling and payouts;
+- notifications and credits.
+
+Not built in the web app yet: Claude Code on the web, deliveries and reviews, and the release kit.
+Deploying is on hold.
 
 ## Guides
 
@@ -146,6 +158,92 @@ The web app needs no keys of its own. It asks the API how people sign in
 
 For an API somewhere else, set `VITE_API_URL` in `apps/web/.env.local`. The address must be in
 that API's `WEB_ORIGIN`.
+
+## Try the whole app
+
+With the API and the web app running (memory data and development sign-in are enough):
+
+1. Open http://localhost:5173 and sign in as any name, such as `maya`. Onboarding asks for a
+   handle and an avatar.
+2. Pitch a project, add a role, and open its page. Copy the link.
+3. In a second window (a private window, or another tab), sign in as someone else, such as `rio`.
+   Open the link and apply.
+4. Back as `maya`: under People, add them to the team. Under Terms and money, propose the split.
+   As `rio`, agree to it; then `maya` starts the work.
+5. Add tasks on the Board, talk in the group chat and task threads, and connect Claude Code from
+   Settings. [The guide](docs/creator-guide-claude-code.md) has the rest.
+
+### How the money works
+
+Troupe never holds anyone's card or bank details. Stripe does: Checkout takes payments, and each
+person's own Stripe account receives their pay.
+
+- **Everyone gets their own Stripe account.** Under Settings → Payouts, each person makes a Stripe
+  account in their own name and fills in Stripe's form (ID and bank) on Stripe's page. Stripe pays
+  their balance out to their bank on its own. Payouts are in Canada for now.
+- **The terms say where money comes from, and who gets what.** Everyone agrees to the split before
+  any work starts. A split can have:
+  - a share (a percentage);
+  - a fixed amount;
+  - a credit only, with no money.
+
+  Each source of money is one of three kinds:
+  - **through Troupe:** backing, sales and tickets, paid into Troupe and split there;
+  - **kept:** what each person's own part earns on their own channels, such as ad revenue. Troupe
+    never touches it.
+  - **settled up:** money that lands with one person (a shared upload, a brand deal), who pays it in
+    to be split.
+
+- **Money comes in through the project page.**
+  - Backing is all or nothing: backers are charged only if the goal is met by the deadline.
+  - Tickets and products sell any time the page is open.
+  - Both pay through Stripe Checkout, and the money stays in Troupe's Stripe account, kept apart in
+    the project's own ledger. The Money page shows it as the project's account.
+- **Costs are shared, and approved by hand.**
+  1. Someone proposes a purchase for a task they created, such as a music licence. Their Claude
+     Code can propose one too.
+  2. Everyone approves it.
+  3. Each person chips in their part through Checkout.
+  4. The money goes to the person buying, who posts the receipt.
+
+  What you chip in is separate from your cut.
+
+- **Payouts follow the agreed split, and everyone approves them.**
+  1. Once the project is done, an owner proposes a payout. Its statement pays Stripe's fees first,
+     then each fixed amount, then the shares.
+  2. Every member approves it.
+  3. Troupe sends each cut to that person's Stripe account. A cut for someone who hasn't set up
+     payouts yet is held until they do.
+- **If a project is cancelled,** backers and buyers get their money back, less Stripe's fee. That
+  works because nothing they paid is spent before the payout.
+- **Nothing moves without a person.** Claude Code can read the money, propose a cost and remind
+  people. It can't approve, pay or move anything.
+
+### Turn on the money locally
+
+Everything with money needs Stripe in test mode:
+
+- Put a `sk_test_` key in `.env` as `STRIPE_SECRET_KEY`. Live keys are refused.
+- Run the Stripe CLI to forward webhooks. It prints one signing secret: set it as both
+  `STRIPE_WEBHOOK_SECRET` and `STRIPE_CONNECT_WEBHOOK_SECRET`, then restart the API.
+
+  ```bash
+  stripe listen \
+    --events payment_intent.succeeded,payment_intent.payment_failed,charge.refunded,charge.refund.updated,charge.dispute.created,charge.dispute.updated,charge.dispute.closed,charge.dispute.funds_withdrawn,charge.dispute.funds_reinstated,checkout.session.completed,checkout.session.expired,checkout.session.async_payment_succeeded,transfer.created,transfer.updated,transfer.reversed,account.updated \
+    --forward-to localhost:4000/api/webhooks/stripe \
+    --forward-connect-to localhost:4000/api/webhooks/stripe/connect
+  ```
+
+- Each person sets up payouts under Settings → Payouts (Canada for now) and fills in Stripe's test
+  form.
+- Pay on Checkout with Stripe's test card `4000 0000 0000 0077`, whose money is available at once.
+
+From there, use:
+
+- Costs, to propose, approve and chip in;
+- Money, to set up and launch backing, sell tickets, mark the project done, and propose and
+  approve the payout;
+- the project page, to back the project and buy.
 
 ## Repository layout
 
