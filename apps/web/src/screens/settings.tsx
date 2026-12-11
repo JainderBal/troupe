@@ -10,9 +10,11 @@ import { type Pick, pickOf } from '../ui/avatar';
 import { AvatarPicker } from '../ui/avatar-picker';
 import { Payouts } from './payouts';
 import { AppHeader, Rail } from './workspace/frame';
+import { NotificationSettings } from './notification-settings';
 
 const SECTIONS = [
   ['profile', 'Profile', 'user-round'],
+  ['notifications', 'Notifications', 'bell'],
   ['claude-code', 'Claude Code', 'square-terminal'],
   ['payouts', 'Payouts', 'wallet'],
 ] as const;
@@ -53,6 +55,8 @@ export function SettingsScreen() {
             <div className="set">
               {section === 'claude-code' ? (
                 <ClaudeCode />
+              ) : section === 'notifications' ? (
+                <NotificationSettings />
               ) : section === 'payouts' ? (
                 <Payouts />
               ) : (

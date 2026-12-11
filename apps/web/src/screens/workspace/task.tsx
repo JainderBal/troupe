@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ChecklistTab, FilesTab, NotesTab } from './task-tabs';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../../api/errors';
 import { ifMatch, useChannel, useMembers, useTask, useTaskCommand } from '../../api/project';
-import { useApiMutation } from '../../api/queries';
+import { useApiMutation, useApiQuery } from '../../api/queries';
 import { Avatar } from '../../ui/avatar';
-import { shortDate } from '../../ui/format';
+import { shortDate, when } from '../../ui/format';
 import { Icon } from '../../ui/icon';
 import { sayError } from '../../ui/say';
 import { STATUS } from './board';
@@ -174,29 +174,98 @@ function ClaudeCodeTab(props: { readonly projectId: string; readonly taskId: str
   const command = useTaskCommand(props.projectId, props.taskId);
   const [copied, setCopied] = useState(false);
   return (
-    <div className="empty ws-cc">
-      <b>Work on this in Claude Code</b>
-      <span>
-        Start yours in a terminal, in the folder with your files. What it posts shows up in the
-        thread as it works, marked via Claude Code.
-      </span>
-      {command.data && (
-        <div className="cmd cmd-wide">
-          <code>{command.data.command}</code>
-          <button
-            className="btn xs"
-            type="button"
-            onClick={() =>
-              void navigator.clipboard.writeText(command.data.command).then(() => setCopied(true))
-            }
-          >
-            {copied ? 'Copied' : 'Copy'}
-          </button>
+    <div className="ws-ccwrap">
+      <Sessions projectId={props.projectId} taskId={props.taskId} />
+      <div className="empty ws-cc">
+        <b>Work on this in Claude Code</b>
+        <span>
+          Start yours in a terminal, in the folder with your files. What it posts shows up in the
+          thread as it works, marked via Claude Code.
+        </span>
+        {command.data && (
+          <div className="cmd cmd-wide">
+            <code>{command.data.command}</code>
+            <button
+              className="btn xs"
+              type="button"
+              onClick={() =>
+                void navigator.clipboard.writeText(command.data.command).then(() => setCopied(true))
+              }
+            >
+              {copied ? 'Copied' : 'Copy'}
+            </button>
+          </div>
+        )}
+        <span className="small muted">
+          Connect your Claude Code once, in <Link to="/settings">Settings</Link>.
+        </span>
+      </div>
+    </div>
+  );
+}
+
+const DID: Readonly<Record<string, string>> = {
+  start_work: 'started the work',
+  post_update: 'posted an update',
+  finish_work: 'finished the work',
+  set_task_status: 'moved the task',
+  get_task_brief: 'read the task',
+  get_project_context: 'read the project',
+  read_chat: 'read the chat',
+  post_to_chat: 'posted in the chat',
+  add_note: 'added a note',
+  read_notes: 'read the notes',
+  request_upload: 'started an upload',
+  complete_upload: 'uploaded a file',
+  submit_deliverable: 'handed in the work',
+  propose_cost_split: 'proposed a cost',
+  propose_tasks: 'proposed tasks',
+  list_my_tasks: 'looked at its tasks',
+};
+
+/** Each person's Claude Code on this task: working now, idle or finished, and what it last did. */
+function Sessions(props: { readonly projectId: string; readonly taskId: string }) {
+  const { projectId, taskId } = props;
+  const activity = useApiQuery(['project', projectId, 'agent-activity'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/agent-activity', {
+        params: { path: { projectId }, query: { limit: 50 } },
+      }),
+    ),
+  );
+  const { refetch } = activity;
+  useEffect(() => {
+    const t = setInterval(() => void refetch(), 15_000);
+    return () => clearInterval(t);
+  }, [refetch]);
+  const mine = (activity.data?.items ?? []).filter((a) => a.task.id === taskId);
+  if (mine.length === 0) return null;
+  return (
+    <div className="ccs">
+      {mine.map((a) => (
+        <div className={`ccs-row ${a.status}`} key={a.id}>
+          <Avatar id={a.person?.userId ?? a.id} url={a.person?.avatarUrl ?? null} size="xs" />
+          <div>
+            <b>{a.person ? `${a.person.displayName}’s Claude Code` : 'Claude Code'}</b>
+            <span>
+              {a.status === 'working' ? (
+                <>
+                  <span className="pulse" aria-hidden="true" /> Working now
+                </>
+              ) : a.status === 'idle' ? (
+                'Idle'
+              ) : (
+                'Finished'
+              )}
+              {' · '}
+              {a.toolCallCount} {a.toolCallCount === 1 ? 'step' : 'steps'}
+              {a.lastTool ? `, last ${DID[a.lastTool] ?? a.lastTool.replaceAll('_', ' ')}` : ''}
+              {' · '}
+              {when(a.status === 'finished' && a.finishedAt ? a.finishedAt : a.lastSeenAt)}
+            </span>
+          </div>
         </div>
-      )}
-      <span className="small muted">
-        Connect your Claude Code once, in <Link to="/settings">Settings</Link>.
-      </span>
+      ))}
     </div>
   );
 }

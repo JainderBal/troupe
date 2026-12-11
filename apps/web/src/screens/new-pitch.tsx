@@ -54,6 +54,11 @@ export function NewPitch() {
       if (video.trim() && !/^https:\/\/\S+\.\S+/.test(video.trim())) {
         return setProblem('The video link starts with https://');
       }
+      if (video.trim() && !videoPlatform(video.trim())) {
+        return setProblem(
+          'That link isn’t a TikTok, Instagram, YouTube or Vimeo video. Copy it from the video’s Share button.',
+        );
+      }
     }
     setProblem('');
     if (step === 1 || (step === 0 && project)) {
