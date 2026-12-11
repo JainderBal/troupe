@@ -327,3 +327,279 @@ code {
   grid-template-columns: 1fr;
   gap: 8px;
 }
+
+/* Task tabs: checklist, files, notes */
+.tk-pane {
+  display: grid;
+  gap: 12px;
+  padding: 16px 0;
+  align-content: start;
+}
+.tk-check,
+.tk-files {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tk-check label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.tk-check .done {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.tk-files li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+.tk-note {
+  display: flex;
+  gap: 10px;
+}
+.tk-note p {
+  margin: 2px 0 0;
+  white-space: pre-wrap;
+}
+.tk-note-new {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+/* Board by date: a calendar list */
+.bdt-seg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+.bdt-seg button {
+  padding: 4px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.bdt-seg button[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+}
+.bdt-list {
+  display: grid;
+  gap: 18px;
+  max-width: 720px;
+}
+.bdt-day h2 {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.bdt-day.today h2 {
+  color: var(--ink);
+}
+.bdt-day.late h2 {
+  color: var(--danger, #c0392b);
+}
+.bdt-task {
+  display: grid;
+  grid-template-columns: 44px 1fr auto 80px;
+  gap: 12px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 12px;
+  margin-bottom: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card, #fff);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.bdt-task:hover {
+  border-color: var(--ink-3);
+}
+.bdt-task.done b {
+  color: var(--ink-3);
+  text-decoration: line-through;
+}
+.bdt-who {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+}
+
+/* People: cast cards, and your own place */
+.cast {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 12px;
+}
+.cast-card {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 16px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  text-align: center;
+}
+.cast-card span {
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.pp-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.pp-leave {
+  display: grid;
+  gap: 8px;
+  max-width: 440px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.pp-leave p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+/* Invitations */
+.inv {
+  display: grid;
+  gap: 8px;
+}
+.inv-card {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 12px;
+  align-items: center;
+  padding: 14px;
+  margin-bottom: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.inv-card span {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.inv-acts {
+  display: flex;
+  gap: 8px;
+}
+
+/* Settings: notifications */
+.nset {
+  display: grid;
+  gap: 20px;
+  max-width: 620px;
+}
+.nset-row {
+  display: grid;
+  grid-template-columns: 1fr 90px 60px;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.nset-row input {
+  justify-self: center;
+}
+.nset-h {
+  border-bottom: 0;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.nset-h span {
+  text-align: center;
+}
+.nset-h h2 {
+  margin: 0;
+  font-size: 14px;
+  color: var(--ink);
+}
+
+/* Product page */
+.shop {
+  display: grid;
+  gap: 16px;
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 24px 20px 48px;
+}
+.shop h1 {
+  margin: 0;
+  font-size: 22px;
+}
+.shop .opt {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  font: inherit;
+  text-align: left;
+}
+.shop .opt small {
+  display: block;
+}
+.shop-buy {
+  display: grid;
+  gap: 12px;
+}
+.shop-qty {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.shop-qty span {
+  flex: 1;
+}
+
+/* Task: each person's Claude Code session */
+.ws-ccwrap {
+  display: grid;
+  gap: 16px;
+  align-content: start;
+}
+.ccs {
+  display: grid;
+  gap: 8px;
+  padding-top: 16px;
+}
+.ccs-row {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.ccs-row span {
+  display: block;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.ccs-row.working {
+  border-color: var(--ink-3);
+}
+.ccs-row .pulse {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 2px;
+  border-radius: 50%;
+  background: #22a06b;
+  vertical-align: middle;
+}

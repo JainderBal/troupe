@@ -102,7 +102,14 @@ export function Feed(props: {
           }}
         />
         <div className="comp-row">
-          {post.isError && <span className="help ws-err">{sayError(post.error)}</span>}
+          {post.isError && (
+            <span className="help ws-err">
+              Didn’t send. {sayError(post.error)} Your message is still here.{' '}
+              <button className="linkish" type="button" onClick={send}>
+                Try again
+              </button>
+            </span>
+          )}
           <span className="grow" />
           <button
             className="send"
