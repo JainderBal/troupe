@@ -22058,6 +22058,15 @@ export interface components {
              * @example Europe/London
              */
             timezone?: string;
+            /** @description The drawn avatar: one of the characters, a skin tone from 0 to 4, and the female (f) or male (m) version; null goes back to Troupe’s logo. It is returned as `avatarUrl`, `troupe:avatar/<character>/<tone>/<version>`, wherever the person shows. */
+            avatar?: {
+                /** @example editor */
+                character: string;
+                /** @example 2 */
+                tone: number;
+                /** @enum {string} */
+                version: "f" | "m";
+            } | null;
         };
         SocialLinks: {
             /** @description Every link, in the order they show (at most 10). An empty list removes them. */

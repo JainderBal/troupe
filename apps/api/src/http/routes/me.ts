@@ -65,6 +65,20 @@ const ProfileChangesSchema = z
       description: 'An IANA time zone name. Due dates and briefs are shown in it.',
       example: 'Europe/London',
     }),
+    avatar: z
+      .object({
+        character: z.string().openapi({ example: 'editor' }),
+        tone: z.number().int().openapi({ example: 2 }),
+        version: z.enum(['f', 'm']),
+      })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          'The drawn avatar: one of the characters, a skin tone from 0 to 4, and the female (f) or ' +
+          'male (m) version; null goes back to Troupe’s logo. It is returned as `avatarUrl`, ' +
+          '`troupe:avatar/<character>/<tone>/<version>`, wherever the person shows.',
+      }),
   })
   .refine((changes) => Object.keys(changes).length > 0, {
     message: 'Send at least one field to change.',

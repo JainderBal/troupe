@@ -185,14 +185,10 @@ export function profileOf(user: ClerkUser): ExternalProfile {
     firstName: user.first_name ?? null,
     lastName: user.last_name ?? null,
     username: user.username ?? null,
-    // Without an upload Clerk still sends a generated image; the web app draws its own.
-    avatarUrl: user.has_image === true && isHttpsUrl(user.image_url) ? user.image_url : null,
+    // Troupe doesn't show Clerk's photo: people pick a drawn avatar in the app.
+    avatarUrl: null,
     updatedAt: typeof user.updated_at === 'number' ? new Date(user.updated_at) : null,
   };
-}
-
-function isHttpsUrl(value: string | null | undefined): value is string {
-  return typeof value === 'string' && URL.canParse(value) && new URL(value).protocol === 'https:';
 }
 
 function unavailable(message: string, cause?: unknown): ExternalService {

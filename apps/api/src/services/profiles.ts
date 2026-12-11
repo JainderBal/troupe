@@ -18,6 +18,7 @@ import {
   normalizeSearchQuery,
   parseProfileChanges,
   parseSocialLinks,
+  type ParsedProfileChanges,
   type ProfileChanges,
   SEARCH_QUERY_MAX_LENGTH,
   SEARCH_QUERY_MIN_LENGTH,
@@ -77,7 +78,7 @@ export function accountGone(): NotFound {
 }
 
 /** The user with the changes applied. Setting a display name here stops Clerk replacing it. */
-function withChanges(user: User, changes: ProfileChanges): User {
+function withChanges(user: User, changes: ParsedProfileChanges): User {
   return {
     ...user,
     ...(changes.displayName === undefined
@@ -87,6 +88,7 @@ function withChanges(user: User, changes: ProfileChanges): User {
     ...(changes.bio === undefined ? {} : { bio: changes.bio }),
     ...(changes.niches === undefined ? {} : { niches: changes.niches }),
     ...(changes.timezone === undefined ? {} : { timezone: changes.timezone }),
+    ...(changes.avatarUrl === undefined ? {} : { avatarUrl: changes.avatarUrl }),
   };
 }
 

@@ -478,6 +478,35 @@
             "type": "string",
             "description": "An IANA time zone name. Due dates and briefs are shown in it.",
             "example": "Europe/London"
+          },
+          "avatar": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "character": {
+                "type": "string",
+                "example": "editor"
+              },
+              "tone": {
+                "type": "integer",
+                "example": 2
+              },
+              "version": {
+                "type": "string",
+                "enum": [
+                  "f",
+                  "m"
+                ]
+              }
+            },
+            "required": [
+              "character",
+              "tone",
+              "version"
+            ],
+            "description": "The drawn avatar: one of the characters, a skin tone from 0 to 4, and the female (f) or male (m) version; null goes back to Troupe’s logo. It is returned as `avatarUrl`, `troupe:avatar/<character>/<tone>/<version>`, wherever the person shows."
           }
         },
         "additionalProperties": false,

@@ -157,6 +157,45 @@ function handleFormatProblem(handle: string): string | null {
 // --- Profile fields --------------------------------------------------------------------------
 
 export const MAX_BIO_LENGTH = 500;
+
+/** The drawn characters someone can pick as their avatar. Until they pick one, the web app shows Troupe's logo. */
+export const AVATAR_CHARACTERS = [
+  'editor',
+  'writer',
+  'camera',
+  'host',
+  'thumbs',
+  'sound',
+  'animator',
+  'designer',
+  'organizer',
+  'coder',
+  'cook',
+  'baker',
+  'musician',
+  'illustrator',
+  'researcher',
+  'hype',
+  'nightowl',
+  'earlybird',
+  'finisher',
+  'newbie',
+] as const;
+export const AVATAR_TONES = 5;
+
+/** A drawn avatar: the character, its skin tone (0 to 4) and its female (`f`) or male (`m`) version. */
+export interface AvatarPick {
+  readonly character: string;
+  readonly tone: number;
+  readonly version: 'f' | 'm';
+}
+
+/** Where a drawn avatar is kept: in the avatar address, as `troupe:avatar/<character>/<tone>/<version>`. */
+export const DRAWN_AVATAR_PREFIX = 'troupe:avatar/';
+
+export function drawnAvatarUrl(pick: AvatarPick): string {
+  return `${DRAWN_AVATAR_PREFIX}${pick.character}/${pick.tone}/${pick.version}`;
+}
 export const MAX_NICHES = 10;
 export const NICHE_MIN_LENGTH = 2;
 export const NICHE_MAX_LENGTH = 30;
@@ -171,7 +210,14 @@ export interface ProfileChanges {
   readonly niches?: readonly string[];
   /** An IANA time zone name, such as `Europe/London`. */
   readonly timezone?: string;
+  /** The drawn avatar; `null` goes back to Troupe's logo. */
+  readonly avatar?: AvatarPick | null;
 }
+
+/** A profile change as it is stored: the avatar as its address. */
+export type ParsedProfileChanges = Omit<ProfileChanges, 'avatar'> & {
+  readonly avatarUrl?: string | null;
+};
 
 /**
  * Normalizes and checks a profile change.
@@ -180,9 +226,30 @@ export interface ProfileChanges {
  *   niches lowercased without repeats, and the time zone in its canonical spelling
  * @throws Validation `profile_invalid`, with one field error (and its code) per problem
  */
-export function parseProfileChanges(input: ProfileChanges): ProfileChanges {
+export function parseProfileChanges(input: ProfileChanges): ParsedProfileChanges {
   const errors: FieldError[] = [];
-  const changes: { -readonly [K in keyof ProfileChanges]: ProfileChanges[K] } = {};
+  const changes: { -readonly [K in keyof ParsedProfileChanges]: ParsedProfileChanges[K] } = {};
+
+  if (input.avatar !== undefined) {
+    const pick = input.avatar;
+    if (pick === null) {
+      changes.avatarUrl = null;
+    } else if (
+      !(AVATAR_CHARACTERS as readonly string[]).includes(pick.character) ||
+      !Number.isInteger(pick.tone) ||
+      pick.tone < 0 ||
+      pick.tone >= AVATAR_TONES ||
+      (pick.version !== 'f' && pick.version !== 'm')
+    ) {
+      errors.push({
+        path: 'avatar',
+        code: 'avatar_unknown',
+        message: 'Pick one of the drawn avatars, a skin tone from 0 to 4, and f or m.',
+      });
+    } else {
+      changes.avatarUrl = drawnAvatarUrl(pick);
+    }
+  }
 
   if (input.displayName !== undefined) {
     const name = cleanLine(input.displayName);

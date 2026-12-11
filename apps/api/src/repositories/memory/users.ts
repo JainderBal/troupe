@@ -1,3 +1,4 @@
+import { DRAWN_AVATAR_PREFIX } from '../../domain/profiles.js';
 import { NotFound } from '../../domain/errors.js';
 import { isDiscoverable, type SocialLink, searchRank } from '../../domain/profiles.js';
 import type { Membership } from '../../domain/projects.js';
@@ -124,6 +125,10 @@ export class MemoryUserRepository implements UserRepository {
       ...fields,
       // A name the creator chose in Troupe stays.
       displayName: existing.displayNameChosen ? existing.displayName : fields.displayName,
+      // So does a drawn avatar the creator picked.
+      avatarUrl: existing.avatarUrl?.startsWith(DRAWN_AVATAR_PREFIX)
+        ? existing.avatarUrl
+        : fields.avatarUrl,
       updatedAt: create.at,
       version: nextVersion(existing.version),
     });
@@ -170,6 +175,7 @@ export class MemoryUserRepository implements UserRepository {
     this.#rows.update({
       ...stored,
       displayName: user.displayName,
+      avatarUrl: user.avatarUrl,
       displayNameChosen: user.displayNameChosen,
       handle: user.handle,
       bio: user.bio,
