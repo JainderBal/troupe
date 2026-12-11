@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ChecklistTab, FilesTab, NotesTab } from './task-tabs';
 import { Link, useParams } from 'react-router';
 import { unwrap } from '../../api/errors';
 import { ifMatch, useChannel, useMembers, useTask, useTaskCommand } from '../../api/project';
@@ -18,7 +19,7 @@ export function TaskView() {
   const task = useTask(project.id, taskId);
   const channel = useChannel(project.id, taskId);
   const members = useMembers(project.id);
-  const [tab, setTab] = useState<'thread' | 'cc'>('thread');
+  const [tab, setTab] = useState<'thread' | 'cc' | 'check' | 'files' | 'notes'>('thread');
   const move = useApiMutation(
     (client, status: keyof typeof STATUS) =>
       unwrap(
@@ -98,6 +99,32 @@ export function TaskView() {
             >
               Claude Code
             </button>
+            {t.kind === 'ops' && (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === 'check'}
+                onClick={() => setTab('check')}
+              >
+                Checklist
+              </button>
+            )}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'files'}
+              onClick={() => setTab('files')}
+            >
+              Files
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'notes'}
+              onClick={() => setTab('notes')}
+            >
+              Notes
+            </button>
           </div>
           <div className="tk-body chatty ws-tkbody" role="tabpanel">
             {tab === 'thread' ? (
@@ -107,8 +134,14 @@ export function TaskView() {
                 placeholder={`Message ${t.ref}`}
                 empty="No messages yet. Everyone in the project can post here, and so can their Claude Code."
               />
-            ) : (
+            ) : tab === 'cc' ? (
               <ClaudeCodeTab projectId={project.id} taskId={taskId} />
+            ) : tab === 'check' ? (
+              <ChecklistTab projectId={project.id} taskId={taskId} />
+            ) : tab === 'files' ? (
+              <FilesTab projectId={project.id} taskId={taskId} />
+            ) : (
+              <NotesTab projectId={project.id} taskId={taskId} />
             )}
           </div>
         </div>
