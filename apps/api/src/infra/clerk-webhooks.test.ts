@@ -33,7 +33,7 @@ describe('ClerkWebhookReceiver', () => {
           firstName: 'Ada',
           lastName: 'Lovelace',
           username: 'ada',
-          avatarUrl: 'https://img.clerk.test/ada.png',
+          avatarUrl: null,
           updatedAt: new Date(CLERK_UPDATED_AT),
         },
       },
