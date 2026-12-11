@@ -285,6 +285,9 @@ importers:
       '@testcontainers/postgresql':
         specifier: ^12.2.2
         version: 12.2.2(bare-buffer@3.7.4)(supports-color@10.2.2)
+      '@troupe/client':
+        specifier: workspace:*
+        version: link:../../packages/client
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4
