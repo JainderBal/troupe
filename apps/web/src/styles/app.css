@@ -648,7 +648,9 @@ code {
   padding: 10px 12px;
   border-top: 1px solid var(--line);
 }
-.ws-prop-d {
+.prose.ws-prop-d {
+  gap: 4px;
+  line-height: 1.45;
   margin: 4px 0 0;
   font-size: 13px;
   font-weight: 400;

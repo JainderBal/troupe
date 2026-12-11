@@ -4,6 +4,7 @@ import { unwrap } from '../../api/errors';
 import { useMembers, useTaskProposals } from '../../api/project';
 import { useApiMutation } from '../../api/queries';
 import { shortDate } from '../../ui/format';
+import { Prose } from '../../ui/prose';
 import { sayError } from '../../ui/say';
 
 type Proposal = components['schemas']['TaskProposal'];
@@ -77,7 +78,7 @@ function ProposalRow(props: {
           {proposal.dueDate ? `, due ${shortDate(proposal.dueDate)}` : ''}
           {props.duplicate ? `. Looks like ${props.duplicate}, already on the board.` : ''}
         </small>
-        {proposal.description && <p className="ws-prop-d">{proposal.description}</p>}
+        {proposal.description && <Prose className="ws-prop-d" text={proposal.description} />}
       </div>
       <div className="ws-prop-pick">
         <select
