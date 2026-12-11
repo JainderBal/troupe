@@ -109,7 +109,10 @@ export interface Terms {
   readonly currency: Currency;
   /** Every way the project makes money, in the proposer's order. */
   readonly sources: readonly RevenueSource[];
-  /** Whether approved costs are repaid before fixed amounts and shares (#40, #44). */
+  /**
+   * Whether approved costs are repaid before fixed amounts and shares (#40, #44). Off unless the
+   * team turns it on: what a member chips in for a cost never changes their cut (#143).
+   */
   readonly costsRepaidFirst: boolean;
   /** Whose idea the project is, should it end without shipping. */
   readonly conceptOwnerId: string;
@@ -172,7 +175,7 @@ export interface TermsInput {
   readonly currency?: string;
   /** Default: one `kept` source, each member's own channels. */
   readonly sources?: readonly SourceInput[];
-  /** Default true. */
+  /** Default false. */
   readonly costsRepaidFirst?: boolean;
   /** Default: `TermsRules.defaultConceptOwnerId`. */
   readonly conceptOwnerId?: string;
@@ -332,7 +335,7 @@ export function parseTerms(input: TermsInput, rules: TermsRules): Terms {
     split,
     currency,
     sources,
-    costsRepaidFirst: input.costsRepaidFirst ?? true,
+    costsRepaidFirst: input.costsRepaidFirst ?? false,
     conceptOwnerId,
     leaverRule: input.leaverRule ?? DEFAULT_LEAVER_RULE,
   };
@@ -811,7 +814,7 @@ export function startingTerms(
     split,
     currency,
     sources: [defaultSource()],
-    costsRepaidFirst: true,
+    costsRepaidFirst: false,
     conceptOwnerId,
     leaverRule: DEFAULT_LEAVER_RULE,
   };

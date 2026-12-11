@@ -92,8 +92,9 @@ describe('the money terms migration (#95)', () => {
     const uow = new PostgresUnitOfWork(db, silentLogger);
     const terms = new PostgresTermsRepository(uow);
     const agreements = new PostgresAgreementRepository(uow);
-    // The project's creator had the idea, whoever proposed the version.
-    const money = defaultMoneyTerms(ada);
+    // The project's creator had the idea, whoever proposed the version. Costs were repaid first
+    // by default then (#143 turned that default off for terms proposed since).
+    const money = { ...defaultMoneyTerms(ada), costsRepaidFirst: true };
     const shares = (adaBps: number) => [
       { userId: ada, kind: 'share', bps: adaBps },
       { userId: grace, kind: 'share', bps: 10_000 - adaBps },

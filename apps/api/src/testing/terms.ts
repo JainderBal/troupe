@@ -16,7 +16,7 @@ export function defaultMoneyTerms(
     releaseDate: null,
     currency: DEFAULT_CURRENCY,
     sources: [defaultSource()],
-    costsRepaidFirst: true,
+    costsRepaidFirst: false,
     conceptOwnerId,
     leaverRule: DEFAULT_LEAVER_RULE,
   };
