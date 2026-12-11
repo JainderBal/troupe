@@ -8,9 +8,13 @@ import { API_URL } from './env';
 import { Splash } from './screens/auth-page';
 import { SsoCallback } from './screens/clerk-sign-in';
 import { NotFound } from './screens/not-found';
-import { ProjectsScreen } from './screens/projects';
+import { NewPitch } from './screens/new-pitch';
+import { HomeScreen } from './screens/projects';
+import { PublicPageScreen } from './screens/public-page';
 import { SignInScreen } from './screens/sign-in';
 import { Unreachable } from './screens/unreachable';
+import { Workspace } from './screens/workspace/frame';
+import { PeopleView } from './screens/workspace/people';
 
 export function App() {
   const [queryClient] = useState(makeQueryClient);
@@ -41,8 +45,14 @@ function Boot() {
           path="/sso-callback"
           element={signIn.mode === 'clerk' ? <SsoCallback /> : <Navigate to="/" replace />}
         />
+        <Route path="/p/:token" element={<PublicPageScreen />} />
         <Route element={<SignedIn />}>
-          <Route index element={<ProjectsScreen />} />
+          <Route index element={<HomeScreen />} />
+          <Route path="/new" element={<NewPitch />} />
+          <Route path="/projects/:projectId" element={<Workspace />}>
+            <Route index element={<Navigate to="people" replace />} />
+            <Route path="people" element={<PeopleView />} />
+          </Route>
         </Route>
         <Route path="*" element={<NotFound />} />
       </Routes>
