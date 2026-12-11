@@ -28,7 +28,7 @@ export { TEST_WEB_ORIGIN };
 export function testHttpSettings(overrides: Partial<HttpSettings> = {}): HttpSettings {
   return {
     devRoutes: true,
-    devAuth: true,
+    signIn: { mode: 'dev' },
     webOrigins: [TEST_WEB_ORIGIN],
     bodyLimitBytes: 1024,
     requestTimeoutMs: 10_000,

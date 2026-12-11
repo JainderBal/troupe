@@ -135,7 +135,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
         // Sent by `EventSource` when it reconnects to a realtime stream by itself.
         'Last-Event-ID',
         'X-Request-Id',
-        ...(settings.devAuth ? [DEV_USER_HEADER] : []),
+        ...(settings.signIn.mode === 'dev' ? [DEV_USER_HEADER] : []),
       ],
       exposeHeaders: [
         'ETag',
@@ -196,7 +196,7 @@ export function createApp(deps: HttpDeps): OpenAPIHono<AppEnv> {
   app.openAPIRegistry.register('Problem', ProblemSchema);
   app.openAPIRegistry.registerComponent('securitySchemes', BEARER_AUTH, bearerAuthScheme);
   registerHealthRoutes(app, deps.readiness);
-  registerMetaRoutes(app);
+  registerMetaRoutes(app, settings.signIn);
   registerMeRoutes(app, deps.profiles);
   // Profiles and what they show count against one per-user limit, so nobody walks every handle.
   const lookupLimit = rateLimit(deps.rateLimitStore, deps.clock, {

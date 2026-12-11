@@ -844,6 +844,20 @@ With `AUTH_MODE=dev` (the default outside production, refused in production) the
 verified address `ada@dev.troupe.localhost`. CORS lets browsers send that header only in this
 mode, and tests sign in the same way (`signedInAs('ada')`).
 
+### Telling the web app (#155)
+
+The web app needs only the API's URL. `GET /api/v1/meta`, which is public, says how people sign
+in, as `signIn`:
+
+- `{ "mode": "dev" }`: the web app offers a person switcher and sends `X-Dev-User`.
+- `{ "mode": "clerk", "publishableKey": "pk_…" }`: the Clerk instance's publishable key, which
+  is public by design, for the web app to start Clerk with. The secret key never leaves the API.
+
+The mode can come from `.env` or from the command line, and the web app follows whichever the API
+runs with. Both meta and the CORS header list read the HTTP settings' `signIn`, so they never
+disagree. Tests: `src/http/app.test.ts` checks meta in both modes, and `src/container.test.ts`
+checks that the setting comes from the configuration.
+
 ## 13. User lifecycle (#11)
 
 Clerk reports changes to its users through webhooks, which Svix delivers to

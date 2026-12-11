@@ -699,7 +699,7 @@ describe('createContainer', () => {
     });
     expect(httpSettings(config)).toEqual({
       devRoutes: true,
-      devAuth: true,
+      signIn: { mode: 'dev' },
       webOrigins: ['https://app.troupe.test', 'https://preview.troupe.test'],
       bodyLimitBytes: 2048,
       requestTimeoutMs: 5_000,
@@ -723,15 +723,17 @@ describe('createContainer', () => {
 
   it('signs requests in with Clerk when configured, and with X-Dev-User otherwise', () => {
     expect(createIdentityProvider(testConfig())).toBeInstanceOf(DevIdentityProvider);
-    expect(httpSettings(testConfig()).devAuth).toBe(true);
+    expect(httpSettings(testConfig()).signIn).toEqual({ mode: 'dev' });
 
+    const publishableKey = `pk_test_${randomUUID().replaceAll('-', '')}`;
     const clerk = testConfig({
       AUTH_MODE: 'clerk',
       CLERK_SECRET_KEY: `sk_test_${randomUUID().replaceAll('-', '')}`,
-      CLERK_PUBLISHABLE_KEY: `pk_test_${randomUUID().replaceAll('-', '')}`,
+      CLERK_PUBLISHABLE_KEY: publishableKey,
     });
     expect(createIdentityProvider(clerk)).toBeInstanceOf(ClerkIdentityProvider);
-    expect(httpSettings(clerk).devAuth).toBe(false);
+    // Meta tells the web app Clerk's publishable key, and never the secret key (#155).
+    expect(httpSettings(clerk).signIn).toEqual({ mode: 'clerk', publishableKey });
   });
 
   it('receives Clerk webhooks only in Clerk mode with a signing secret', () => {

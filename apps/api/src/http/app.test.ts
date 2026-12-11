@@ -89,11 +89,29 @@ describe('createApp', () => {
   it('serves the meta route with a request id and secure headers', async () => {
     const response = await ctx.app.request('/api/v1/meta');
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ name: 'troupe-api', apiVersion: 'v1' });
+    expect(await response.json()).toEqual({
+      name: 'troupe-api',
+      apiVersion: 'v1',
+      signIn: { mode: 'dev' },
+    });
     expect(response.headers.get('x-request-id')).toBe('00000000-0000-7000-8000-000000000001');
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
     expect(response.headers.get('x-frame-options')).toBe('DENY');
     expect(response.headers.get('ratelimit-limit')).toBe('100');
+  });
+
+  it('tells the web app how people sign in, with Clerk’s publishable key in Clerk mode (#155)', async () => {
+    const publishableKey = `pk_test_${'a'.repeat(22)}`;
+    const clerk = setup({ signIn: { mode: 'clerk', publishableKey } });
+
+    const response = await clerk.app.request('/api/v1/meta');
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      name: 'troupe-api',
+      apiVersion: 'v1',
+      signIn: { mode: 'clerk', publishableKey },
+    });
   });
 
   it('keeps browsers to HTTPS for a year, and lets nothing in an answer run (#57)', async () => {

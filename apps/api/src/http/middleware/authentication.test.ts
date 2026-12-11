@@ -10,6 +10,7 @@ import { createMemoryIdentity, signedInAs, StubIdentityProvider } from '../../te
 import { MemoryLogger } from '../../testing/memory-logger.js';
 import { SequentialIds } from '../../testing/sequential-ids.js';
 import type { Problem } from '../problem.js';
+import type { SignIn } from '../types.js';
 import { actorOf, isPublicApiPath } from './authentication.js';
 
 async function problemOf(response: Response): Promise<Problem> {
@@ -151,8 +152,8 @@ describe('authentication', () => {
   });
 
   it('lets browsers send X-Dev-User only when development sign-in is on', async () => {
-    const preflight = (devAuth: boolean) =>
-      createTestApp({ settings: { devAuth } }).app.request('/api/v1/me', {
+    const preflight = (signIn: SignIn) =>
+      createTestApp({ settings: { signIn } }).app.request('/api/v1/me', {
         method: 'OPTIONS',
         headers: {
           Origin: TEST_WEB_ORIGIN,
@@ -161,9 +162,11 @@ describe('authentication', () => {
         },
       });
 
-    const allowed = (await preflight(true)).headers.get('access-control-allow-headers') ?? '';
+    const allowed =
+      (await preflight({ mode: 'dev' })).headers.get('access-control-allow-headers') ?? '';
     expect(allowed.toLowerCase()).toContain('x-dev-user');
-    const refused = (await preflight(false)).headers.get('access-control-allow-headers') ?? '';
+    const clerk: SignIn = { mode: 'clerk', publishableKey: `pk_test_${'a'.repeat(22)}` };
+    const refused = (await preflight(clerk)).headers.get('access-control-allow-headers') ?? '';
     expect(refused.toLowerCase()).not.toContain('x-dev-user');
 
     const { app } = createTestApp();
