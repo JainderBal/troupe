@@ -71,7 +71,13 @@ export function Avatar(props: {
     'aria-hidden': props.label ? undefined : true,
   } as const;
   if (pick) {
-    return <span className={`av ${props.size ?? 'md'}`} {...a11y} dangerouslySetInnerHTML={{ __html: drawPick(pick) }} />;
+    return (
+      <span
+        className={`av ${props.size ?? 'md'}`}
+        {...a11y}
+        dangerouslySetInnerHTML={{ __html: drawPick(pick) }}
+      />
+    );
   }
   return (
     <span className={`av ${props.size ?? 'md'}`} style={{ background: tintOf(props.id) }} {...a11y}>

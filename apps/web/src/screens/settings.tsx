@@ -6,6 +6,8 @@ import { useApiMutation, useApiQuery, useMe, useProjects } from '../api/queries'
 import { when } from '../ui/format';
 import { Icon } from '../ui/icon';
 import { sayError } from '../ui/say';
+import { type Pick, pickOf } from '../ui/avatar';
+import { AvatarPicker } from '../ui/avatar-picker';
 import { Payouts } from './payouts';
 import { AppHeader, Rail } from './workspace/frame';
 
@@ -67,7 +69,57 @@ export function SettingsScreen() {
 function Profile() {
   const me = useMe();
   if (!me.data) return null;
-  return <ProfileForm key={me.data.version} me={me.data} />;
+  return (
+    <>
+      <ProfileForm key={me.data.version} me={me.data} />
+      <AvatarSection key={`av${me.data.version}`} me={me.data} />
+    </>
+  );
+}
+
+function AvatarSection(props: {
+  readonly me: {
+    displayName: string;
+    handle: string | null;
+    avatarUrl: string | null;
+    version: number;
+  };
+}) {
+  const [pick, setPick] = useState<Pick | null>(pickOf(props.me.avatarUrl));
+  const save = useApiMutation(
+    (client) =>
+      unwrap(
+        client.PATCH('/api/v1/me/profile', {
+          params: { header: ifMatch(props.me.version) },
+          body: { avatar: pick && { ...pick } },
+        }),
+      ),
+    [['me']],
+  );
+  return (
+    <section className="set-sec set-avatar" aria-labelledby="set-avatar-h">
+      <h2 id="set-avatar-h">Avatar</h2>
+      <AvatarPicker
+        name={props.me.displayName}
+        handle={props.me.handle}
+        pick={pick}
+        onPick={setPick}
+      />
+      <div className="set-save">
+        <span className="muted small" role="status">
+          {save.isError ? sayError(save.error) : ''}
+        </span>
+        <button
+          className="btn accent"
+          type="button"
+          disabled={save.isPending}
+          onClick={() => save.mutate(undefined)}
+        >
+          Save the avatar
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function ProfileForm(props: {
@@ -142,7 +194,7 @@ function ProfileForm(props: {
   );
 }
 
-function ClaudeCode() {
+export function ClaudeCode() {
   const projects = useProjects();
   const tokens = useApiQuery(['tokens'], (client) => unwrap(client.GET('/api/v1/me/tokens')));
   const [projectId, setProjectId] = useState('');
