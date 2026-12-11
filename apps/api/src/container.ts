@@ -417,7 +417,10 @@ export function runsJobs(config: Config, role: ProcessRole): boolean {
 export function httpSettings(config: Config): HttpSettings {
   return {
     devRoutes: config.env !== 'production',
-    devAuth: config.auth.mode === 'dev',
+    signIn:
+      config.auth.mode === 'dev'
+        ? { mode: 'dev' }
+        : { mode: 'clerk', publishableKey: config.auth.publishableKey },
     webOrigins: config.http.webOrigins,
     bodyLimitBytes: config.http.bodyLimitBytes,
     requestTimeoutMs: config.http.requestTimeoutMs,

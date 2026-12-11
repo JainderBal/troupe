@@ -274,12 +274,54 @@
           "apiVersion": {
             "type": "string",
             "example": "v1"
+          },
+          "signIn": {
+            "$ref": "#/components/schemas/SignIn"
           }
         },
         "required": [
           "name",
-          "apiVersion"
+          "apiVersion",
+          "signIn"
         ]
+      },
+      "SignIn": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "dev"
+                ]
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "clerk"
+                ]
+              },
+              "publishableKey": {
+                "type": "string",
+                "example": "pk_test_aaaaaaaaaaaaaaaaaaaaaa"
+              }
+            },
+            "required": [
+              "mode",
+              "publishableKey"
+            ]
+          }
+        ],
+        "description": "How people sign in (#155). `dev`: development sign-in, never in production, where the header `X-Dev-User: <name>` signs a request in as that development user. `clerk`: with Clerk, whose sessions the API verifies; `publishableKey` is the Clerk instance's publishable key, public by design, for the web app to start Clerk with."
       },
       "Me": {
         "type": "object",
@@ -15886,10 +15928,10 @@
         ],
         "security": [],
         "summary": "Describe the API",
-        "description": "A public, cheap endpoint the web app can use to check that it reaches the API.",
+        "description": "A public, cheap endpoint the web app can use to check that it reaches the API, and to learn how people sign in to it.",
         "responses": {
           "200": {
-            "description": "API name and version.",
+            "description": "API name and version, and how people sign in.",
             "content": {
               "application/json": {
                 "schema": {

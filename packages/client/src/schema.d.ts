@@ -99,7 +99,7 @@ export interface paths {
         };
         /**
          * Describe the API
-         * @description A public, cheap endpoint the web app can use to check that it reaches the API.
+         * @description A public, cheap endpoint the web app can use to check that it reaches the API, and to learn how people sign in to it.
          */
         get: {
             parameters: {
@@ -110,7 +110,7 @@ export interface paths {
             };
             requestBody?: never;
             responses: {
-                /** @description API name and version. */
+                /** @description API name and version, and how people sign in. */
                 200: {
                     headers: {
                         [name: string]: unknown;
@@ -21975,6 +21975,17 @@ export interface components {
             name: string;
             /** @example v1 */
             apiVersion: string;
+            signIn: components["schemas"]["SignIn"];
+        };
+        /** @description How people sign in (#155). `dev`: development sign-in, never in production, where the header `X-Dev-User: <name>` signs a request in as that development user. `clerk`: with Clerk, whose sessions the API verifies; `publishableKey` is the Clerk instance's publishable key, public by design, for the web app to start Clerk with. */
+        SignIn: {
+            /** @enum {string} */
+            mode: "dev";
+        } | {
+            /** @enum {string} */
+            mode: "clerk";
+            /** @example pk_test_aaaaaaaaaaaaaaaaaaaaaa */
+            publishableKey: string;
         };
         Me: {
             /** Format: uuid */

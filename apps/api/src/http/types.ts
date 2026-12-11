@@ -83,11 +83,18 @@ export interface AppEnv {
   Variables: AppVariables;
 }
 
+/**
+ * How people sign in (#155): with development sign-in, where browsers may send the `X-Dev-User`
+ * header (never in production), or with Clerk, whose publishable key the web app needs.
+ */
+export type SignIn =
+  { readonly mode: 'dev' } | { readonly mode: 'clerk'; readonly publishableKey: string };
+
 export interface HttpSettings {
   /** Serve the development-only routes (`/api/dev/*`). Never in production. */
   readonly devRoutes: boolean;
-  /** Development sign-in is on: browsers may send the `X-Dev-User` header. Never in production. */
-  readonly devAuth: boolean;
+  /** How people sign in, which `GET /api/v1/meta` tells the web app. */
+  readonly signIn: SignIn;
   /** Browser origins allowed to call the API (CORS), for example the web app's URL. */
   readonly webOrigins: readonly string[];
   /** Largest accepted request body, in bytes. */
