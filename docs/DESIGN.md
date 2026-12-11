@@ -3859,7 +3859,7 @@ webhook recorded once, each mismatch, and the owners told; `src/jobs/ledger.test
 `src/container.test.ts` a signed webhook followed to the API; `src/http/routes/money.test.ts` the
 routes.
 
-## 48. Payout accounts (#37, #149)
+## 48. Payout accounts (#37)
 
 Troupe pays each member their cut through a Stripe connected account of their own, their payout
 account. Troupe makes it; the member gives their bank and identity details on Stripe's own pages,
