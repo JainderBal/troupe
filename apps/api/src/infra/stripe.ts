@@ -741,13 +741,19 @@ function connectedAccountState(account: Stripe.Account): ConnectedAccountState {
 const MAX_LISTED = 1_000;
 
 /**
- * Stripe's failure as Troupe reports it: an `ExternalService` error naming only its type and
- * code, since Stripe's message can quote the end of the key.
+ * Stripe's failure as Troupe reports it: an `ExternalService` error naming its type, its code and
+ * the request's id, which finds the rest in Stripe's request logs. Never Stripe's message: it can
+ * quote the end of the key, or another member's ids.
  */
 export function stripeFailure(error: unknown): unknown {
   if (!(error instanceof Stripe.errors.StripeError)) return error;
   const code = error.code === undefined ? '' : ` (${error.code})`;
-  return new ExternalService('stripe', 'stripe_failed', `Stripe failed: ${error.type}${code}.`);
+  const request = error.requestId === undefined ? '' : `, request ${error.requestId}`;
+  return new ExternalService(
+    'stripe',
+    'stripe_failed',
+    `Stripe failed: ${error.type}${code}${request}.`,
+  );
 }
 
 /** Stripe's answer, or null when it has no such object. Any other failure throws. */

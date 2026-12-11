@@ -247,7 +247,7 @@ describe('StripePayments', () => {
     expect(failure).toMatchObject({
       code: 'stripe_failed',
       service: 'stripe',
-      message: 'Stripe failed: StripeAuthenticationError.',
+      message: 'Stripe failed: StripeAuthenticationError, request req_test.',
     });
   });
 
@@ -477,7 +477,7 @@ describe("StripePayments' reads for the ledger", () => {
 
     await expect(payments.retrieveCharge('ch_test_1')).rejects.toMatchObject({
       code: 'stripe_failed',
-      message: 'Stripe failed: StripeInvalidRequestError.',
+      message: 'Stripe failed: StripeInvalidRequestError, request req_test.',
     });
   });
 
@@ -772,7 +772,7 @@ describe("StripePayments' connected accounts", () => {
     expect(failure).toBeInstanceOf(ExternalService);
     expect(failure).toMatchObject({
       code: 'stripe_failed',
-      message: 'Stripe failed: StripeInvalidRequestError.',
+      message: 'Stripe failed: StripeInvalidRequestError, request req_test.',
     });
   });
 });
@@ -970,7 +970,7 @@ describe("StripePayments' backers (#97)", () => {
     expect(failure).toBeInstanceOf(ExternalService);
     expect(failure).toMatchObject({
       code: 'stripe_failed',
-      message: 'Stripe failed: StripeInvalidRequestError.',
+      message: 'Stripe failed: StripeInvalidRequestError, request req_test.',
     });
   });
 });
@@ -1313,7 +1313,7 @@ describe("StripePayments' charges (#98)", () => {
       expect(failure).toBeInstanceOf(ExternalService);
       expect(failure).toMatchObject({
         code: 'stripe_failed',
-        message: 'Stripe failed: StripeAuthenticationError.',
+        message: 'Stripe failed: StripeAuthenticationError, request req_test.',
       });
     }
   });
@@ -1369,7 +1369,7 @@ describe("StripePayments' charges (#98)", () => {
     expect(failure).toBeInstanceOf(ExternalService);
     expect(failure).toMatchObject({
       code: 'stripe_failed',
-      message: 'Stripe failed: StripeInvalidRequestError.',
+      message: 'Stripe failed: StripeInvalidRequestError, request req_test.',
     });
   });
 });
@@ -1470,7 +1470,7 @@ describe("StripePayments' transfers (#44)", () => {
       expect(failure).toBeInstanceOf(ExternalService);
       expect(failure).toMatchObject({
         code: 'stripe_failed',
-        message: 'Stripe failed: StripeInvalidRequestError.',
+        message: 'Stripe failed: StripeInvalidRequestError, request req_test.',
       });
     }
   });
@@ -1645,7 +1645,7 @@ describe("StripePayments' payout transfers and reversals (#40)", () => {
       expect(failure).toBeInstanceOf(ExternalService);
       expect(failure).toMatchObject({
         code: 'stripe_failed',
-        message: `Stripe failed: StripeInvalidRequestError (${code}).`,
+        message: `Stripe failed: StripeInvalidRequestError (${code}), request req_test.`,
       });
     }
   });

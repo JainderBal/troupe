@@ -132,8 +132,16 @@ export function errorHandler(
       if (error instanceof Unauthenticated) {
         headers['WWW-Authenticate'] = bearerChallenge(error.code);
       }
-      const log = problem.status >= 500 ? logger.warn.bind(logger) : logger.debug.bind(logger);
-      log({ code: error.code, status: problem.status }, 'domain error');
+      if (problem.status >= 500) {
+        // The caller is shown the detail too: for a service that failed, it can name the request
+        // to find in that service's logs, such as Stripe's.
+        logger.warn(
+          { code: error.code, status: problem.status, detail: problem.detail },
+          'domain error',
+        );
+      } else {
+        logger.debug({ code: error.code, status: problem.status }, 'domain error');
+      }
       return problemResponse(c, problem, headers);
     }
 

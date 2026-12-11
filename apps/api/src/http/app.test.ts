@@ -186,9 +186,17 @@ describe('createApp', () => {
     expect(quota.headers.get('retry-after')).toBe('3600');
 
     await ctx.app.request('/api/test/throw/external_service');
-    expect(ctx.logger.entries.some((e) => e.level === 'warn' && e.message === 'domain error')).toBe(
-      true,
-    );
+    expect(
+      ctx.logger.entries.find((e) => e.level === 'warn' && e.message === 'domain error')?.fields,
+    ).toMatchObject({ code: 'stripe_down', status: 502, detail: 'Stripe did not answer' });
+  });
+
+  it("logs a caller's mistake without its detail, which can repeat what they sent", async () => {
+    await ctx.app.request('/api/test/throw/validation');
+
+    const logged = ctx.logger.entries.find((e) => e.message === 'domain error');
+    expect(logged?.level).toBe('debug');
+    expect(logged?.fields).not.toHaveProperty('detail');
   });
 
   it('returns 400 with every failing field path for request-shape errors', async () => {
