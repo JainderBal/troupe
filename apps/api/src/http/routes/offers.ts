@@ -207,8 +207,9 @@ const listOffers = createRoute({
   tags: ['Sales'],
   summary: 'List the offers',
   description:
-    'Everyone who works in the project reads its offers, oldest first, archived ones included. ' +
-    'Members still joining get 403. What each sold is income (`GET …/income?kind=sale`).',
+    'Everyone who works in the project reads its offers, oldest first, archived ones included, ' +
+    'each with how many sold and how many are left. Members still joining get 403. What the ' +
+    'sales brought in is income (`GET …/income?kind=sale`).',
   request: { params: ProjectParamsSchema },
   responses: {
     200: {
@@ -238,8 +239,8 @@ const createOffer = createRoute({
   tags: ['Sales'],
   summary: 'Write an offer',
   description:
-    'Owners only, in the web app. It starts as a draft, which can be written before the project ' +
-    'is done; it goes on sale once it is. Every rule broken is reported at once (422 ' +
+    'Owners only, in the web app. It starts as a draft, which goes on sale once an owner puts ' +
+    'it there, before the project is done or after. Every rule broken is reported at once (422 ' +
     `\`offer_invalid\`). A project has at most ${String(MAX_OFFERS)} offers, archived ones ` +
     'included (409 `too_many_offers`), and a cancelled one takes none (409 ' +
     '`project_cancelled`). Send an Idempotency-Key so a retry does not add it twice.',
@@ -259,9 +260,9 @@ const updateOffer = createRoute({
   tags: ['Sales'],
   summary: 'Change an offer',
   description:
-    'Owners only, in the web app, as of the version in If-Match. Its words, price and landing ' +
-    'link change at any time, on sale too: new Checkouts take them, and a new price is a new ' +
-    'price in Stripe. Its source changes only while it is off sale (409 `offer_on_sale`). ' +
+    'Owners only, in the web app, as of the version in If-Match. Its words, price, landing link ' +
+    'and limit change at any time, on sale too: new Checkouts take them, and a new price is a ' +
+    'new price in Stripe. Its source changes only while it is off sale (409 `offer_on_sale`). ' +
     'Every rule broken is reported at once (422 `offer_invalid`).',
   request: {
     params: OfferParamsSchema,
@@ -320,10 +321,13 @@ const buyOffer = createRoute({
   summary: 'Buy an offer',
   description:
     "For anyone with the page's link, no sign-in needed. It answers with Stripe's Checkout, " +
-    'where the buyer gives an email and pays: Troupe never sees the card. An offer that is not ' +
-    'on sale on the page is 404 `offer_not_found`; a link that opens no page, `page_not_found`. ' +
-    'The sale is credited to the member whose ref code the link carried. Each address can buy a ' +
-    'few times an hour.',
+    'where the buyer gives an email and pays for `quantity` of the offer at its price: Troupe ' +
+    'never sees the card. An offer that is not on sale on the page is 404 `offer_not_found`; a ' +
+    'link that opens no page, `page_not_found`. A quantity that is not from 1 to ' +
+    `${String(MAX_PURCHASE_QUANTITY)} is 422 \`purchase_invalid\`. When fewer are left under ` +
+    "the offer's limit, it is 409 `sold_out`, its `details.left` saying how many: a Checkout holds " +
+    'what it sells until it is paid, or until a while after it expires. The sale is credited to ' +
+    'the member whose ref code the link carried. Each address can buy a few times an hour.',
   security: PUBLIC,
   request: {
     params: PageParamsSchema,

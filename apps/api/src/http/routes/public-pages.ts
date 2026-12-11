@@ -106,8 +106,8 @@ const PageOfferSchema = z
   })
   .openapi('PageOffer', {
     description:
-      'Something the project sells once done (#38), as the page shows it. Buying it opens ' +
-      "Stripe's Checkout: `POST /api/v1/public/pages/{token}/checkout`.",
+      'Something the project sells from its page (#38, #144), as the page shows it. Buying it ' +
+      "opens Stripe's Checkout: `POST /api/v1/public/pages/{token}/checkout`.",
   });
 
 const PublicPageSchema = z
