@@ -10,6 +10,7 @@ import { adultsOnly, payText } from '../ui/pay';
 import { videoPlatform } from '../ui/prose';
 import { sayError } from '../ui/say';
 import { TeamInvites } from './workspace/invites';
+import { copyText } from '../ui/copy';
 
 type Project = components['schemas']['Project'];
 type Role = components['schemas']['Role'];
@@ -662,7 +663,7 @@ function OpenStep(props: { readonly project: Project; readonly hasStory: boolean
               <button
                 className="btn sm accent"
                 type="button"
-                onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
+                onClick={() => void copyText(url).then(setCopied)}
               >
                 {copied ? 'Copied' : 'Copy'}
               </button>

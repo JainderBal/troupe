@@ -16,19 +16,18 @@ import { videoPlatform } from '../../ui/prose';
 import { sayError } from '../../ui/say';
 import { useWorkspace } from './frame';
 import { TeamInvites } from './invites';
+import { copyText } from '../../ui/copy';
 
 type Application = components['schemas']['ApplicationReview'];
 
 const ROLE = { owner: 'Owner', member: 'Member', joining: 'Joining' } as const;
 
-/** Everyone in the project, the page's link, and the applications waiting for an answer. */
+/** Everyone in the project, inviting more, and your own place in it. */
 export function PeopleView() {
   const { project } = useWorkspace();
   const members = useMembers(project.id);
   const permissions = usePermissions(project.id);
   const can = (action: string) => permissions.data?.actions.some((a) => a === action) ?? false;
-  const applications = useApplications(project.id, can('application.read'));
-  const waiting = applications.data?.items.filter((a) => a.status === 'open') ?? [];
   const roles = useRoles(project.id);
   const me = useMe();
   const roleTitle = (roleId: string | null) =>
@@ -44,30 +43,6 @@ export function PeopleView() {
       </header>
       <div className="feed">
         <div className="pp ws-pp">
-          {can('page.open') && <PageLink projectId={project.id} />}
-          {can('application.read') && (
-            <section className="ws-sec" aria-labelledby="apps-h">
-              <div className="lbl">
-                <h2 id="apps-h">Applications</h2>
-                <span className="count">{waiting.length} waiting</span>
-              </div>
-              {waiting.length === 0 ? (
-                <div className="empty">
-                  <b>No applications yet</b>
-                  <span>Each one shows up here. Share your page’s link to bring people in.</span>
-                </div>
-              ) : (
-                waiting.map((a) => (
-                  <ApplicationCard
-                    key={a.id}
-                    projectId={project.id}
-                    application={a}
-                    canDecide={can('application.decide')}
-                  />
-                ))
-              )}
-            </section>
-          )}
           {(can('invite.create') || can('invite.suggest')) && (
             <section className="ws-sec" aria-labelledby="invite-h">
               <div className="lbl">
@@ -101,6 +76,116 @@ export function PeopleView() {
             </div>
           </section>
           {me.data && <Mine projectId={project.id} title={project.title} />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** For owners: the applications waiting for an answer, then the ones already answered. */
+export function ApplicationsView() {
+  const { project } = useWorkspace();
+  const permissions = usePermissions(project.id);
+  const can = (action: string) => permissions.data?.actions.some((a) => a === action) ?? false;
+  const applications = useApplications(project.id, can('application.read'));
+  const items = applications.data?.items ?? [];
+  const waiting = items.filter((a) => a.status === 'open');
+  const answered = items.filter((a) => a.status === 'accepted' || a.status === 'declined');
+  return (
+    <div className="view on" data-view="applications">
+      <header className="vhead">
+        <div className="grow">
+          <h1>Applications</h1>
+        </div>
+        <span className="vcount">{waiting.length > 0 ? `${waiting.length} waiting` : ''}</span>
+      </header>
+      <div className="feed">
+        <div className="pp ws-pp">
+          {permissions.isSuccess && !can('application.read') ? (
+            <p className="muted">Only the project’s owners see applications.</p>
+          ) : (
+            <section className="ws-sec" aria-labelledby="apps-h">
+              <div className="lbl">
+                <h2 id="apps-h">Waiting for an answer</h2>
+                <span className="count">{waiting.length}</span>
+              </div>
+              {applications.isSuccess && waiting.length === 0 && (
+                <div className="empty">
+                  {answered.length > 0 ? (
+                    <>
+                      <b>Nobody’s waiting</b>
+                      <span>You’ve answered everyone. New applications show up here.</span>
+                    </>
+                  ) : (
+                    <>
+                      <b>No applications yet</b>
+                      <span>
+                        Each one shows up here. Share your page’s link to bring people in.
+                      </span>
+                    </>
+                  )}
+                </div>
+              )}
+              {waiting.map((a) => (
+                <ApplicationCard
+                  key={a.id}
+                  projectId={project.id}
+                  application={a}
+                  canDecide={can('application.decide')}
+                />
+              ))}
+            </section>
+          )}
+          {answered.length > 0 && (
+            <section className="ws-sec" aria-labelledby="answered-h">
+              <div className="lbl">
+                <h2 id="answered-h">Answered</h2>
+                <span className="count">{answered.length}</span>
+              </div>
+              {answered.map((a) => (
+                <div className="member ws-answered" key={a.id}>
+                  <Avatar id={a.applicant.userId} url={a.applicant.avatarUrl} />
+                  <div>
+                    <b>{a.applicant.displayName}</b>
+                    <span>{a.role.title}</span>
+                  </div>
+                  <span className="chip">
+                    {a.status === 'accepted' ? 'On the team' : 'Declined'}
+                  </span>
+                </div>
+              ))}
+            </section>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** For owners: open the project page, copy its link, or see it. */
+export function PageView() {
+  const { project } = useWorkspace();
+  const permissions = usePermissions(project.id);
+  const canOpen = permissions.data?.actions.some((a) => a === 'page.open') ?? false;
+  const page = usePitchPage(project.id);
+  return (
+    <div className="view on" data-view="page">
+      <header className="vhead">
+        <div className="grow">
+          <h1>Project page</h1>
+        </div>
+      </header>
+      <div className="feed">
+        <div className="pp ws-pp">
+          {canOpen ? (
+            <PageLink projectId={project.id} />
+          ) : page.data?.status === 'open' && page.data.url ? (
+            <Link className="btn sm accent" to={pagePath(page.data.url)}>
+              See the page
+            </Link>
+          ) : (
+            <p className="muted">The owners haven’t opened the page yet.</p>
+          )}
         </div>
       </div>
     </div>
@@ -192,7 +277,7 @@ function Mine(props: { readonly projectId: string; readonly title: string }) {
   );
 }
 
-function PageLink(props: { readonly projectId: string }) {
+export function PageLink(props: { readonly projectId: string }) {
   const page = usePitchPage(props.projectId);
   const [copied, setCopied] = useState(false);
   const open = useApiMutation(
@@ -236,7 +321,7 @@ function PageLink(props: { readonly projectId: string }) {
           <button
             className="btn sm accent"
             type="button"
-            onClick={() => void navigator.clipboard.writeText(url).then(() => setCopied(true))}
+            onClick={() => void copyText(url).then(setCopied)}
           >
             {copied ? 'Copied' : 'Copy'}
           </button>

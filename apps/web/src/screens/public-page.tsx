@@ -5,7 +5,7 @@ import { unwrap } from '../api/errors';
 import { signInPath } from '../api/next';
 import { useMyApplications, usePublicPage } from '../api/project';
 import { PageMoney } from './page-money';
-import { useApiMutation, useMe } from '../api/queries';
+import { useApiMutation, useMe, useProjects } from '../api/queries';
 import { useSession } from '../api/session';
 import { Avatar } from '../ui/avatar';
 import { count } from '../ui/format';
@@ -78,12 +78,26 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
   const [search, setSearch] = useSearchParams();
   const open = page.roles.filter((r) => r.slotsLeft > 0);
   const [selected, setSelected] = useState(search.get('apply') ?? open[0]?.id ?? '');
-  const [applying, setApplying] = useState(!!search.get('apply') && !!who);
+  const [applyAsked, setApplying] = useState(!!search.get('apply') && !!who);
   const mine = useMyApplications();
   const myApp = who
     ? mine.data?.items.find((a) => a.project.title === page.title && a.status !== 'withdrawn')
     : undefined;
+  // The page doesn't say who's on it, so the viewer's own projects do: owners and members can't apply.
+  const projects = useProjects();
+  const me = useMe();
+  const onTeam = who ? projects.data?.items.find((p) => p.title === page.title) : undefined;
   const role = open.find((r) => r.id === selected) ?? open[0];
+  // Back from sign-in with ?apply=, someone new is sent to onboarding first.
+  const needsWelcome = !!me.data && !me.data.handle;
+  useEffect(() => {
+    if (applyAsked && needsWelcome) {
+      void navigate(`/welcome?next=${encodeURIComponent(`/p/${token}?apply=${selected}`)}`, {
+        replace: true,
+      });
+    }
+  }, [applyAsked, needsWelcome, navigate, token, selected]);
+  const applying = applyAsked && !!me.data && !needsWelcome;
   const spots = open.reduce((n, r) => n + r.slotsLeft, 0);
   const team = [...page.owners, ...page.members];
 
@@ -150,11 +164,15 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
           <PageMoney token={token} page={page} />
           <section className="tix" aria-labelledby="tix-h">
             <div className="tix-head">
-              <span id="tix-h">{myApp ? 'Your application' : 'Open roles'}</span>
-              <span>{myApp ? myApp.role.title : `${count(spots, 'spot')} open`}</span>
+              <span id="tix-h">
+                {onTeam ? 'Your project' : myApp ? 'Your application' : 'Open roles'}
+              </span>
+              <span>{onTeam ? '' : myApp ? myApp.role.title : `${count(spots, 'spot')} open`}</span>
             </div>
             <div className="tix-body">
-              {myApp ? (
+              {onTeam ? (
+                <MyApplication status="accepted" projectId={onTeam.id} />
+              ) : myApp ? (
                 <MyApplication status={myApp.status} projectId={myApp.project.id} />
               ) : open.length === 0 ? (
                 <p className="tix-lead">Every role is filled.</p>
@@ -215,11 +233,15 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
                   <button
                     className="btn accent block"
                     type="button"
-                    onClick={() =>
-                      who
-                        ? setApplying(true)
-                        : void navigate(signInPath(`/p/${token}?apply=${role?.id ?? ''}`))
-                    }
+                    onClick={() => {
+                      const back = `/p/${token}?apply=${role?.id ?? ''}`;
+                      if (!who) return void navigate(signInPath(back));
+                      // Someone new finishes onboarding first, so owners see a real name and face.
+                      if (me.data && !me.data.handle) {
+                        return void navigate(`/welcome?next=${encodeURIComponent(back)}`);
+                      }
+                      setApplying(true);
+                    }}
                   >
                     Apply for this role
                   </button>
@@ -233,7 +255,7 @@ function Page(props: { readonly token: string; readonly page: PublicPage }) {
       <footer className="pg-foot">
         <span>Troupe</span>
       </footer>
-      {applying && role && (
+      {applying && role && !onTeam && (
         <ApplySheet
           token={token}
           page={page}

@@ -1,6 +1,7 @@
 import { useChannel } from '../../api/project';
 import { Feed } from './feed';
 import { useWorkspace } from './frame';
+import { ProposedTasks } from './proposals';
 
 /** The project's group chat. */
 export function ChatView() {
@@ -18,6 +19,7 @@ export function ChatView() {
         channelId={channel.data?.id}
         placeholder="Message the group"
         empty="No messages yet. Say hello to the team."
+        after={<ProposedTasks projectId={project.id} />}
       />
     </div>
   );

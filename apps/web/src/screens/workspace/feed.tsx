@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { unwrap } from '../../api/errors';
 import { useMessages } from '../../api/project';
 import { useApiMutation } from '../../api/queries';
 import { Avatar } from '../../ui/avatar';
 import { when } from '../../ui/format';
 import { Icon } from '../../ui/icon';
+import { Prose } from '../../ui/prose';
 import { sayError } from '../../ui/say';
 
 /** A channel's messages, oldest first, with a composer. Posts by someone's Claude Code say so. */
@@ -13,6 +14,8 @@ export function Feed(props: {
   readonly channelId: string | undefined;
   readonly placeholder: string;
   readonly empty: string;
+  /** Shown after the messages, above the composer: the group chat's proposed tasks. */
+  readonly after?: ReactNode;
 }) {
   const { projectId, channelId } = props;
   const messages = useMessages(projectId, channelId);
@@ -72,12 +75,13 @@ export function Feed(props: {
                     {cc && <span className="via">via Claude Code</span>}
                     <time>{when(m.createdAt)}</time>
                   </div>
-                  <div className="msg-t ws-msg">{m.body}</div>
+                  <Prose className="msg-t ws-msg" text={m.body ?? ''} />
                 </div>
               </div>
             );
           })}
           {messages.isSuccess && items.length === 0 && <div className="empty">{props.empty}</div>}
+          {props.after}
           <div ref={end} />
         </div>
       </div>

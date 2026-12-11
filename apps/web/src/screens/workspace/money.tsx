@@ -341,7 +341,15 @@ function Offers(props: {
             className="btn line"
             type="button"
             disabled={!title.trim() || !(Number(price) > 0) || add.isPending}
-            onClick={() => add.mutate(undefined, { onSuccess: () => setTitle('') })}
+            onClick={() =>
+              add.mutate(undefined, {
+                onSuccess: () => {
+                  setTitle('');
+                  setPrice('');
+                  setLimit('');
+                },
+              })
+            }
           >
             Add
           </button>
@@ -439,9 +447,7 @@ function PayoutsSection(props: {
               <small className="muted">
                 {p.status === 'proposed'
                   ? `${p.approvals.length} of ${p.approvals.length + p.awaiting.length} approved`
-                  : p.status === 'paid'
-                    ? 'Paid'
-                    : p.status}
+                  : PAYOUT_STATUS[p.status]}
               </small>
             </span>
           </div>
@@ -453,9 +459,7 @@ function PayoutsSection(props: {
                 <span className="sp-who">
                   <b>{name(payee.userId)}</b>
                   <small>
-                    {transfer
-                      ? `Sent to their Stripe account: ${transfer.status}`
-                      : 'To their Stripe account'}
+                    {transfer ? TRANSFER_STATUS[transfer.status] : 'To their Stripe account'}
                   </small>
                 </span>
                 <span className="sp-r">
@@ -476,17 +480,38 @@ function PayoutsSection(props: {
           )}
         </div>
       ))}
-      {props.canPropose && props.done && held > 0 && (
-        <button
-          className="btn line sm"
-          type="button"
-          disabled={propose.isPending}
-          onClick={() => propose.mutate(undefined)}
-        >
-          Propose a payout
-        </button>
-      )}
+      {props.canPropose &&
+        props.done &&
+        held > 0 &&
+        !items.some(
+          (p) => p.status === 'proposed' || p.status === 'approved' || p.status === 'paying',
+        ) && (
+          <button
+            className="btn line sm"
+            type="button"
+            disabled={propose.isPending}
+            onClick={() => propose.mutate(undefined)}
+          >
+            Propose a payout
+          </button>
+        )}
       {failed && <p className="help ws-err">{sayError(failed)}</p>}
     </section>
   );
 }
+
+const PAYOUT_STATUS: Readonly<Record<string, string>> = {
+  approved: 'Everyone approved. Sending it now',
+  paying: 'Everyone approved. Sending each cut',
+  paid: 'Paid',
+  declined: 'Not approved',
+};
+
+const TRANSFER_STATUS: Readonly<Record<string, string>> = {
+  held: 'Waiting for them to set up payouts in Settings',
+  pending: 'On its way to their Stripe account',
+  sent: 'In their Stripe account',
+  failed: 'Didn’t go through. Troupe tries again',
+  reversed: 'Taken back',
+  partially_reversed: 'Partly taken back',
+};

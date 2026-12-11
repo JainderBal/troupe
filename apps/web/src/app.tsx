@@ -21,7 +21,7 @@ import { NotificationsScreen } from './screens/notifications';
 import { ChatView } from './screens/workspace/chat';
 import { CostsView } from './screens/workspace/costs';
 import { MoneyView } from './screens/workspace/money';
-import { PeopleView } from './screens/workspace/people';
+import { ApplicationsView, PageView, PeopleView } from './screens/workspace/people';
 import { TaskView } from './screens/workspace/task';
 import { TermsView } from './screens/workspace/terms';
 import { SettingsScreen } from './screens/settings';
@@ -67,6 +67,8 @@ function Boot() {
             <Route path="chat" element={<ChatView />} />
             <Route path="board" element={<BoardView />} />
             <Route path="people" element={<PeopleView />} />
+            <Route path="page" element={<PageView />} />
+            <Route path="applications" element={<ApplicationsView />} />
             <Route path="terms" element={<TermsView />} />
             <Route path="tasks/:taskId" element={<TaskView />} />
             <Route path="costs" element={<CostsView />} />

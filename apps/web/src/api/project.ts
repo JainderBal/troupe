@@ -204,3 +204,14 @@ export function useMoney(projectId: string) {
     unwrap(client.GET('/api/v1/projects/{projectId}/money', path(projectId))),
   );
 }
+
+/** Tasks someone's Claude Code proposed from the group chat, waiting for a person to decide. */
+export function useTaskProposals(projectId: string) {
+  return useApiQuery(['project', projectId, 'task-proposals'], (client) =>
+    unwrap(
+      client.GET('/api/v1/projects/{projectId}/task-proposals', {
+        params: { path: { projectId }, query: { status: 'pending', limit: 50 } },
+      }),
+    ),
+  );
+}
