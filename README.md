@@ -82,6 +82,14 @@ to `postgres://troupe@localhost:5432/troupe`. Migrations run when the server sta
 docker compose up -d
 ```
 
+With Postgres, also set `AGENT_TOKEN_PEPPER` in `.env`. Claude Code's keys are checked against
+it, and without one the API makes a new one each time it starts, so every connected Claude Code
+stops working after a restart. This adds one without printing it:
+
+```bash
+echo "AGENT_TOKEN_PEPPER=$(openssl rand -base64 32)" >> .env
+```
+
 With Postgres, background jobs (emails, reminders, clean-up) run in a separate worker process.
 Start it in a second terminal. With memory data the API runs jobs itself, so no worker is needed.
 
