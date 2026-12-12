@@ -7,12 +7,14 @@ import {
   pageRequest,
   toPage,
 } from '../domain/pagination.js';
+import { memberLink } from '../domain/kits.js';
 import { isIsoDate } from '../domain/terms.js';
 import type { Actor } from '../domain/users.js';
 import type { Clock } from '../ports/clock.js';
 import type { Logger } from '../ports/logger.js';
 import type { CreditPosition, CreditRepository } from '../repositories/credits.js';
 import type { LedgerRepository } from '../repositories/ledger.js';
+import type { ProjectRepository } from '../repositories/projects.js';
 import type { UnitOfWork } from '../repositories/unit-of-work.js';
 import { assertWebActor } from './authz.js';
 import { type ProfileViewingDeps, visibleCreator } from './profile-viewing.js';
@@ -22,6 +24,10 @@ export interface CreditServiceDeps extends ProfileViewingDeps {
   readonly credits: CreditRepository;
   /** What each member's link brought, counted as the money page counts it (#41). */
   readonly ledger: Pick<LedgerRepository, 'referrals'>;
+  /** Each credit's project, for its page while that is open (#194). */
+  readonly projects: Pick<ProjectRepository, 'getMany'>;
+  /** The web app's origin, where project pages live. */
+  readonly webUrl: string;
   readonly clock: Clock;
   readonly logger: Logger;
 }
@@ -115,8 +121,14 @@ export class CreditService {
     const counts = new Map<string, number>();
     const keyOf = (projectId: string, refCode: string, kind: string) =>
       JSON.stringify([projectId, refCode, kind]);
-    const referrals = await this.#deps.ledger.referrals(
-      credits.map(({ projectId, refCode }) => ({ projectId, refCode })),
+    const [referrals, projects] = await Promise.all([
+      this.#deps.ledger.referrals(
+        credits.map(({ projectId, refCode }) => ({ projectId, refCode })),
+      ),
+      this.#deps.projects.getMany([...new Set(credits.map(({ projectId }) => projectId))]),
+    ]);
+    const openPages = new Map(
+      projects.filter((p) => p.pageStatus === 'open').map((p) => [p.id, p.pageToken] as const),
     );
     for (const { projectId, refCode, incomeKind, payments } of referrals) {
       counts.set(keyOf(projectId, refCode, incomeKind), payments);
@@ -125,6 +137,11 @@ export class CreditService {
       credit,
       backers: counts.get(keyOf(credit.projectId, credit.refCode, 'pledge')) ?? 0,
       buyers: counts.get(keyOf(credit.projectId, credit.refCode, 'sale')) ?? 0,
+      pageUrl: memberLink(
+        this.#deps.webUrl,
+        openPages.get(credit.projectId) ?? null,
+        credit.refCode,
+      ),
     }));
   }
 }

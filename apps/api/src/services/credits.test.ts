@@ -205,6 +205,7 @@ describe('credits (#101)', () => {
             },
             backers: 0,
             buyers: 0,
+            pageUrl: null,
           },
         ]);
       }
@@ -309,6 +310,17 @@ describe('credits (#101)', () => {
   });
 
   describe('on profiles', () => {
+    it("open the project's page with the member's own link, while the page is open (#194)", async () => {
+      const { url } = await memory.pages.open(ada, project.id);
+      await ship();
+
+      const [credit] = await mine(grace);
+      expect(credit!.pageUrl).toBe(`${url!}?ref=${await refCodeOf(grace)}`);
+
+      await memory.pages.close(ada, project.id);
+      expect((await mine(grace))[0]!.pageUrl).toBeNull();
+    });
+
     it('go where the profile goes: to the person, and whoever shares a project with them', async () => {
       await ship();
       const [graces] = await mine(grace);

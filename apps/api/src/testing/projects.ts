@@ -896,6 +896,8 @@ export function createMemoryProjects(
     unitOfWork,
     credits: creditRepository,
     ledger: ledgerRepository,
+    projects: projectRepository,
+    webUrl: TEST_WEB_ORIGIN,
     users,
     memberships: membershipRepository,
     applications: applicationRepository,

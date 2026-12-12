@@ -39,6 +39,11 @@ export interface CreditView {
   readonly backers: number;
   /** Buyers of what the project sold (#38). */
   readonly buyers: number;
+  /**
+   * The project's page with the member's own link (#194), while the page is open; null once it
+   * closes. A visitor who backs or buys from it counts toward this credit.
+   */
+  readonly pageUrl: string | null;
 }
 
 /** What an owner who wasn't picked for an open role is credited as. */

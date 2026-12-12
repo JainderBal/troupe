@@ -31,6 +31,15 @@ const CreditSchema = z
       description: "Buyers of what the project sold, brought by the member's link.",
       example: 4,
     }),
+    pageUrl: z
+      .url()
+      .nullable()
+      .openapi({
+        description:
+          "The project's page with the member's own link, while the page is open; null once it " +
+          'closes. A visitor who backs or buys from it counts toward this credit.',
+        example: 'https://troupe.example/p/AbCdEfGhIjKlMnOpQrStUv?ref=ada',
+      }),
   })
   .openapi('Credit', {
     description: 'A project the creator shipped, as their profile shows it: counts, never money.',
@@ -67,7 +76,12 @@ const CreditParamsSchema = z.object({
   creditId: z.uuid().openapi({ param: { name: 'creditId', in: 'path' } }),
 });
 
-export function toCredit({ credit, backers, buyers }: CreditView): z.infer<typeof CreditSchema> {
+export function toCredit({
+  credit,
+  backers,
+  buyers,
+  pageUrl,
+}: CreditView): z.infer<typeof CreditSchema> {
   return {
     id: credit.id,
     projectTitle: credit.projectTitle,
@@ -75,6 +89,7 @@ export function toCredit({ credit, backers, buyers }: CreditView): z.infer<typeo
     releasedOn: credit.releasedOn,
     backers,
     buyers,
+    pageUrl,
   };
 }
 
