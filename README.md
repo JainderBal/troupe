@@ -21,31 +21,45 @@ is in [docs/direction.md](docs/direction.md). A team can:
 
 The demo project, "Six Kitchens, One Night", running locally. Everyone in it is made up.
 
-<table>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/project-page.png" alt="The project page: the pitch, backing and rewards"><br><sub>The project page: the pitch, backing and rewards</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/project-page-phone.png" alt="The same page on a phone"><br><sub>The same page on a phone</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/group-chat.png" alt="The group chat"><br><sub>The group chat</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/board.png" alt="The board, by status"><br><sub>The board, by status</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/task.png" alt="A task and its thread"><br><sub>A task and its thread</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/people.png" alt="People on the team"><br><sub>People on the team</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/terms.png" alt="Terms and money: the split everyone agreed to"><br><sub>Terms and money: the split everyone agreed to</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/money.png" alt="Money: the project's account, backing and sales"><br><sub>Money: the project's account, backing and sales</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/new-pitch.png" alt="Pitching a new project"><br><sub>Pitching a new project</sub></td>
-    <td width="50%" valign="top"><img src="docs/screenshots/claude-code.png" alt="Connecting your own Claude Code"><br><sub>Connecting your own Claude Code</sub></td>
-  </tr>
-  <tr>
-    <td width="50%" valign="top"><img src="docs/screenshots/payouts.png" alt="Payouts to your own Stripe account"><br><sub>Payouts to your own Stripe account</sub></td>
-  </tr>
-</table>
+**The group chat**
+
+![The group chat](docs/screenshots/group-chat.png)
+
+**The board, by status**
+
+![The board, by status](docs/screenshots/board.png)
+
+**A task and its thread**
+
+![A task and its thread](docs/screenshots/task.png)
+
+**Terms and money: the split everyone agreed to**
+
+![Terms and money: the split everyone agreed to](docs/screenshots/terms.png)
+
+**Money: the project's account, backing and sales**
+
+![Money: the project's account, backing and sales](docs/screenshots/money.png)
+
+**People on the team**
+
+![People on the team](docs/screenshots/people.png)
+
+**The project page: the pitch, backing and rewards**
+
+![The project page: the pitch, backing and rewards](docs/screenshots/project-page.png)
+
+**Pitching a new project**
+
+![Pitching a new project](docs/screenshots/new-pitch.png)
+
+**Connecting your own Claude Code**
+
+![Connecting your own Claude Code](docs/screenshots/claude-code.png)
+
+**Payouts to your own Stripe account**
+
+![Payouts to your own Stripe account](docs/screenshots/payouts.png)
 
 ## Status
 
