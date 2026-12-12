@@ -22248,6 +22248,12 @@ export interface components {
              * @example 4
              */
             buyers: number;
+            /**
+             * Format: uri
+             * @description The project's page with the member's own link, while the page is open; null once it closes. A visitor who backs or buys from it counts toward this credit.
+             * @example https://troupe.example/p/AbCdEfGhIjKlMnOpQrStUv?ref=ada
+             */
+            pageUrl: string | null;
         };
         MyCreditPage: {
             items: components["schemas"]["MyCredit"][];

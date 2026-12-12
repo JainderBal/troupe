@@ -5525,6 +5525,10 @@ made once, in the unit that completes the project, and keeps what it says from t
 are read from the ledger each time, so later sales count
 ([ADR 0039](adr/0039-credits-made-when-a-project-ships-counted-from-the-ledger.md)).
 
+Each credit is a badge that opens the project's page with the member's own link (`pageUrl`, #194),
+so a visitor who backs or buys from it counts toward that credit. Once the page closes, `pageUrl`
+is null and the badge stays, without a link.
+
 ```mermaid
 sequenceDiagram
   autonumber

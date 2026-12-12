@@ -1385,10 +1385,14 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
+  // Links in emails open the first web origin: the web app's own.
+  const webUrl = config.http.webOrigins[0] ?? 'http://localhost:5173';
   const credits = new CreditService({
     unitOfWork,
     credits: creditRepository,
     ledger: ledgerRepository,
+    projects: projectRepositories.projects,
+    webUrl,
     users,
     memberships: projectRepositories.memberships,
     applications: applicationRepository,
@@ -1607,8 +1611,6 @@ export function createContainer(config: Config, overrides: ContainerOverrides = 
     clock,
     logger,
   });
-  // Links in emails open the first web origin: the web app's own.
-  const webUrl = config.http.webOrigins[0] ?? 'http://localhost:5173';
   const pageVisits = createPageVisitRepository(persistence);
   const pages = new ProjectPageService({
     unitOfWork,

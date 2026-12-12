@@ -105,6 +105,7 @@ describe('credit routes', () => {
           releasedOn: '2027-04-15',
           backers: 0,
           buyers: 1,
+          pageUrl: null,
         },
       ],
       nextCursor: null,
@@ -117,6 +118,7 @@ describe('credit routes', () => {
       releasedOn: '2027-04-15',
       backers: 0,
       buyers: 1,
+      pageUrl: null,
       hidden: false,
       createdAt: '2027-04-20T15:00:00.000Z',
     });

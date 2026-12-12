@@ -28,22 +28,44 @@ export function CreditsScreen() {
             <span>When a project you’re on ships, it shows up here with the role you played.</span>
           </div>
         )}
-        {items.map((c) => (
-          <section className="sp cr" key={c.id}>
-            <div className="sp-fee">
-              <span>
-                <b>{c.projectTitle}</b>
-                <br />
-                <small className="muted">{c.roleTitle}</small>
-              </span>
-              <small className="muted">
-                Released {day(c.releasedOn)}
-                {c.backers > 0 && `, ${count(c.backers, 'backer', 'backers')}`}
-                {c.buyers > 0 && `, ${count(c.buyers, 'buyer', 'buyers')}`}
-              </small>
-            </div>
-          </section>
-        ))}
+        <div className="cr-badges">
+          {items.map((c) => {
+            const body = (
+              <>
+                <span className="cr-badge-mark" aria-hidden="true">
+                  {c.projectTitle.charAt(0).toUpperCase()}
+                </span>
+                <span className="cr-badge-t">
+                  <b>{c.projectTitle}</b>
+                  <small>
+                    {c.roleTitle} · {day(c.releasedOn)}
+                  </small>
+                  {(c.backers > 0 || c.buyers > 0) && (
+                    <small>
+                      {[
+                        c.backers > 0 && count(c.backers, 'backer', 'backers'),
+                        c.buyers > 0 && count(c.buyers, 'buyer', 'buyers'),
+                      ]
+                        .filter(Boolean)
+                        .join(', ')}{' '}
+                      through your link
+                    </small>
+                  )}
+                </span>
+              </>
+            );
+            // The project's page, with your own link, while it's open.
+            return c.pageUrl ? (
+              <a className="cr-badge" key={c.id} href={c.pageUrl}>
+                {body}
+              </a>
+            ) : (
+              <div className="cr-badge" key={c.id} title="This project's page is closed">
+                {body}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </YouFrame>
   );
